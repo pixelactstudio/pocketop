@@ -3,11 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-/// One line on stderr. systemd adds the time.
-pub fn log(text: &str) {
-    // The log can be gone, and that is no reason to end.
-    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{text}\n").as_bytes());
-}
+use pocketop_core::log;
 
 /// One problem per part. Clients can read them, so they must not hold secrets.
 #[derive(Clone, Default)]

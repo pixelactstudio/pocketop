@@ -45,7 +45,15 @@ async fn call(agent: &mut Client, request: Request) -> Result<Reply> {
         .map_err(|_| format!("the agent does not answer. Its log: {}", install::log()))?;
     match reply? {
         Reply::Failed(reason) => Err(reason.into()),
-        Reply::Denied => Err("the agent does not allow this".into()),
+        // The only thing that not everyone with access to the agent may do.
+        Reply::Denied => {
+            let command: Vec<_> = std::env::args().skip(1).collect();
+            Err(format!(
+                "only an administrator may let a device end processes or restart services. {}",
+                install::advice(&command.join(" "))
+            )
+            .into())
+        }
         reply => Ok(reply),
     }
 }
@@ -215,6 +223,11 @@ pub async fn pair(route: Option<Route>, permissions: Permissions) -> Result {
         }
         return Err(text.into());
     }
+    let known = paired(&mut agent).await?;
+    let request = Request::Pair { route, permissions };
+    let Reply::Pairing(pairing) = call(&mut agent, request).await? else {
+        return unexpected();
+    };
     if (permissions.kill || permissions.services) && !install::has_helper() {
         println!(
             "The device will not be able to end processes or restart services until the helper \
@@ -222,12 +235,6 @@ pub async fn pair(route: Option<Route>, permissions: Permissions) -> Result {
             install::advice("install --helper")
         );
     }
-
-    let known = paired(&mut agent).await?;
-    let request = Request::Pair { route, permissions };
-    let Reply::Pairing(pairing) = call(&mut agent, request).await? else {
-        return unexpected();
-    };
     println!("Scan this code with the Pocketop app, or open the link on the device.\n");
     if stdout().is_terminal() {
         enable_colors();

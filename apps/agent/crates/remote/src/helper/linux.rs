@@ -20,9 +20,7 @@ pub async fn connect(address: &str) -> io::Result<UnixStream> {
     UnixStream::connect(address).await
 }
 
-pub fn log(text: &str) {
-    eprintln!("{text}");
-}
+pub use pocketop_core::log;
 
 pub async fn run() -> io::Result<()> {
     let listener = from_systemd()?;

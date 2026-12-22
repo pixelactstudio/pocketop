@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::condition::{Condition, Part, Quantity, What};
 use crate::keep::Keep;
 use crate::time::{self, QuietHours};
-use crate::view::{Look, Recent, View, same};
+use crate::view::{self, Look, Single, View, same};
 use crate::{Changes, Notification, Observation, text};
 
 const MINUTE: i64 = 60_000;
@@ -26,7 +26,7 @@ const DEFAULT_COOLDOWN: i64 = 60 * MINUTE;
 
 pub struct Engine {
     rules: Vec<Active>,
-    recent: Recent,
+    single: Single,
     /// When each part was last read, and how long a gap can be before it counts as a break.
     clocks: [(Option<i64>, i64); 3],
     /// Goes out with the next evaluation.
@@ -88,7 +88,7 @@ impl Engine {
     pub fn new(config: &Config) -> Self {
         let mut engine = Self {
             rules: Vec::new(),
-            recent: Recent::default(),
+            single: Single::new(),
             clocks: [(None, 0); 3],
             leftover: Vec::new(),
             file: None,
@@ -180,9 +180,9 @@ impl Engine {
 
     pub fn evaluate(&mut self, now: i64, observation: Observation) -> Changes {
         if let Some(readings) = observation.readings {
-            self.recent.update(readings);
+            self.single = view::single(readings);
         }
-        let view = View::new(observation, &self.recent);
+        let view = View::new(observation, &self.single);
         let mut steps = [None; 3];
         for part in [Part::Readings, Part::Processes, Part::Services] {
             if view.has(part) {
@@ -405,7 +405,9 @@ impl Active {
         for (subject, mut state) in mem::take(&mut self.states) {
             // The clock can go back. Nothing happened in the future.
             state.sent = state.sent.map(|sent| sent.min(now));
-            state.sent = state.sent.filter(|sent| now - sent < cooldown);
+            state.sent = state
+                .sent
+                .filter(|sent| now.saturating_sub(*sent) < cooldown);
             if let Some(firing) = &mut state.firing {
                 firing.since = firing.since.min(now);
             }

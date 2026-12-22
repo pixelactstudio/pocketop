@@ -127,11 +127,15 @@ impl Containers {
                     return;
                 }
                 let (send, answer) = channel();
-                std::thread::spawn(move || {
+                let work = move || {
                     let listed = sockets.iter().filter_map(|socket| list(socket).ok());
                     // Nobody listens any more when the collector is gone.
                     let _ = send.send(listed.flatten().collect());
-                });
+                };
+                let thread = std::thread::Builder::new().name("containers".into());
+                if thread.spawn(work).is_err() {
+                    return;
+                }
                 (answer, Duration::from_secs(2))
             }
         };
@@ -207,11 +211,18 @@ fn connect(socket: &str) -> std::io::Result<impl Read + Write> {
 
 #[cfg(windows)]
 fn connect(pipe: &str) -> std::io::Result<impl Read + Write> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    use windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+
     const PIPE_BUSY: i32 = 231;
     let open = || {
         std::fs::OpenOptions::new()
             .read(true)
             .write(true)
+            // While Docker does not run, any program can offer this pipe. Do not let it act as
+            // this user.
+            .security_qos_flags(SECURITY_IDENTIFICATION.0)
             .open(pipe)
     };
     let mut result = open();

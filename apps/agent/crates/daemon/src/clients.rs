@@ -6,14 +6,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pocketop_core::protocol::{Access, Call, Message, Reply, Request, Update};
-use pocketop_core::{EventKind, Needs, Severity, Snapshot, now};
+use pocketop_core::{EventKind, Needs, Severity, Snapshot, log, now};
 use pocketop_ipc::Session;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::agent::Agent;
 use crate::changes::event;
-use crate::collecting::{Command, Live};
+use crate::collecting::{Command, ForDevices, Live};
 use crate::schedule::{covers, union};
 
 /// Requests of one client that are worked on at the same time.
@@ -94,53 +94,90 @@ impl Drop for Place<'_> {
 pub async fn serve(agent: Arc<Agent>, mut session: Session) {
     greet(&agent, &session.access);
     let place = agent.watched.enter();
-    let mut screen = Screen::default();
+    let turns = agent.turns(&session.access);
+    // An answer is only made when the connection has taken the one before. Otherwise a client that
+    // does not read fills the memory.
+    let reply_place = Arc::new(Semaphore::new(1));
+    let mut screen = Screen::new(&session.access);
     let mut live = agent.live.clone();
     let mut alerts = agent.alerts.clone();
     alerts.mark_unchanged();
+    // Ends with the connection, so nobody can leave work behind.
     let mut requests = JoinSet::new();
-    loop {
+    let messages = &session.messages;
+    let is_waiting = loop {
         tokio::select! {
+            () = messages.closed() => break false,
             call = session.calls.recv(), if requests.len() < AT_ONCE => {
-                let Some(Call { id, request }) = call else { break };
-                let Some(access) = agent.current(&session.access) else { break };
-                if let Request::Watch { needs } = request && access.allows(&request) {
-                    let reply = Message::Reply { id, reply: Reply::Done };
-                    if session.messages.send(reply).await.is_err() {
-                        break;
-                    }
-                    screen = Screen { needs, sent: None };
-                    place.watch(needs);
-                    // There may already be a reading for somebody else.
-                    if !screen.show(&live.borrow_and_update(), &session.messages) {
-                        break;
+                let Some(Call { id, request }) = call else { break true };
+                let Some(access) = agent.current(&session.access) else { break false };
+                if !agent.permits(&access, &request) {
+                    let reply = Message::Reply { id, reply: Reply::Denied };
+                    if messages.send(reply).await.is_err() {
+                        break false;
                     }
                     continue;
                 }
-                let agent = agent.clone();
-                let messages = session.messages.clone();
-                requests.spawn(async move {
-                    let reply = agent.answer(&access, request).await;
-                    // Fails when the client has left meanwhile.
-                    let _ = messages.send(Message::Reply { id, reply }).await;
-                });
+                let (agent, messages) = (agent.clone(), messages.clone());
+                match request {
+                    Request::Watch { needs } => {
+                        let reply = Message::Reply { id, reply: Reply::Done };
+                        if messages.send(reply).await.is_err() {
+                            break false;
+                        }
+                        screen.change(needs);
+                        place.watch(needs);
+                        // There may already be a reading for somebody else.
+                        if !screen.show(&live.borrow_and_update(), &messages) {
+                            break false;
+                        }
+                    }
+                    Request::Kill { .. } | Request::RestartService { .. } => {
+                        // What has begun is finished and recorded without the client as well.
+                        let action = tokio::spawn(async move {
+                            let reply = agent.act(&access, &request).await;
+                            let _ = messages.send(Message::Reply { id, reply }).await;
+                        });
+                        requests.spawn(async move {
+                            let _ = action.await;
+                        });
+                    }
+                    request => {
+                        let (place, turns) = (reply_place.clone(), turns.clone());
+                        requests.spawn(async move {
+                            let _place = place.acquire_owned().await;
+                            let Ok(turn) = turns.acquire_owned().await else { return };
+                            let reply = agent.answer(&access, request, turn).await;
+                            let reply = messages.send(Message::Reply { id, reply });
+                            if reply.await.is_ok() {
+                                let _ = messages.reserve_many(messages.max_capacity()).await;
+                            }
+                        });
+                    }
+                }
             }
             Some(_) = requests.join_next() => {}
             Ok(()) = live.changed() => {
-                if !screen.show(&live.borrow_and_update(), &session.messages) {
-                    break;
+                if !screen.show(&live.borrow_and_update(), messages) {
+                    break false;
                 }
             }
             Ok(()) = alerts.changed() => {
                 let alerts = alerts.borrow_and_update().clone();
-                if session.messages.send(Message::Alerts { alerts }).await.is_err() {
-                    break;
+                if messages.send(Message::Alerts { alerts }).await.is_err() {
+                    break false;
                 }
             }
         }
+    };
+    drop(place);
+    // It has nothing more to say, but may still wait for replies.
+    while is_waiting && !requests.is_empty() {
+        tokio::select! {
+            () = messages.closed() => break,
+            _ = requests.join_next() => {}
+        }
     }
-    // An action that has begun is also finished and recorded without the client.
-    requests.detach_all();
 }
 
 /// Records devices that are here for the first time.
@@ -164,14 +201,33 @@ fn greet(agent: &Agent, access: &Access) {
 }
 
 /// What the client sees.
-#[derive(Default)]
 struct Screen {
     needs: Needs,
     /// What the client has, or nothing after a change of the screen.
     sent: Option<Arc<Snapshot>>,
+    is_device: bool,
+    /// The last reading in the form for devices, to make the next one from.
+    seen: Option<ForDevices>,
 }
 
 impl Screen {
+    fn new(access: &Access) -> Self {
+        Self {
+            needs: Needs::default(),
+            sent: None,
+            is_device: matches!(access, Access::Device { .. }),
+            seen: None,
+        }
+    }
+
+    fn change(&mut self, needs: Needs) {
+        self.needs = needs;
+        self.sent = None;
+        if !needs.processes {
+            self.seen = None;
+        }
+    }
+
     /// Sends what changed. False when the client is gone.
     fn show(&mut self, live: &Option<Live>, messages: &mpsc::Sender<Message>) -> bool {
         let Some(live) = live else { return true };
@@ -184,16 +240,23 @@ impl Screen {
         if messages.max_capacity() - messages.capacity() > 2 {
             return true;
         }
-        let update = match &self.sent {
-            Some(sent) => Update::between(sent, &live.snapshot, self.needs),
-            None => Update::between(&Snapshot::default(), &live.snapshot, self.needs),
+        let snapshot = if self.is_device && self.needs.processes {
+            let seen = live.for_devices(self.seen.as_ref()).clone();
+            self.seen.insert(seen).shown.clone()
+        } else {
+            live.snapshot.clone()
         };
-        self.sent = Some(live.snapshot.clone());
+        let update = match &self.sent {
+            Some(sent) => Update::between(sent, &snapshot, self.needs),
+            None => Update::between(&Snapshot::default(), &snapshot, self.needs),
+        };
         let update = Box::new(update);
-        !matches!(
-            messages.try_send(Message::Update { update }),
-            Err(mpsc::error::TrySendError::Closed(_))
-        )
+        match messages.try_send(Message::Update { update }) {
+            Ok(()) => self.sent = Some(snapshot),
+            Err(mpsc::error::TrySendError::Full(_)) => {}
+            Err(mpsc::error::TrySendError::Closed(_)) => return false,
+        }
+        true
     }
 }
 
@@ -224,7 +287,7 @@ pub async fn keep_remote(
     loop {
         let wanted = config.borrow_and_update().clone();
         if agent.set_remote(None) {
-            crate::log("Devices can no longer connect");
+            log("Devices can no longer connect");
             // The old server ends when the runtime gets to it, and its port is needed again.
             tokio::task::yield_now().await;
         }
@@ -233,7 +296,7 @@ pub async fn keep_remote(
             let (host, sessions) = (&agent.host_name, sessions.clone());
             match pocketop_remote::Remote::start(&wanted, host, &state, sessions).await {
                 Ok(remote) => {
-                    crate::log(&format!("Devices can connect to {}", remote.address()));
+                    log(&format!("Devices can connect to {}", remote.address()));
                     agent.problems.clear("remote");
                     agent.set_remote(Some(remote));
                 }

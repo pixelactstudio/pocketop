@@ -14,7 +14,19 @@ There are no accounts, there is no cloud, and nothing is sent anywhere unless yo
 
 Pocketop is in early development. macOS builds, but gets best-effort support only.
 
-<!-- Screenshots: overview, history of a busy moment, Android app -->
+![Overview: processor, memory, network, disks, graphics card and temperatures](docs/images/overview.png)
+
+History shows what the machine did, and what was running at that moment:
+
+![History: charts of one day, with the processes at the cursor below](docs/images/history.png)
+
+<details>
+<summary>Processes, and one of the light themes</summary>
+
+![Processes with their use of processor, memory, disk and network](docs/images/processes.png)
+![History in the light theme](docs/images/light.png)
+
+</details>
 
 ## Install
 
@@ -71,6 +83,9 @@ pocketop devices list
 pocketop devices revoke <id>
 ```
 
+A device may only look. To let it end processes and restart services takes an administrator:
+[docs/install.md](docs/install.md#paired-devices).
+
 ## What is recorded
 
 The agent keeps this on the machine and nowhere else:
@@ -80,6 +95,9 @@ The agent keeps this on the machine and nowhere else:
   CPU, memory, disk and network it used
 - The remote addresses that programs exchange data with, and how much
 - Services, containers and open ports that change, alerts, and what paired devices do
+
+On Windows, the disk use of a process includes everything it reads and writes, also over the
+network and to other programs. Windows does not count them apart.
 
 Command lines can hold passwords. Values that look like one are replaced before they are stored.
 `commands = "name"` keeps only the name of the program.
@@ -109,7 +127,7 @@ traffic = false
   interface you chose, with TLS and its own certificate. The QR code carries the fingerprint of
   that certificate, works once and expires after five minutes.
 - A paired device proves who it is with its own key every time, before the agent sends anything.
-  It may only look, until you permit more. Every action is recorded.
+  It may only look, until an administrator permits more. Every action is recorded.
 - Ending processes and restarting services from a device takes a second, very small service with
   full rights. It only exists if you install it with `pocketop install --helper`.
 

@@ -36,18 +36,23 @@ class ConnectionTest {
   private fun fingerprint(held: HeldCertificate): ByteArray =
     MessageDigest.getInstance("SHA-256").digest(held.certificate.encoded)
 
-  private fun serve(tls: HandshakeCertificates?, challenge: String) {
+  private fun serve(
+    tls: HandshakeCertificates?,
+    challenge: String?,
+    response: MockResponse = MockResponse(),
+    reply: (WebSocket) -> Unit = { it.send("welcome") },
+  ) {
     if (tls != null) server.useHttps(tls.sslSocketFactory(), false)
     server.enqueue(
-      MockResponse().withWebSocketUpgrade(
+      response.withWebSocketUpgrade(
         object : WebSocketListener() {
           override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(challenge)
+            if (challenge != null) webSocket.send(challenge)
           }
 
           override fun onMessage(webSocket: WebSocket, text: String) {
             log.put("machine got $text")
-            webSocket.send("welcome")
+            reply(webSocket)
           }
         }
       )
@@ -62,7 +67,7 @@ class ConnectionTest {
 
   private var answered: Pair<ByteArray, ByteArray>? = null
 
-  private fun connect(pinned: ByteArray) = Connection(
+  private fun connect(pinned: ByteArray, patienceSeconds: Long = 10) = Connection(
     server.hostName,
     server.port,
     pinned,
@@ -72,9 +77,11 @@ class ConnectionTest {
     },
     received = { log.put("app got $it") },
     ended = { log.put("ended: $it") },
+    patienceSeconds = patienceSeconds,
   ).apply { open() }
 
-  private fun next(): String? = log.poll(10, TimeUnit.SECONDS)
+  /** Waits longer than a connection does. */
+  private fun next(): String? = log.poll(20, TimeUnit.SECONDS)
 
   @Test
   fun `the pinned certificate is enough`() {
@@ -84,8 +91,10 @@ class ConnectionTest {
     assertEquals("app got welcome", next())
     assertArrayEquals(nonce, answered!!.first)
     assertArrayEquals(fingerprint(machine), answered!!.second)
+    val request = server.takeRequest()
     // The agent turns away everything that looks like a browser.
-    assertNull(server.takeRequest().getHeader("Origin"))
+    assertNull(request.getHeader("Origin"))
+    assertNull("must not offer compression", request.getHeader("Sec-WebSocket-Extensions"))
     connection.send("more")
     assertEquals("machine got more", next())
     connection.close()
@@ -113,8 +122,58 @@ class ConnectionTest {
   @Test
   fun `there is no fallback to cleartext`() {
     serve(null, challenge())
-    connect(fingerprint(machine))
+    // Both sides wait for the other one to say something they understand.
+    connect(fingerprint(machine), patienceSeconds = 2)
     assertEquals("ended: network", next())
+    assertNull(answered)
+  }
+
+  @Test
+  fun `a machine that stays silent is given up`() {
+    serve(identity(machine), challenge = null)
+    connect(fingerprint(machine), patienceSeconds = 2)
+    assertEquals("ended: network", next())
+  }
+
+  @Test
+  fun `a message that gets too long ends the connection`() {
+    // More than the limit, and less than what the test server can queue.
+    serve(identity(machine), challenge()) { it.send("x".repeat(9 shl 20)) }
+    connect(fingerprint(machine))
+    assertEquals("machine got answer", next())
+    assertEquals("ended: protocol", next())
+  }
+
+  @Test
+  fun `many messages in a row may be longer than one`() {
+    serve(identity(machine), challenge()) { socket -> repeat(3) { socket.send("x".repeat(5 shl 20)) } }
+    val connection = connect(fingerprint(machine))
+    assertEquals("machine got answer", next())
+    repeat(3) { assertEquals(5 shl 20, next()!!.removePrefix("app got ").length) }
+    connection.close()
+  }
+
+  @Test
+  fun `messages wait until the app has room`() {
+    serve(identity(machine), challenge()) { socket -> repeat(6) { socket.send("$it") } }
+    val connection = connect(fingerprint(machine))
+    assertEquals("machine got answer", next())
+    repeat(4) { assertEquals("app got $it", next()) }
+    assertNull(log.poll(1, TimeUnit.SECONDS))
+    connection.handled()
+    assertEquals("app got 4", next())
+    connection.close()
+  }
+
+  @Test
+  fun `compression is refused when the machine insists`() {
+    serve(
+      identity(machine),
+      challenge(),
+      MockResponse().setHeader("Sec-WebSocket-Extensions", "permessage-deflate"),
+    )
+    connect(fingerprint(machine))
+    assertEquals("ended: protocol", next())
     assertNull(answered)
   }
 

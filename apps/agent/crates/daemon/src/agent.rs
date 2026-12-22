@@ -1,24 +1,26 @@
 //! What all clients share, and the answers to their requests.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::thread;
 
 use pocketop_alerts::Notifier;
 use pocketop_core::protocol::{Access, Alert, AlertRule, Permissions, Reply, Request, Status};
-use pocketop_core::{EventKind, HistoryQuery, Severity, TimeRange, now};
+use pocketop_core::{EventKind, HistoryQuery, Severity, TimeRange, log, now};
 use pocketop_remote::Remote;
 use pocketop_remote::helper::{self, Action};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, oneshot, watch};
 
 use crate::changes::{Limits, event};
 use crate::clients::Watched;
 use crate::collecting::Live;
-use crate::history::History;
-use crate::own::Own;
+use crate::history::{History, Turn};
+use crate::own::{Own, process_name};
 use crate::problems::Problems;
 
-/// More than any screen has.
+/// More than any screen has, and what a phone gets.
 const MAX_POINTS: u32 = 2_000;
+const MAX_DEVICE_POINTS: u32 = 500;
 const MAX_EVENTS: u32 = 1_000;
 
 pub struct Agent {
@@ -34,6 +36,8 @@ pub struct Agent {
     pub visitors: Mutex<HashSet<String>>,
     /// A device can ask for what it may not do as often as it likes.
     pub denied: Mutex<Limits>,
+    /// By device, see [`Agent::turns`].
+    pub turns: Mutex<HashMap<String, Arc<Semaphore>>>,
     pub host_name: String,
     pub system: String,
     pub started: i64,
@@ -67,38 +71,65 @@ impl Agent {
         }
     }
 
-    /// The only way to a request.
-    pub async fn answer(&self, access: &Access, request: Request) -> Reply {
-        if !access.allows(&request) {
-            self.record_denied(access, &request).await;
-            return Reply::Denied;
+    /// One query at a time: for a local client, or for a device with all its connections. The
+    /// database works on one at a time anyway, and this way nobody has more than one in front of
+    /// the others.
+    pub fn turns(&self, access: &Access) -> Arc<Semaphore> {
+        let new = || Arc::new(Semaphore::new(1));
+        match access {
+            Access::Local { .. } => new(),
+            Access::Device { id, .. } => {
+                let mut turns = self.turns.lock().unwrap();
+                turns.entry(id.clone()).or_insert_with(new).clone()
+            }
         }
-        self.perform(access, request)
-            .await
-            .unwrap_or_else(Reply::Failed)
     }
 
-    async fn perform(&self, access: &Access, request: Request) -> Result<Reply, String> {
+    /// Whether the client may ask for this. Every request has to pass here, before anything else.
+    /// A refusal is recorded.
+    pub fn permits(&self, access: &Access, request: &Request) -> bool {
+        let is_allowed = access.allows(request);
+        if !is_allowed {
+            self.record_denied(access, request);
+        }
+        is_allowed
+    }
+
+    /// Answers a permitted request that changes nothing outside of the agent.
+    pub async fn answer(&self, access: &Access, request: Request, turn: Turn) -> Reply {
+        let answer = self.try_answer(access, request, turn).await;
+        answer.unwrap_or_else(Reply::Failed)
+    }
+
+    async fn try_answer(
+        &self,
+        access: &Access,
+        request: Request,
+        turn: Turn,
+    ) -> Result<Reply, String> {
         Ok(match request {
-            // Answered where the updates are sent.
-            Request::Watch { .. } => Reply::Done,
-            Request::Status => Reply::Status(self.status().await),
+            Request::Watch { .. } | Request::Kill { .. } | Request::RestartService { .. } => {
+                return Err("This is no question".into());
+            }
+            Request::Status => Reply::Status(self.status(turn).await),
             Request::History { query } => {
-                let query = limited(query)?;
-                Reply::History(self.history.ask(move |store| store.history(&query)).await?)
+                let query = limited(query, access)?;
+                let series = self.history.ask(turn, move |store| store.history(&query));
+                Reply::History(series.await?)
             }
             Request::ProcessesAt { time } => {
                 let time = time.clamp(0, now());
-                let found = self.history.ask(move |store| store.processes_at(time));
+                let found = self
+                    .history
+                    .ask(turn, move |store| store.processes_at(time));
                 Reply::ProcessesAt(found.await?.ok_or("Nothing was recorded at that time")?)
             }
             Request::Usage { range, by, app } => {
                 let range = sane(range)?;
-                Reply::Usage(
-                    self.history
-                        .ask(move |store| store.usage(range, by, app.as_deref()))
-                        .await?,
-                )
+                let usage = self
+                    .history
+                    .ask(turn, move |store| store.usage(range, by, app.as_deref()));
+                Reply::Usage(usage.await?)
             }
             Request::Events {
                 range,
@@ -108,29 +139,24 @@ impl Agent {
                 let range = sane(range)?;
                 without_repeats(&mut kinds);
                 let limit = limit.min(MAX_EVENTS);
-                let events = self.history.ask(move |s| s.events(range, &kinds, limit));
+                let events = self
+                    .history
+                    .ask(turn, move |store| store.events(range, &kinds, limit));
                 Reply::Events(events.await?)
             }
             Request::Alerts => Reply::Alerts(self.alerts.borrow().clone()),
             Request::AlertRules => Reply::AlertRules(self.rules.borrow().clone()),
 
-            Request::Kill { pid, started } => {
-                let what = self.describe(&request).await;
-                self.act(access, &what, Action::Kill { pid, started })
-                    .await?
-            }
-            Request::RestartService { ref name } => {
-                let action = Action::RestartService { name: name.clone() };
-                let what = self.describe(&request).await;
-                self.act(access, &what, action).await?
-            }
-
             Request::TestReceiver { name } => {
                 let notifier = self.notifier.clone();
-                // It waits for the network.
-                tokio::task::spawn_blocking(move || notifier.test(&name))
-                    .await
-                    .map_err(|error| error.to_string())??;
+                let (done, result) = oneshot::channel();
+                // It waits for the network. Not on a thread of the runtime, which ends the program
+                // when the system has none left.
+                thread::Builder::new()
+                    .name("test".into())
+                    .spawn(move || done.send(notifier.test(&name)))
+                    .map_err(|error| error.to_string())?;
+                result.await.map_err(|error| error.to_string())??;
                 Reply::Done
             }
             Request::Pair { route, permissions } => {
@@ -167,21 +193,38 @@ impl Agent {
         })
     }
 
-    /// Recorded before it happens, because it can end the agent itself.
-    async fn act(&self, access: &Access, what: &str, action: Action) -> Result<Reply, String> {
+    /// Ends a process or restarts a service.
+    pub async fn act(&self, access: &Access, request: &Request) -> Reply {
+        let action = match request {
+            Request::Kill { pid, started } => Action::Kill {
+                pid: *pid,
+                started: *started,
+            },
+            Request::RestartService { name } => Action::RestartService { name: name.clone() },
+            _ => return Reply::Failed("This is no action".into()),
+        };
+        let what = describe(request);
+        // The device can have lost the right since it asked. From here on, nothing waits before
+        // the helper is asked.
+        let current = self.current(access);
+        if !current.is_some_and(|access| access.allows(request)) {
+            self.record_denied(access, request);
+            return Reply::Denied;
+        }
+        // Recorded before it happens, because it can end the agent itself.
         self.record_action(access, Severity::Info, format!("asked to {what}"));
         match helper::ask(action).await {
-            Ok(()) => Ok(Reply::Done),
+            Ok(()) => Reply::Done,
             Err(error) => {
                 let text = format!("asked to {what}, which failed: {error}");
                 self.record_action(access, Severity::Warning, text);
-                Err(error)
+                Reply::Failed(error)
             }
         }
     }
 
-    async fn record_denied(&self, access: &Access, request: &Request) {
-        let what = self.describe(request).await;
+    fn record_denied(&self, access: &Access, request: &Request) {
+        let what = describe(request);
         let who = who(access);
         let event = event(
             now(),
@@ -192,7 +235,7 @@ impl Agent {
         );
         let passed = self.denied.lock().unwrap().pass(event);
         if let Some(event) = passed {
-            crate::log(&event.message);
+            log(&event.message);
             self.history.event(event);
         }
     }
@@ -200,7 +243,7 @@ impl Agent {
     fn record_action(&self, access: &Access, severity: Severity, text: String) {
         let who = who(access);
         let message = format!("{who} {text}");
-        crate::log(&message);
+        log(&message);
         self.history.event(event(
             now(),
             EventKind::Action,
@@ -220,47 +263,24 @@ impl Agent {
         ));
     }
 
-    /// Goes after "asked to".
-    async fn describe(&self, request: &Request) -> String {
-        match request {
-            Request::Kill { pid, started } => {
-                let (pid, started) = (*pid, *started);
-                let scan = self.history.ask(move |store| store.processes_at(now()));
-                let processes = scan.await.ok().flatten().map(|scan| scan.processes);
-                let mut processes = processes.into_iter().flatten();
-                match processes.find(|process| (process.pid, process.started) == (pid, started)) {
-                    Some(process) => format!("end {} ({pid})", process.name),
-                    None => format!("end the process {pid}"),
-                }
-            }
-            Request::RestartService { name } => {
-                // It comes from the client and can be anything.
-                let name: String = name.chars().filter(|c| !c.is_control()).take(100).collect();
-                format!("restart {name}")
-            }
-            Request::TestReceiver { .. } => "send a test message".into(),
-            Request::Pair { .. } => "pair a device".into(),
-            Request::Devices => "list the devices".into(),
-            Request::SetPermissions { .. } => "change permissions".into(),
-            Request::Revoke { .. } => "remove a device".into(),
-            Request::Watch { .. }
-            | Request::Status
-            | Request::History { .. }
-            | Request::ProcessesAt { .. }
-            | Request::Usage { .. }
-            | Request::Events { .. }
-            | Request::Alerts
-            | Request::AlertRules => "look at this machine".into(),
-        }
-    }
-
-    async fn status(&self) -> Status {
+    async fn status(&self, turn: Turn) -> Status {
         let database = self
             .history
-            .ask(|store| Ok((store.size(), store.oldest()?)));
+            .ask(turn, |store| Ok((store.size(), store.oldest()?)));
         let (database_bytes, oldest) = database.await.unwrap_or_default();
-        let (cpu, memory) = self.own.lock().unwrap().usage();
+        let (cpu, memory, silence) = {
+            let mut own = self.own.lock().unwrap();
+            let (cpu, memory) = own.usage();
+            (cpu, memory, own.silence())
+        };
         let mut problems = self.problems.list();
+        problems.extend(silence.map(|silence| {
+            format!(
+                "The machine was not read for {} min, so nothing is recorded and no alert is sent. \
+                 A disk or a driver may hang",
+                silence.as_secs().div_ceil(60)
+            )
+        }));
         problems.extend(self.notifier.problems());
         problems.extend(self.remote().and_then(|remote| remote.problem()));
         Status {
@@ -276,6 +296,34 @@ impl Agent {
             address: self.remote().map(|remote| remote.address()),
             problems,
         }
+    }
+}
+
+/// Goes after "asked to". Must not wait for anything.
+fn describe(request: &Request) -> String {
+    match request {
+        Request::Kill { pid, started } => match process_name(*pid, *started) {
+            Some(name) => format!("end {name} ({pid})"),
+            None => format!("end the process {pid}"),
+        },
+        Request::RestartService { name } => {
+            // It comes from the client and can be anything.
+            let name: String = name.chars().filter(|c| !c.is_control()).take(100).collect();
+            format!("restart {name}")
+        }
+        Request::TestReceiver { .. } => "send a test message".into(),
+        Request::Pair { .. } => "pair a device".into(),
+        Request::Devices => "list the devices".into(),
+        Request::SetPermissions { .. } => "change permissions".into(),
+        Request::Revoke { .. } => "remove a device".into(),
+        Request::Watch { .. }
+        | Request::Status
+        | Request::History { .. }
+        | Request::ProcessesAt { .. }
+        | Request::Usage { .. }
+        | Request::Events { .. }
+        | Request::Alerts
+        | Request::AlertRules => "look at this machine".into(),
     }
 }
 
@@ -313,9 +361,13 @@ fn sane(range: TimeRange) -> Result<TimeRange, String> {
     })
 }
 
-fn limited(mut query: HistoryQuery) -> Result<HistoryQuery, String> {
+fn limited(mut query: HistoryQuery, access: &Access) -> Result<HistoryQuery, String> {
     query.range = sane(query.range)?;
-    query.points = query.points.clamp(1, MAX_POINTS);
+    let most = match access {
+        Access::Local { .. } => MAX_POINTS,
+        Access::Device { .. } => MAX_DEVICE_POINTS,
+    };
+    query.points = query.points.clamp(1, most);
     without_repeats(&mut query.metrics);
     Ok(query)
 }

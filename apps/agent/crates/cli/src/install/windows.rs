@@ -27,9 +27,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_MEMBER_IN_ALIAS, ERROR_MEMBER_NOT_IN_ALIAS,
-    ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE, HLOCAL, LocalFree, NTSTATUS,
-    WIN32_ERROR,
+    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_MEMBER_IN_ALIAS,
+    ERROR_MEMBER_NOT_IN_ALIAS, ERROR_NO_SUCH_MEMBER, ERROR_SERVICE_DOES_NOT_EXIST,
+    ERROR_SERVICE_NOT_ACTIVE, HLOCAL, LPARAM, LocalFree, NTSTATUS, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::NetworkManagement::NetManagement::{
     LOCALGROUP_MEMBERS_INFO_0, NetLocalGroupAddMembers, NetLocalGroupDelMembers,
@@ -51,11 +51,18 @@ use windows::Win32::Storage::FileSystem::{
     CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Registry::{
+    HKEY_LOCAL_MACHINE, REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+    RegGetValueW, RegSetKeyValueW,
+};
 use windows::Win32::UI::Shell::{
-    FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_System, KF_FLAG_DEFAULT,
+    DeleteProfileW, FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_System, KF_FLAG_DEFAULT,
     SHGetKnownFolderPath,
 };
-use windows::core::{GUID, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::UI::WindowsAndMessaging::{
+    HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 use windows_service::service::{
     Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceErrorControl,
     ServiceFailureActions, ServiceFailureResetPeriod, ServiceInfo, ServiceStartType, ServiceState,
@@ -63,7 +70,7 @@ use windows_service::service::{
 };
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
-use super::{advice, confirm_purge};
+use super::{advice, confirm_purge, search_path};
 use crate::{Result, client};
 
 pub const AGENT: &str = "pocketop";
@@ -104,6 +111,12 @@ impl Places {
             config_dir,
             system: known_folder(&FOLDERID_System)?,
         })
+    }
+
+    /// Whether this program is the installed one.
+    fn is_running(&self) -> io::Result<bool> {
+        let running = fs::canonicalize(std::env::current_exe()?)?;
+        Ok(fs::canonicalize(&self.program).is_ok_and(|program| program == running))
     }
 
     /// Runs a program of the system, and returns what it prints.
@@ -170,6 +183,9 @@ pub fn install(helper: bool) -> Result {
     grant_debug_privilege(&agent)?;
     start_service(&manager, AGENT)?;
 
+    println!("add {} to the search path", places.program_dir.display());
+    change_search_path(search_path::with, &places)?;
+
     if helper {
         println!("create the service {HELPER}");
         // It ends any process and restarts any service, which takes LocalSystem. It only
@@ -187,8 +203,7 @@ pub fn install(helper: bool) -> Result {
     client::run(client::wait_for_agent())?;
     println!(
         "\nThe agent is running. Your user and administrators can use it.\n\
-         {} opens the interface.",
-        places.program.display()
+         Open a new terminal and run `pocketop` for the interface."
     );
     Ok(())
 }
@@ -205,29 +220,28 @@ pub fn uninstall(purge: bool) -> Result {
     }
     for name in [HELPER, AGENT] {
         stop_service(&manager, name)?;
+    }
+    // First, because Windows knows the account only as long as the service exists.
+    let agent = Sid::parse(AGENT_SID)?;
+    leave_performance_log_users(&agent)?;
+    revoke_rights(&agent)?;
+    if !patiently(delete_profile) {
+        println!(
+            "Windows still uses the profile of the account {AGENT}. It stays until you delete it."
+        );
+    }
+    for name in [HELPER, AGENT] {
         if let Some(service) = open(&manager, name, ServiceAccess::DELETE)? {
             println!("remove the service {name}");
             service.delete()?;
         }
     }
-    let agent = Sid::parse(AGENT_SID)?;
-    leave_performance_log_users(&agent)?;
-    revoke_rights(&agent)?;
 
     println!("remove {}", places.program_dir.display());
-    if let Err(error) = remove(&places.program_dir) {
-        // Windows does not delete a program that runs, such as this one.
-        for path in [&places.program, &places.program_dir] {
-            // SAFETY: the texts outlive the call.
-            unsafe {
-                MoveFileExW(
-                    &HSTRING::from(path.as_path()),
-                    PCWSTR::null(),
-                    MOVEFILE_DELAY_UNTIL_REBOOT,
-                )
-            }
-            .map_err(|_| format!("cannot remove {}: {error}", places.program_dir.display()))?;
-        }
+    change_search_path(search_path::without, &places)?;
+    // Windows does not delete a program that runs, such as this one or an open interface.
+    if places.is_running()? || !patiently(|| remove(&places.program_dir)) {
+        remove_with_restart(&places.program_dir)?;
         println!("It is in use, so it goes away when Windows restarts.");
     }
     if purge {
@@ -326,13 +340,36 @@ fn stop_service(manager: &ServiceManager, name: &str) -> Result {
 
 fn wait_for(service: &Service, name: &str, state: ServiceState) -> Result {
     let start = Instant::now();
-    while service.query_status()?.current_state != state {
-        if start.elapsed() > Duration::from_secs(30) {
-            return Err(format!("the service {name} does not react. See {}", log()).into());
+    loop {
+        let status = service.query_status()?;
+        if status.current_state == state {
+            return Ok(());
+        }
+        let has_failed = status.current_state == ServiceState::Stopped;
+        // The first start also makes a profile for the account, which takes a while.
+        if has_failed || start.elapsed() > Duration::from_secs(60) {
+            return Err(format!(
+                "the service {name} should be {state:?}, but is {:?} ({:?}). Its log: {}",
+                status.current_state,
+                status.exit_code,
+                log()
+            )
+            .into());
         }
         sleep(Duration::from_millis(100));
     }
-    Ok(())
+}
+
+/// Windows needs a moment after the end of a program to let go of its files.
+fn patiently<E>(mut attempt: impl FnMut() -> std::result::Result<(), E>) -> bool {
+    let start = Instant::now();
+    loop {
+        match attempt() {
+            Ok(()) => return true,
+            Err(_) if start.elapsed() > Duration::from_secs(10) => return false,
+            Err(_) => sleep(Duration::from_millis(200)),
+        }
+    }
 }
 
 /// Creates the service, or brings an existing one up to date.
@@ -383,6 +420,77 @@ fn create_service(
     places.run("sc.exe", &["privs", name, privileges]).map(drop)
 }
 
+/// Changes the search path of the whole system. Programs that start later see it.
+fn change_search_path(change: fn(&[u16], &str) -> Option<Vec<u16>>, places: &Places) -> Result {
+    const KEY: PCWSTR = w!(r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
+    const NAME: PCWSTR = w!("Path");
+    // Without RRF_NOEXPAND, entries such as %SystemRoot% would be replaced for good.
+    let flags = RRF_NOEXPAND | RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    let mut kind = REG_VALUE_TYPE::default();
+    let mut bytes = 0;
+    // SAFETY: asks only for the size.
+    let size = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            KEY,
+            NAME,
+            flags,
+            None,
+            None,
+            Some(&mut bytes),
+        )
+    };
+    size.ok()?;
+    let mut path = vec![0u16; (bytes as usize).div_ceil(2)];
+    // SAFETY: the buffer has as many bytes as `bytes` says.
+    let read = unsafe {
+        let buffer = path.as_mut_ptr().cast();
+        let (kind, bytes) = (Some(&raw mut kind), Some(&raw mut bytes));
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            KEY,
+            NAME,
+            flags,
+            kind,
+            Some(buffer),
+            bytes,
+        )
+    };
+    read.ok()?;
+    path.truncate(bytes as usize / 2);
+    while path.last() == Some(&0) {
+        path.pop();
+    }
+
+    let directory = places.program_dir.to_string_lossy();
+    // Every system has a search path. An empty one means that something is wrong.
+    let Some(mut path) = change(&path, &directory).filter(|_| !path.is_empty()) else {
+        return Ok(());
+    };
+    path.push(0);
+    // SAFETY: the data is as long as said, and ends with a zero.
+    let written = unsafe {
+        let size = (path.len() * 2) as u32;
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            KEY,
+            NAME,
+            kind.0,
+            Some(path.as_ptr().cast()),
+            size,
+        )
+    };
+    written.ok()?;
+    // Tells the desktop, so that new terminals know it without logging in again.
+    // SAFETY: the text is constant, and nobody keeps the pointer.
+    unsafe {
+        let text = LPARAM(w!("Environment").as_ptr() as isize);
+        let (all, patience) = (HWND_BROADCAST, SMTO_ABORTIFHUNG);
+        SendMessageTimeoutW(all, WM_SETTINGCHANGE, WPARAM(0), text, patience, 1000, None);
+    }
+    Ok(())
+}
+
 /// Who may use the agent now, if it is installed.
 fn current_owner(places: &Places) -> Option<String> {
     let text = places
@@ -408,11 +516,10 @@ fn sid_after(text: &str, before: &str) -> Option<String> {
 /// Program Files is only writable for administrators, unlike the place where a download or a
 /// package manager for users puts the program.
 fn copy_program(places: &Places) -> Result {
-    let running = std::env::current_exe()?;
-    if fs::canonicalize(&running)? == fs::canonicalize(&places.program).unwrap_or_default() {
+    if places.is_running()? {
         return Ok(());
     }
-    let program = fs::read(running)?;
+    let program = fs::read(std::env::current_exe()?)?;
     fs::create_dir_all(&places.program_dir)?;
     let (new, old) = (
         places.program_dir.join("pocketop.new"),
@@ -420,7 +527,9 @@ fn copy_program(places: &Places) -> Result {
     );
     fs::write(&new, program)?;
     // A program that runs cannot be replaced, but it can be renamed.
-    remove(&old)?;
+    remove(&old).map_err(|error| {
+        format!("close all windows with an old version of Pocketop, and try again: {error}")
+    })?;
     if places.program.exists() {
         fs::rename(&places.program, &old)?;
     }
@@ -442,20 +551,22 @@ fn create_directory(path: &Path, rights: &str) -> Result {
     };
     // SAFETY: the path and the descriptor outlive the call.
     let created = unsafe { CreateDirectoryW(&HSTRING::from(path), Some(&attributes)) };
-    let Err(error) = created.map_err(io::Error::from) else {
+    let Err(error) = created else {
         return Ok(());
     };
-    if error.kind() != ErrorKind::AlreadyExists {
+    // Not `io::Error::kind`, which does not know the codes of the `windows` crate.
+    if error.code() != ERROR_ALREADY_EXISTS.to_hresult() {
         return Err(format!("cannot create {}: {error}", path.display()).into());
     }
     let found = fs::symlink_metadata(path)?;
     let is_plain = found.is_dir() && found.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0;
-    if is_plain && [SYSTEM, ADMINISTRATORS].contains(&owner(path)?.as_str()) {
+    let owner = owner(path)?;
+    if is_plain && [SYSTEM, ADMINISTRATORS].contains(&owner.as_str()) {
         Ok(())
     } else {
         Err(format!(
-            "{} exists, but an administrator did not create it. Look at what is in it, remove \
-             it, and try again",
+            "{} exists, but an administrator did not create it (it belongs to {owner}). Look at \
+             what is in it, remove it, and try again",
             path.display()
         )
         .into())
@@ -506,6 +617,32 @@ fn remove(path: &Path) -> io::Result<()> {
     };
     match result {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn remove_with_restart(directory: &Path) -> Result {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        paths.push(entry?.path());
+    }
+    // It has to be empty when its turn comes.
+    paths.push(directory.to_owned());
+    for path in paths {
+        let name = HSTRING::from(path.as_path());
+        // SAFETY: the name outlives the call.
+        unsafe { MoveFileExW(&name, PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) }
+            .map_err(|error| format!("cannot remove {}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Windows makes one when the service starts for the first time.
+fn delete_profile() -> windows::core::Result<()> {
+    // SAFETY: the text outlives the call.
+    let result = unsafe { DeleteProfileW(&HSTRING::from(AGENT_SID), None, None) };
+    match result {
+        Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => Ok(()),
         result => result,
     }
 }
@@ -591,7 +728,7 @@ fn leave_performance_log_users(account: &Sid) -> Result {
         NetLocalGroupDelMembers(PCWSTR::null(), &group, 0, (&raw const member).cast(), 1)
     };
     match WIN32_ERROR(code) {
-        ERROR_MEMBER_NOT_IN_ALIAS => Ok(()),
+        ERROR_MEMBER_NOT_IN_ALIAS | ERROR_NO_SUCH_MEMBER => Ok(()),
         code => Ok(code.ok()?),
     }
 }
@@ -679,7 +816,8 @@ mod tests {
     #[test]
     fn finds_users_and_groups() {
         let places = Places::find().unwrap();
-        assert!(Sid::parse(&invoking_user(&places).unwrap()).is_ok());
+        let user = invoking_user(&places).unwrap();
+        assert!(Sid::parse(&user).is_ok(), "{user}");
         assert!(!performance_log_users().unwrap().is_empty());
         assert_eq!(
             sid_after(
@@ -692,14 +830,25 @@ mod tests {
         assert_eq!(sid_after("ERROR: not found", "POCKETOP_PIPE_SID="), None);
     }
 
-    /// Runs without administrator rights as well: then the directory belongs to the user.
+    /// Runs without administrator rights as well. Then the directory belongs to the user.
     #[test]
     fn a_directory_that_a_user_prepared_is_refused() {
         let directory = std::env::temp_dir().join(format!("pocketop-{}", std::process::id()));
         fs::create_dir(&directory).unwrap();
-        let expected = [SYSTEM, ADMINISTRATORS].contains(&owner(&directory).unwrap().as_str());
+        let owner = owner(&directory).unwrap();
         let result = create_directory(&directory, ONLY_ADMINISTRATORS);
         fs::remove_dir(&directory).unwrap();
-        assert_eq!(result.is_ok(), expected);
+        let is_administrator = [SYSTEM, ADMINISTRATORS].contains(&owner.as_str());
+        assert_eq!(result.is_ok(), is_administrator, "{owner}: {result:?}");
+
+        if is_administrator {
+            // As when installing, and then upgrading.
+            for _ in 0..2 {
+                create_directory(&directory, ONLY_ADMINISTRATORS).unwrap();
+            }
+            create_config(&directory).unwrap();
+            create_config(&directory).unwrap();
+            assert!(patiently(|| remove(&directory)));
+        }
     }
 }

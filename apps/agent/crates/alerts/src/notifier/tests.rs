@@ -260,3 +260,45 @@ fn the_heartbeat_keeps_going() {
         assert!(server.next().starts_with("GET /ping HTTP/1.1"));
     }
 }
+
+#[test]
+fn the_heartbeat_stops_when_nobody_reads_the_machine() {
+    let directory = Directory::new("silent");
+    let server = http(&["200 OK"]);
+    let url = server.url("/ping");
+    let config = |interval: &str| {
+        let text = format!(
+            "[sampling]\nsystem = '{interval}'\n[alerting.heartbeat]\nurl = '{url}'\nevery = '1m'"
+        );
+        Config::parse(&text).unwrap()
+    };
+    // Not started, so the test decides what time it is.
+    let (notifier, mut worker, _inbox) = Notifier::prepare(&config("10s"), "box", &directory.0);
+    let start = Instant::now();
+    let beats = |worker: &mut Worker, now| {
+        worker.next_beat = Some(now);
+        worker.is_beating = false;
+        worker.start_beat(now);
+        worker.is_beating
+    };
+    assert!(beats(&mut worker, start + 4 * 60 * SECOND));
+    assert!(!beats(&mut worker, start + 6 * 60 * SECOND));
+    assert_eq!(
+        worker.next_beat,
+        Some(start + 6 * 60 * SECOND + LOOK_AGAIN),
+        "looks again soon"
+    );
+
+    lock(&notifier.shared).last_alive = start + 7 * 60 * SECOND;
+    assert!(beats(&mut worker, start + 8 * 60 * SECOND));
+    assert!(!worker.is_silent);
+    notifier.alive();
+    assert!(lock(&notifier.shared).last_alive < start + 60 * SECOND);
+
+    notifier.set_config(&config("10m"));
+    assert!(
+        beats(&mut worker, start + 25 * 60 * SECOND),
+        "readings are far apart on purpose"
+    );
+    assert!(!beats(&mut worker, start + 45 * 60 * SECOND));
+}

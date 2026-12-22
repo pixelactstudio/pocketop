@@ -119,6 +119,7 @@ of the app should too.
 changed. The first one after each `watch` has everything the screen needs. `watch` with nothing
 in it stops them.
 
-Permissions apply per device. A request that is not permitted gets `denied`, and is recorded.
+Permissions apply per device. A new device may only look, unless an administrator of the machine
+chose more when pairing. A request that is not permitted gets `denied`, and is recorded.
 When someone changes the permissions of a device on the machine, the agent closes its connections.
 The app connects again and gets the new permissions with `welcome`.

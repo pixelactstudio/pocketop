@@ -79,9 +79,11 @@ impl Schedule {
         self.watched = needs;
     }
 
-    /// When there was enough time since the last reading for another one.
-    pub fn is_rested(&self, now: Instant) -> bool {
-        self.last.is_none_or(|last| last + SHORTEST <= now)
+    /// How long to wait before a reading that nobody planned.
+    pub fn rest(&self, now: Instant) -> Duration {
+        self.last.map_or(Duration::ZERO, |last| {
+            (last + SHORTEST).saturating_duration_since(now)
+        })
     }
 
     pub fn next(&self) -> Instant {

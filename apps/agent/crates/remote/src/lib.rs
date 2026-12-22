@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
 use futures_util::future::select_all;
+use pocketop_core::log;
 use pocketop_core::protocol::{Device, Pairing, Permissions, Route};
 use pocketop_ipc::Session;
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
@@ -217,7 +218,7 @@ fn follow(shared: &Shared, config: &pocketop_config::Remote, listeners: &mut Vec
             // The old ones may use the same address.
             listeners.clear();
             listen(&found, config.port).map(|(new, addresses)| {
-                eprintln!("devices reach this machine at {}", addresses[0]);
+                log(&format!("Devices can connect to {}", addresses[0]));
                 listening.addresses = addresses;
                 listening.interface = found;
                 *listeners = new;
@@ -232,7 +233,7 @@ fn follow(shared: &Shared, config: &pocketop_config::Remote, listeners: &mut Vec
     if let Some(problem) = &problem
         && listening.problem.is_none()
     {
-        eprintln!("devices cannot reach this machine: {problem}");
+        log(&format!("Devices cannot connect: {problem}"));
     }
     listening.problem = problem;
 }

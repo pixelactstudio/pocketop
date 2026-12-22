@@ -67,6 +67,6 @@ cooldown = "1d"
 
 [[alerts]]
 name = "battery almost empty"
-when = "battery.percent < 10"
+when = "battery.percent < 10 and battery.discharging > 0"
 for = "2m"
 cooldown = "2h"

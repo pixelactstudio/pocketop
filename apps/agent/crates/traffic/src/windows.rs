@@ -56,10 +56,15 @@ impl Meter {
                 "Windows does not let the network meter listen: {error}"
             ));
         }
-        let listener = std::thread::spawn(move || {
+        let listener = std::thread::Builder::new().spawn(move || {
             // SAFETY: the handle was just opened.
             let _ = unsafe { ProcessTrace(&[trace], None, None) };
         });
+        let listener = listener.map_err(|error| {
+            // SAFETY: opened above, and nothing listens to it.
+            let _ = unsafe { CloseTrace(trace) };
+            format!("The network meter cannot start: {error}")
+        })?;
         Ok(Self {
             trace,
             listener: Some(listener),

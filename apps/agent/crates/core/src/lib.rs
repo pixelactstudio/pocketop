@@ -7,6 +7,7 @@ mod cgroup;
 mod collector;
 mod containers;
 mod details;
+mod disks;
 mod gpu;
 mod history;
 mod logs;

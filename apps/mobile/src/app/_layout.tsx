@@ -36,6 +36,7 @@ export default function Layout() {
         <Stack.Screen name="pair" options={{ title: 'Add a machine' }} />
         <Stack.Screen name="machine/[id]/(tabs)" options={{ title: '' }} />
         <Stack.Screen name="machine/[id]/edit" options={{ title: 'Edit machine' }} />
+        <Stack.Screen name="machine/[id]/app" options={{ title: '' }} />
         <Stack.Screen name="machine/[id]/process" options={{ title: 'Process' }} />
         <Stack.Screen name="machine/[id]/service" options={{ title: 'Service' }} />
       </Stack>

@@ -30,7 +30,7 @@ plays games or uses all of its swap.
 | service failed | `service failed` | 5m | warning |
 | process keeps cores busy | `process.cpu_percent > 300` | 4h | info |
 | process fills the memory | `process.memory_percent > 50 and memory.used_percent > 90` | 15m | warning |
-| battery almost empty | `battery.percent < 10` | 2m | warning |
+| battery almost empty | `battery.percent < 10 and battery.discharging > 0` | 2m | warning |
 
 The disk rules leave out `/boot`, `/boot/efi` and `/efi`. Sensors above 120 °C are ignored, because
 that is what many report when nothing is connected. A preset about something that is turned off
@@ -89,16 +89,19 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`,
 `memory.used_percent`, `memory.used_bytes`, `swap.used_percent`, `disk.used_percent`,
 `disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `network.down_rate`, `network.up_rate`,
 `temperature.celsius`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`, `gpu.watts`,
-`battery.percent`, `battery.watts`, `process.cpu_percent`, `process.memory_bytes` and
-`process.memory_percent`.
+`battery.percent`, `battery.watts`, `battery.discharging`, `process.cpu_percent`,
+`process.memory_bytes` and `process.memory_percent`.
 
-- A process is found by its name or by the program it runs. When several have the same name, the
-  largest one counts, not the sum. `nginx` and `nginx.service` are the same service.
+- A process is found by its name or by the program it runs. When several have the same name, each is
+  looked at alone and not their sum. Both sides of `and` must hold for the same one.
+- `nginx` and `nginx.service` are the same service.
 - `stopped` fires after one minute unless `for` says something else, so a restart is no alert. When
   the process or service was not running when the agent started, it gets at least five minutes to
   start. After that the alert fires, because you asked for it by name.
 - A service that failed also counts as stopped.
-- `battery.percent` below a limit only counts while the battery is not being charged.
+- `battery.discharging` is 1 while the battery runs down, otherwise 0. Without it, a rule about
+  `battery.percent` also fires while the battery is being charged.
+- When two sensors have the same name, the second one is `name #2`. A rule for `name` covers both.
 
 ### When messages are sent
 
@@ -198,7 +201,8 @@ such as with a wrong token. `pocketop status` shows receivers that do not work.
 
 An agent that is not running cannot send an alert. A service such as
 [Healthchecks](https://healthchecks.io) can: Pocketop requests an address regularly, and the
-service tells you when the requests stop.
+service tells you when the requests stop. Pocketop also stops them when it runs but could not read
+the machine for five minutes, or for three times `sampling.system` if that is longer.
 
 ```toml
 [alerting.heartbeat]

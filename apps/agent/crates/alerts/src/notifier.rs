@@ -9,13 +9,14 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use pocketop_config::{Config, Heartbeat, ReceiverKind};
-use pocketop_core::Severity;
 use pocketop_core::protocol::Alert;
+use pocketop_core::{Severity, log};
 use serde::{Deserialize, Serialize};
 
 use crate::Notification;
 use crate::keep::Keep;
 use crate::receivers::{self, Failure, Retry};
+use crate::time;
 
 /// After that, an alert is old news.
 const LONGEST_AGE: Duration = Duration::from_secs(24 * 3600);
@@ -24,6 +25,10 @@ const LONGEST_LINE: usize = 100;
 const FIRST_WAIT: Duration = Duration::from_secs(5);
 const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the collector can be silent before the heartbeat stops, at least.
+const SHORTEST_SILENCE: Duration = Duration::from_secs(5 * 60);
+/// How often to look whether the collector is back.
+const LOOK_AGAIN: Duration = Duration::from_secs(10);
 
 /// Sends notifications from its own thread. What cannot be sent is kept on disk and tried again,
 /// also after a restart.
@@ -43,6 +48,9 @@ struct Shared {
     version: u64,
     /// What went wrong last, by receiver.
     problems: BTreeMap<String, String>,
+    last_alive: Instant,
+    /// How long after that the collector counts as hung.
+    longest_silence: Duration,
 }
 
 enum Task {
@@ -62,12 +70,24 @@ struct Attempt {
 
 impl Notifier {
     pub fn start(config: &Config, host_name: &str, state_dir: &Path) -> Self {
+        let (mut notifier, worker, inbox) = Self::prepare(config, host_name, state_dir);
+        notifier.thread = thread::Builder::new()
+            .name("notifier".into())
+            .spawn(move || worker.run(&inbox))
+            .inspect_err(|error| log(&format!("Cannot send alerts: {error}")))
+            .ok();
+        notifier
+    }
+
+    fn prepare(config: &Config, host: &str, state_dir: &Path) -> (Self, Worker, Receiver<Task>) {
         let shared = Arc::new(Mutex::new(Shared {
-            host: host_name.to_owned(),
+            host: host.to_owned(),
             receivers: BTreeMap::new(),
             heartbeat: None,
             version: 0,
             problems: BTreeMap::new(),
+            last_alive: Instant::now(),
+            longest_silence: SHORTEST_SILENCE,
         }));
         let (tasks, inbox) = mpsc::channel();
         let (file, waiting) = Keep::open(state_dir.join("notifications.json"));
@@ -79,20 +99,16 @@ impl Notifier {
             next_beat: None,
             is_beating: false,
             beat_failed: false,
+            is_silent: false,
         };
-        let mut notifier = Self {
+        let notifier = Self {
             shared,
             tasks,
             thread: None,
         };
         // Before the thread starts, so it knows the receivers of what it finds on disk.
         notifier.set_config(config);
-        notifier.thread = thread::Builder::new()
-            .name("notifier".into())
-            .spawn(move || worker.run(&inbox))
-            .inspect_err(|error| eprintln!("pocketop: cannot send alerts: {error}"))
-            .ok();
-        notifier
+        (notifier, worker, inbox)
     }
 
     /// Also applies to messages that are waiting.
@@ -103,10 +119,17 @@ impl Notifier {
             .map(|(name, receiver)| (name.clone(), receiver.kind.clone()))
             .collect();
         shared.heartbeat.clone_from(&config.alerting.heartbeat);
+        shared.longest_silence = (config.sampling.system.0 * 3).max(SHORTEST_SILENCE);
         shared.version += 1;
         shared.problems.clear();
         drop(shared);
         let _ = self.tasks.send(Task::ConfigChanged);
+    }
+
+    /// Says that the machine was just read. The heartbeat is only sent while this keeps coming, so
+    /// an agent that runs but no longer watches looks dead from outside.
+    pub fn alive(&self) {
+        lock(&self.shared).last_alive = Instant::now();
     }
 
     pub fn send(&self, notification: Notification) {
@@ -183,6 +206,8 @@ struct Worker {
     next_beat: Option<Instant>,
     is_beating: bool,
     beat_failed: bool,
+    /// The heartbeat waits for the collector.
+    is_silent: bool,
 }
 
 impl Worker {
@@ -215,7 +240,7 @@ impl Worker {
                     if let Err(problem) = &result
                         && !self.beat_failed
                     {
-                        eprintln!("pocketop: heartbeat: {problem}");
+                        log(&format!("Heartbeat: {problem}"));
                     }
                     self.beat_failed = result.is_err();
                 }
@@ -283,7 +308,7 @@ impl Worker {
                     } else {
                         "It will be tried again"
                     };
-                    eprintln!("pocketop: receiver `{name}`: {}. {end}", failure.text);
+                    log(&format!("Receiver `{name}`: {}. {end}", failure.text));
                 }
                 shared.problems.insert(name.clone(), failure.text.clone());
             }
@@ -296,9 +321,24 @@ impl Worker {
         if self.is_beating || self.next_beat.is_none_or(|next| next > now) {
             return;
         }
-        let Some(heartbeat) = lock(&self.shared).heartbeat.clone() else {
+        let shared = lock(&self.shared);
+        let Some(heartbeat) = shared.heartbeat.clone() else {
             return;
         };
+        let silence = now.saturating_duration_since(shared.last_alive);
+        let was_silent = self.is_silent;
+        self.is_silent = silence > shared.longest_silence;
+        drop(shared);
+        if self.is_silent {
+            if !was_silent {
+                let silence = time::duration(silence.as_millis() as i64);
+                log(&format!(
+                    "The machine was not read for {silence}. The heartbeat waits until it is"
+                ));
+            }
+            self.next_beat = Some(now + LOOK_AGAIN);
+            return;
+        }
         self.next_beat = Some(now + heartbeat.every.0);
         let tasks = self.tasks.clone();
         let spawned = thread::Builder::new()
@@ -343,7 +383,7 @@ impl Queue {
     fn new(mut waiting: Vec<Waiting>, time: i64, now: Instant) -> Self {
         let mut next_id = 0;
         for message in &mut waiting {
-            let age = u64::try_from(time - message.queued).unwrap_or(0);
+            let age = u64::try_from(time.saturating_sub(message.queued)).unwrap_or(0);
             message.expires = now + LONGEST_AGE.saturating_sub(Duration::from_millis(age));
             message.id = next_id;
             next_id += 1;
@@ -365,7 +405,9 @@ impl Queue {
                 && let Some(oldest) = self.waiting.iter().position(|w| w.receiver == *receiver)
             {
                 self.waiting.remove(oldest);
-                eprintln!("pocketop: receiver `{receiver}`: too many messages, dropped the oldest");
+                log(&format!(
+                    "Receiver `{receiver}`: too many messages, dropped the oldest"
+                ));
             }
             self.waiting.push(Waiting {
                 receiver: receiver.clone(),
@@ -387,7 +429,9 @@ impl Queue {
             let is_fresh = message.expires > now;
             if !is_fresh {
                 let name = &message.receiver;
-                eprintln!("pocketop: receiver `{name}`: gave up on a message after a day");
+                log(&format!(
+                    "Receiver `{name}`: gave up on a message after a day"
+                ));
             }
             is_fresh
         });
@@ -455,7 +499,9 @@ impl Queue {
             let is_known = receivers.contains_key(&message.receiver);
             if !is_known {
                 let name = &message.receiver;
-                eprintln!("pocketop: receiver `{name}` is gone, dropped a message for it");
+                log(&format!(
+                    "Receiver `{name}` is gone, dropped a message for it"
+                ));
             }
             is_known
         });

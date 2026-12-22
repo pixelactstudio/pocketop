@@ -25,7 +25,6 @@ use std::time::Duration;
 use std::{fs, io, panic, thread};
 
 use pocketop_alerts::Notifier;
-use pocketop_config::Config;
 use pocketop_ipc::{Server, Session};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -35,7 +34,8 @@ use clients::Watched;
 use collecting::{Command, Outputs, Worker};
 use history::History;
 use own::Own;
-use problems::{Problems, log};
+use pocketop_core::log;
+use problems::Problems;
 
 /// How long a last reading, and then writing it, may take.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -55,12 +55,10 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     if let Err(error) = private_directory(&state) {
         problems.set("state", format!("Cannot use {}: {error}", state.display()));
     }
-    let (file, config) = settings::File::open(pocketop_config::path());
-    let config = config.unwrap_or_else(|error| {
-        let text = format!("The config file has a mistake, so the defaults are used: {error}");
-        problems.set("config", text);
-        Box::<Config>::default()
-    });
+    let (file, config, problem) = settings::File::open(pocketop_config::path(), &state);
+    if let Some(problem) = problem {
+        problems.set("config", problem);
+    }
 
     let host_name = pocketop_core::host_name();
     let history = History::start(
@@ -105,6 +103,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         remote: Mutex::default(),
         visitors: Mutex::default(),
         denied: Mutex::default(),
+        turns: Mutex::default(),
         host_name,
         system: own::system_name(),
         started: pocketop_core::now(),

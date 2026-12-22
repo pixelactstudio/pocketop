@@ -74,6 +74,8 @@ mod windows {
     use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
     use windows_service::{define_windows_service, service_dispatcher};
 
+    use pocketop_core::log;
+
     use super::block_on;
     pub use crate::install::{AGENT, HELPER};
 
@@ -103,7 +105,9 @@ mod windows {
     fn agent_main(_: Vec<OsString>) {
         log_to_file();
         if let Err(error) = enable_debug_privilege() {
-            eprintln!("pocketop: processes of other users will lack details: {error}");
+            log(&format!(
+                "processes of other users will lack details: {error}"
+            ));
         }
         serve(AGENT, |stopped| {
             block_on(pocketop_daemon::run(async {
@@ -140,7 +144,7 @@ mod windows {
         };
         let status = match service_control_handler::register(name, handler) {
             Ok(status) => status,
-            Err(error) => return eprintln!("pocketop: {error}"),
+            Err(error) => return log(&error.to_string()),
         };
         let report = |state, controls, exit_code| {
             let result = status.set_service_status(ServiceStatus {
@@ -153,7 +157,7 @@ mod windows {
                 process_id: None,
             });
             if let Err(error) = result {
-                eprintln!("pocketop: {error}");
+                log(&error.to_string());
             }
         };
         report(
@@ -164,7 +168,7 @@ mod windows {
         let exit_code = match work(stopped) {
             Ok(()) => ServiceExitCode::NO_ERROR,
             Err(error) => {
-                eprintln!("pocketop: {error}");
+                log(&error.to_string());
                 ServiceExitCode::ServiceSpecific(1)
             }
         };
@@ -175,8 +179,10 @@ mod windows {
         );
     }
 
-    /// A service has no terminal, so what it prints would be lost. The file starts empty each
-    /// time, so it cannot grow over the years.
+    /// A service has no terminal, so what it prints would be lost.
+    ///
+    /// shortcut: the file only starts empty when the agent starts. Cut it off at a size when the
+    /// agent begins to write more than a few lines a day.
     fn log_to_file() {
         let state = pocketop_config::state_dir();
         if let Ok(file) = File::create(state.join("agent.log")) {

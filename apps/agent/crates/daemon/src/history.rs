@@ -1,15 +1,16 @@
 //! The database has a thread of its own, so neither a slow disk nor a long query stops the
-//! readings. What was read meanwhile waits in the queue.
+//! readings. What was read meanwhile waits, and goes before the next query.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use pocketop_config::Config;
-use pocketop_core::{Event, EventKind, Sample, Severity, TimeRange, now};
+use pocketop_core::{Event, EventKind, Sample, Severity, TimeRange, log, now};
 use pocketop_store::Store;
-use tokio::sync::oneshot;
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
 
 use crate::changes::event;
 use crate::problems::Problems;
@@ -21,6 +22,10 @@ const EARLY: Duration = Duration::from_millis(500);
 const GAP: i64 = 120_000;
 
 type Query = Box<dyn FnOnce(Result<&Store, &str>) + Send>;
+
+/// The right to ask. The query keeps it until it ends, because it cannot be stopped when the
+/// client leaves.
+pub type Turn = OwnedSemaphorePermit;
 
 enum Job {
     Sample(Sample),
@@ -64,7 +69,7 @@ impl History {
         let work = move || keeper.run(&queue);
         // Without it, the queue ends and every query says that there is no history.
         if let Err(error) = thread::Builder::new().name(THREAD.into()).spawn(work) {
-            crate::log(&format!("cannot keep a history: {error}"));
+            log(&format!("Cannot keep a history: {error}"));
         }
         Self(jobs)
     }
@@ -83,10 +88,12 @@ impl History {
 
     pub async fn ask<T: Send + 'static>(
         &self,
+        turn: Turn,
         query: impl FnOnce(&Store) -> Result<T, pocketop_store::Error> + Send + 'static,
     ) -> Result<T, String> {
         let (answer, wait) = oneshot::channel();
         let ask = move |store: Result<&Store, &str>| {
+            let _turn = turn;
             // The client may have left while others were served.
             if !answer.is_closed() {
                 let result = match store {
@@ -127,7 +134,21 @@ struct Keeper {
 impl Keeper {
     fn run(&mut self, queue: &Receiver<Job>) {
         self.open();
-        for job in queue {
+        let mut queries = VecDeque::new();
+        loop {
+            // Everything that is recorded goes first.
+            let job = if queries.is_empty() {
+                queue.recv().ok()
+            } else {
+                queue.try_recv().ok()
+            };
+            let Some(job) = job else {
+                let Some(query): Option<Query> = queries.pop_front() else {
+                    return;
+                };
+                query(self.store.as_ref().ok_or(&self.why));
+                continue;
+            };
             match job {
                 Job::Sample(sample) => {
                     self.open();
@@ -152,7 +173,7 @@ impl Keeper {
                     }
                     self.open();
                 }
-                Job::Ask(query) => query(self.store.as_ref().ok_or(&self.why)),
+                Job::Ask(query) => queries.push_back(query),
                 Job::Close(done) => {
                     self.flush();
                     // Another agent may be waiting for the file.
@@ -315,6 +336,61 @@ mod tests {
         ));
         assert!(history.close(Duration::from_secs(30)));
         assert_eq!(problems.list().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn queries_wait_for_what_is_recorded() {
+        let path = std::env::temp_dir().join(format!("pocketop-first-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let problems = Problems::default();
+        let history = History::start(path.clone(), &Config::default(), 0, problems);
+        let places = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+        let turn = || async { places.clone().acquire_owned().await.unwrap() };
+
+        // The first query keeps the thread busy, until everything else is in the queue.
+        let (go, wait) = channel::<()>();
+        let slow = {
+            let (history, turn) = (history.clone(), turn().await);
+            tokio::spawn(async move {
+                let busy = move |_: &Store| {
+                    let _ = wait.recv();
+                    Ok(())
+                };
+                history.ask(turn, busy).await
+            })
+        };
+        tokio::task::yield_now().await;
+        assert_eq!(places.available_permits(), 0);
+        slow.abort();
+        assert!(slow.await.is_err());
+        assert_eq!(places.available_permits(), 0, "the query still runs");
+
+        let all = TimeRange {
+            from: 0,
+            to: i64::MAX,
+        };
+        let other = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+        let second = other.acquire_owned().await.unwrap();
+        let events = {
+            let history = history.clone();
+            tokio::spawn(async move { history.ask(second, move |s| s.events(all, &[], 9)).await })
+        };
+        tokio::task::yield_now().await;
+        let late = event(
+            now(),
+            EventKind::Agent,
+            Severity::Info,
+            String::new(),
+            "late".into(),
+        );
+        history.event(late);
+        go.send(()).unwrap();
+        let events = events.await.unwrap().unwrap();
+        assert!(events.iter().any(|event| event.message == "late"));
+        drop(turn().await);
+
+        assert!(history.close(Duration::from_secs(30)));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

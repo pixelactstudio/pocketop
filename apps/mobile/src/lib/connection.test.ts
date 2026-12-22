@@ -8,7 +8,9 @@ import { createTransport, type NativeLink } from './transport.ts';
 class Machine implements NativeLink {
   opened: { id: number; host: string; device: string | null; code: string | null }[] = [];
   closed: number[] = [];
-  sent: { id: number; request: { type: string; needs?: object } }[] = [];
+  handled = (_id: number) => void this.done++;
+  done = 0;
+  sent: { id: number; request: { type: string; needs?: object; by?: string; app?: string | null } }[] = [];
   #listeners: Record<string, (event: never) => void> = {};
 
   open(id: number, host: string, _port: number, _f: string, _k: string, device: string | null, code: string | null) {
@@ -128,6 +130,17 @@ test('a revoked device does not try again by itself', () => {
   assert.equal(machine.opened.length, 1);
 });
 
+test('a machine that breaks the rules is left alone', () => {
+  const connection = connect();
+  connection.start();
+  machine.welcome();
+  assert.equal(machine.done, 1, 'the module waits for this before it passes on more');
+  machine.drop('protocol');
+  assert.equal(connection.state.status, 'refused');
+  mock.timers.tick(600_000);
+  assert.equal(machine.opened.length, 1);
+});
+
 test('waits when there were too many attempts', () => {
   const connection = connect();
   connection.start();
@@ -150,6 +163,10 @@ test('nothing is taken as a welcome except a proper one', () => {
   connection.start();
   machine.say({ type: 'denied', reason: 'constructor' });
   assert.equal(typeof connection.state.problem, 'string');
+  connection.start();
+  const permissions = { kill: false, services: false };
+  machine.say({ type: 'welcome', device: 'x; reboot', permissions, hostName: 'box' });
+  assert.equal(connection.state.status, 'offline', 'the ID ends up in a command to copy');
 });
 
 test('stop closes everything and is final', async () => {
@@ -244,6 +261,15 @@ test('answers find their question', async () => {
   assert.deepEqual(await second, []);
   machine.reply('status', { type: 'status', value: {} });
   await assert.rejects(first);
+
+  connection.usage({ from: 0, to: 1 }, 'firefox').catch(() => {});
+  assert.deepEqual(
+    machine.requests('usage').map(({ by, app }) => [by, app]),
+    [
+      ['app', null],
+      ['remote', 'firefox'],
+    ],
+  );
 
   const kill = connection.act({ type: 'kill', pid: 1, started: 2 });
   machine.reply('kill', { type: 'denied' });

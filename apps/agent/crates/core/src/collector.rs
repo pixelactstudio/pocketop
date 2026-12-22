@@ -1,13 +1,13 @@
-use std::collections::HashMap;
 use std::time::Instant;
 
-use sysinfo::{Components, Disks, Networks, System};
+use sysinfo::{Components, Networks, System};
 
 use crate::containers::Containers;
+use crate::disks::Disks;
 use crate::ports::Ports;
 use crate::processes::{Processes, elapsed, rate};
 use crate::services::Services;
-use crate::{Cpu, Disk, Memory, Needs, Network, Snapshot, Temperature, battery, gpu};
+use crate::{Cpu, Memory, Needs, Network, Snapshot, Temperature, battery, gpu};
 
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
@@ -24,9 +24,6 @@ pub struct Collector {
     services: Services,
     containers: Containers,
     ports: Ports,
-    /// Total bytes read and written per disk at the last reading.
-    disk_totals: HashMap<String, (u64, u64)>,
-    disks_read_at: Option<Instant>,
     networks_read_at: Option<Instant>,
 }
 
@@ -34,7 +31,7 @@ impl Collector {
     pub fn new() -> Result<Self, sysinfo::Error> {
         Ok(Self {
             system: System::new()?,
-            disks: Disks::new()?,
+            disks: Disks::default(),
             networks: Networks::new()?,
             components: Components::new().ok(),
             gpus: gpu::Gpus::default(),
@@ -45,8 +42,6 @@ impl Collector {
             services: Services::default(),
             containers: Containers::default(),
             ports: Ports::default(),
-            disk_totals: HashMap::new(),
-            disks_read_at: None,
             networks_read_at: None,
         })
     }
@@ -59,7 +54,7 @@ impl Collector {
         #[cfg(target_os = "linux")]
         let groups = self.processes.containers();
         #[cfg(not(target_os = "linux"))]
-        let groups = HashMap::new();
+        let groups = std::collections::HashMap::new();
         let services = when(needs.services, || self.services.read(&processes));
         let ports = when(needs.ports, || self.ports.read(&processes));
         let containers = when(needs.containers, || {
@@ -75,7 +70,7 @@ impl Collector {
             uptime_secs: System::uptime().unwrap_or(0),
             cpu: needs.cpu.then(|| self.cpu()),
             memory: needs.memory.then(|| self.memory()),
-            disks: when(needs.disks, || self.disks()),
+            disks: when(needs.disks, || self.disks.read()),
             networks: when(needs.networks, || self.networks()),
             temperatures: when(needs.temperatures, || self.temperatures()),
             batteries: when(needs.batteries, battery::read),
@@ -112,50 +107,6 @@ impl Collector {
             swap_total: self.system.total_swap(),
             swap_used: self.system.used_swap(),
         }
-    }
-
-    fn disks(&mut self) -> Vec<Disk> {
-        self.disks.refresh(true);
-        let elapsed = elapsed(&mut self.disks_read_at);
-        let mut sorted: Vec<_> = self.disks.iter().collect();
-        sorted.sort_by_key(|disk| disk.mount_point());
-
-        let mut totals = HashMap::new();
-        let mut disks = Vec::new();
-        for disk in sorted {
-            let mount = disk.mount_point().to_string_lossy().into_owned();
-            // One device can be mounted many times, such as btrfs subvolumes. Windows names are
-            // volume labels, which are often empty, so there the drive letter is the key.
-            let key = if cfg!(windows) {
-                mount.clone()
-            } else {
-                disk.name().to_string_lossy().into_owned()
-            };
-            // Images, such as AppImages, are always 100% full. A read-only mount alone says
-            // nothing: the service of the agent sees every disk that way.
-            let kind = disk.file_system().to_string_lossy();
-            let is_image = cfg!(target_os = "linux")
-                && disk.is_read_only()
-                && (kind.starts_with("fuse.")
-                    || ["erofs", "iso9660", "squashfs"].contains(&&*kind));
-            if disk.total_space() == 0 || is_image || totals.contains_key(&key) {
-                continue;
-            }
-            let usage = disk.usage();
-            let now = (usage.total_read_bytes, usage.total_written_bytes);
-            // A disk that was just attached reports everything since boot, so it starts at zero.
-            let before = self.disk_totals.get(&key).copied().unwrap_or(now);
-            disks.push(Disk {
-                mount,
-                total: disk.total_space(),
-                used: disk.total_space().saturating_sub(disk.available_space()),
-                read_rate: rate(now.0.saturating_sub(before.0), elapsed),
-                write_rate: rate(now.1.saturating_sub(before.1), elapsed),
-            });
-            totals.insert(key, now);
-        }
-        self.disk_totals = totals;
-        disks
     }
 
     fn networks(&mut self) -> Vec<Network> {

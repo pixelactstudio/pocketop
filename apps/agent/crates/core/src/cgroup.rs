@@ -74,7 +74,8 @@ fn readable(unit: &str) -> String {
     } else if name.starts_with("run-") {
         name = "systemd-run";
     }
-    unescape(name)
+    // systemd writes a `-` inside a name as `\x2d`.
+    unescape(name, "\\x", 2, 16)
 }
 
 fn without_random_end(name: &str) -> &str {
@@ -98,18 +99,21 @@ fn without_random_end(name: &str) -> &str {
     }
 }
 
-/// systemd writes a `-` inside a name as `\x2d`.
-fn unescape(name: &str) -> String {
-    let mut parts = name.split("\\x");
+/// Puts back bytes that are written as a mark and a number with this many digits in this base.
+pub(crate) fn unescape(text: &str, mark: &str, digits: usize, base: u32) -> String {
+    let mut parts = text.split(mark);
     let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
     for part in parts {
-        match part.get(..2).map(|hex| u8::from_str_radix(hex, 16)) {
+        match part
+            .get(..digits)
+            .map(|number| u8::from_str_radix(number, base))
+        {
             Some(Ok(byte)) => {
                 bytes.push(byte);
-                bytes.extend_from_slice(&part.as_bytes()[2..]);
+                bytes.extend_from_slice(&part.as_bytes()[digits..]);
             }
             _ => {
-                bytes.extend_from_slice(b"\\x");
+                bytes.extend_from_slice(mark.as_bytes());
                 bytes.extend_from_slice(part.as_bytes());
             }
         }
@@ -278,6 +282,7 @@ mod tests {
             let text = format!("0::{}\n", path.replace("USER", user));
             assert_eq!(parse(&text).service.as_deref(), name, "{path}");
         }
+        let unescape = |text| unescape(text, "\\x", 2, 16);
         assert_eq!(unescape(r"a\x2db\xzz\x"), r"a-b\xzz\x");
         assert_eq!(unescape("é\\xé"), "é\\xé");
     }

@@ -226,7 +226,8 @@ export type Welcome = { type: 'welcome'; device: string; permissions: Permission
 
 export const isWelcome = object<Welcome>({
   type: (value): value is 'welcome' => value === 'welcome',
-  device: (value): value is string => string(value) && value.length > 0 && value.length <= 128,
+  // The app shows it as part of commands to copy.
+  device: (value): value is string => string(value) && /^[\w-]{1,128}$/.test(value),
   permissions: object<Permissions>({ kill: boolean, services: boolean }),
   hostName: string,
 });

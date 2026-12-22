@@ -1,14 +1,16 @@
 //! The thread that reads the machine. Alone, it wakes up only to record. While somebody watches,
 //! it also reads what is on the screens.
 
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use pocketop_alerts::{Engine, Notifier, Observation};
-use pocketop_config::{Collectors, Config};
+use pocketop_config::{Collectors, Commands, Config};
 use pocketop_core::protocol::{Alert, AlertRule};
-use pocketop_core::{Collector, EventKind, Needs, Severity, Snapshot, now};
+use pocketop_core::{Collector, EventKind, Needs, Process, Severity, Snapshot, log, now};
 use pocketop_traffic::Meter;
 use tokio::sync::watch;
 
@@ -23,6 +25,8 @@ use crate::settings::{File, Look};
 /// How long a changed config file must stay the same.
 const SETTLE: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(60);
+/// The meter can fail because of something that ends, such as another program that measures.
+const RETRY_METER: Duration = Duration::from_secs(300);
 
 pub enum Command {
     /// What all clients together want to see.
@@ -34,6 +38,58 @@ pub enum Command {
 pub struct Live {
     pub needs: Needs,
     pub snapshot: Arc<Snapshot>,
+    /// How much of the command lines other devices may see.
+    commands: Commands,
+    /// The same for all devices, made when the first one needs it.
+    for_devices: OnceLock<ForDevices>,
+}
+
+/// A reading, and what devices see of it.
+#[derive(Clone)]
+pub struct ForDevices {
+    commands: Commands,
+    whole: Arc<Snapshot>,
+    pub shown: Arc<Snapshot>,
+}
+
+impl Live {
+    pub fn new(needs: Needs, snapshot: Arc<Snapshot>, commands: Commands) -> Self {
+        Self {
+            needs,
+            snapshot,
+            commands,
+            for_devices: OnceLock::new(),
+        }
+    }
+
+    /// With the command lines as they are in the history. `before` is an earlier result, whose
+    /// texts are used again where nothing changed.
+    pub fn for_devices(&self, before: Option<&ForDevices>) -> &ForDevices {
+        self.for_devices.get_or_init(|| {
+            let mut shown = Snapshot::clone(&self.snapshot);
+            let before = before.filter(|before| before.commands == self.commands);
+            let known: HashMap<u32, (&Process, &Process)> = before
+                .into_iter()
+                .flat_map(|before| before.whole.processes.iter().zip(&before.shown.processes))
+                .map(|(whole, shown)| (whole.pid, (whole, shown)))
+                .collect();
+            for process in &mut shown.processes {
+                process.command = match known.get(&process.pid) {
+                    Some((whole, shown))
+                        if (&whole.name, &whole.command) == (&process.name, &process.command) =>
+                    {
+                        shown.command.clone()
+                    }
+                    _ => pocketop_store::shown(self.commands, &process.name, &process.command),
+                };
+            }
+            ForDevices {
+                commands: self.commands,
+                whole: self.snapshot.clone(),
+                shown: Arc::new(shown),
+            }
+        })
+    }
 }
 
 /// Where the results go.
@@ -59,6 +115,8 @@ pub struct Worker {
     recorder: Recorder,
     engine: Engine,
     meter: Option<Meter>,
+    /// The last attempt.
+    meter_tried: Instant,
     outputs: Outputs,
 }
 
@@ -72,6 +130,7 @@ impl Worker {
             recorder: Recorder::default(),
             engine,
             meter: None,
+            meter_tried: Instant::now(),
             config,
             outputs,
         };
@@ -160,10 +219,9 @@ impl Worker {
 
         let mut snapshot = Arc::new(snapshot);
         if due.live {
-            self.outputs.live.send_replace(Some(Live {
-                needs,
-                snapshot: snapshot.clone(),
-            }));
+            let commands = self.config.history.commands;
+            let live = Live::new(needs, snapshot.clone(), commands);
+            self.outputs.live.send_replace(Some(live));
         }
         if due.system || due.processes {
             if due.processes && self.recorder.has_partial_rates() {
@@ -172,7 +230,12 @@ impl Worker {
                 self.recorder.complete_rates(&mut snapshot.processes);
             }
             self.record(due, needs, &snapshot, at);
-            self.outputs.own.lock().unwrap().sample();
+            self.outputs.notifier.alive();
+            let every = self.config.sampling.system.0;
+            self.outputs.own.lock().unwrap().read(every);
+            if self.meter.is_none() && self.meter_tried.elapsed() >= RETRY_METER {
+                self.set_meter();
+            }
         }
     }
 
@@ -226,13 +289,10 @@ impl Worker {
             Look::Changing => self.look_again = Some(Instant::now() + SETTLE),
             Look::New(Ok(config)) => {
                 self.outputs.problems.clear("config");
-                crate::log("The config file has changed and is in use");
+                log("The config file has changed and is in use");
                 self.apply(config);
             }
-            Look::New(Err(error)) => {
-                let text = format!("The config file has a mistake, so the old one stays: {error}");
-                self.outputs.problems.set("config", text);
-            }
+            Look::New(Err(problem)) => self.outputs.problems.set("config", problem),
         }
     }
 
@@ -260,27 +320,27 @@ impl Worker {
     }
 
     fn set_meter(&mut self) {
-        self.outputs.problems.clear("traffic");
         if !self.config.collectors.traffic {
             self.meter = None;
         } else if self.meter.is_none() {
+            self.meter_tried = Instant::now();
             match Meter::start() {
                 Ok(meter) => self.meter = Some(meter),
-                Err(why) => self.outputs.problems.set("traffic", why.to_string()),
+                Err(why) => return self.outputs.problems.set("traffic", why.to_string()),
             }
         }
+        self.outputs.problems.clear("traffic");
     }
 
     /// Records what happened since the last recording.
     fn finish(&mut self, collector: &mut Collector) {
-        if self.schedule.is_rested(Instant::now()) {
-            let all = Due {
-                system: true,
-                processes: true,
-                live: false,
-            };
-            self.read(all, collector);
-        }
+        thread::sleep(self.schedule.rest(Instant::now()));
+        let all = Due {
+            system: true,
+            processes: true,
+            live: false,
+        };
+        self.read(all, collector);
         self.outputs.history.event(event(
             now(),
             EventKind::Agent,
@@ -329,6 +389,56 @@ fn idle_needs(collectors: &Collectors, rules: Needs) -> (Needs, Needs) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn devices_see_command_lines_like_the_history() {
+        let process = |pid, command: &str| Process {
+            pid,
+            name: "app".into(),
+            command: command.into(),
+            ..Process::default()
+        };
+        let live = |commands, processes: Vec<Process>| {
+            let snapshot = Snapshot {
+                processes,
+                ..Snapshot::default()
+            };
+            Live::new(Needs::default(), Arc::new(snapshot), commands)
+        };
+        let shown = |seen: &ForDevices| -> Vec<String> {
+            let processes = seen.shown.processes.iter();
+            processes.map(|process| process.command.clone()).collect()
+        };
+
+        let first = live(
+            Commands::Name,
+            vec![process(1, "app --password=a"), process(2, "app --all")],
+        );
+        let first = first.for_devices(None).clone();
+        assert_eq!(shown(&first), ["app", "app"]);
+
+        // Another order, a new command, and the same PID with another one.
+        let processes = || {
+            vec![
+                process(3, "app 3"),
+                process(2, "app 2"),
+                process(1, "app --password=a"),
+            ]
+        };
+        let second = live(Commands::Name, processes());
+        assert_eq!(shown(second.for_devices(Some(&first))), ["app"; 3]);
+
+        // What was allowed before counts for nothing.
+        let more = live(Commands::Full, processes());
+        let more = more.for_devices(Some(&first)).clone();
+        assert_eq!(shown(&more), ["app 3", "app 2", "app --password=a"]);
+        let less = live(Commands::Redacted, processes());
+        let less = shown(less.for_devices(Some(&more)));
+        assert_eq!(less[..2], ["app 3", "app 2"]);
+        assert!(!less[2].contains("=a"), "{less:?}");
+        // The local interface still gets everything.
+        assert!(more.whole.processes[2].command.contains("=a"));
+    }
 
     #[test]
     fn rules_can_ask_for_more_than_is_recorded() {

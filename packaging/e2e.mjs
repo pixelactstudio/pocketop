@@ -8,7 +8,14 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -54,13 +61,29 @@ if (foreground) {
 
 // ---- Tools -----------------------------------------------------------------------------------
 
-function step(text) {
-  console.log(`\n== ${text}`);
+/** What did not work. The script goes on, so that one run shows everything that is wrong. */
+const failures = [];
+
+function failed(text) {
+  failures.push(text);
+  console.log(`   FAILED ${text}`);
+}
+
+/** One part of the test. Returns whether it came to its end. */
+async function part(title, work) {
+  console.log(`\n== ${title}`);
+  try {
+    await work();
+    return true;
+  } catch (error) {
+    failed(`${title}: ${error.message}`);
+    return false;
+  }
 }
 
 function check(what, holds, details = "") {
-  if (!holds) throw new Error(`${what}: no. ${details}`);
-  console.log(`   ${what}: yes`);
+  if (holds) console.log(`   ${what}: yes`);
+  else failed(`${what}: no. ${details}`);
 }
 
 function run(program, args, options = {}) {
@@ -82,8 +105,8 @@ const pocketop = (...args) => run(paths.program, args);
 const pocketopAsRoot = (...args) => asRoot(paths.program, args);
 
 /** Without blocking this program, which may have to answer meanwhile. */
-function pocketopMeanwhile(...args) {
-  const command = spawn(paths.program, args);
+function meanwhile(program, ...args) {
+  const command = spawn(program, args);
   let text = "";
   for (const stream of [command.stdout, command.stderr]) {
     stream.setEncoding("utf8").on("data", (part) => (text += part));
@@ -219,8 +242,14 @@ class Device {
 
 /** Runs `pocketop pair` and lets a device use the code. */
 async function pair(...options) {
-  const command = pocketopMeanwhile("pair", ...options);
-  const link = await until("pair shows a link", () => command.text().match(/pocketop:\/\/\S+/)?.[0]);
+  // Only an administrator may give rights.
+  const sudo = windows || options.every((option) => !option.startsWith("--allow")) ? [] : ["sudo"];
+  const command = meanwhile(...sudo, paths.program, "pair", ...options);
+  const link = await until("pair shows a link", () => {
+    const found = command.text().match(/pocketop:\/\/\S+/);
+    if (!found) throw new Error(command.text());
+    return found[0];
+  });
   const device = new Device(link);
   check("the certificate has the fingerprint of the link", await device.certificateMatches());
   const answer = await device.connect();
@@ -235,10 +264,20 @@ async function pair(...options) {
 
 // ---- What is tested ----------------------------------------------------------------------------
 
+/** Of the whole system, with the type and as it is stored. */
+const searchPath = () => {
+  const key = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
+  return succeeds(run("reg.exe", ["query", key, "/v", "Path"]));
+};
+const searchPathBefore = windows ? searchPath() : "";
+
 function install() {
-  step("Install");
   console.log(succeeds(asRoot(resolve(built), ["install"])));
-  if (windows) return;
+  if (windows) {
+    const now = searchPath();
+    const there = now.startsWith(searchPathBefore) && now.endsWith("C:\\Program Files\\pocketop");
+    return check("it is in the search path", there, now);
+  }
   const owner = (path, format) => succeeds(run("sudo", ["stat", "-c", format, path]));
   const me = succeeds(run("id", ["-un"]));
   const socket = owner(paths.socket, "%U %a");
@@ -253,15 +292,13 @@ function install() {
   check("and are told why", stranger.text.includes("user who installed"), stranger.text);
 }
 
-async function useIt() {
-  step("Status");
-  const status = JSON.parse(succeeds(pocketop("status", "--json")));
+async function status() {
   console.log(succeeds(pocketop("status")));
-  if (!foreground) {
-    check("the agent misses nothing", status.problems.length === 0, status.problems.join("\n"));
-  }
+  const { problems } = JSON.parse(succeeds(pocketop("status", "--json")));
+  if (!foreground) check("the agent misses nothing", problems.length === 0, problems.join("\n"));
+}
 
-  step("Change the config while the agent runs");
+async function configAndAlerts() {
   const received = [];
   const listener = createServer((request, response) => {
     let body = "";
@@ -292,17 +329,15 @@ body = 'Test: {message}'
   succeeds(pocketopAsRoot("config", "check"));
   await until("remote access is on", async () => (await ask({ type: "status" })).address);
 
-  step("Alerts");
   console.log(succeeds(pocketop("alerts", "list")));
-  const test = pocketopMeanwhile("alerts", "test", "local");
+  const test = meanwhile(paths.program, "alerts", "test", "local");
   check("a test message is sent", (await test.ended) === 0, test.text());
   const [message] = received;
   check("the receiver got the message", message?.body.startsWith("Test: "), JSON.stringify(received));
-  check("with the header", message.key === "secret");
+  check("with the header", message?.key === "secret");
   check("an unknown receiver fails", pocketop("alerts", "test", "nobody").status === 1);
   listener.close();
 
-  step("A mistake in the config");
   writeConfig(`${config}\n[history]\nraw = "soon"\n`);
   const mistake = pocketopAsRoot("config", "check");
   check("config check finds it", mistake.status === 1 && mistake.text.includes("soon"), mistake.text);
@@ -312,14 +347,9 @@ body = 'Test: {message}'
     const { problems } = await ask({ type: "status" });
     return !problems.some((problem) => problem.includes("config"));
   });
-
-  await records();
-  terminal();
-  await devices();
 }
 
 async function records() {
-  step("What the agent sees and records");
   const root = windows ? "C:\\" : "/";
   const now = await watch({ disks: true, processes: true, services: true, ports: true });
   if (!foreground || !windows) {
@@ -363,7 +393,6 @@ async function records() {
 
 /** The test opens the interface in a real terminal, and finds the agent by itself. */
 function terminal() {
-  step("Terminal interface");
   const args = ["test", "--locked", "-p", "pocketop", "--test", "terminal", "--", "--nocapture"];
   const cwd = new URL("../apps/agent/", import.meta.url);
   const result = run("cargo", args, { cwd });
@@ -373,22 +402,20 @@ function terminal() {
 }
 
 async function devices() {
-  step("A paired device");
   if (!foreground) {
     console.log(succeeds(asRoot(resolve(built), ["install", "--helper"])));
     if (!windows) succeeds(run("systemd-analyze", ["verify", "--man=no", "pocketop-helper.service"]));
     await until("the agent is back", async () => (await ask({ type: "status" })).address);
   }
-  const route = foreground ? [] : ["--lan"];
-  const device = await pair(...route, "--allow-kill", "--allow-services");
+  const device = await (foreground ? pair() : pair("--lan", "--allow-kill", "--allow-services"));
   check("it is in the list", succeeds(pocketop("devices", "list")).includes(device.id));
   const status = await device.call({ type: "status" });
   check("it sees the status", status.type === "status", JSON.stringify(status));
   const forbidden = await device.call({ type: "devices" });
   check("it cannot manage devices", forbidden.type === "denied", JSON.stringify(forbidden));
 
-  if (foreground) await allow(device);
-  else await actions(device);
+  if (!foreground) await actions(device);
+  await onlyAdministrators(device);
 
   succeeds(pocketop("devices", "revoke", device.id));
   await device.closed;
@@ -396,10 +423,43 @@ async function devices() {
   check("a revoked device is refused", again.reason === "unknown", JSON.stringify(again));
 }
 
+/** Otherwise any program of the user could pair with itself, and use the rights of the helper. */
+async function onlyAdministrators(device) {
+  await allow(device);
+  const give = ["devices", "allow", device.id, "--kill", "--services"];
+  let answers;
+  if (windows) {
+    // The user of CI is an administrator. This runs the program with the rights of a normal one,
+    // but returns at once and shows nothing.
+    const directory = mkdtempSync(join(tmpdir(), "pocketop-e2e-"));
+    const script = join(directory, "give.cmd");
+    const output = join(directory, "output.txt");
+    writeFileSync(script, `@"${paths.program}" ${give.join(" ")} > "${output}" 2>&1\r\n`);
+    const started = run("runas", ["/trustlevel:0x20000", script]);
+    for (let i = 0; i < 20 && !(existsSync(output) && statSync(output).size); i++) await sleep(500);
+    if (!existsSync(output)) return console.log(`   not tried as a normal user: ${started.text}`);
+    answers = [{ status: 1, text: readFileSync(output, "utf8") }];
+  } else {
+    if (process.getuid() === 0) return;
+    answers = [pocketop(...give), pocketop("pair", "--allow-kill")];
+  }
+  for (const { status, text } of answers) {
+    check("a normal user cannot give rights", status === 1 && text.includes("administrator"), text);
+  }
+  const { permissions } = (await ask({ type: "devices" })).find(({ id }) => id === device.id);
+  check("and nothing changed", !permissions.kill && !permissions.services);
+}
+
 /** The agent ends the connection, and tells the device its new permissions when it comes back. */
 async function allow(device, ...permissions) {
-  succeeds(pocketop("devices", "allow", device.id, ...permissions));
-  await device.closed;
+  // To take rights away needs none.
+  const as = permissions.length > 0 ? pocketopAsRoot : pocketop;
+  const { closed } = device;
+  succeeds(as("devices", "allow", device.id, ...permissions));
+  const devices = await ask({ type: "devices" });
+  // Nothing happens when they are the same as before.
+  if (devices.find(({ id }) => id === device.id).online) return;
+  await closed;
   const { permissions: now } = await device.connect();
   const expected = permissions.includes("--kill") && permissions.includes("--services");
   check(`permissions${permissions.map((name) => ` ${name}`).join("") || " none"}`,
@@ -407,19 +467,19 @@ async function allow(device, ...permissions) {
 }
 
 async function actions(device) {
-  step("Actions through the helper");
+  console.log("\n   Actions through the helper");
   const find = async (needs, wanted) => {
     const update = await watch(needs);
     return (update.services ?? update.processes.changed).find(wanted);
   };
   let service = "e2e-target.service";
   if (windows) {
-    const candidates = ["Spooler", "W32Time", "Themes"];
-    const { name } = await find(
-      { services: true },
-      ({ name, state }) => candidates.includes(name) && state === "running",
-    );
-    service = name;
+    // Any service will do that Windows can restart, and of which nothing here depends.
+    const candidates = ["Spooler", "W32Time", "Themes", "FontCache", "TrkWks", "DiagTrack"];
+    const { services } = await watch({ services: true });
+    const running = services.filter(({ state }) => state === "running").map(({ name }) => name);
+    service = candidates.find((name) => running.includes(name));
+    if (!service) throw new Error(`no service to restart among ${running.join(", ")}`);
   } else {
     succeeds(run("sudo", ["systemd-run", "--quiet", "--unit", "e2e-target", "sleep", "9999"]));
   }
@@ -459,7 +519,6 @@ async function actions(device) {
 }
 
 async function stopAndStart() {
-  step("Stop and start");
   succeeds(pocketopAsRoot("stop"));
   const stopped = pocketop("status");
   check("status says so", stopped.status === 1 && stopped.text.includes("not running"), stopped.text);
@@ -468,7 +527,7 @@ async function stopAndStart() {
   check("the history survived", oldest !== null && oldest < started, `${oldest} ${started}`);
 }
 
-function uninstall() {
+async function uninstall() {
   const exists = (path) => run("sudo", ["test", "-e", path]).status === 0;
   const there = windows ? existsSync : exists;
   const service = (name) =>
@@ -478,23 +537,34 @@ function uninstall() {
   const gone = () => {
     for (const name of ["pocketop", "pocketop-helper"]) check(`no service ${name}`, !service(name));
     const places = windows
-      ? ["C:\\Program Files\\pocketop"]
+      ? [
+          "C:\\Program Files\\pocketop",
+          "C:\\Users\\pocketop",
+          "C:\\Windows\\ServiceProfiles\\pocketop",
+        ]
       : [paths.program, "/run/pocketop", "/run/pocketop-helper"];
     for (const place of places) check(`no ${place}`, !there(place));
   };
 
-  step("Uninstall");
   console.log(succeeds(asRoot(resolve(built), ["uninstall"])));
   gone();
+  if (windows) check("the search path is as before", searchPath() === searchPathBefore, searchPath());
   check("config and history are still there", there(paths.config) && there(paths.state));
 
-  step("Uninstall and delete the records");
   const refused = asRoot(resolve(built), ["uninstall", "--purge"], { input: "no\n" });
-  check("it asks first", refused.status === 1 && there(paths.config), refused.text);
+  check("purge asks first", refused.status === 1 && there(paths.config), refused.text);
   succeeds(asRoot(resolve(built), ["uninstall", "--purge"], { input: "yes\n" }));
   gone();
   check("no records", !there(paths.config) && !there(paths.state));
   if (!windows) check("no user", run("id", ["pocketop"]).status !== 0);
+}
+
+async function useIt() {
+  await part("Status", status);
+  await part("Config and alerts", configAndAlerts);
+  await part("What the agent sees and records", records);
+  await part("Terminal interface", terminal);
+  await part("A paired device", devices);
 }
 
 if (foreground) {
@@ -515,18 +585,21 @@ if (foreground) {
   if (process.env.CI !== "true") {
     throw new Error("This changes the system. Run it with --foreground, or in CI.");
   }
-  try {
-    install();
+  if (await part("Install", install)) {
     await useIt();
-    await stopAndStart();
-    uninstall();
-  } catch (error) {
+    await part("Stop and start", stopAndStart);
+  }
+  if (failures.length > 0) {
     const log = windows
       ? run("cmd", ["/c", "type", join(paths.state, "agent.log")])
       : run("sudo", ["journalctl", "--no-pager", "-n", "100", "-u", "pocketop*"]);
-    console.error(`\nLog of the agent:\n${log.text}`);
-    throw error;
+    console.log(`\nLog of the agent:\n${log.text}`);
   }
+  await part("Uninstall", uninstall);
+}
+if (failures.length > 0) {
+  console.error(`\nThis did not work:\n- ${failures.join("\n- ")}`);
+  process.exit(1);
 }
 console.log("\nEverything works.");
 process.exit(0);

@@ -1,12 +1,13 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { HistoryQuery, Metric, ProcessUsage, Series, TimeRange, UsageTotal } from '@pocketop/protocol';
 
 import { bytes, celsius, cpuTime, moment, percentage, rate } from '@/lib/format';
 import { combine, RANGES } from '@/lib/series';
 import { useMachineState } from '@/machines';
 import { Chart, type ChartLine } from '@/ui/graph';
-import { Bar, Card, Choice, IconButton, Notice, styles as shared, Text } from '@/ui/kit';
+import { Bar, Card, Choice, Icon, IconButton, Notice, styles as shared, Text } from '@/ui/kit';
 import { ConnectionNote, useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { useColors } from '@/ui/theme';
@@ -101,7 +102,8 @@ const rangeEndingNow = (name: RangeName): TimeRange => {
 };
 
 export default function History() {
-  const { connection } = useEntry();
+  const { machine, connection } = useEntry();
+  const router = useRouter();
   const state = useMachineState(connection);
   const online = state.status === 'online';
   const [name, setName] = useState<RangeName>('Hour');
@@ -135,7 +137,19 @@ export default function History() {
       <FlatList
         data={apps}
         keyExtractor={(app) => app.name}
-        renderItem={({ item }) => <AppRow name={item.name} text={text(item)} share={by(item) / most} />}
+        renderItem={({ item }) => (
+          <AppRow
+            name={item.name}
+            text={text(item)}
+            share={by(item) / most}
+            onPress={() =>
+              router.push({
+                pathname: '/machine/[id]/app',
+                params: { id: machine.fingerprint, name: item.name, from: range.from, to: range.to },
+              })
+            }
+          />
+        )}
         contentContainerStyle={styles.list}
         refreshing={history.loading && history.data !== null}
         onRefresh={() => show(name)}
@@ -159,6 +173,9 @@ export default function History() {
                   value={total}
                   onChange={setTotal}
                 />
+                <Text size="small" color="muted" style={styles.title}>
+                  Tap an app to see which addresses it talked to.
+                </Text>
               </>
             ) : null}
           </View>
@@ -325,17 +342,36 @@ function Moment({
   );
 }
 
-function AppRow({ name, text, share }: { name: string; text: string; share: number }) {
+function AppRow({
+  name,
+  text,
+  share,
+  onPress,
+}: {
+  name: string;
+  text: string;
+  share: number;
+  onPress: () => void;
+}) {
+  const colors = useColors();
   return (
-    <View accessible style={styles.app}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${text}`}
+      accessibilityHint="Shows the addresses it talked to"
+      android_ripple={{ color: colors.ripple }}
+      onPress={onPress}
+      style={styles.app}
+    >
       <View style={shared.between}>
         <Text numberOfLines={1} style={shared.grow}>
           {name}
         </Text>
         <Text>{text}</Text>
+        <Icon name="chevron_right" size={20} />
       </View>
       <Bar percent={share * 100} />
-    </View>
+    </Pressable>
   );
 }
 

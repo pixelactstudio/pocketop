@@ -15,6 +15,11 @@ pub async fn connect(address: &Path) -> io::Result<Client> {
     UnixStream::connect(address).await
 }
 
+/// Whether the client is root.
+pub fn is_admin(client: &UnixStream) -> bool {
+    client.peer_cred().is_ok_and(|peer| peer.uid() == 0)
+}
+
 pub struct Listener {
     listener: UnixListener,
     /// Nothing when systemd made the socket.
@@ -92,14 +97,16 @@ fn in_use(address: &Path) -> io::Error {
     )
 }
 
-/// Removes a socket that an agent of this user left behind, and nothing else.
+/// Removes a socket that an agent of this user left behind, and nothing else. For root it can be
+/// one of any user, such as the one the agent ran as before.
 async fn remove_dead(address: &Path) -> io::Result<()> {
     let found = match fs::symlink_metadata(address) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         found => found?,
     };
     // SAFETY: geteuid cannot fail and touches no memory.
-    if !found.file_type().is_socket() || found.uid() != unsafe { libc::geteuid() } {
+    let user = unsafe { libc::geteuid() };
+    if !found.file_type().is_socket() || (found.uid() != user && user != 0) {
         return Err(io::Error::new(
             ErrorKind::AlreadyExists,
             format!("{} is in the way: remove it yourself", address.display()),
@@ -128,4 +135,11 @@ fn from_systemd() -> Option<io::Result<UnixListener>> {
             .set_nonblocking(true)
             .and_then(|()| UnixListener::from_std(listener)),
     )
+}
+
+/// Whether [`is_admin`] is true for this process.
+#[cfg(test)]
+pub fn am_admin() -> bool {
+    // SAFETY: geteuid cannot fail and touches no memory.
+    unsafe { libc::geteuid() == 0 }
 }

@@ -9,6 +9,9 @@ use pocketop_core::{
 };
 use pocketop_ipc::Session;
 
+use pocketop_config::{Commands, Config};
+use tokio::sync::Semaphore;
+
 use super::*;
 use crate::collecting::Live;
 
@@ -46,6 +49,7 @@ fn fixture(name: &str) -> Fixture {
         remote: Mutex::default(),
         visitors: Mutex::default(),
         denied: Mutex::default(),
+        turns: Mutex::default(),
         host_name: "test".into(),
         system: "test".into(),
         started: 1,
@@ -93,6 +97,29 @@ impl Client {
     }
 }
 
+const LOCAL: Access = Access::Local { admin: false };
+
+/// What `clients::serve` does with a request.
+async fn ask(agent: &Agent, access: &Access, request: Request) -> Reply {
+    if !agent.permits(access, &request) {
+        return Reply::Denied;
+    }
+    let turn = Arc::new(Semaphore::new(1)).acquire_owned().await.unwrap();
+    agent.answer(access, request, turn).await
+}
+
+/// Lets the other tasks work until something is the case.
+async fn until(what: impl Fn() -> bool) {
+    let wait = async {
+        while !what() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), wait)
+        .await
+        .expect("it never happens");
+}
+
 fn device(permissions: Permissions) -> Access {
     Access::Device {
         id: "1".into(),
@@ -110,7 +137,7 @@ async fn actions(agent: &Agent) -> Vec<Event> {
         kinds: vec![EventKind::Action],
         limit: u32::MAX,
     };
-    match agent.answer(&Access::Local { admin: false }, request).await {
+    match ask(agent, &LOCAL, request).await {
         Reply::Events(events) => events,
         other => panic!("{other:?}"),
     }
@@ -125,14 +152,9 @@ async fn what_is_not_permitted_is_refused_and_recorded() {
     };
     let kill = Request::Kill { pid: 5, started: 5 };
     let viewer = device(Permissions::default());
-    assert_eq!(agent.answer(&viewer, restart).await, Reply::Denied);
-    assert_eq!(agent.answer(&viewer, Request::Devices).await, Reply::Denied);
-    assert_eq!(
-        agent
-            .answer(&Access::Local { admin: false }, kill.clone())
-            .await,
-        Reply::Denied
-    );
+    assert_eq!(ask(agent, &viewer, restart).await, Reply::Denied);
+    assert_eq!(ask(agent, &viewer, Request::Devices).await, Reply::Denied);
+    assert_eq!(ask(agent, &LOCAL, kill.clone()).await, Reply::Denied);
 
     let events = actions(agent).await;
     let messages: Vec<_> = events.iter().map(|event| &*event.message).collect();
@@ -145,9 +167,76 @@ async fn what_is_not_permitted_is_refused_and_recorded() {
     );
 
     for _ in 0..100 {
-        assert_eq!(agent.answer(&viewer, kill.clone()).await, Reply::Denied);
+        assert_eq!(ask(agent, &viewer, kill.clone()).await, Reply::Denied);
     }
     assert!(actions(agent).await.len() < 10, "it can fill the history");
+}
+
+#[tokio::test]
+async fn a_right_that_was_taken_away_meanwhile_does_not_reach_the_helper() {
+    let fixture = fixture("late");
+    // It asked with all rights. Now there is no remote access any more.
+    let phone = device(Permissions {
+        kill: true,
+        services: true,
+    });
+    let kill = Request::Kill { pid: 5, started: 5 };
+    assert!(fixture.agent.permits(&phone, &kill));
+    assert_eq!(fixture.agent.act(&phone, &kill).await, Reply::Denied);
+    let events = actions(&fixture.agent).await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(events[0].message.ends_with("which is not permitted"));
+}
+
+#[tokio::test]
+async fn replies_that_nobody_reads_do_not_pile_up() {
+    let fixture = fixture("unread");
+    let client = Client::connect(&fixture, LOCAL);
+    for id in 0..4 {
+        let request = Request::Status;
+        client.calls.send(Call { id, request }).await.unwrap();
+    }
+    until(|| client.messages.len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(client.messages.len(), 1, "made before the last was taken");
+    // A client that says nothing more still gets the rest.
+    let Client {
+        calls,
+        mut messages,
+    } = client;
+    drop(calls);
+    let mut ids = Vec::new();
+    while let Some(Message::Reply { id, .. }) = messages.recv().await {
+        ids.push(id);
+    }
+    assert_eq!(ids, [0, 1, 2, 3]);
+}
+
+#[tokio::test]
+async fn nobody_leaves_work_behind() {
+    let fixture = fixture("leave");
+    let one = Arc::strong_count(&fixture.agent);
+    for _ in 0..20 {
+        let client = Client::connect(&fixture, LOCAL);
+        for id in 0..4 {
+            let request = Request::Status;
+            client.calls.send(Call { id, request }).await.unwrap();
+        }
+        until(|| client.calls.capacity() == client.calls.max_capacity()).await;
+    }
+    until(|| Arc::strong_count(&fixture.agent) == one).await;
+}
+
+#[test]
+fn a_device_has_one_turn_for_all_its_connections() {
+    let fixture = fixture("turns");
+    let agent = &fixture.agent;
+    let phone = device(Permissions::default());
+    let turn = agent.turns(&phone).try_acquire_owned().unwrap();
+    assert!(agent.turns(&phone).try_acquire_owned().is_err());
+    assert!(agent.turns(&LOCAL).try_acquire_owned().is_ok());
+    drop(turn);
+    assert!(agent.turns(&phone).try_acquire_owned().is_ok());
 }
 
 #[tokio::test]
@@ -166,7 +255,7 @@ async fn a_device_that_is_not_paired_any_more_gets_nothing() {
 #[tokio::test]
 async fn screens_get_everything_once_and_then_only_changes() {
     let fixture = fixture("live");
-    let mut client = Client::connect(&fixture, Access::Local { admin: false });
+    let mut client = Client::connect(&fixture, LOCAL);
     let memory = Needs {
         memory: true,
         ..Needs::default()
@@ -190,10 +279,8 @@ async fn screens_get_everything_once_and_then_only_changes() {
                 .collect(),
             ..Snapshot::default()
         };
-        fixture.live.send_replace(Some(Live {
-            needs,
-            snapshot: Arc::new(snapshot),
-        }));
+        let live = Live::new(needs, Arc::new(snapshot), Commands::Full);
+        fixture.live.send_replace(Some(live));
     };
     let wanted = || match fixture.commands.try_recv() {
         Ok(Command::Watch(needs)) => Some(needs),
@@ -208,7 +295,7 @@ async fn screens_get_everything_once_and_then_only_changes() {
     assert_eq!(wanted(), Some(memory));
 
     // A second client with a bigger screen. The first one gets nothing of it.
-    let mut other = Client::connect(&fixture, Access::Local { admin: false });
+    let mut other = Client::connect(&fixture, LOCAL);
     assert_eq!(other.call(watch(all)).await, Reply::Done);
     publish(all, 1, &[1, 2]);
     assert_eq!(other.update().await.processes.unwrap().changed.len(), 2);
@@ -237,7 +324,7 @@ async fn screens_get_everything_once_and_then_only_changes() {
 #[tokio::test]
 async fn a_slow_client_gets_fewer_updates_and_misses_nothing() {
     let fixture = fixture("slow");
-    let mut client = Client::connect(&fixture, Access::Local { admin: false });
+    let mut client = Client::connect(&fixture, LOCAL);
     let needs = Needs {
         processes: true,
         ..Needs::default()
@@ -252,10 +339,8 @@ async fn a_slow_client_gets_fewer_updates_and_misses_nothing() {
             }],
             ..Snapshot::default()
         };
-        fixture.live.send_replace(Some(Live {
-            needs,
-            snapshot: Arc::new(snapshot),
-        }));
+        let live = Live::new(needs, Arc::new(snapshot), Commands::Full);
+        fixture.live.send_replace(Some(live));
         tokio::task::yield_now().await;
     }
     assert!(client.messages.len() < 5, "{}", client.messages.len());
@@ -280,7 +365,7 @@ async fn strange_questions_get_an_answer() {
     let extremes = [i64::MIN, -1, 0, 1, i64::MAX];
     for from in extremes {
         let time = Request::ProcessesAt { time: from };
-        agent.answer(&Access::Local { admin: false }, time).await;
+        ask(agent, &LOCAL, time).await;
         for to in extremes {
             let range = TimeRange { from, to };
             let query = HistoryQuery {
@@ -297,16 +382,13 @@ async fn strange_questions_get_an_answer() {
                     app: None,
                 },
             ] {
-                let reply = agent.answer(&Access::Local { admin: false }, request).await;
+                let reply = ask(agent, &LOCAL, request).await;
                 let failed = matches!(reply, Reply::Failed(_));
                 assert_eq!(failed, from >= to, "{range:?}: {reply:?}");
             }
         }
     }
-    let Reply::Status(status) = agent
-        .answer(&Access::Local { admin: false }, Request::Status)
-        .await
-    else {
+    let Reply::Status(status) = ask(agent, &LOCAL, Request::Status).await else {
         panic!("no status");
     };
     assert!(status.memory > 0 && status.database_bytes > 0);
@@ -314,7 +396,7 @@ async fn strange_questions_get_an_answer() {
         route: None,
         permissions: Permissions::default(),
     };
-    let Reply::Failed(why) = agent.answer(&Access::Local { admin: false }, pairing).await else {
+    let Reply::Failed(why) = ask(agent, &LOCAL, pairing).await else {
         panic!("remote access is off");
     };
     assert!(why.contains("enabled = true"));

@@ -3,6 +3,7 @@ import { createContext, use, useEffect, useState, type PropsWithChildren } from 
 import { StyleSheet, View } from 'react-native';
 import type { Permissions } from '@pocketop/protocol';
 
+import { asAdministrator } from '../lib/admin.ts';
 import { Disconnected, type State } from '../lib/connection.ts';
 import { ago } from '../lib/format.ts';
 import { useMachines, type Entry } from '../machines.ts';
@@ -65,18 +66,25 @@ export function ConnectionNote({ state, empty }: { state: State; empty: boolean 
 
 /** In place of a button that would not work. */
 export function PermitNote({ missing, state }: { missing: keyof Permissions; state: State }) {
-  const { machine } = useEntry();
+  const { machine, connection } = useEntry();
+  const { data: status, error } = useAnswer('status', state.status === 'online', () => connection.status());
+  if (!status && !error) return null;
+
   // The command sets all permissions, so it has to repeat the one that is already there.
   const permissions = { ...state.permissions, [missing]: true };
   const options = [permissions.kill && '--kill', permissions.services && '--services'].filter(Boolean);
+  const { where, command } = asAdministrator(
+    `pocketop devices allow ${machine.device} ${options.join(' ')}`,
+    status?.system ?? '',
+  );
   return (
     <Notice
       icon="lock"
       title={`This phone may not ${missing === 'kill' ? 'end processes' : 'restart services'}`}
-      text="To permit it, run this on the machine:"
+      text={`Only an administrator can permit it. ${where}`}
     >
       <Text selectable strong style={shared.center}>
-        {`pocketop devices allow ${machine.device} ${options.join(' ')}`}
+        {command}
       </Text>
     </Notice>
   );

@@ -37,6 +37,10 @@ class PocketopLinkModule : Module() {
       connections[id]?.send(text) ?: false
     }
 
+    Function("handled") { id: Int ->
+      connections[id]?.handled()
+    }
+
     Function("close") { id: Int ->
       connections.remove(id)?.close()
     }

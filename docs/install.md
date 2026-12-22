@@ -59,6 +59,8 @@ Needs Windows 10 or newer. Unpack the archive, open a terminal as administrator 
 The user who runs `install` can use the agent, and so can administrators. If you enter the
 password of another account to become administrator, that account counts as the user.
 
+`install` adds the program to the search path, so open a new terminal and run `pocketop`.
+
 ## macOS
 
 Best effort. Unpack the archive and run `sudo ./pocketop install` from your own account. The
@@ -80,12 +82,23 @@ New-NetFirewallRule -DisplayName Pocketop -Direction Inbound -Protocol TCP -Loca
 ```
 
 A device may only look. To let it end processes or restart services, install the helper and
-permit it:
+permit it. Both take an administrator, because otherwise any program you run could give itself
+these rights:
 
 ```sh
 sudo pocketop install --helper
+sudo pocketop devices allow <id> --kill --services
+```
+
+```powershell
+# In PowerShell as administrator
+pocketop install --helper
 pocketop devices allow <id> --kill --services
 ```
+
+`pocketop devices list` shows the IDs. `sudo pocketop pair --allow-kill --allow-services` gives
+the rights right away when pairing. Taking rights away and revoking a device need no
+administrator.
 
 The helper is a second service with full rights that only listens to the agent. It refuses to
 touch what the system needs to run.

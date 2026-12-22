@@ -524,9 +524,14 @@ fn both_sides_of_and_are_about_the_same_disk() {
 
 #[test]
 fn a_battery_that_is_being_charged_is_no_problem() {
-    let mut run = Simulation::new(&rule("when = 'battery.percent < 10'"));
-    let charge = |run: &mut Simulation, percent| {
-        let readings = [reading(Metric::BatteryCharge, "0", percent)];
+    let mut run = Simulation::new(&rule(
+        "when = 'battery.percent < 10 and battery.discharging > 0'",
+    ));
+    let charge = |run: &mut Simulation, percent, discharging| {
+        let readings = [
+            reading(Metric::BatteryCharge, "0", percent),
+            reading(Metric::BatteryDischarging, "0", discharging),
+        ];
         run.run(
             2 * MINUTE,
             Observation {
@@ -535,12 +540,70 @@ fn a_battery_that_is_being_charged_is_no_problem() {
             },
         );
     };
-    charge(&mut run, 10.0);
+    charge(&mut run, 5.0, 0.0);
+    charge(&mut run, 50.0, 1.0);
     assert!(run.sent().is_empty());
-    charge(&mut run, 9.0);
-    assert_eq!(run.sent(), [fired("Battery: 9% left")]);
-    charge(&mut run, 9.5);
-    assert_eq!(run.sent(), [over("Battery: 9% left")]);
+    charge(&mut run, 9.0, 1.0);
+    assert_eq!(run.sent(), [fired("Battery: 9% left, discharging")]);
+    charge(&mut run, 9.0, 0.0);
+    assert_eq!(run.sent(), [over("Battery: 9% left, not discharging")]);
+}
+
+#[test]
+fn things_with_the_same_name_do_not_hide_or_mix_with_each_other() {
+    let sent = |rule_text: &str, values: &[f64]| {
+        let readings: Vec<_> = values
+            .iter()
+            .map(|value| reading(Metric::Temperature, "temp1", *value))
+            .collect();
+        let mut run = Simulation::new(&rule(rule_text));
+        run.run(
+            MINUTE,
+            Observation {
+                readings: Some(&readings),
+                ..Observation::default()
+            },
+        );
+        run.sent()
+    };
+    let any = "when = 'temperature.celsius > 97 and temperature.celsius < 120'";
+    assert_eq!(sent(any, &[50.0, 99.0]), [fired("Sensor temp1 #2: 99 °C")]);
+    assert!(
+        sent(any, &[127.0, 50.0]).is_empty(),
+        "one is above and the other below, but neither is between"
+    );
+    let named = "when = 'temperature.celsius[\"temp1\"] > 97'";
+    assert_eq!(sent(named, &[50.0, 99.0]), [fired("Sensor temp1: 99 °C")]);
+    let second = "when = 'temperature.celsius[\"temp1 #2\"] > 97'";
+    assert!(sent(second, &[99.0, 50.0]).is_empty());
+    assert_eq!(
+        sent(second, &[50.0, 99.0]),
+        [fired("Sensor temp1 #2: 99 °C")]
+    );
+
+    let process = |cpu, memory| Process {
+        name: "app".into(),
+        cpu,
+        memory,
+        ..Process::default()
+    };
+    let when = "when = 'process[\"app\"].cpu_percent > 100 and process.memory_bytes > 1GB'";
+    let sent = |processes: &[Process]| {
+        let mut run = Simulation::new(&rule(when));
+        run.run(
+            MINUTE,
+            Observation {
+                processes: Some(processes),
+                ..Observation::default()
+            },
+        );
+        run.sent()
+    };
+    assert!(sent(&[process(200.0, 1), process(1.0, 2 << 30)]).is_empty());
+    assert_eq!(
+        sent(&[process(900.0, 1), process(200.0, 2 << 30)]),
+        [fired("Process app: 200% CPU, 2.0 GB of memory")]
+    );
 }
 
 #[test]
@@ -711,7 +774,8 @@ fn healthy_machine() -> pocketop_core::Snapshot {
         ],
         temperatures: vec![sensor("Tctl", 95.0), sensor("AUXTIN1", 127.0)],
         batteries: vec![Battery {
-            percent: 60.0,
+            percent: 5.0,
+            state: BatteryState::Charging,
             ..Battery::default()
         }],
         processes: vec![
@@ -749,7 +813,7 @@ fn presets_find_what_is_wrong() {
         celsius: Some(99.0),
         ..Gpu::default()
     });
-    machine.batteries[0].percent = 5.0;
+    machine.batteries[0].state = BatteryState::Discharging;
     machine.services[1].state = ServiceState::Failed;
     machine.processes[0].cpu = 700.0;
     let mut all: Vec<_> = crate::presets().into_iter().map(|rule| rule.name).collect();

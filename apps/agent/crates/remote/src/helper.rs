@@ -19,10 +19,11 @@ mod system;
 mod system;
 
 use std::time::Duration;
-use std::{io, process};
+use std::{io, process, thread};
 
 use pocketop_core::{Collector, Needs, Service, ServiceState, actions};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 /// Bytes per request or answer.
@@ -78,15 +79,17 @@ async fn answer(
     let request = timeout(PATIENCE, line(&mut stream)).await??;
     let result = match serde_json::from_slice::<Action>(&request) {
         Ok(action) => {
-            let result = tokio::task::spawn_blocking(move || {
+            let (done, result) = oneshot::channel();
+            // Not `spawn_blocking`, which panics when the system has no thread to give.
+            thread::Builder::new().spawn(move || {
                 let result = perform(&action, agent);
                 match &result {
                     Ok(()) => system::log(&format!("{action:?}: done")),
                     Err(error) => system::log(&format!("{action:?}: {error}")),
                 }
-                result
-            });
-            result.await?
+                let _ = done.send(result);
+            })?;
+            result.await.map_err(io::Error::other)?
         }
         Err(error) => {
             system::log(&format!("a request that makes no sense: {error}"));

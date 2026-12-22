@@ -96,19 +96,26 @@ async fn accept(mut listener: system::Listener, sessions: mpsc::Sender<Session>)
         };
         if let Ok(place) = places.clone().try_acquire_owned() {
             let sessions = sessions.clone();
+            let access = Access::Local {
+                admin: system::is_admin(&stream),
+            };
             tokio::spawn(async move {
-                connection(stream, sessions).await;
+                connection(stream, access, sessions).await;
                 drop(place);
             });
         }
     }
 }
 
-async fn connection(stream: impl AsyncRead + AsyncWrite, sessions: mpsc::Sender<Session>) {
+async fn connection(
+    stream: impl AsyncRead + AsyncWrite,
+    access: Access,
+    sessions: mpsc::Sender<Session>,
+) {
     let (calls, inbox) = mpsc::channel(4);
     let (outbox, mut messages) = mpsc::channel::<Message>(QUEUE);
     let session = Session {
-        access: Access::Local { admin: false },
+        access,
         calls: inbox,
         messages: outbox,
     };

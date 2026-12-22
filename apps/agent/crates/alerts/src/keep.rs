@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use pocketop_core::log;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -20,7 +21,7 @@ impl Keep {
         let show = path.display();
         let written = fs::read_to_string(&path).unwrap_or_else(|error| {
             if error.kind() != io::ErrorKind::NotFound {
-                eprintln!("pocketop: cannot read {show}: {error}");
+                log(&format!("Cannot read {show}: {error}"));
             }
             String::new()
         });
@@ -28,7 +29,7 @@ impl Keep {
             T::default()
         } else {
             serde_json::from_str(&written).unwrap_or_else(|error| {
-                eprintln!("pocketop: ignoring {show}, it is damaged: {error}");
+                log(&format!("Ignoring {show}, it is damaged: {error}"));
                 T::default()
             })
         };
@@ -56,7 +57,7 @@ impl Keep {
             }
             Err(error) => {
                 if !self.failing {
-                    eprintln!("pocketop: cannot write {}: {error}", self.path.display());
+                    log(&format!("Cannot write {}: {error}", self.path.display()));
                 }
                 self.failing = true;
             }

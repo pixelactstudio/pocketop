@@ -31,18 +31,20 @@ pub struct Connection {
 /// Nothing when the process does not exist.
 #[cfg(target_os = "linux")]
 pub fn process_details(pid: u32) -> Option<ProcessDetails> {
+    use crate::processes::name_of;
     use crate::procfs::stat;
 
     let mut buffer = [0; 4096];
     let process = stat(pid, &mut buffer)?;
-    let (name, threads, mut parent) = (process.name.into_owned(), process.threads, process.parent);
+    let name = name_of(pid, &process.name);
+    let (threads, mut parent) = (process.threads, process.parent);
     let mut parents = Vec::new();
     // The limit is for PIDs that are used again while this looks at them, which could make a loop.
     while parent != 0 && parents.len() < 64 {
         let Some(process) = stat(parent, &mut buffer) else {
             break;
         };
-        parents.push((parent, process.name.into_owned()));
+        parents.push((parent, name_of(parent, &process.name)));
         parent = process.parent;
     }
 

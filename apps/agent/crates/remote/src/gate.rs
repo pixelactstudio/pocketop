@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
-use pocketop_core::now;
 use pocketop_core::protocol::{Device, Permissions};
+use pocketop_core::{log, now};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
@@ -329,17 +329,17 @@ impl Gate {
             }
         };
         if let Err(error) = self.save(state) {
-            eprintln!(
-                "cannot pair {}: cannot write {}: {error}",
+            log(&format!(
+                "Cannot pair {}: cannot write {}: {error}",
                 device.name,
                 self.file.display()
-            );
+            ));
             state.devices = before;
             return Err(Denied::Broken);
         }
         state.pairing = None;
         state.cut(&device.id);
-        eprintln!("paired {} as {}", device.name, device.id);
+        log(&format!("Paired {} as {}", device.name, device.id));
         Ok(device)
     }
 
@@ -476,7 +476,9 @@ impl State {
             times.pop_front();
         }
         if self.is_blocked(address) {
-            eprintln!("{address} failed to prove who it is too often, and has to wait a minute");
+            log(&format!(
+                "{address} failed to prove who it is too often, and has to wait a minute"
+            ));
         }
     }
 }

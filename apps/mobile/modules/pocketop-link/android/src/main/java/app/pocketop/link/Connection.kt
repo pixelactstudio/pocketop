@@ -3,6 +3,7 @@ package app.pocketop.link
 import java.io.IOException
 import java.net.Proxy
 import java.security.SecureRandom
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import okhttp3.ConnectionSpec
@@ -12,6 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.AsyncTimeout
 import okio.ByteString
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
@@ -26,7 +28,7 @@ internal fun encode(bytes: ByteArray): String = bytes.toByteString().base64Url()
 internal fun decode(text: String): ByteArray? = text.decodeBase64()?.toByteArray()
 
 /** Why a connection ended, as far as the app can tell the user something useful about it. */
-internal class Refusal(val reason: String) : Exception(reason)
+internal class Refusal(val reason: String) : IOException(reason)
 
 /**
  * One WebSocket to a machine. It answers the challenge by itself and passes on every message
@@ -40,10 +42,22 @@ internal class Connection(
   private val answer: (nonce: ByteArray, seen: ByteArray) -> String,
   private val received: (text: String) -> Unit,
   private val ended: (reason: String) -> Unit,
+  /** For everything until the challenge is here: the network, TLS and the machine. */
+  patienceSeconds: Long = 10,
 ) : WebSocketListener() {
   private val url = HttpUrl.Builder().scheme("https").host(host).port(port).addPathSegment("v1").build()
   private val pin = Pin(fingerprint)
+  private val allowance = Allowance(MAX_HANDSHAKE)
   private var answered = false
+
+  /** Holds back what the app has no time for, so that it does not pile up in memory. */
+  private val room = Semaphore(MAX_WAITING)
+
+  private val patience = object : AsyncTimeout() {
+    override fun timedOut() {
+      socket?.cancel()
+    }
+  }.apply { timeout(patienceSeconds, TimeUnit.SECONDS) }
 
   @Volatile
   private var closed = false
@@ -53,8 +67,9 @@ internal class Connection(
 
   fun open() {
     val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(pin), SecureRandom()) }
+    patience.enter()
     socket = client.newBuilder()
-      .sslSocketFactory(tls.socketFactory, pin)
+      .sslSocketFactory(LimitedSockets(tls.socketFactory, allowance), pin)
       .hostnameVerifier(pin)
       .build()
       .newWebSocket(Request.Builder().url(url).build(), this)
@@ -62,21 +77,29 @@ internal class Connection(
 
   fun send(text: String): Boolean = socket?.send(text) ?: false
 
+  /** The app is done with one message. */
+  fun handled() = room.release()
+
   fun close() {
     closed = true
     socket?.cancel()
+    // It may be waiting for room.
+    room.release()
+  }
+
+  override fun onOpen(webSocket: WebSocket, response: Response) {
+    // Not offered, but OkHttp would accept it.
+    if (response.header(EXTENSIONS) != null) throw Refusal("protocol")
   }
 
   override fun onMessage(webSocket: WebSocket, text: String) {
-    if (closed) return
+    allowance.renew(MAX_MESSAGE)
     if (answered) {
-      // shortcut: OkHttp has read the whole message by now, so this only protects the app from
-      // parsing it. Enough while only a paired machine can get here.
-      if (text.length > MAX_MESSAGE) throw Refusal("protocol")
-      received(text)
+      room.acquire()
+      if (!closed) received(text)
       return
     }
-    if (text.length > MAX_CHALLENGE) throw Refusal("protocol")
+    patience.exit()
     val challenge = runCatching { JSONObject(text) }.getOrNull() ?: throw Refusal("protocol")
     if (challenge.optString("type") != "challenge") throw Refusal("protocol")
     if (challenge.optInt("version") != 1) throw Refusal("version")
@@ -115,8 +138,11 @@ internal class Connection(
   }
 
   private companion object {
-    const val MAX_CHALLENGE = 4 shl 10
+    /** Bytes for the HTTP response and the challenge. */
+    const val MAX_HANDSHAKE = 64 shl 10
     const val MAX_MESSAGE = 8 shl 20
+    const val MAX_WAITING = 4
+    const val EXTENSIONS = "Sec-WebSocket-Extensions"
 
     /** Shares its threads with all connections. Each one adds its own certificate check. */
     val client: OkHttpClient = OkHttpClient.Builder()
@@ -125,8 +151,9 @@ internal class Connection(
       .followSslRedirects(false)
       .retryOnConnectionFailure(false)
       .proxy(Proxy.NO_PROXY)
-      .connectTimeout(8, TimeUnit.SECONDS)
       .pingInterval(20, TimeUnit.SECONDS)
+      // OkHttp offers compression by itself. A small compressed message can get endless.
+      .addInterceptor { it.proceed(it.request().newBuilder().removeHeader(EXTENSIONS).build()) }
       .build()
   }
 }

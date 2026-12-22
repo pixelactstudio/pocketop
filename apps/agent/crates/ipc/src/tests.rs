@@ -51,7 +51,8 @@ async fn replies_and_updates_arrive_in_any_order() {
     let (address, mut sessions, _server) = start("order").await;
     let mut client = Client::connect_to(&address).await.unwrap();
     let mut session = sessions.recv().await.unwrap();
-    assert_eq!(session.access, Access::Local { admin: false });
+    let admin = system::am_admin();
+    assert_eq!(session.access, Access::Local { admin });
 
     let alerts = Message::Alerts { alerts: Vec::new() };
     let agent = async {

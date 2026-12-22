@@ -13,6 +13,8 @@ export type NativeLink = {
     code: string | null,
   ): void;
   send(id: number, text: string): boolean;
+  /** Has to follow each message. The module holds back more of them until then. */
+  handled(id: number): void;
   /** No events come for this number afterwards. */
   close(id: number): void;
   addListener(name: 'onMessage', listener: (event: { id: number; text: string }) => void): unknown;
@@ -47,7 +49,13 @@ export function createTransport(native: NativeLink): Transport {
     listeners.delete(id);
     listener?.closed(reason);
   };
-  native.addListener('onMessage', ({ id, text }) => listeners.get(id)?.message(text));
+  native.addListener('onMessage', ({ id, text }) => {
+    try {
+      listeners.get(id)?.message(text);
+    } finally {
+      native.handled(id);
+    }
+  });
   native.addListener('onClosed', ({ id, reason }) => closed(id, reason));
 
   return (target, listener) => {

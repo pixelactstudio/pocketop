@@ -50,10 +50,10 @@ enum Command {
         /// Connect through the local network
         #[arg(long)]
         lan: bool,
-        /// Let the device end processes
+        /// Let the device end processes. Only an administrator can permit this
         #[arg(long)]
         allow_kill: bool,
-        /// Let the device restart services
+        /// Let the device restart services. Only an administrator can permit this
         #[arg(long)]
         allow_services: bool,
     },
@@ -85,7 +85,8 @@ enum Devices {
     },
     /// Forget a device. It cannot connect any more
     Revoke { id: String },
-    /// Set what a device may do. Without options, it may only look
+    /// Set what a device may do. Without options, it may only look. Only an administrator can
+    /// permit more
     Allow {
         id: String,
         /// End processes

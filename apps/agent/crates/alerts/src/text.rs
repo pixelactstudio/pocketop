@@ -82,6 +82,14 @@ pub fn thing(group: Option<&str>, area: &str, subject: &str) -> String {
 
 /// A value with what it means, such as `93% used`.
 pub fn amount(quantity: Quantity, value: f64) -> String {
+    if quantity == Quantity::Metric(Metric::BatteryDischarging) {
+        let text = if value > 0.0 {
+            "discharging"
+        } else {
+            "not discharging"
+        };
+        return text.into();
+    }
     let number = match quantity.unit() {
         // Rounded down, so a disk with space left is never 100% full.
         Unit::Percent => format!("{:.0}%", value.floor()),

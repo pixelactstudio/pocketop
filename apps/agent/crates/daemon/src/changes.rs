@@ -222,20 +222,31 @@ pub fn event(
 /// Lets through what happens now and then, and little of what happens all the time.
 #[derive(Default)]
 pub struct Limits {
-    kinds: HashMap<EventKind, Bucket>,
     subjects: HashMap<(EventKind, String), Bucket>,
+    /// Names can be random, so there is a limit for many subjects together as well.
+    groups: HashMap<(EventKind, String), Bucket>,
 }
 
 struct Bucket {
     left: f64,
     at: i64,
+    rate: Rate,
 }
 
+/// How many in a row, and then how many per hour.
+#[derive(Clone, Copy)]
+struct Rate(f64, f64);
+
 impl Bucket {
-    /// Takes one, if there is one. Says whether it was the last.
-    fn take(&mut self, now: i64, most: f64, per_hour: f64) -> Option<bool> {
+    fn left(&self, now: i64) -> f64 {
+        let Rate(most, per_hour) = self.rate;
         let hours = (now - self.at).max(0) as f64 / HOUR;
-        self.left = (self.left + hours * per_hour).min(most);
+        (self.left + hours * per_hour).min(most)
+    }
+
+    /// Takes one, if there is one. Says whether it was the last.
+    fn take(&mut self, now: i64) -> Option<bool> {
+        self.left = self.left(now);
         self.at = now;
         (self.left >= 1.0).then(|| {
             self.left -= 1.0;
@@ -245,41 +256,54 @@ impl Bucket {
 }
 
 impl Limits {
-    /// One service or port: a few in a row, then one per hour.
-    const PER_SUBJECT: (f64, f64) = (5.0, 1.0);
-    /// All services or ports together, because names can be random.
-    const PER_KIND: (f64, f64) = (200.0, 10.0);
+    const SUBJECT: Rate = Rate(5.0, 1.0);
+    /// What went well or was wanted, all services or ports together.
+    const INFO: Rate = Rate(200.0, 10.0);
+    /// What went wrong, for subjects that only differ in a number. Not for all together: a job
+    /// that fails all the time must not hide that something else fails.
+    const ALIKE: Rate = Rate(20.0, 2.0);
 
     pub fn pass(&mut self, mut event: Event) -> Option<Event> {
         let now = event.time;
-        let new = |(most, _)| Bucket {
-            left: most,
-            at: now,
+        for buckets in [&mut self.subjects, &mut self.groups] {
+            // Full again, so there is nothing to remember.
+            buckets.retain(|_, bucket| bucket.left(now) < bucket.rate.0);
+        }
+        let (group, rate) = if event.severity == Severity::Info {
+            (String::new(), Self::INFO)
+        } else {
+            (without_numbers(&event.subject), Self::ALIKE)
         };
-        // Full again, so there is nothing to remember.
-        self.subjects.retain(|_, bucket| {
-            let (most, per_hour) = Self::PER_SUBJECT;
-            bucket.left + (now - bucket.at) as f64 / HOUR * per_hour < most
-        });
-        let (most, per_hour) = Self::PER_SUBJECT;
-        let last_of_subject = self
-            .subjects
-            .entry((event.kind, event.subject.clone()))
-            .or_insert_with(|| new(Self::PER_SUBJECT))
-            .take(now, most, per_hour)?;
-        let (most, per_hour) = Self::PER_KIND;
-        let last_of_kind = self
-            .kinds
-            .entry(event.kind)
-            .or_insert_with(|| new(Self::PER_KIND))
-            .take(now, most, per_hour)?;
-        if last_of_subject || last_of_kind {
+        let take = |group, buckets: &mut HashMap<_, Bucket>, rate: Rate| {
+            let new = Bucket {
+                left: rate.0,
+                at: now,
+                rate,
+            };
+            buckets.entry((event.kind, group)).or_insert(new).take(now)
+        };
+        let is_last = take(event.subject.clone(), &mut self.subjects, Self::SUBJECT)?;
+        if take(group, &mut self.groups, rate)? || is_last {
             event
                 .message
                 .push_str(". This happens often, so not all of it is recorded");
         }
         Some(event)
     }
+}
+
+/// `run-r4f2a.service` and `run-r90c1.service` are both `run-#.service`.
+fn without_numbers(name: &str) -> String {
+    name.split_inclusive(|c: char| !c.is_alphanumeric())
+        .map(|part| {
+            let word = part.trim_end_matches(|c: char| !c.is_alphanumeric());
+            if word.contains(|c: char| c.is_ascii_digit()) {
+                format!("#{}", &part[word.len()..])
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -425,5 +449,39 @@ mod tests {
         }
         assert!((200..500).contains(&count), "{count} a day");
         assert!(changes.limits.subjects.len() < 1_000);
+    }
+
+    #[test]
+    fn a_failure_is_recorded_whatever_else_happens_all_the_time() {
+        let mut changes = Changes::default();
+        let mut failures = 0;
+        for scan in 0..2_880 {
+            // Each of them starts and ends, and every second one fails.
+            let job = |number: i64, state| service(&format!("run-r{number:x}a1"), state, 1);
+            let ended = [ServiceState::Stopped, ServiceState::Failed][scan as usize % 2];
+            let services = [
+                service("nginx", ServiceState::Running, 2),
+                job(scan, ServiceState::Running),
+                job(scan - 1, ended),
+            ];
+            let events = changes.services(scan * SCAN, &services);
+            failures += events
+                .iter()
+                .filter(|event| event.severity == Severity::Warning)
+                .count();
+        }
+        assert!((20..100).contains(&failures), "{failures} a day");
+        let services = [service("nginx", ServiceState::Failed, 0)];
+        let events = messages(changes.services(2_880 * SCAN, &services));
+        assert_eq!(events, ["nginx failed"]);
+    }
+
+    #[test]
+    fn numbers_do_not_make_a_new_name() {
+        assert_eq!(without_numbers("run-r4f2a.service"), "run-#.service");
+        assert_eq!(without_numbers("run-u12.service"), "run-#.service");
+        assert_eq!(without_numbers("nginx.service"), "nginx.service");
+        assert_eq!(without_numbers("dump@3-55é_0"), "dump@#-#_#");
+        assert_eq!(without_numbers(""), "");
     }
 }

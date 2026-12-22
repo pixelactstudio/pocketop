@@ -1,18 +1,20 @@
 //! Reads /proc directly. sysinfo opens four files per process on every reading, and most
 //! processes have not even run since the last one.
 
-use std::borrow::Cow;
 use std::fs::{self, File};
 use std::io::{self, Read};
 
 /// Linux reports times to programs in hundredths of a second, whatever the kernel uses itself.
 const TICKS_PER_SECOND: u64 = 100;
 
-pub(crate) struct Stat<'a> {
-    pub name: Cow<'a, str>,
+pub(crate) struct Stat {
+    pub name: String,
     pub parent: u32,
     /// Part of the kernel, not a program.
     pub kernel: bool,
+    /// Nanoseconds of CPU time of children that have ended, and of theirs. In hundredths of a
+    /// second, because the kernel shows no more.
+    pub children_time: u64,
     pub threads: u32,
     /// Seconds after boot.
     pub started: u64,
@@ -36,28 +38,33 @@ pub(crate) fn pids() -> Vec<u32> {
     pids
 }
 
-pub(crate) fn stat(pid: u32, buffer: &mut [u8]) -> Option<Stat<'_>> {
+pub(crate) fn stat(pid: u32, buffer: &mut [u8]) -> Option<Stat> {
     parse_stat(read(&format!("/proc/{pid}/stat"), buffer).ok()?)
 }
 
-fn parse_stat(text: &[u8]) -> Option<Stat<'_>> {
+fn parse_stat(text: &[u8]) -> Option<Stat> {
     const KERNEL_THREAD: u32 = 0x0020_0000;
 
     // A name can hold spaces and brackets itself.
     let open = text.iter().position(|byte| *byte == b'(')?;
     let close = text.iter().rposition(|byte| *byte == b')')?;
-    let name = String::from_utf8_lossy(text.get(open + 1..close)?);
+    let name = String::from_utf8_lossy(text.get(open + 1..close)?).into_owned();
     let rest = str::from_utf8(text.get(close + 2..)?).ok()?;
     let mut fields = rest.split_ascii_whitespace();
     // `nth` counts on from the field before.
     let parent = fields.nth(1)?.parse().ok()?;
     let flags: u32 = fields.nth(4)?.parse().ok()?;
-    let threads = fields.nth(10)?.parse().ok()?;
+    let children = [
+        fields.nth(6)?.parse::<u64>().ok()?,
+        fields.next()?.parse().ok()?,
+    ];
+    let threads = fields.nth(2)?.parse().ok()?;
     let started: u64 = fields.nth(1)?.parse().ok()?;
     Some(Stat {
         name,
         parent,
         kernel: flags & KERNEL_THREAD != 0,
+        children_time: children.iter().sum::<u64>() * (1_000_000_000 / TICKS_PER_SECOND),
         threads,
         started: started / TICKS_PER_SECOND,
     })
@@ -94,11 +101,13 @@ mod tests {
 
     #[test]
     fn parses_stat_with_a_hostile_name() {
-        let text = b"4242 (a) S 1 (b\xff) S 17 4242 4242 0 -1 4194560 2391 0 5 0 41 12 0 0 20 0 9 \
+        let text =
+            b"4242 (a) S 1 (b\xff) S 17 4242 4242 0 -1 4194560 2391 0 5 0 41 12 250 31 20 0 9 \
             0 123456 1234567 890 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 3 0 0 0 0 0";
         let stat = parse_stat(text).unwrap();
         assert_eq!(stat.name, "a) S 1 (b\u{fffd}");
         assert_eq!(stat.parent, 17);
+        assert_eq!(stat.children_time, 2_810_000_000);
         assert_eq!(stat.threads, 9);
         assert_eq!(stat.started, 1234);
         assert!(!stat.kernel);

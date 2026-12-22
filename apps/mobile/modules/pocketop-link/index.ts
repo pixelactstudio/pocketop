@@ -12,6 +12,7 @@ declare class PocketopLink extends NativeModule<{
    */
   open: NativeLink['open'];
   send: NativeLink['send'];
+  handled: NativeLink['handled'];
   close: NativeLink['close'];
   deleteKey(key: string): Promise<void>;
 }

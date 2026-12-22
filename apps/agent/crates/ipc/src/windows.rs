@@ -17,11 +17,15 @@ use windows::Win32::Security::Authorization::{
     SDDL_REVISION_1, SE_KERNEL_OBJECT,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    CheckTokenMembership, CreateWellKnownSid, GetTokenInformation, OWNER_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    TokenUser, WinBuiltinAdministratorsSid,
 };
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, SECURITY_IDENTIFICATION};
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Pipes::ImpersonateNamedPipeClient;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
+};
 use windows::core::{HSTRING, PWSTR};
 
 pub type Client = NamedPipeClient;
@@ -160,6 +164,53 @@ pub async fn connect(address: &Path) -> io::Result<Client> {
     unsafe { NamedPipeClient::from_raw_handle(pipe.into_raw_handle()) }
 }
 
+/// Whether the client is the system or an elevated administrator. False when Windows does not tell,
+/// such as for a client that wants its rights to be looked up again with every message.
+pub fn is_admin(pipe: &NamedPipeServer) -> bool {
+    let mut token = HANDLE::default();
+    // SAFETY: the pipe is open. Between the first and the last call, this thread has the rights of
+    // the client, and only opens its token.
+    let opened = unsafe {
+        if ImpersonateNamedPipeClient(HANDLE(pipe.as_raw_handle())).is_err() {
+            return false;
+        }
+        let opened = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, true, &mut token);
+        if RevertToSelf().is_err() {
+            // Windows says to end the process, which would go on with the rights of the client.
+            std::process::abort();
+        }
+        opened
+    };
+    if opened.is_err() {
+        return false;
+    }
+    let is_admin = is_administrator(Some(token));
+    // SAFETY: the token is open, and not used after this.
+    let _ = unsafe { CloseHandle(token) };
+    is_admin
+}
+
+/// Whether the token has the rights of the administrators, which the system has as well. A user
+/// who could get them, but was not asked yet, has a token where the group only denies.
+fn is_administrator(token: Option<HANDLE>) -> bool {
+    // As long as a SID can be, and aligned for one.
+    let mut buffer = [0u32; 17];
+    let mut length = size_of_val(&buffer) as u32;
+    let administrators = PSID(buffer.as_mut_ptr().cast());
+    let mut is_member = false.into();
+    // SAFETY: the buffer is as long as said and outlives both calls.
+    let asked = unsafe {
+        CreateWellKnownSid(
+            WinBuiltinAdministratorsSid,
+            None,
+            Some(administrators),
+            &mut length,
+        )
+        .and_then(|()| CheckTokenMembership(token, administrators, &mut is_member))
+    };
+    asked.is_ok() && is_member.as_bool()
+}
+
 fn is_busy(error: &io::Error) -> bool {
     error.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32)
 }
@@ -233,6 +284,12 @@ unsafe fn sid_text(sid: PSID) -> io::Result<String> {
 fn free(memory: *mut c_void) {
     // SAFETY: callers pass what they got from Windows, once.
     unsafe { LocalFree(Some(HLOCAL(memory))) };
+}
+
+/// Whether [`is_admin`] is true for this process.
+#[cfg(test)]
+pub fn am_admin() -> bool {
+    is_administrator(None)
 }
 
 #[cfg(test)]

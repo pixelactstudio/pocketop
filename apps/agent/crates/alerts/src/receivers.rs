@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use ureq::http::header::{HeaderName, HeaderValue};
 use ureq::http::{Response, Uri};
 use ureq::tls::{RootCerts, TlsConfig};
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 use crate::{Notification, text, time};
 
@@ -85,7 +87,7 @@ impl Message {
         let rule = text::clean(&alert.rule, 100);
         let text = text::clean(&alert.message, 1000);
         let body = if *resolved {
-            let lasted = time::duration(time - alert.since);
+            let lasted = time::duration(time.saturating_sub(alert.since));
             format!("{text}\nIt lasted {lasted}.")
         } else {
             let since = time::clock(alert.since, *time);
@@ -462,15 +464,31 @@ fn agent() -> ureq::Agent {
         .root_certs(RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(Arc::new(provider))
         .build();
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .tls_config(tls)
         .timeout_global(Some(TIMEOUT))
         // Another host must not get the token.
         .max_redirects(0)
         .http_status_as_error(false)
         .user_agent(concat!("pocketop/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .new_agent()
+        .build();
+    ureq::Agent::with_parts(config, DefaultConnector::default(), Lookup::default())
+}
+
+/// Looks up names on the thread it is on. With a time limit, ureq starts another thread for that,
+/// and panics when the system has none left. The system has its own limit for lookups.
+#[derive(Debug, Default)]
+struct Lookup(DefaultResolver);
+
+impl Resolver for Lookup {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &ureq::config::Config,
+        _: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        self.0.resolve(uri, config, NextTimeout::default())
+    }
 }
 
 fn send(post: &Post, kind: &ReceiverKind, secrets: &Secrets) -> Result<(), Failure> {

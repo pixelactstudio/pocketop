@@ -65,14 +65,14 @@ function handshake(
     welcome(welcome: Welcome): void;
     failed(reason: string): void;
     message(text: string): void;
-    closed(): void;
+    closed(reason: string): void;
   },
 ): Socket {
   let welcomed = false;
   const fail = (reason: string) => {
     clearTimeout(timer);
     socket.close();
-    if (welcomed) on.closed();
+    if (welcomed) on.closed(reason);
     else on.failed(reason);
   };
   const socket = transport(target, {
@@ -211,8 +211,9 @@ export class Connection {
     return list(await this.#ask({ type: 'history', query }, 'history'), isSeries, 1000) ?? [];
   }
 
-  async usage(range: TimeRange): Promise<UsageTotal[]> {
-    const request: Request = { type: 'usage', range, by: 'app', app: null };
+  /** What each app used, or with `app`, each address that it talked to. */
+  async usage(range: TimeRange, app: string | null = null): Promise<UsageTotal[]> {
+    const request: Request = { type: 'usage', range, by: app === null ? 'app' : 'remote', app };
     return list(await this.#ask(request, 'usage'), isUsage, 5000) ?? [];
   }
 
@@ -258,8 +259,10 @@ export class Connection {
           this.#failed(reason, tried + 1);
         },
         message: (text) => this.#message(text),
-        closed: () => {
+        closed: (reason) => {
           this.#lost();
+          // It sends what it must not, and would do so again.
+          if (reason === 'protocol') return this.#set({ status: 'refused', problem: explain(reason) });
           // One that keeps breaking right away gets longer and longer pauses.
           if (Date.now() - this.#since > LONGEST_PAUSE_MS) this.#rounds = 0;
           this.#later('connecting', null);
