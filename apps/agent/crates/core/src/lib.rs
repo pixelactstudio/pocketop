@@ -32,6 +32,12 @@ pub fn host_name() -> String {
     sysinfo::System::host_name().unwrap_or_else(|_| "this machine".into())
 }
 
+/// Writes a line to the log. A log that is full or gone is no reason to end, which is what
+/// `eprintln!` would do.
+pub fn log(text: &str) {
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{text}\n").as_bytes());
+}
+
 /// Unix milliseconds.
 pub fn now() -> i64 {
     std::time::SystemTime::now()

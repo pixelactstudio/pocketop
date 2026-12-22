@@ -110,7 +110,7 @@ async fn actions(agent: &Agent) -> Vec<Event> {
         kinds: vec![EventKind::Action],
         limit: u32::MAX,
     };
-    match agent.answer(&Access::Local, request).await {
+    match agent.answer(&Access::Local { admin: false }, request).await {
         Reply::Events(events) => events,
         other => panic!("{other:?}"),
     }
@@ -128,7 +128,9 @@ async fn what_is_not_permitted_is_refused_and_recorded() {
     assert_eq!(agent.answer(&viewer, restart).await, Reply::Denied);
     assert_eq!(agent.answer(&viewer, Request::Devices).await, Reply::Denied);
     assert_eq!(
-        agent.answer(&Access::Local, kill.clone()).await,
+        agent
+            .answer(&Access::Local { admin: false }, kill.clone())
+            .await,
         Reply::Denied
     );
 
@@ -164,7 +166,7 @@ async fn a_device_that_is_not_paired_any_more_gets_nothing() {
 #[tokio::test]
 async fn screens_get_everything_once_and_then_only_changes() {
     let fixture = fixture("live");
-    let mut client = Client::connect(&fixture, Access::Local);
+    let mut client = Client::connect(&fixture, Access::Local { admin: false });
     let memory = Needs {
         memory: true,
         ..Needs::default()
@@ -206,7 +208,7 @@ async fn screens_get_everything_once_and_then_only_changes() {
     assert_eq!(wanted(), Some(memory));
 
     // A second client with a bigger screen. The first one gets nothing of it.
-    let mut other = Client::connect(&fixture, Access::Local);
+    let mut other = Client::connect(&fixture, Access::Local { admin: false });
     assert_eq!(other.call(watch(all)).await, Reply::Done);
     publish(all, 1, &[1, 2]);
     assert_eq!(other.update().await.processes.unwrap().changed.len(), 2);
@@ -235,7 +237,7 @@ async fn screens_get_everything_once_and_then_only_changes() {
 #[tokio::test]
 async fn a_slow_client_gets_fewer_updates_and_misses_nothing() {
     let fixture = fixture("slow");
-    let mut client = Client::connect(&fixture, Access::Local);
+    let mut client = Client::connect(&fixture, Access::Local { admin: false });
     let needs = Needs {
         processes: true,
         ..Needs::default()
@@ -278,7 +280,7 @@ async fn strange_questions_get_an_answer() {
     let extremes = [i64::MIN, -1, 0, 1, i64::MAX];
     for from in extremes {
         let time = Request::ProcessesAt { time: from };
-        agent.answer(&Access::Local, time).await;
+        agent.answer(&Access::Local { admin: false }, time).await;
         for to in extremes {
             let range = TimeRange { from, to };
             let query = HistoryQuery {
@@ -295,13 +297,16 @@ async fn strange_questions_get_an_answer() {
                     app: None,
                 },
             ] {
-                let reply = agent.answer(&Access::Local, request).await;
+                let reply = agent.answer(&Access::Local { admin: false }, request).await;
                 let failed = matches!(reply, Reply::Failed(_));
                 assert_eq!(failed, from >= to, "{range:?}: {reply:?}");
             }
         }
     }
-    let Reply::Status(status) = agent.answer(&Access::Local, Request::Status).await else {
+    let Reply::Status(status) = agent
+        .answer(&Access::Local { admin: false }, Request::Status)
+        .await
+    else {
         panic!("no status");
     };
     assert!(status.memory > 0 && status.database_bytes > 0);
@@ -309,7 +314,7 @@ async fn strange_questions_get_an_answer() {
         route: None,
         permissions: Permissions::default(),
     };
-    let Reply::Failed(why) = agent.answer(&Access::Local, pairing).await else {
+    let Reply::Failed(why) = agent.answer(&Access::Local { admin: false }, pairing).await else {
         panic!("remote access is off");
     };
     assert!(why.contains("enabled = true"));

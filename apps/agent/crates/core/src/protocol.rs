@@ -223,7 +223,10 @@ pub enum Message {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Access {
     /// The local socket. The operating system decides who can open it.
-    Local,
+    Local {
+        /// Root, or an elevated administrator on Windows.
+        admin: bool,
+    },
     Device {
         id: String,
         name: String,
@@ -251,11 +254,15 @@ impl Access {
             Request::RestartService { .. } => {
                 matches!(self, Self::Device { permissions, .. } if permissions.services)
             }
-            Request::TestReceiver { .. }
-            | Request::Pair { .. }
-            | Request::Devices
-            | Request::SetPermissions { .. }
-            | Request::Revoke { .. } => matches!(self, Self::Local),
+            Request::TestReceiver { .. } | Request::Devices | Request::Revoke { .. } => {
+                matches!(self, Self::Local { .. })
+            }
+            // Otherwise any program of the user could pair with itself, and end processes and
+            // restart services with the rights of the helper.
+            Request::Pair { permissions, .. } | Request::SetPermissions { permissions, .. } => {
+                let gives_rights = *permissions != Permissions::default();
+                matches!(self, Self::Local { admin } if *admin || !gives_rights)
+            }
         }
     }
 }
@@ -436,11 +443,16 @@ mod tests {
         assert!(!viewer.allows(&kill) && !viewer.allows(&restart));
         assert!(device(true, false).allows(&kill) && !device(true, false).allows(&restart));
         assert!(device(false, true).allows(&restart) && !device(false, true).allows(&kill));
+        let user = Access::Local { admin: false };
+        let admin = Access::Local { admin: true };
         for request in [&pair, &revoke, &raise, &Request::Devices] {
             assert!(!device(true, true).allows(request), "{request:?}");
-            assert!(Access::Local.allows(request));
+            assert!(admin.allows(request), "{request:?}");
         }
-        assert!(!Access::Local.allows(&kill) && !Access::Local.allows(&restart));
+        assert!(user.allows(&pair) && user.allows(&revoke) && !user.allows(&raise));
+        for local in [user, admin] {
+            assert!(!local.allows(&kill) && !local.allows(&restart));
+        }
     }
 
     #[test]

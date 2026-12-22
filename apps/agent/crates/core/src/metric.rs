@@ -55,6 +55,8 @@ metrics! {
     /// Label: battery number.
     BatteryCharge = "battery.percent",
     BatteryPower = "battery.watts",
+    /// 1 while it runs down, otherwise 0.
+    BatteryDischarging = "battery.discharging",
 }
 
 impl fmt::Display for Metric {
@@ -153,6 +155,8 @@ impl Snapshot {
         for (index, battery) in self.batteries.iter().enumerate() {
             let label = index.to_string();
             add(Metric::BatteryCharge, &label, battery.percent.into());
+            let discharging = battery.state == crate::BatteryState::Discharging;
+            add(Metric::BatteryDischarging, &label, discharging.into());
             if let Some(watts) = battery.watts {
                 add(Metric::BatteryPower, &label, watts.into());
             }

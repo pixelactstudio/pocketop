@@ -27,6 +27,8 @@ pub const RUNNING: i64 = i64::MAX;
 /// After a long time off there can be many, and if the clock is wrong for a moment, little is
 /// lost.
 const EXPIRE: usize = 2;
+/// Events that expire per flush. More than are ever recorded in the same time.
+const EXPIRE_EVENTS: usize = 20;
 
 /// Enough for any use of the program, and small compared to the size limit.
 const EVENTS: i64 = 100_000;
@@ -184,7 +186,7 @@ impl State {
         let mut remotes = HashMap::new();
         for remote in &scan.remotes {
             remotes
-                .entry((remote.name.as_str(), Some(remote.address)))
+                .entry((app_name(&remote.name), Some(remote.address)))
                 .or_insert_with(Usage::default)
                 .join(&Usage::traffic(remote.down_bytes, remote.up_bytes));
         }
@@ -277,14 +279,15 @@ impl State {
                 }
             }
         }
+        // Few per flush, so that a clock that is far ahead for a moment cannot take everything.
         for (alerts, age) in [("NOT IN", limits.events), ("IN", limits.alerts)] {
             let removed = db
                 .prepare_cached(&format!(
                     "DELETE FROM event WHERE id IN (SELECT id FROM event
-                     WHERE time < ?1 AND kind {alerts} (4, 5) ORDER BY time LIMIT 1000)"
+                     WHERE time < ?1 AND kind {alerts} (4, 5) ORDER BY time LIMIT {EXPIRE_EVENTS})"
                 ))?
                 .execute([now.saturating_sub(age.millis())])?;
-            self.behind |= removed == 1000;
+            self.behind |= removed == EXPIRE_EVENTS;
         }
         db.prepare_cached("DELETE FROM event WHERE id <= (SELECT max(id) FROM event) - ?1")?
             .execute([EVENTS])?;

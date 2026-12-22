@@ -69,6 +69,15 @@ const STEP: i64 = 512;
 /// Steps per flush: 16 MB, which takes about a third of a second.
 const STEPS: usize = 8;
 
+/// A command line as `commands` allows it to be seen, such as by a paired device.
+pub fn shown(commands: Commands, name: &str, command: &str) -> String {
+    match commands {
+        Commands::Full => command.to_owned(),
+        Commands::Redacted => redact::redact(command),
+        Commands::Name => name.to_owned(),
+    }
+}
+
 pub struct Store {
     path: PathBuf,
     db: Connection,

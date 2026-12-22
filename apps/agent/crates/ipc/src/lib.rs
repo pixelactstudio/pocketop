@@ -108,7 +108,7 @@ async fn connection(stream: impl AsyncRead + AsyncWrite, sessions: mpsc::Sender<
     let (calls, inbox) = mpsc::channel(4);
     let (outbox, mut messages) = mpsc::channel::<Message>(QUEUE);
     let session = Session {
-        access: Access::Local,
+        access: Access::Local { admin: false },
         calls: inbox,
         messages: outbox,
     };

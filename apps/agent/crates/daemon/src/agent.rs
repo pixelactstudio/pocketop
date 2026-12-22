@@ -58,7 +58,7 @@ impl Agent {
     /// connected. Nothing when it is not paired any more.
     pub fn current(&self, access: &Access) -> Option<Access> {
         match access {
-            Access::Local => Some(Access::Local),
+            Access::Local { .. } => Some(access.clone()),
             Access::Device { id, name, .. } => Some(Access::Device {
                 id: id.clone(),
                 name: name.clone(),
@@ -281,7 +281,7 @@ impl Agent {
 
 fn who(access: &Access) -> &str {
     match access {
-        Access::Local => "A local program",
+        Access::Local { .. } => "A local program",
         Access::Device { name, .. } => name,
     }
 }
