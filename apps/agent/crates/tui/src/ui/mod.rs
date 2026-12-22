@@ -78,7 +78,7 @@ fn draw_header(frame: &mut Frame, app: &mut App, area: Rect) {
     for part in parts {
         let part = Line::from(part);
         if used as usize + line.width() + part.width() + 3 > area.width as usize {
-            break;
+            continue;
         }
         line.spans.extend(part.spans);
         line.spans.push("  ".into());

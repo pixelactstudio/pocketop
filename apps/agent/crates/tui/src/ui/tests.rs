@@ -173,6 +173,13 @@ fn a_standard_terminal_shows_the_main_metrics() {
 }
 
 #[test]
+fn a_long_host_name_does_not_hide_the_uptime() {
+    let mut app = app(4);
+    app.host = "host".repeat(30);
+    assert_shows(&render(&mut app, 120, 40), &["up 1d 1h"]);
+}
+
+#[test]
 fn many_cores_shrink_to_blocks() {
     let screen = render(&mut app(256), 80, 24);
     assert!(screen.matches('■').count() >= 256, "{screen}");
