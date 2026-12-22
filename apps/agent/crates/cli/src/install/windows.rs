@@ -1,10 +1,12 @@
 //! Windows services.
 //!
 //! The agent runs as the virtual account `NT SERVICE\pocketop`, which exists only for this
-//! service, has no password and cannot log on. It gets three rights on top:
+//! service, has no password and cannot log on. It gets four rights on top:
 //!
-//! - Membership in Performance Log Users, which Windows requires for the event tracing that
-//!   counts traffic per process, and which also covers the performance counters of the GPU.
+//! - Membership in Performance Log Users, which Windows requires for event tracing and for the
+//!   performance counters of the GPU.
+//! - Turning on the events that count traffic per process. Windows has a separate access list for
+//!   them, which leaves out that group.
 //! - `SeDebugPrivilege`. Without it, Windows does not tell the command line, the disk use or the
 //!   start time of processes that belong to other accounts. There is no weaker right for that.
 //! - Writing in its own state directory, and reading in the config directory.
@@ -44,13 +46,18 @@ use windows::Win32::Security::Authorization::{
     ConvertStringSidToSidW, GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
 };
 use windows::Win32::Security::{
-    LookupAccountSidW, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DEBUG_NAME,
-    SECURITY_ATTRIBUTES, SID_NAME_USE,
+    ACCESS_ALLOWED_ACE, GetAce, GetSecurityDescriptorDacl, LookupAccountSidW,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DEBUG_NAME, SECURITY_ATTRIBUTES,
+    SID_NAME_USE,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Diagnostics::Etw::{
+    EventAccessControl, EventAccessQuery, EventSecurityAddDACL, EventSecuritySetDACL,
+    TRACELOG_GUID_ENABLE,
+};
 use windows::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
     RegGetValueW, RegSetKeyValueW,
@@ -62,7 +69,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
-use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 use windows_service::service::{
     Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceErrorControl,
     ServiceFailureActions, ServiceFailureResetPeriod, ServiceInfo, ServiceStartType, ServiceState,
@@ -180,6 +187,9 @@ pub fn install(helper: bool) -> Result {
     ])?;
     let agent = Sid::parse(AGENT_SID)?;
     join_performance_log_users(&agent)?;
+    // First, so that an upgrade does not add a second entry.
+    forbid_network_events(AGENT_SID)?;
+    allow_network_events(AGENT_SID)?;
     grant_debug_privilege(&agent)?;
     start_service(&manager, AGENT)?;
 
@@ -224,12 +234,9 @@ pub fn uninstall(purge: bool) -> Result {
     // First, because Windows knows the account only as long as the service exists.
     let agent = Sid::parse(AGENT_SID)?;
     leave_performance_log_users(&agent)?;
+    forbid_network_events(AGENT_SID)?;
     revoke_rights(&agent)?;
-    if !patiently(delete_profile) {
-        println!(
-            "Windows still uses the profile of the account {AGENT}. It stays until you delete it."
-        );
-    }
+    let profile = delete_profile();
     for name in [HELPER, AGENT] {
         if let Some(service) = open(&manager, name, ServiceAccess::DELETE)? {
             println!("remove the service {name}");
@@ -243,6 +250,14 @@ pub fn uninstall(purge: bool) -> Result {
     if places.is_running()? || !patiently(|| remove(&places.program_dir)) {
         remove_with_restart(&places.program_dir)?;
         println!("It is in use, so it goes away when Windows restarts.");
+    }
+    // Windows holds the profile of an account from its first use until the next restart.
+    if profile.is_err() {
+        println!(
+            "\nWindows keeps an empty profile of the account {AGENT} until it restarts. To delete it \
+             after that, run this in PowerShell as administrator:\n  Get-CimInstance \
+             Win32_UserProfile -Filter \"SID='{AGENT_SID}'\" | Remove-CimInstance"
+        );
     }
     if purge {
         println!("remove {}", places.config_dir.display());
@@ -589,8 +604,18 @@ fn owner(path: &Path) -> Result<String> {
             &mut descriptor.0,
         )
         .ok()?;
-        let mut text = PWSTR::null();
-        ConvertSidToStringSidW(owner, &mut text)?;
+        sid_text(owner)
+    }
+}
+
+/// # Safety
+///
+/// The SID must be valid.
+unsafe fn sid_text(sid: PSID) -> Result<String> {
+    let mut text = PWSTR::null();
+    // SAFETY: Windows makes the text, and it is freed after the copy.
+    unsafe {
+        ConvertSidToStringSidW(sid, &mut text)?;
         let copy = text.to_string();
         LocalFree(Some(HLOCAL(text.0.cast())));
         Ok(copy?)
@@ -754,6 +779,82 @@ fn performance_log_users() -> Result<HSTRING> {
     Ok(HSTRING::from_wide(&name[..name_length as usize]))
 }
 
+/// One line of the access list that says who may turn on the events of the network.
+#[derive(Debug, PartialEq)]
+struct Entry {
+    allows: bool,
+    rights: u32,
+    account: String,
+}
+
+impl Entry {
+    /// Writes it behind the others, or in place of them all.
+    fn write(&self, replace: bool) -> Result {
+        let operation = if replace {
+            EventSecuritySetDACL
+        } else {
+            EventSecurityAddDACL
+        };
+        let account = Sid::parse(&self.account)?;
+        let (operation, provider) = (operation.0 as u32, &pocketop_traffic::PROVIDER);
+        // SAFETY: the account outlives the call.
+        let code =
+            unsafe { EventAccessControl(provider, operation, account.0, self.rights, self.allows) };
+        Ok(WIN32_ERROR(code).ok()?)
+    }
+}
+
+fn allow_network_events(account: &str) -> Result {
+    let entry = Entry {
+        allows: true,
+        rights: TRACELOG_GUID_ENABLE,
+        account: account.into(),
+    };
+    entry.write(false)
+}
+
+/// Windows can only add an entry or clear the list, so this writes the entries of others again.
+fn forbid_network_events(account: &str) -> Result {
+    let mut entries = network_event_entries()?;
+    let before = entries.len();
+    entries.retain(|entry| entry.account != account);
+    if entries.len() < before {
+        for (index, entry) in entries.iter().enumerate() {
+            entry.write(index == 0)?;
+        }
+    }
+    Ok(())
+}
+
+fn network_event_entries() -> Result<Vec<Entry>> {
+    // An access list has at most 64 KB. The numbers align it.
+    let mut buffer = vec![0_u64; 9 * 1024];
+    let mut size = size_of_val(&buffer[..]) as u32;
+    let descriptor = PSECURITY_DESCRIPTOR(buffer.as_mut_ptr().cast());
+    let (mut exists, mut is_default) = (BOOL(0), BOOL(0));
+    let mut list = std::ptr::null_mut();
+    let mut entries = Vec::new();
+    // SAFETY: the size is the one of the buffer. The list and its entries point into the buffer.
+    // Entries that allow and entries that deny look the same.
+    unsafe {
+        let provider = &pocketop_traffic::PROVIDER;
+        WIN32_ERROR(EventAccessQuery(provider, Some(descriptor), &mut size)).ok()?;
+        GetSecurityDescriptorDacl(descriptor, &mut exists, &mut list, &mut is_default)?;
+        let count = if list.is_null() { 0 } else { (*list).AceCount };
+        for index in 0..count {
+            let mut entry = std::ptr::null_mut();
+            GetAce(list, index.into(), &mut entry)?;
+            let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+            entries.push(Entry {
+                allows: (*entry).Header.AceType == 0,
+                rights: (*entry).Mask,
+                account: sid_text(PSID((&raw mut (*entry).SidStart).cast()))?,
+            });
+        }
+    }
+    Ok(entries)
+}
+
 fn grant_debug_privilege(account: &Sid) -> Result {
     // SAFETY: the name is a constant of Windows.
     let name = unsafe { SE_DEBUG_NAME.as_wide() };
@@ -828,6 +929,25 @@ mod tests {
             Some("S-1-5-21-7")
         );
         assert_eq!(sid_after("ERROR: not found", "POCKETOP_PIPE_SID="), None);
+    }
+
+    #[test]
+    #[ignore = "needs administrator rights"]
+    fn the_access_to_network_events_is_undone() {
+        // Not the account of the agent, which may be installed.
+        let account = "S-1-5-80-1-2-3-4-5";
+        let before = network_event_entries().unwrap();
+        assert!(!before.is_empty());
+
+        allow_network_events(account).unwrap();
+        let allowed = network_event_entries().unwrap();
+        assert_eq!(allowed[..before.len()], before);
+        assert_eq!(allowed.last().unwrap().account, account);
+
+        for _ in 0..2 {
+            forbid_network_events(account).unwrap();
+            assert_eq!(network_event_entries().unwrap(), before);
+        }
     }
 
     /// Runs without administrator rights as well. Then the directory belongs to the user.

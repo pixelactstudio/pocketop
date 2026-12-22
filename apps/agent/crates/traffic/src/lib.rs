@@ -19,6 +19,9 @@ mod system;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod system;
+/// Whoever turns this source of events on needs `TRACELOG_GUID_ENABLE` in its access list.
+#[cfg(windows)]
+pub use system::PROVIDER;
 #[cfg(any(windows, test))]
 mod windows_events;
 
@@ -65,7 +68,7 @@ pub struct Meter(system::Meter);
 
 impl Meter {
     /// Takes up to a few seconds. On Linux it needs CAP_BPF and CAP_PERFMON, on Windows the rights
-    /// of an administrator or of the local system account.
+    /// of an administrator, or what the installer gives to the service.
     pub fn start() -> Result<Self, Unavailable> {
         system::Meter::start().map(Self).map_err(Unavailable)
     }

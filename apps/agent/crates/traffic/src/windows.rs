@@ -22,7 +22,7 @@ use windows::core::{Error, GUID, PCWSTR, PWSTR, w};
 /// and end it.
 const SESSION: PCWSTR = w!("Pocketop network meter");
 /// Microsoft-Windows-Kernel-Network
-const PROVIDER: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
+pub const PROVIDER: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
 /// KERNEL_NETWORK_KEYWORD_IPV4 and KERNEL_NETWORK_KEYWORD_IPV6
 const KEYWORDS: u64 = 0x10 | 0x20;
 
@@ -196,8 +196,8 @@ fn check(result: WIN32_ERROR) -> Result<(), WIN32_ERROR> {
 
 fn explain(error: WIN32_ERROR) -> String {
     match error {
-        ERROR_ACCESS_DENIED => "Network use per process needs more rights. Run the Pocketop \
-            service, or run Pocketop as administrator."
+        ERROR_ACCESS_DENIED => "Network use per process needs more rights. Run `pocketop \
+            install`, or run Pocketop as administrator."
             .into(),
         ERROR_NO_SYSTEM_RESOURCES => "Windows allows no more event tracing sessions. Close other \
             monitoring programs to see network use per process."

@@ -118,6 +118,9 @@ sudo pocketop uninstall --purge   # deletes them too, after asking
 
 For packages, remove the package. `apt purge` also deletes config and history.
 
+On Windows, one thing is left: the empty profile that Windows made for the account of the agent. It
+holds on to it until the next restart. `uninstall` prints the command that deletes it after that.
+
 ## Secrets
 
 Passwords and tokens in the config can come from a file or from the environment:
@@ -161,7 +164,7 @@ CapabilityBoundingSet=
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON
 ```
 
-**Windows.** Its account is a member of Performance Log Users, which measuring network use per
-process takes, and has `SeDebugPrivilege`, because Windows tells nothing else about processes of
-other accounts. That privilege is powerful. The account cannot write anywhere but in its own
-directory.
+**Windows.** Its account is a member of Performance Log Users and may turn on the provider
+`Microsoft-Windows-Kernel-Network`, which measuring network use per process takes. It also has
+`SeDebugPrivilege`, because Windows tells nothing else about processes of other accounts. That
+privilege is powerful. The account cannot write anywhere but in its own directory.

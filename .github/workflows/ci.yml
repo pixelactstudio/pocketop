@@ -63,7 +63,7 @@ jobs:
             target/debug/examples/traffic 5
       - name: Tests that need an administrator
         if: runner.os == 'Windows'
-        run: cargo test --locked -p pocketop-traffic -- --ignored --nocapture --test-threads=1
+        run: cargo test --locked -p pocketop-traffic -p pocketop -- --ignored --nocapture --test-threads=1
       - name: The TypeScript types match the Rust types
         if: runner.os == 'Linux'
         run: node ../../packages/protocol/generate.mjs --check

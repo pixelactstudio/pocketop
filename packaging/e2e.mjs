@@ -537,18 +537,20 @@ async function uninstall() {
   const gone = () => {
     for (const name of ["pocketop", "pocketop-helper"]) check(`no service ${name}`, !service(name));
     const places = windows
-      ? [
-          "C:\\Program Files\\pocketop",
-          "C:\\Users\\pocketop",
-          "C:\\Windows\\ServiceProfiles\\pocketop",
-        ]
+      ? ["C:\\Program Files\\pocketop", "C:\\Users\\pocketop"]
       : [paths.program, "/run/pocketop", "/run/pocketop-helper"];
     for (const place of places) check(`no ${place}`, !there(place));
   };
 
-  console.log(succeeds(asRoot(resolve(built), ["uninstall"])));
+  const text = succeeds(asRoot(resolve(built), ["uninstall"]));
+  console.log(text);
   gone();
-  if (windows) check("the search path is as before", searchPath() === searchPathBefore, searchPath());
+  if (windows) {
+    check("the search path is as before", searchPath() === searchPathBefore, searchPath());
+    // Windows holds it until the next restart.
+    const profile = there("C:\\Windows\\ServiceProfiles\\pocketop");
+    check("it tells how to delete the profile", !profile || text.includes("Remove-CimInstance"));
+  }
   check("config and history are still there", there(paths.config) && there(paths.state));
 
   const refused = asRoot(resolve(built), ["uninstall", "--purge"], { input: "no\n" });

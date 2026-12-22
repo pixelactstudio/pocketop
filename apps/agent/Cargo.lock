@@ -1793,6 +1793,7 @@ dependencies = [
  "pocketop-daemon",
  "pocketop-ipc",
  "pocketop-remote",
+ "pocketop-traffic",
  "pocketop-tui",
  "portable-pty",
  "qrcode",
