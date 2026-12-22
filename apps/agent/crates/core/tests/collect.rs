@@ -51,6 +51,11 @@ fn reads_this_machine() {
         snapshot.gpus,
         snapshot.processes.len(),
     );
+    let mut busiest = snapshot.processes.clone();
+    busiest.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+    for process in busiest.iter().take(8) {
+        println!("{:>6.1}% {} {}", process.cpu, process.user, process.name);
+    }
 
     let cpu = snapshot.cpu.unwrap();
     assert!(!cpu.cores.is_empty());
@@ -71,7 +76,8 @@ fn reads_this_machine() {
         .iter()
         .find(|process| process.pid == std::process::id())
         .expect("the test process is listed");
-    assert!(me.cpu > 10.0, "{}", me.cpu);
+    // It was busy all the time, but shares the machine with other tests.
+    assert!(me.cpu > 20.0 && me.cpu < 400.0, "{}", me.cpu);
     assert!(me.memory > 0);
     assert!(!me.name.is_empty() && !me.command.is_empty() && !me.user.is_empty());
     assert!(me.parent.is_some());
@@ -119,7 +125,7 @@ fn process_cpu_stays_correct_after_a_break() {
         .into_iter()
         .find(|process| process.pid == std::process::id())
         .unwrap();
-    // Measured against the last CPU reading instead, this would be several hundred percent.
+    // Measured against the last CPU reading, this would be several hundred percent.
     // Other tests run in this process too, so the limit is loose.
     assert!(me.cpu < 250.0, "{}", me.cpu);
 }

@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use sysinfo::{
-    Components, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users,
+    Components, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, Uid, UpdateKind,
+    Users,
 };
 
 use crate::{Cpu, Disk, Memory, Needs, Network, Process, Snapshot, Temperature, battery, gpu};
@@ -12,9 +13,6 @@ use crate::{Cpu, Disk, Memory, Needs, Network, Process, Snapshot, Temperature, b
 /// CPU usage and rates are zero on the first reading. Leave at least 200 ms between readings.
 pub struct Collector {
     system: System,
-    /// Separate from `system`: process CPU usage is measured against the CPU time of the last
-    /// refresh, and processes are refreshed less often than the CPU.
-    processes: System,
     disks: Disks,
     networks: Networks,
     /// Missing when the system exposes no sensors.
@@ -23,6 +21,9 @@ pub struct Collector {
     gpus: gpu::Gpus,
     /// Total bytes read and written per disk at the last reading.
     disk_totals: HashMap<String, (u64, u64)>,
+    /// Milliseconds of CPU time per process at the last reading. A PID can be used again, so the
+    /// start time is part of the key.
+    cpu_times: HashMap<(u32, u64), u64>,
     disks_read_at: Option<Instant>,
     networks_read_at: Option<Instant>,
     processes_read_at: Option<Instant>,
@@ -32,13 +33,13 @@ impl Collector {
     pub fn new() -> Result<Self, sysinfo::Error> {
         Ok(Self {
             system: System::new()?,
-            processes: System::new()?,
             disks: Disks::new()?,
             networks: Networks::new()?,
             components: Components::new().ok(),
             users: None,
             gpus: gpu::Gpus::default(),
             disk_totals: HashMap::new(),
+            cpu_times: HashMap::new(),
             disks_read_at: None,
             networks_read_at: None,
             processes_read_at: None,
@@ -175,7 +176,7 @@ impl Collector {
     }
 
     fn processes(&mut self) -> Vec<Process> {
-        self.processes.refresh_processes_specifics(
+        self.system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing()
@@ -191,11 +192,21 @@ impl Collector {
         if self.users.is_none() {
             self.users = Users::new_with_refreshed_list().ok();
         }
-        let user_name = |id| Some(self.users.as_ref()?.get_user_by_id(id)?.name().to_owned());
+        let user_name = |id: &Uid| {
+            // Windows calls it by the name of the computer.
+            if cfg!(windows) && id.to_string() == "S-1-5-18" {
+                return Some("SYSTEM".to_owned());
+            }
+            Some(self.users.as_ref()?.get_user_by_id(id)?.name().to_owned())
+        };
 
-        self.processes
+        let mut cpu_times = HashMap::new();
+        let processes = self
+            .system
             .processes()
             .values()
+            // On Windows, PID 0 is not a process. It stands for the time the CPU is idle.
+            .filter(|process| !cfg!(windows) || process.pid().as_u32() != 0)
             .map(|process| {
                 let name = process.name().to_string_lossy().into_owned();
                 let mut command = String::new();
@@ -212,6 +223,12 @@ impl Collector {
                     command.clone_from(&name);
                 }
                 let usage = process.disk_usage();
+                // sysinfo's own CPU usage is wrong for the first two readings on Windows, and
+                // after a break on Linux.
+                let key = (process.pid().as_u32(), process.start_time());
+                let cpu_time = process.accumulated_cpu_time();
+                let before = self.cpu_times.get(&key).copied().unwrap_or(0);
+                cpu_times.insert(key, cpu_time);
                 Process {
                     pid: process.pid().as_u32(),
                     parent: process.parent().map(|pid| pid.as_u32()),
@@ -221,7 +238,8 @@ impl Collector {
                         .user_id()
                         .map(|id| user_name(id).unwrap_or_else(|| id.to_string()))
                         .unwrap_or_default(),
-                    cpu: process.cpu_usage(),
+                    // Milliseconds per second, so a tenth of that is the percentage.
+                    cpu: (rate(cpu_time.saturating_sub(before), elapsed) / 10.0) as f32,
                     memory: process.memory(),
                     read_rate: rate(usage.read_bytes, elapsed),
                     write_rate: rate(usage.written_bytes, elapsed),
@@ -229,7 +247,9 @@ impl Collector {
                     running_secs: process.run_time(),
                 }
             })
-            .collect()
+            .collect();
+        self.cpu_times = cpu_times;
+        processes
     }
 }
 

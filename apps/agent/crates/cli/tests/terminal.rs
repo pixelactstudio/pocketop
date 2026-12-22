@@ -27,7 +27,9 @@ impl Terminal {
     }
 
     fn text(&self) -> String {
-        self.screen.lock().unwrap().screen().contents()
+        let parser = self.screen.lock().unwrap();
+        let rows: Vec<String> = parser.screen().rows(0, SIZE.cols).collect();
+        rows.join("\n")
     }
 
     /// Waits until the screen shows all texts, and prints it for the CI log.

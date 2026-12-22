@@ -151,6 +151,8 @@ impl Gpus {
         system.refresh(true);
         system
             .iter()
+            // Windows always lists this one, but it draws with the CPU.
+            .filter(|gpu| gpu.model() != Some("Microsoft Basic Render Driver"))
             .map(|gpu| {
                 #[cfg(windows)]
                 if gpu.vendor().is_some_and(|vendor| vendor.contains("NVIDIA"))
