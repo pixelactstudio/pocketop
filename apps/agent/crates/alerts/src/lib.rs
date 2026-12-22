@@ -1,21 +1,131 @@
 //! Decides when to alert, and tells the receivers.
-#![allow(unused_variables)] // Until it is written.
 
-use std::path::Path;
+mod condition;
+mod engine;
+mod keep;
+mod notifier;
+mod receivers;
+mod text;
+mod time;
+mod view;
 
-use pocketop_config::{Config, Rule};
-use pocketop_core::protocol::{Alert, AlertRule};
-use pocketop_core::{Event, Needs, Process, Reading, Service};
+#[cfg(test)]
+mod test_server;
+
+use pocketop_config::{Collectors, Config, Recovery, Rule};
+use pocketop_core::protocol::Alert;
+use pocketop_core::{Event, Process, Reading, Service, Severity};
+
+use condition::Condition;
+pub use engine::Engine;
+pub use notifier::Notifier;
+use time::QuietHours;
 
 /// The rules that come with Pocketop.
 pub fn presets() -> Vec<Rule> {
-    todo!()
+    Config::parse(include_str!("presets.toml"))
+        .expect("a test reads this file")
+        .alerts
+}
+
+/// The rules in use: those in the file, and the presets that are not skipped, not replaced by a
+/// rule with the same name, and not about something that the user does not want to be collected.
+fn rules(config: &Config) -> Vec<(Rule, Condition, bool)> {
+    let parse = |rule: Rule, preset| {
+        let condition = rule.when.parse().ok()?;
+        Some((rule, condition, preset))
+    };
+    let own = config.alerts.iter().cloned();
+    let own = own.filter_map(|rule| parse(rule, false));
+    let presets = presets()
+        .into_iter()
+        .filter(|preset| {
+            config.alerting.presets
+                && !config.alerting.skip.contains(&preset.name)
+                && !config.alerts.iter().any(|rule| rule.name == preset.name)
+        })
+        .filter_map(|rule| parse(rule, true))
+        .filter(|(_, condition, _)| is_collected(condition, &config.collectors));
+    own.chain(presets).collect()
+}
+
+fn is_collected(condition: &Condition, collectors: &Collectors) -> bool {
+    let needs = condition.needs();
+    (collectors.temperatures || !needs.temperatures)
+        && (collectors.gpus || !needs.gpus)
+        && (collectors.processes || !needs.processes)
+        && (collectors.services || !needs.services)
+}
+
+fn severity(rule: &Rule) -> Severity {
+    match rule.severity.as_deref() {
+        Some("info") => Severity::Info,
+        Some("critical") => Severity::Critical,
+        _ => Severity::Warning,
+    }
 }
 
 /// Problems in the alert part of a config that `Config::parse` cannot see, such as a condition
 /// that makes no sense.
 pub fn check(config: &Config) -> Vec<String> {
-    todo!()
+    let mut problems = Vec::new();
+    let presets: Vec<_> = presets().into_iter().map(|rule| rule.name).collect();
+    for name in &config.alerting.skip {
+        if !presets.contains(name) {
+            let presets = presets.join("`, `");
+            problems.push(format!(
+                "alerting.skip: there is no preset `{name}`. Possible: `{presets}`"
+            ));
+        }
+    }
+    if let Some(Err(problem)) = config
+        .alerting
+        .quiet_hours
+        .as_deref()
+        .map(str::parse::<QuietHours>)
+    {
+        problems.push(format!("alerting.quiet_hours: {problem}"));
+    }
+    if let Some(heartbeat) = &config.alerting.heartbeat {
+        if heartbeat.every.millis() < 10_000 {
+            problems.push("alerting.heartbeat.every must be at least 10s".into());
+        }
+        if let Err(problem) = receivers::check_address(&heartbeat.url) {
+            problems.push(format!("alerting.heartbeat.url: {problem}"));
+        }
+    }
+    for rule in &config.alerts {
+        let mut add = |problem: String| problems.push(format!("alert `{}`: {problem}", rule.name));
+        if let Err(problem) = rule.when.parse::<Condition>() {
+            add(problem);
+        }
+        if let Some(hours) = &rule.quiet_hours {
+            if let Err(problem) = hours.parse::<QuietHours>() {
+                add(format!("quiet_hours: {problem}"));
+            } else if severity(rule) == Severity::Critical {
+                add(
+                    "critical alerts are sent at any time, so quiet_hours has no effect. \
+                     Remove it, or use the severity `warning`"
+                        .into(),
+                );
+            }
+        }
+        let recovery = match &rule.recovery {
+            Some(Recovery::Text(text)) => Some(text),
+            _ => None,
+        };
+        for text in rule.message.iter().chain(recovery) {
+            if let Err(problem) = text::check_template(text, &engine::MESSAGE_NAMES) {
+                add(problem);
+            }
+        }
+    }
+    for (name, receiver) in &config.receivers {
+        if let Err(problem) = receivers::check(&receiver.kind) {
+            problems.push(format!("receiver `{name}`: {problem}"));
+        }
+    }
+    problems
 }
 
 /// What the rules look at. Parts that were not read this time are `None`, and rules about them
@@ -26,8 +136,6 @@ pub struct Observation<'a> {
     pub processes: Option<&'a [Process]>,
     pub services: Option<&'a [Service]>,
 }
-
-pub struct Engine {}
 
 /// What came out of one evaluation.
 #[derive(Debug, Default)]
@@ -48,56 +156,4 @@ pub struct Notification {
     pub resolved: bool,
     /// Unix milliseconds.
     pub time: i64,
-}
-
-impl Engine {
-    /// The config must have passed [`check`].
-    pub fn new(config: &Config) -> Self {
-        todo!()
-    }
-
-    /// Takes over changed rules. Alerts of rules that did not change stay as they are.
-    pub fn set_config(&mut self, config: &Config) {
-        todo!()
-    }
-
-    /// What has to be collected for the rules, beyond what is recorded anyway.
-    pub fn needs(&self) -> Needs {
-        todo!()
-    }
-
-    pub fn evaluate(&mut self, now: i64, observation: Observation) -> Changes {
-        todo!()
-    }
-
-    pub fn firing(&self) -> Vec<Alert> {
-        todo!()
-    }
-
-    pub fn rules(&self) -> Vec<AlertRule> {
-        todo!()
-    }
-}
-
-/// Sends notifications from its own thread. What cannot be sent is kept on disk and tried again,
-/// also after a restart.
-pub struct Notifier {}
-
-impl Notifier {
-    pub fn start(config: &Config, host_name: &str, state_dir: &Path) -> Self {
-        todo!()
-    }
-
-    pub fn set_config(&self, config: &Config) {
-        todo!()
-    }
-
-    pub fn send(&self, notification: Notification) {
-        todo!()
-    }
-
-    /// Sends a test message right away, without the queue.
-    pub fn test(&self, receiver: &str) -> Result<(), String> {
-        todo!()
-    }
 }

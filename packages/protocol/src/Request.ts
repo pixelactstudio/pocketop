@@ -7,4 +7,8 @@ import type { Permissions } from "./Permissions";
 import type { Route } from "./Route";
 import type { TimeRange } from "./TimeRange";
 
-export type Request = { "type": "watch", needs: Needs, } | { "type": "status" } | { "type": "history", query: HistoryQuery, } | { "type": "processesAt", time: number, } | { "type": "usage", range: TimeRange, by: GroupBy, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "kill", pid: number, started: number, } | { "type": "restartService", name: string, } | { "type": "testReceiver", name: string, } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };
+export type Request = { "type": "watch", needs: Needs, } | { "type": "status" } | { "type": "history", query: HistoryQuery, } | { "type": "processesAt", time: number, } | { "type": "usage", range: TimeRange, by: GroupBy, 
+/**
+ * Only this program, such as to see which addresses it talked to.
+ */
+app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "kill", pid: number, started: number, } | { "type": "restartService", name: string, } | { "type": "testReceiver", name: string, } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };

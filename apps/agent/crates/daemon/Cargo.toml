@@ -15,4 +15,9 @@ pocketop-ipc.workspace = true
 pocketop-remote.workspace = true
 pocketop-store.workspace = true
 pocketop-traffic.workspace = true
+# Same version as pocketop-core uses.
+sysinfo = "0.40.5"
 tokio.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"

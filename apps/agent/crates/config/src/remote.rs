@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use serde::Deserialize;
 
 /// Access from paired devices. Off until enabled.
@@ -25,8 +27,37 @@ impl Remote {
         if self.port == 0 {
             problems.push("remote.port must not be 0".into());
         }
-        if self.interface.trim().is_empty() {
-            problems.push("remote.interface must name an interface".into());
+        // Someone who writes `0.0.0.0` wants to listen everywhere, which does not exist here.
+        if self.interface.trim().is_empty() || self.interface.parse::<IpAddr>().is_ok() {
+            problems.push(
+                "remote.interface must be `tailscale`, `lan` or the name of an interface, not an \
+                 address"
+                    .into(),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wants_an_interface_and_no_address() {
+        let problems = |interface: &str| {
+            let mut problems = Vec::new();
+            let remote = Remote {
+                interface: interface.into(),
+                ..Remote::default()
+            };
+            remote.check(&mut problems);
+            problems.len()
+        };
+        for good in ["tailscale", "lan", "eth0", "Ethernet 2"] {
+            assert_eq!(problems(good), 0, "{good}");
+        }
+        for wrong in ["", " ", "0.0.0.0", "::", "192.168.1.5"] {
+            assert_eq!(problems(wrong), 1, "{wrong}");
         }
     }
 }

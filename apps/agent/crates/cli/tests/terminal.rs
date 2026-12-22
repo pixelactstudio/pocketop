@@ -35,11 +35,18 @@ impl Terminal {
     /// Waits until the screen shows all texts, and prints it for the CI log.
     #[track_caller]
     fn wait_for(&self, step: &str, texts: &[&str]) {
+        self.wait_until(step, |screen| {
+            texts.iter().all(|text| screen.contains(text))
+        });
+    }
+
+    #[track_caller]
+    fn wait_until(&self, step: &str, is_ready: impl Fn(&str) -> bool) {
         let start = Instant::now();
-        while !texts.iter().all(|text| self.text().contains(text)) {
+        while !is_ready(&self.text()) {
             assert!(
                 start.elapsed() < Duration::from_secs(20),
-                "{step}: waited for {texts:?}, but the screen shows\n{}",
+                "{step}: this is not what the screen should show\n{}",
                 self.text()
             );
             thread::sleep(Duration::from_millis(50));
@@ -82,6 +89,11 @@ fn opens_switches_filters_and_quits_cleanly() {
     terminal.wait_for("Processes", &["PID", "COMMAND", "sorted by CPU%"]);
     terminal.press("/pocketop\r");
     terminal.wait_for("Filter", &["filter: pocketop ", " of "]);
+    // This program itself.
+    terminal.wait_until("Process", |screen| {
+        let is_row = |line: &str| line.contains("pocketop") && !line.contains("filter:");
+        screen.lines().any(is_row)
+    });
     terminal.press("t");
     terminal.wait_for("Tree", &["tree, sorted by"]);
 

@@ -1,0 +1,16 @@
+# Arch does not start services by itself, so the first install only says how.
+post_install() {
+  echo 'To start the agent, run: sudo pocketop install'
+}
+
+post_upgrade() {
+  if systemctl is-enabled --quiet pocketop.service 2>/dev/null; then
+    pocketop install
+  fi
+}
+
+pre_remove() {
+  if [ -e /etc/systemd/system/pocketop.service ]; then
+    pocketop uninstall
+  fi
+}

@@ -1,32 +1,33 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use sysinfo::{
-    Components, Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, Uid, UpdateKind,
-    Users,
-};
+use sysinfo::{Components, Disks, Networks, System};
 
-use crate::{Cpu, Disk, Memory, Needs, Network, Process, Snapshot, Temperature, battery, gpu};
+use crate::containers::Containers;
+use crate::ports::Ports;
+use crate::processes::{Processes, elapsed, rate};
+use crate::services::Services;
+use crate::{Cpu, Disk, Memory, Needs, Network, Snapshot, Temperature, battery, gpu};
 
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
 /// CPU usage and rates are zero on the first reading. Leave at least 200 ms between readings.
+/// Create and use it on the same thread, because Windows ties the temperature sensors to one.
 pub struct Collector {
     system: System,
     disks: Disks,
     networks: Networks,
     /// Missing when the system exposes no sensors.
     components: Option<Components>,
-    users: Option<Users>,
     gpus: gpu::Gpus,
+    processes: Processes,
+    services: Services,
+    containers: Containers,
+    ports: Ports,
     /// Total bytes read and written per disk at the last reading.
     disk_totals: HashMap<String, (u64, u64)>,
-    /// Milliseconds of CPU time per process at the last reading. A PID can be used again, so the
-    /// start time is part of the key.
-    cpu_times: HashMap<(u32, u64), u64>,
     disks_read_at: Option<Instant>,
     networks_read_at: Option<Instant>,
-    processes_read_at: Option<Instant>,
 }
 
 impl Collector {
@@ -36,19 +37,41 @@ impl Collector {
             disks: Disks::new()?,
             networks: Networks::new()?,
             components: Components::new().ok(),
-            users: None,
             gpus: gpu::Gpus::default(),
+            #[cfg(target_os = "linux")]
+            processes: Processes::new(),
+            #[cfg(not(target_os = "linux"))]
+            processes: Processes::new()?,
+            services: Services::default(),
+            containers: Containers::default(),
+            ports: Ports::default(),
             disk_totals: HashMap::new(),
-            cpu_times: HashMap::new(),
             disks_read_at: None,
             networks_read_at: None,
-            processes_read_at: None,
         })
     }
 
     pub fn collect(&mut self, needs: Needs) -> Snapshot {
+        let time = crate::now();
+        // These take names, memory and groups from the processes.
+        let need_processes = needs.containers || needs.ports || (cfg!(windows) && needs.services);
+        let mut processes = when(needs.processes || need_processes, || self.processes.read());
+        #[cfg(target_os = "linux")]
+        let groups = self.processes.containers();
+        #[cfg(not(target_os = "linux"))]
+        let groups = HashMap::new();
+        let services = when(needs.services, || self.services.read(&processes));
+        let ports = when(needs.ports, || self.ports.read(&processes));
+        let containers = when(needs.containers, || {
+            self.containers.read(&groups, &processes)
+        });
+        if needs.processes {
+            self.containers.name(&groups, &mut processes);
+        } else {
+            processes.clear();
+        }
         Snapshot {
-            time: crate::now(),
+            time,
             uptime_secs: System::uptime().unwrap_or(0),
             cpu: needs.cpu.then(|| self.cpu()),
             memory: needs.memory.then(|| self.memory()),
@@ -57,8 +80,10 @@ impl Collector {
             temperatures: when(needs.temperatures, || self.temperatures()),
             batteries: when(needs.batteries, battery::read),
             gpus: when(needs.gpus, || self.gpus.read()),
-            processes: when(needs.processes, || self.processes()),
-            ..Snapshot::default()
+            processes,
+            services,
+            containers,
+            ports,
         }
     }
 
@@ -106,8 +131,13 @@ impl Collector {
             } else {
                 disk.name().to_string_lossy().into_owned()
             };
-            // Read-only mounts on Linux are images, such as AppImages. They are always 100% full.
-            let is_image = cfg!(target_os = "linux") && disk.is_read_only();
+            // Images, such as AppImages, are always 100% full. A read-only mount alone says
+            // nothing: the service of the agent sees every disk that way.
+            let kind = disk.file_system().to_string_lossy();
+            let is_image = cfg!(target_os = "linux")
+                && disk.is_read_only()
+                && (kind.starts_with("fuse.")
+                    || ["erofs", "iso9660", "squashfs"].contains(&&*kind));
             if disk.total_space() == 0 || is_image || totals.contains_key(&key) {
                 continue;
             }
@@ -176,118 +206,10 @@ impl Collector {
         temperatures.sort_by(|a, b| b.celsius.total_cmp(&a.celsius));
         temperatures
     }
-
-    fn processes(&mut self) -> Vec<Process> {
-        self.system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                .without_tasks()
-                .with_cpu()
-                .with_memory()
-                .with_disk_usage()
-                .with_user(UpdateKind::OnlyIfNotSet)
-                .with_cmd(UpdateKind::OnlyIfNotSet),
-        );
-        let elapsed = elapsed(&mut self.processes_read_at);
-        // shortcut: read once, so a user created later shows as a number until restart.
-        if self.users.is_none() {
-            self.users = Users::new_with_refreshed_list().ok();
-        }
-        let user_name = |id: &Uid| {
-            // Windows calls it by the name of the computer.
-            if cfg!(windows) && id.to_string() == "S-1-5-18" {
-                return Some("SYSTEM".to_owned());
-            }
-            Some(self.users.as_ref()?.get_user_by_id(id)?.name().to_owned())
-        };
-
-        let mut cpu_times = HashMap::new();
-        let processes = self
-            .system
-            .processes()
-            .values()
-            // On Windows, PID 0 is not a process. It stands for the time the CPU is idle.
-            .filter(|process| !cfg!(windows) || process.pid().as_u32() != 0)
-            .map(|process| {
-                let name = process.name().to_string_lossy().into_owned();
-                let mut command = String::new();
-                for (index, part) in process.cmd().iter().enumerate() {
-                    let part = part.to_string_lossy();
-                    if index == 0 {
-                        command.push_str(without_directory(&part));
-                    } else {
-                        command.push(' ');
-                        command.push_str(&part);
-                    }
-                }
-                if command.is_empty() {
-                    command.clone_from(&name);
-                }
-                let usage = process.disk_usage();
-                // sysinfo's own CPU usage is wrong for the first two readings on Windows, and
-                // after a break on Linux.
-                let key = (process.pid().as_u32(), process.start_time());
-                let cpu_time = process.accumulated_cpu_time();
-                let before = self.cpu_times.get(&key).copied().unwrap_or(0);
-                cpu_times.insert(key, cpu_time);
-                Process {
-                    pid: process.pid().as_u32(),
-                    parent: process.parent().map(|pid| pid.as_u32()),
-                    command,
-                    name,
-                    user: process
-                        .user_id()
-                        .map(|id| user_name(id).unwrap_or_else(|| id.to_string()))
-                        .unwrap_or_default(),
-                    // Milliseconds per second, so a tenth of that is the percentage.
-                    cpu: (rate(cpu_time.saturating_sub(before), elapsed) / 10.0) as f32,
-                    memory: process.memory(),
-                    read_rate: rate(usage.read_bytes, elapsed),
-                    write_rate: rate(usage.written_bytes, elapsed),
-                    started: process.start_time(),
-                    ..Process::default()
-                }
-            })
-            .collect();
-        self.cpu_times = cpu_times;
-        processes
-    }
 }
 
 fn when<T>(needed: bool, read: impl FnOnce() -> Vec<T>) -> Vec<T> {
     if needed { read() } else { Vec::new() }
-}
-
-/// Seconds since the last call, or nothing on the first one.
-fn elapsed(last: &mut Option<Instant>) -> Option<f64> {
-    last.replace(Instant::now())
-        .map(|last| last.elapsed().as_secs_f64())
-}
-
-/// Bytes per second. The first reading has nothing to compare with, so its rate is zero.
-fn rate(bytes: u64, elapsed: Option<f64>) -> f64 {
-    match elapsed {
-        Some(seconds) if seconds > 0.0 => bytes as f64 / seconds,
-        _ => 0.0,
-    }
-}
-
-/// `/opt/app/tool` becomes `tool`. The path would fill the space where the arguments go.
-fn without_directory(program: &str) -> &str {
-    let is_path = program.starts_with('/') || program.get(1..3) == Some(":\\");
-    if !is_path {
-        // Such as `sshd: user@pts/0`, a title the program chose itself.
-        return program;
-    }
-    // Chromium and others put all arguments into the first one, and those can hold paths too.
-    let path = program.split(" -").next().unwrap_or(program);
-    let start = path.rfind(['/', '\\']).map_or(0, |slash| slash + 1);
-    if start == program.len() {
-        program
-    } else {
-        &program[start..]
-    }
 }
 
 fn is_physical(name: &str) -> bool {
@@ -301,33 +223,5 @@ fn is_physical(name: &str) -> bool {
     } else {
         // sysinfo already leaves out software interfaces on Windows.
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rate_needs_two_readings() {
-        assert_eq!(rate(5_000, None), 0.0);
-        assert_eq!(rate(5_000, Some(0.0)), 0.0);
-        assert_eq!(rate(5_000, Some(2.0)), 2_500.0);
-    }
-
-    #[test]
-    fn directories_are_left_out_of_programs_only() {
-        for (program, short) in [
-            ("/usr/bin/bash", "bash"),
-            (r"C:\Program Files\App\app.exe", "app.exe"),
-            ("/opt/My App/app --dir=/tmp/x", "app --dir=/tmp/x"),
-            ("sshd: dev@pts/0", "sshd: dev@pts/0"),
-            ("./tool", "./tool"),
-            ("/", "/"),
-            ("é", "é"),
-            ("", ""),
-        ] {
-            assert_eq!(without_directory(program), short);
-        }
     }
 }

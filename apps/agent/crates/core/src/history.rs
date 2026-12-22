@@ -86,7 +86,7 @@ wire! {
     /// The processes at one moment in the past.
     pub struct ProcessesAt {
         pub range: TimeRange,
-        /// Finer than a minute, or a longer average because the details have expired.
+        /// False when only 15-minute totals are left. Then an entry is an app and has no PID.
         pub exact: bool,
         pub processes: Vec<ProcessUsage>,
     }

@@ -1,0 +1,72 @@
+# The rules that come with Pocketop. A machine that is well stays silent, also while it compiles,
+# plays games or fills its swap. docs/alerts.md lists them.
+
+[[alerts]]
+name = "disk almost full"
+# The free space counts too: ten percent of a large disk is plenty.
+when = "disk.used_percent > 90 and disk.free_bytes < 10GB"
+for = "10m"
+cooldown = "1d"
+# These are small and full on purpose.
+except = ["/boot", "/boot/efi", "/efi"]
+
+[[alerts]]
+name = "disk full"
+when = "disk.used_percent > 97 and disk.free_bytes < 2GB"
+for = "1m"
+cooldown = "6h"
+severity = "critical"
+except = ["/boot", "/boot/efi", "/efi"]
+
+[[alerts]]
+name = "memory almost full"
+when = "memory.used_percent > 95"
+for = "10m"
+cooldown = "6h"
+
+[[alerts]]
+name = "processor busy for hours"
+when = "cpu.used_percent > 95"
+for = "2h"
+cooldown = "1d"
+
+[[alerts]]
+name = "overheating"
+# Processors slow down at 95 to 100 degrees to protect themselves, so a short time there is
+# normal. Sensors that are not connected often show 125 or more.
+when = "temperature.celsius > 97 and temperature.celsius < 120"
+for = "15m"
+cooldown = "6h"
+
+[[alerts]]
+name = "graphics card overheating"
+when = "gpu.celsius > 95 and gpu.celsius < 120"
+for = "15m"
+cooldown = "6h"
+
+[[alerts]]
+name = "service failed"
+when = "service failed"
+for = "5m"
+cooldown = "1d"
+
+[[alerts]]
+name = "process keeps cores busy"
+when = "process.cpu_percent > 300"
+for = "4h"
+cooldown = "1d"
+severity = "info"
+
+[[alerts]]
+name = "process fills the memory"
+# Databases and virtual machines take half of the memory on purpose. It is a problem when little
+# is left for the rest.
+when = "process.memory_percent > 50 and memory.used_percent > 90"
+for = "15m"
+cooldown = "1d"
+
+[[alerts]]
+name = "battery almost empty"
+when = "battery.percent < 10"
+for = "2m"
+cooldown = "2h"

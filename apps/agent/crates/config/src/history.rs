@@ -7,13 +7,13 @@ use crate::{Period, Size};
 #[serde(default, deny_unknown_fields)]
 pub struct History {
     pub enabled: bool,
-    /// Every sample as it was taken.
+    /// Every sample as it was taken. Kept at least until its quarter hour is over.
     pub raw: Period,
     /// 1-minute averages.
     pub minute: Period,
     /// 15-minute averages.
     pub quarter_hour: Period,
-    /// The database never grows beyond this. The oldest records go first.
+    /// The files never grow beyond this. The most detailed records go first, then the oldest.
     pub max_size: Size,
     /// Service, container and port changes, and what paired devices did.
     pub events: Period,
@@ -56,8 +56,52 @@ impl History {
         if self.quarter_hour < self.minute {
             problems.push("history.quarter_hour must not be shorter than history.minute".into());
         }
+        // Far below the range of a time in milliseconds.
+        for (name, period) in [
+            ("quarter_hour", self.quarter_hour),
+            ("events", self.events),
+            ("alerts", self.alerts),
+        ] {
+            if period > Period::days(100 * 365) {
+                problems.push(format!("history.{name} must not be longer than 100y"));
+            }
+        }
         if self.max_size < Size(10 << 20) {
             problems.push("history.max_size must be at least 10MB".into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_that_make_no_sense_are_refused() {
+        let problems = |history: History| {
+            let mut problems = Vec::new();
+            history.check(&mut problems);
+            problems.join("\n")
+        };
+        let defaults = History::default();
+        assert_eq!(problems(defaults.clone()), "");
+        for (history, expected) in [
+            (
+                History {
+                    events: Period(std::time::Duration::MAX),
+                    ..defaults.clone()
+                },
+                "history.events",
+            ),
+            (
+                History {
+                    max_size: Size(1 << 20),
+                    ..defaults
+                },
+                "history.max_size",
+            ),
+        ] {
+            assert!(problems(history).contains(expected));
         }
     }
 }

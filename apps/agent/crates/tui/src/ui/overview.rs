@@ -1,100 +1,114 @@
-use std::collections::VecDeque;
-
-use pocketop_core::{BatteryState, Gpu};
+use pocketop_core::{BatteryState, Gpu, Process};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{RenderDirection, Sparkline, SparklineBar};
 
-use super::{celsius, counted, draw_panel, draw_split, meter, panel, percent};
-use crate::app::App;
+use super::graph::draw_bar;
+use super::{Targets, celsius, counted, draw_panel, draw_split, meter, panel, percent};
+use crate::app::{Action, App, Panel, Reading, Screen};
+use crate::table::Entry;
 use crate::{format, theme};
-
-#[derive(Clone, Copy)]
-enum Panel {
-    Cpu,
-    Memory,
-    Battery,
-    Network,
-    Disks,
-    Gpus,
-    Temperatures,
-}
 
 /// Width of one core in the grid: number, bar and percent.
 const CORE_WIDTH: u16 = 14;
 const NO_LIMIT: u16 = u16::MAX;
 
-pub fn draw(frame: &mut Frame, app: &App, area: Rect) {
-    let snapshot = &app.snapshot;
-    let two_lines_each = |count: usize| (count * 2 + 2) as u16;
+/// Smallest height, the one it likes, and the largest it can use.
+type Heights = (u16, u16, u16);
 
-    let cores = snapshot.cpu.as_ref().map_or(0, |cpu| cpu.cores.len()) as u16;
-    let core_rows = cores.div_ceil((area.width * 3 / 5 / CORE_WIDTH).max(1));
-    let cpu_height = (core_rows + 2).clamp(6, (area.height / 2).max(6));
-
-    let cpu = (Panel::Cpu, 6, cpu_height);
-    let memory = (Panel::Memory, 4, 4);
-    let network = (Panel::Network, 6, NO_LIMIT);
-    let disks = (
-        Panel::Disks,
-        snapshot.disks.len().clamp(1, 3) as u16 + 2,
-        two_lines_each(snapshot.disks.len()).max(3),
+pub fn draw(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
+    let layout = &app.layout;
+    let sized = |panels: &[(Panel, Option<u16>)]| -> Vec<(Panel, Heights)> {
+        let sized = panels.iter().filter_map(|&(panel, fixed)| {
+            let heights = heights(app, panel, area)?;
+            Some((panel, fixed.map_or(heights, |fixed| (fixed, fixed, fixed))))
+        });
+        sized.collect()
+    };
+    let (top, left, right) = (
+        sized(&layout.top),
+        sized(&layout.left),
+        sized(&layout.right),
     );
-    let temperatures = (Panel::Temperatures, 3, NO_LIMIT);
-    let battery = (!snapshot.batteries.is_empty()).then_some((
-        Panel::Battery,
-        3,
-        snapshot.batteries.len() as u16 + 2,
-    ));
-    let gpus = (!snapshot.gpus.is_empty()).then_some((
-        Panel::Gpus,
-        two_lines_each(snapshot.gpus.len().min(2)),
-        two_lines_each(snapshot.gpus.len()),
-    ));
 
     let mut places = Vec::new();
     if area.width < 80 {
-        let mut panels = vec![cpu, memory, network, disks];
-        panels.extend(gpus);
-        panels.extend(battery);
-        panels.push(temperatures);
-        places.extend(stack(area, &panels));
+        places.extend(stack(area, &[top, left, right].concat()));
+    } else if left.is_empty() && right.is_empty() {
+        places.extend(stack(area, &top));
     } else {
-        let [top, bottom] =
-            Layout::vertical([Constraint::Length(cpu_height), Constraint::Min(0)]).areas(area);
-        let [left, right] =
-            Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(bottom);
-        places.push((Panel::Cpu, top));
-        let mut panels = vec![memory];
-        panels.extend(battery);
-        panels.push(network);
-        places.extend(stack(left, &panels));
-        let mut panels = vec![disks];
-        panels.extend(gpus);
-        panels.push(temperatures);
-        places.extend(stack(right, &panels));
+        // The upper panels get what they like, and the ones below share the rest.
+        let liked: Vec<_> = top
+            .iter()
+            .map(|&(panel, (smallest, liked, _))| (panel, (smallest, liked, liked)))
+            .collect();
+        places.extend(stack(area, &liked));
+        let used: u16 = places.iter().map(|(_, place)| place.height).sum();
+        let [_, below] =
+            Layout::vertical([Constraint::Length(used), Constraint::Min(0)]).areas(area);
+        let split = match (left.is_empty(), right.is_empty()) {
+            (true, _) => 0,
+            (_, true) => 100,
+            _ => layout.split,
+        };
+        let sides = [Constraint::Percentage(split), Constraint::Fill(1)];
+        let [on_left, on_right] = Layout::horizontal(sides).areas(below);
+        places.extend(stack(on_left, &left));
+        places.extend(stack(on_right, &right));
     }
     for (panel, area) in places {
         match panel {
-            Panel::Cpu => draw_cpu(frame, app, area),
+            Panel::Cpu => draw_cpu(frame, app, targets, area),
             Panel::Memory => draw_memory(frame, app, area),
             Panel::Battery => draw_batteries(frame, app, area),
-            Panel::Network => draw_network(frame, app, area),
+            Panel::Network => draw_network(frame, app, targets, area),
             Panel::Disks => draw_disks(frame, app, area),
             Panel::Gpus => draw_gpus(frame, app, area),
             Panel::Temperatures => draw_temperatures(frame, app, area),
+            Panel::Processes => draw_processes(frame, app, targets, area),
         }
     }
 }
 
-/// Places panels, each with a smallest and a largest height, from top to bottom. Panels that do
-/// not fit are left out, and spare lines go to the first panels that can use them.
-fn stack(area: Rect, panels: &[(Panel, u16, u16)]) -> Vec<(Panel, Rect)> {
+/// Nothing for hardware that is not there.
+fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
+    let snapshot = &app.snapshot;
+    let two_lines_each = |count: usize| (count * 2 + 2) as u16;
+    Some(match panel {
+        Panel::Cpu => {
+            let cores = snapshot.cpu.as_ref().map_or(0, |cpu| cpu.cores.len()) as u16;
+            let core_rows = cores.div_ceil((area.width * 3 / 5 / CORE_WIDTH).max(1));
+            let height = (core_rows + 2).clamp(6, (area.height / 2).max(6));
+            (6, height, height)
+        }
+        Panel::Memory => (4, 4, 4),
+        Panel::Battery if snapshot.batteries.is_empty() => return None,
+        Panel::Battery => {
+            let height = snapshot.batteries.len() as u16 + 2;
+            (3, height, height)
+        }
+        Panel::Network => (6, 12, NO_LIMIT),
+        Panel::Disks => {
+            let most = two_lines_each(snapshot.disks.len()).max(3);
+            (snapshot.disks.len().clamp(1, 3) as u16 + 2, most, most)
+        }
+        Panel::Gpus if snapshot.gpus.is_empty() => return None,
+        Panel::Gpus => {
+            let most = two_lines_each(snapshot.gpus.len());
+            (two_lines_each(snapshot.gpus.len().min(2)), most, most)
+        }
+        Panel::Temperatures => (3, 8, NO_LIMIT),
+        Panel::Processes => (4, 12, NO_LIMIT),
+    })
+}
+
+/// Places panels from top to bottom. Panels that do not fit are left out, and spare lines go to
+/// the first panels that can use them.
+fn stack(area: Rect, panels: &[(Panel, Heights)]) -> Vec<(Panel, Rect)> {
     let mut spare = area.height;
     let mut placed = Vec::new();
-    for &(panel, smallest, largest) in panels {
+    for &(panel, (smallest, _, largest)) in panels {
         if smallest <= spare {
             spare -= smallest;
             placed.push((panel, smallest, largest));
@@ -104,7 +118,11 @@ fn stack(area: Rect, panels: &[(Panel, u16, u16)]) -> Vec<(Panel, Rect)> {
     placed
         .into_iter()
         .map(|(panel, smallest, largest)| {
-            let extra = (largest - smallest).min(spare);
+            let extra = match panel {
+                // A second line for each disk, or for none.
+                Panel::Disks if spare < largest - smallest => 0,
+                _ => (largest - smallest).min(spare),
+            };
             spare -= extra;
             let place = Rect::new(area.x, y, area.width, smallest + extra);
             y += place.height;
@@ -113,7 +131,7 @@ fn stack(area: Rect, panels: &[(Panel, u16, u16)]) -> Vec<(Panel, Rect)> {
         .collect()
 }
 
-fn draw_cpu(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
     let mut block = panel("CPU");
     let Some(cpu) = &app.snapshot.cpu else {
         draw_panel(frame, area, block);
@@ -128,8 +146,17 @@ fn draw_cpu(frame: &mut Frame, app: &App, area: Rect) {
     let [graph, cores] = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(3)])
         .spacing(2)
         .areas(inner);
-    let color = |tenths: u64| theme::load(tenths as f64 / 1000.0);
-    draw_graph(frame, graph, &app.history.cpu, 1000, color);
+    let color = |percent: f64| theme::load(percent / 100.0);
+    draw_live(
+        frame,
+        app,
+        targets,
+        graph,
+        0,
+        |reading| reading.cpu,
+        100.0,
+        color,
+    );
     draw_cores(frame, cores, &cpu.cores);
 }
 
@@ -143,7 +170,10 @@ fn draw_cores(frame: &mut Frame, area: Rect, cores: &[f32]) {
         // Too many cores for bars. One block each still shows which are busy.
         let blocks: Vec<Span> = cores
             .iter()
-            .map(|core| "■".fg(theme::load(f64::from(*core) / 100.0)))
+            .map(|core| {
+                let load = f64::from(*core) / 100.0;
+                super::graph::block(load).fg(theme::load(load))
+            })
             .collect();
         for (line, row) in area.rows().zip(blocks.chunks(area.width as usize)) {
             frame.render_widget(Line::from(row.to_vec()), line);
@@ -219,7 +249,7 @@ fn draw_batteries(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-fn draw_network(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
     let mut networks: Vec<_> = app
         .snapshot
         .networks
@@ -245,34 +275,26 @@ fn draw_network(frame: &mut Frame, app: &App, area: Rect) {
     ])
     .areas(inner);
 
-    for (area, arrow, label, rate, history, color) in [
-        (
-            down,
-            "↓",
-            "Down",
-            app.down_rate,
-            &app.history.down,
-            theme::DOWN,
-        ),
-        (up, "↑", "Up", app.up_rate, &app.history.up, theme::UP),
-    ] {
+    type Value = fn(&Reading) -> f64;
+    let graphs: [(Rect, &str, f64, usize, Value, Color); 2] = [
+        (down, "↓ Down", app.down_rate, 2, |r| r.down, theme::DOWN),
+        (up, "↑ Up", app.up_rate, 3, |r| r.up, theme::UP),
+    ];
+    for (area, label, rate, chart, value, color) in graphs {
         let [text, graph] =
             Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
         // Only the part of the history that is drawn sets the scale.
-        let peak = history
-            .iter()
-            .rev()
-            .take(graph.width as usize)
-            .max()
-            .copied()
-            .unwrap_or(0);
+        let shown = app.history.iter().rev().take(graph.width.into());
+        let peak = shown.map(value).fold(0.0, f64::max);
         let left = Line::from(vec![
-            format!("{arrow} {label} ").fg(color),
+            format!("{label} ").fg(color),
             format::rate(rate).fg(theme::TEXT),
         ]);
-        let right = Line::from(format!("peak {}", format::rate(peak as f64))).fg(theme::DIM);
+        let right = Line::from(format!("peak {}", format::rate(peak))).fg(theme::DIM);
         draw_split(frame, text, left, right);
-        draw_graph(frame, graph, history, peak, |_| color);
+        // A trickle is not a flood.
+        let max = peak.max(1e5);
+        draw_live(frame, app, targets, graph, chart, value, max, |_| color);
     }
 
     for (line, network) in list.rows().zip(&networks) {
@@ -370,25 +392,42 @@ fn draw_temperatures(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// Newest value on the right.
-fn draw_graph(
+/// The busiest ones.
+fn draw_processes(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
+    let processes = &app.snapshot.processes;
+    let title = format!("Processes {}", processes.len());
+    let inner = draw_panel(frame, area, panel(title));
+    let mut busiest: Vec<&Process> = processes.iter().collect();
+    busiest.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(a.pid.cmp(&b.pid)));
+    for (line, process) in inner.rows().zip(busiest) {
+        let right = Line::from(vec![
+            format!("{:>6.1}%", process.cpu).fg(theme::load(f64::from(process.cpu) / 100.0)),
+            format!("{:>7}", format::bytes(process.memory)).fg(theme::TEXT),
+        ]);
+        draw_split(frame, line, process.name.clone().into(), right);
+        targets.push((line, Action::Reveal(Screen::Processes, process.key())));
+    }
+}
+
+/// The last readings, with the newest on the right. A click goes back to that moment.
+#[expect(clippy::too_many_arguments)]
+fn draw_live(
     frame: &mut Frame,
+    app: &App,
+    targets: &mut Targets,
     area: Rect,
-    history: &VecDeque<u64>,
-    max: u64,
-    color: impl Fn(u64) -> Color,
+    chart: usize,
+    value: impl Fn(&Reading) -> f64,
+    max: f64,
+    color: impl Fn(f64) -> Color,
 ) {
-    let bars: Vec<SparklineBar> = history
-        .iter()
-        .rev()
-        .take(area.width as usize)
-        .map(|&value| SparklineBar::from(value).style(Style::new().fg(color(value))))
-        .collect();
-    let graph = Sparkline::default()
-        .data(bars)
-        .max(max.max(1))
-        .direction(RenderDirection::RightToLeft);
-    frame.render_widget(graph, area);
+    let columns = (0..area.width).rev();
+    for (column, reading) in columns.zip(app.history.iter().rev()) {
+        let value = value(reading);
+        draw_bar(frame, area, column, value / max, color(value));
+        let place = Rect::new(area.x + column, area.y, 1, area.height);
+        targets.push((place, Action::GoBack(reading.time, Some(chart))));
+    }
 }
 
 #[cfg(test)]
@@ -397,19 +436,19 @@ mod tests {
 
     #[test]
     fn stack_drops_what_does_not_fit_and_shares_the_rest() {
-        let heights = |height, panels: &[(Panel, u16, u16)]| -> Vec<u16> {
+        let heights = |height, panels: &[(Panel, Heights)]| -> Vec<u16> {
             stack(Rect::new(0, 0, 10, height), panels)
                 .iter()
                 .map(|(_, place)| place.height)
                 .collect()
         };
         let panels = [
-            (Panel::Memory, 4, 4),
-            (Panel::Network, 6, NO_LIMIT),
-            (Panel::Battery, 3, 3),
+            (Panel::Memory, (4, 4, 4)),
+            (Panel::Network, (6, 9, NO_LIMIT)),
+            (Panel::Battery, (3, 3, 3)),
         ];
         assert_eq!(heights(20, &panels), [4, 13, 3]);
         assert_eq!(heights(8, &panels), [4, 4 - 1], "network does not fit");
-        assert_eq!(heights(2, &panels), []);
+        assert!(heights(2, &panels).is_empty());
     }
 }

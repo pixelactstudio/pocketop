@@ -140,6 +140,8 @@ pub enum Request {
     Usage {
         range: TimeRange,
         by: GroupBy,
+        /// Only this program, such as to see which addresses it talked to.
+        app: Option<String>,
     },
     /// Newest first. All kinds when `kinds` is empty.
     Events {

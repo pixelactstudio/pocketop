@@ -1,0 +1,207 @@
+# Alerts
+
+Pocketop watches the machine in the background and tells you when something is wrong. Rules and
+receivers are in the config file (`pocketop config path`). Changes apply while the agent runs.
+
+Alerts are shown in the terminal interface and the app right away. To get a message as well, add a
+receiver:
+
+```toml
+[receivers.phone]
+type = "ntfy"
+url = "https://ntfy.sh/my-secret-topic"
+```
+
+Then try it with `pocketop alerts test phone`.
+
+## Presets
+
+These rules are on from the start. A machine that is well stays silent, also while it compiles,
+plays games or uses all of its swap.
+
+| Name | Condition | For | Severity |
+|---|---|---|---|
+| disk almost full | `disk.used_percent > 90 and disk.free_bytes < 10GB` | 10m | warning |
+| disk full | `disk.used_percent > 97 and disk.free_bytes < 2GB` | 1m | critical |
+| memory almost full | `memory.used_percent > 95` | 10m | warning |
+| processor busy for hours | `cpu.used_percent > 95` | 2h | warning |
+| overheating | `temperature.celsius > 97 and temperature.celsius < 120` | 15m | warning |
+| graphics card overheating | `gpu.celsius > 95 and gpu.celsius < 120` | 15m | warning |
+| service failed | `service failed` | 5m | warning |
+| process keeps cores busy | `process.cpu_percent > 300` | 4h | info |
+| process fills the memory | `process.memory_percent > 50 and memory.used_percent > 90` | 15m | warning |
+| battery almost empty | `battery.percent < 10` | 2m | warning |
+
+The disk rules leave out `/boot`, `/boot/efi` and `/efi`. Sensors above 120 °C are ignored, because
+that is what many report when nothing is connected. A preset about something that is turned off
+under `[collectors]` is off too.
+
+To change a preset, write a rule with the same name. To leave some out, or all:
+
+```toml
+[alerting]
+skip = ["battery almost empty"]
+# presets = false
+```
+
+## Rules
+
+```toml
+[[alerts]]
+name = "database"
+when = 'process["postgres"] stopped'
+severity = "critical"
+notify = ["phone"]
+```
+
+| Setting | Meaning |
+|---|---|
+| `name` | Title of the message |
+| `when` | The condition, see below |
+| `except` | Names to leave out, such as `["/mnt/backup"]` or `["fwupd.service"]` |
+| `for` | How long it must hold before the alert fires. A dip shorter than a tenth of that is ignored |
+| `severity` | `info`, `warning` (default) or `critical` |
+| `cooldown` | Time between two messages about the same thing, `1h` by default |
+| `notify` | Receivers. Without it, `[alerting.routes]` decides |
+| `message` | Your own text. `{subject}` and `{value}` are filled in |
+| `recovery` | Your own text for when it is over, or `false` for no message |
+| `quiet_hours` | Instead of the one under `[alerting]` |
+
+### Conditions
+
+```text
+disk.used_percent > 90                        every disk, each with its own alert
+disk.used_percent["/home"] > 90               one disk
+disk.used_percent > 90 and disk.free_bytes < 5GB
+network.down_rate > 50MB                      per second
+process["postgres"] stopped
+process.cpu_percent > 300                     three cores
+process["node"].memory_bytes > 2GB
+process.memory_percent > 50
+service["nginx"] stopped
+service failed                                any service
+```
+
+Compare with `>`, `>=`, `<` or `<=`. Units are B, KB, MB, GB and TB. Put the condition in single
+quotes when it has a name in it.
+
+What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`,
+`memory.used_percent`, `memory.used_bytes`, `swap.used_percent`, `disk.used_percent`,
+`disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `network.down_rate`, `network.up_rate`,
+`temperature.celsius`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`, `gpu.watts`,
+`battery.percent`, `battery.watts`, `process.cpu_percent`, `process.memory_bytes` and
+`process.memory_percent`.
+
+- A process is found by its name or by the program it runs. When several have the same name, the
+  largest one counts, not the sum. `nginx` and `nginx.service` are the same service.
+- `stopped` fires after one minute unless `for` says something else, so a restart is no alert. When
+  the process or service was not running when the agent started, it gets at least five minutes to
+  start. After that the alert fires, because you asked for it by name.
+- A service that failed also counts as stopped.
+- `battery.percent` below a limit only counts while the battery is not being charged.
+
+### When messages are sent
+
+- One message when an alert fires, and one when it is over. An alert that goes on is not repeated.
+- An alert ends when the condition has not held for as long as `for`, but at least one minute and
+  at most five. So a value that hovers around the limit is one alert.
+- When an alert comes back during the cooldown, the message waits until the cooldown is over. It is
+  only sent if the alert is still firing then.
+- A disk or sensor that is missing keeps its alert for ten minutes. After that it counts as gone
+  and the alert ends.
+- Alerts that are firing are not announced again after a restart of the agent.
+- Time in standby does not count for `for`.
+
+### Quiet hours
+
+```toml
+[alerting]
+quiet_hours = "22:00-07:00"
+```
+
+In local time. Critical alerts are sent anyway. All others wait: at the end of the quiet hours you
+get a message for those that are still firing, with the value of that moment. Alerts that ended by
+themselves in the meantime are only in the history.
+
+### Who gets what
+
+```toml
+[alerting.routes]
+info = []                       # nobody
+warning = ["team"]
+critical = ["phone", "team"]
+```
+
+A severity that is not listed goes to all receivers.
+
+## Receivers
+
+Every address, token and password can also come from the environment or a file, so it does not have
+to be in the config: `token = { env = "NTFY_TOKEN" }` or `token = { file = "/etc/pocketop/token" }`.
+
+```toml
+[receivers.phone]
+type = "ntfy"
+url = "https://ntfy.sh/my-secret-topic"
+token = "tk_..."                # optional
+
+[receivers.gotify]
+type = "gotify"
+url = "https://gotify.example.com"
+token = "A..."                  # of an application, not of a client
+
+[receivers.telegram]
+type = "telegram"
+token = "123456:ABC..."         # from @BotFather
+chat = "123456789"              # the chat must have written to the bot before
+
+[receivers.discord]
+type = "discord"
+url = "https://discord.com/api/webhooks/..."
+
+[receivers.slack]
+type = "slack"
+url = "https://hooks.slack.com/services/..."
+
+[receivers.mail]
+type = "email"
+host = "smtp.example.com"
+port = 587                      # 587 uses STARTTLS, 465 TLS
+user = "me@example.com"         # optional, with password
+password = { env = "MAIL_PASSWORD" }
+from = "Pocketop <me@example.com>"
+to = ["me@example.com"]
+
+[receivers.webhook]
+type = "webhook"
+url = "https://example.com/hook"
+headers = { Authorization = { file = "/etc/pocketop/hook.token" } }
+body = '{"text": "{message}", "level": "{severity}"}'
+```
+
+- The body of a webhook is JSON or any other text. These are filled in: `{message}` (everything in
+  one text), `{title}`, `{text}`, `{host}`, `{rule}`, `{subject}`, `{severity}`, `{status}`
+  (`firing` or `resolved`), and `{since}` and `{time}` in Unix milliseconds. Without `body`, all of
+  them are sent as JSON.
+- Encrypted connections accept the certificates that the system trusts. If your server has a
+  certificate from your own authority, add that authority to the system. There is no way to turn the
+  check off.
+- Email is always encrypted, except to a mail server on the same machine. When the server refuses
+  one of several addresses, the others still get the message.
+- Redirects are not followed, so a token never reaches another server.
+
+What cannot be sent is kept in the state directory and tried again, with growing waits, for a day.
+That includes a restart of the agent. A message is given up earlier when it would fail every time,
+such as with a wrong token. `pocketop status` shows receivers that do not work.
+
+## Heartbeat
+
+An agent that is not running cannot send an alert. A service such as
+[Healthchecks](https://healthchecks.io) can: Pocketop requests an address regularly, and the
+service tells you when the requests stop.
+
+```toml
+[alerting.heartbeat]
+url = "https://hc-ping.com/your-id"
+every = "5m"
+```

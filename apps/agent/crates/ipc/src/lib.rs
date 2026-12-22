@@ -1,12 +1,38 @@
 //! The connection between the agent and programs on the same machine: a Unix socket, or a named
 //! pipe on Windows. One JSON text per line in both directions.
-#![allow(unused_variables)] // Until it is written.
 
+mod lines;
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod system;
+#[cfg(test)]
+mod tests;
+
+use std::collections::VecDeque;
+use std::future::pending;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
 use pocketop_core::protocol::{Access, Call, Message, Reply, Request};
-use tokio::sync::mpsc;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::sync::{Semaphore, mpsc};
+use tokio::time::{sleep, timeout};
+
+use lines::Lines;
+
+const MAX_CLIENTS: usize = 32;
+/// Messages that wait for a client that does not read.
+const QUEUE: usize = 16;
+/// How long one message may take to send.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// Bytes per line. Requests are small, but a year of history is not.
+const MAX_REQUEST: usize = 64 << 10;
+const MAX_MESSAGE: usize = 64 << 20;
 
 /// One client, local or remote, after it was let in. The agent treats all of them alike.
 ///
@@ -25,38 +51,154 @@ pub fn address() -> PathBuf {
     }
     if cfg!(windows) {
         r"\\.\pipe\pocketop".into()
+    } else if cfg!(target_os = "macos") {
+        // There is no /run. This is the state directory, which only the agent's user can enter.
+        "/usr/local/var/pocketop/pocketop.sock".into()
     } else {
         "/run/pocketop/pocketop.sock".into()
+    }
+}
+
+/// The address of the agent, taken but not serving yet.
+pub struct Server(system::Listener);
+
+impl Server {
+    /// Uses the socket that systemd passed in, if there is one. The error is `AddrInUse` when
+    /// another agent has the address.
+    pub async fn open() -> io::Result<Self> {
+        system::Listener::open(&address()).await.map(Self)
+    }
+
+    /// Accepts clients until the receiver of `sessions` is dropped.
+    pub async fn run(self, sessions: mpsc::Sender<Session>) {
+        accept(self.0, sessions).await;
     }
 }
 
 /// Accepts clients until the receiver of `sessions` is dropped. Uses the socket that systemd
 /// passed in, if there is one.
 pub async fn serve(sessions: mpsc::Sender<Session>) -> io::Result<()> {
-    todo!()
+    Server::open().await?.run(sessions).await;
+    Ok(())
+}
+
+async fn accept(mut listener: system::Listener, sessions: mpsc::Sender<Session>) {
+    let places = Arc::new(Semaphore::new(MAX_CLIENTS));
+    loop {
+        let stream = tokio::select! {
+            () = sessions.closed() => return,
+            stream = listener.accept() => stream,
+        };
+        let Ok(stream) = stream else {
+            // Such as too many open files. Trying again at once would keep the CPU busy.
+            sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        if let Ok(place) = places.clone().try_acquire_owned() {
+            let sessions = sessions.clone();
+            tokio::spawn(async move {
+                connection(stream, sessions).await;
+                drop(place);
+            });
+        }
+    }
+}
+
+async fn connection(stream: impl AsyncRead + AsyncWrite, sessions: mpsc::Sender<Session>) {
+    let (calls, inbox) = mpsc::channel(4);
+    let (outbox, mut messages) = mpsc::channel::<Message>(QUEUE);
+    let session = Session {
+        access: Access::Local,
+        calls: inbox,
+        messages: outbox,
+    };
+    if sessions.send(session).await.is_err() {
+        return;
+    }
+    let (mut from, mut to) = tokio::io::split(stream);
+    let read = async move {
+        let mut lines = Lines::new(MAX_REQUEST);
+        // Bad input ends the connection at once.
+        while let Some(call) = lines.next(&mut from).await? {
+            if calls.send(call).await.is_err() {
+                break;
+            }
+        }
+        // The client sends nothing more, but may still wait for replies.
+        drop(calls);
+        pending::<io::Result<()>>().await
+    };
+    let write = async move {
+        while let Some(message) = messages.recv().await {
+            timeout(PATIENCE, to.write_all(&lines::line(&message)?)).await??;
+        }
+        io::Result::Ok(())
+    };
+    let _ = tokio::select! {
+        end = read => end,
+        end = write => end,
+    };
 }
 
 /// The other end, for the TUI and the command line.
-pub struct Client {}
+pub struct Client {
+    stream: system::Client,
+    lines: Lines,
+    /// Arrived while waiting for a reply.
+    waiting: VecDeque<Message>,
+    last_id: u32,
+}
 
 impl Client {
     pub async fn connect() -> io::Result<Self> {
-        todo!()
+        Self::connect_to(&address()).await
+    }
+
+    async fn connect_to(address: &Path) -> io::Result<Self> {
+        Ok(Self {
+            stream: system::connect(address).await?,
+            lines: Lines::new(MAX_MESSAGE),
+            waiting: VecDeque::new(),
+            last_id: 0,
+        })
     }
 
     /// Sends a request and waits for its reply. Updates that arrive meanwhile are kept for
     /// [`Client::next`].
     pub async fn call(&mut self, request: Request) -> io::Result<Reply> {
-        todo!()
+        let call = self.send(request).await?;
+        loop {
+            match self.read().await? {
+                Message::Reply { id, reply } if id == call => return Ok(reply),
+                other => self.waiting.push_back(other),
+            }
+        }
     }
 
     /// Sends a request without waiting. The reply comes out of [`Client::next`].
     pub async fn send(&mut self, request: Request) -> io::Result<u32> {
-        todo!()
+        self.last_id = self.last_id.wrapping_add(1);
+        let id = self.last_id;
+        let line = lines::line(&Call { id, request })?;
+        self.stream.write_all(&line).await?;
+        Ok(id)
     }
 
     /// The next message. Can be cancelled without losing one.
     pub async fn next(&mut self) -> io::Result<Message> {
-        todo!()
+        match self.waiting.pop_front() {
+            Some(message) => Ok(message),
+            None => self.read().await,
+        }
+    }
+
+    async fn read(&mut self) -> io::Result<Message> {
+        let message = self.lines.next(&mut self.stream).await?;
+        message.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the agent closed the connection",
+            )
+        })
     }
 }

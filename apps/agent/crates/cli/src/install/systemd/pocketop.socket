@@ -1,0 +1,13 @@
+# Written by `pocketop install`. Change it with `systemctl edit pocketop.socket`.
+[Unit]
+Description=Access to the Pocketop agent for one user
+
+[Socket]
+ListenStream=/run/pocketop/pocketop.sock
+# Who can open the socket can read everything the agent records, and pair devices.
+SocketUser={owner}
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

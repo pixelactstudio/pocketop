@@ -30,7 +30,8 @@ impl Default for Alerting {
     }
 }
 
-/// Names of receivers by severity. Without any, alerts go to every receiver.
+/// Names of receivers by severity. A severity that is not here goes to every receiver, so nothing
+/// gets lost by accident. An empty list sends it to nobody.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Routes {
@@ -59,10 +60,13 @@ pub struct Rule {
     pub name: String,
     /// Such as `disk.used_percent > 90` or `service["nginx"] stopped`.
     pub when: String,
+    /// Names of disks, services and so on that this rule leaves out.
+    #[serde(default)]
+    pub except: Vec<String>,
     /// How long it must hold before the alert fires.
     #[serde(default, rename = "for")]
     pub lasting: Option<Period>,
-    /// How long to stay silent after the alert was sent.
+    /// How long to stay silent after the alert was sent. An hour by default.
     #[serde(default)]
     pub cooldown: Option<Period>,
     /// `info`, `warning` or `critical`.
@@ -150,7 +154,9 @@ pub(crate) fn check(config: &Config, problems: &mut Vec<String>) {
         if let Some(severity) = &rule.severity
             && !["info", "warning", "critical"].contains(&severity.as_str())
         {
-            problems.push(format!("{place}: `{severity}` is no severity"));
+            problems.push(format!(
+                "{place}: `{severity}` is no severity. Possible: info, warning, critical"
+            ));
         }
         known(rule.notify.as_deref().unwrap_or(&[]), &place, problems);
     }
@@ -162,5 +168,56 @@ pub(crate) fn check(config: &Config, problems: &mut Vec<String>) {
     ] {
         let place = format!("alerting.routes.{severity}");
         known(names.as_deref().unwrap_or(&[]), &place, problems);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_examples_in_the_template_work() {
+        let is_setting = |line: &str| {
+            let name = line.split(" = ").next().unwrap_or_default();
+            line.starts_with('[') || line.contains(" = ") && !name.contains(' ')
+        };
+        let start = crate::TEMPLATE.find("[alerting]").unwrap();
+        let end = crate::TEMPLATE.find("[ui]").unwrap();
+        let text: String = crate::TEMPLATE[start..end]
+            .lines()
+            .filter_map(|line| Some(line.strip_prefix("# ")?).filter(|line| is_setting(line)))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        // The first setting belongs to `[alerting]`, whose own line is not a comment.
+        let config = Config::parse(&format!("[alerting]\n{text}")).unwrap();
+        assert!(config.alerting.quiet_hours.is_some() && config.alerting.heartbeat.is_some());
+        assert_eq!(config.alerting.routes.info, Some(Vec::new()));
+        assert_eq!((config.receivers.len(), config.alerts.len()), (2, 2));
+    }
+
+    #[test]
+    fn mistakes_are_named() {
+        for (text, expected) in [
+            ("[[alerts]]\nname = 'a'", "when"),
+            (
+                "[[alerts]]\nname = 'a'\nwhen = 'b'\nseverity = 'bad'",
+                "`bad`",
+            ),
+            (
+                "[[alerts]]\nname = 'a'\nwhen = 'b'\n[[alerts]]\nname = 'a'\nwhen = 'b'",
+                "twice",
+            ),
+            (
+                "[alerting.routes]\nwarning = ['x']",
+                "alerting.routes.warning",
+            ),
+            (
+                "[receivers.a]\ntype = 'slack'\nurl = 'b'\nurls = 'c'",
+                "urls",
+            ),
+        ] {
+            let error = Config::parse(text).unwrap_err().to_string();
+            assert!(error.contains(expected), "{text}: {error}");
+        }
     }
 }

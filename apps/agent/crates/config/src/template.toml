@@ -26,7 +26,7 @@ enabled = true
 raw = "2d"            # every sample
 minute = "14d"        # 1-minute averages
 quarter_hour = "1y"   # 15-minute averages
-max_size = "500MB"    # hard limit, the oldest records go first
+max_size = "500MB"    # hard limit, the most detailed records go first
 events = "90d"        # service, container and port changes, and what paired devices did
 alerts = "1y"
 commands = "redacted" # full, redacted or name: command lines can hold passwords
@@ -38,30 +38,65 @@ interface = "tailscale" # tailscale, lan or the name of an interface
 port = 7677
 
 [alerting]
-# Ready-made rules for the problems that hurt most. See `pocketop alerts list`.
+# Ready-made rules: disk almost full, disk full, memory almost full, processor busy for hours,
+# overheating, graphics card overheating, service failed, process keeps cores busy, process fills
+# the memory, battery almost empty. A rule below with the same name replaces one.
 presets = true
-skip = []
+skip = [] # names of ready-made rules to leave out
+# In local time. Critical alerts are sent anyway, the others at the end if they are still firing.
 # quiet_hours = "22:00-07:00"
-#
+
+# Who gets what, by severity. One that is not listed goes to every receiver.
 # [alerting.routes]
-# warning = ["team-webhook"]
-# critical = ["ntfy-phone", "team-webhook"]
-#
+# info = []
+# warning = ["team"]
+# critical = ["phone", "team"]
+
+# An address to request regularly, so another service notices when this machine is dead.
 # [alerting.heartbeat]
 # url = "https://hc-ping.com/your-id"
 # every = "5m"
 
-# [receivers.ntfy-phone]
-# type = "ntfy"
-# url = "https://ntfy.sh/my-topic"
-# token = { env = "NTFY_TOKEN" }   # or { file = "/etc/pocketop/ntfy.token" }
+# Who can be told. Try one with `pocketop alerts test phone`. Addresses, tokens and passwords can
+# also be { env = "NAME" } or { file = "/path" }.
+# [receivers.phone]
+# type = "ntfy" # also gotify, telegram, discord, slack and email: see docs/alerts.md
+# url = "https://ntfy.sh/my-secret-topic"
+# token = { env = "NTFY_TOKEN" }
+
+# [receivers.team]
+# type = "webhook"
+# url = "https://example.com/hook"
+# headers = { Authorization = { file = "/etc/pocketop/hook.token" } }
+# body = '{"text": "{message}"}'
+
+# Your own rules.
+# [[alerts]]
+# name = "backup disk almost full"
+# when = 'disk.used_percent["/mnt/backup"] > 95'
+# for = "5m"
+# severity = "warning" # info, warning or critical
+# cooldown = "1h"
+# notify = ["phone"]
 
 # [[alerts]]
-# name = "disk almost full"
-# when = "disk.used_percent > 90"
-# for = "5m"
-# cooldown = "1h"
-# notify = ["ntfy-phone"]
+# name = "database"
+# when = 'process["postgres"] stopped'
 
 [ui]
-theme = "dark"
+# The terminal interface. Each user can have their own [ui] section, which then replaces this
+# one: ~/.config/pocketop/config.toml, or %APPDATA%\pocketop\config.toml on Windows.
+theme = "dark" # dark, light, contrast, catppuccin, gruvbox, terminal or one of your own
+
+[ui.overview]
+# Panels: cpu, memory, battery, network, disks, gpu, temperatures, processes.
+top = ["cpu"] # over the full width
+left = ["memory", "battery", "network"]
+right = ["disks", "gpu", "temperatures"]
+split = 50 # width of the left side in percent
+# heights = { cpu = 12 } # in lines. The other panels share the rest
+
+# [ui.themes.mine]
+# base = "dark"
+# accent = "#ff8800"  # or a number of the 256-color palette, or "none"
+# Colors: background, text, dim, border, accent, selected, good, warn, bad, down, up.

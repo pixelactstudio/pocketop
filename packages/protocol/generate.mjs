@@ -12,10 +12,16 @@ const read = () =>
 
 const before = read();
 for (const name of before.keys()) rmSync(new URL(name, src));
-execFileSync("cargo", ["test", "-q", "-p", "pocketop-core", "--lib", "--features", "ts", "export_bindings"], {
-  cwd: new URL("../../apps/agent/", import.meta.url),
-  stdio: ["ignore", "ignore", "inherit"],
-});
+try {
+  execFileSync("cargo", ["test", "-q", "-p", "pocketop-core", "--lib", "--features", "ts", "export_bindings"], {
+    cwd: new URL("../../apps/agent/", import.meta.url),
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+} catch (error) {
+  // The Rust code does not compile. That is no reason to lose the types.
+  for (const [name, text] of before) writeFileSync(new URL(name, src), text);
+  throw error;
+}
 const index = [...read().keys()]
   .map((name) => `export type * from "./${name.replace(/\.ts$/, "")}";\n`)
   .join("");

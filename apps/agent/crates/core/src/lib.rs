@@ -2,13 +2,21 @@
 
 pub mod actions;
 mod battery;
+#[cfg(any(target_os = "linux", test))]
+mod cgroup;
 mod collector;
+mod containers;
 mod details;
 mod gpu;
 mod history;
 mod logs;
 mod metric;
+mod ports;
+mod processes;
+#[cfg(target_os = "linux")]
+mod procfs;
 pub mod protocol;
+mod services;
 mod types;
 
 pub use battery::{Battery, BatteryState};

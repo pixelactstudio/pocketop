@@ -7,6 +7,6 @@ import type { TimeRange } from "./TimeRange";
  */
 export type ProcessesAt = { range: TimeRange, 
 /**
- * Finer than a minute, or a longer average because the details have expired.
+ * False when only 15-minute totals are left. Then an entry is an app and has no PID.
  */
 exact: boolean, processes: Array<ProcessUsage>, };

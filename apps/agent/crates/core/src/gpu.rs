@@ -26,7 +26,7 @@ struct Nvidia(Option<Option<Nvml>>);
 #[cfg(any(target_os = "linux", windows))]
 impl Nvidia {
     fn read(&mut self, pci_address: &str) -> Option<Gpu> {
-        let nvml = self.0.get_or_insert_with(|| Nvml::init().ok());
+        let nvml = self.0.get_or_insert_with(start_nvml);
         let device = nvml.as_ref()?.device_by_pci_bus_id(pci_address).ok()?;
         let memory = device.memory_info().ok();
         Some(Gpu {
@@ -47,6 +47,58 @@ impl Nvidia {
                 .ok()
                 .map(|milliwatts| milliwatts as f32 / 1000.0),
         })
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn start_nvml() -> Option<Nvml> {
+    use std::sync::Mutex;
+
+    static STARTED: Mutex<bool> = Mutex::new(false);
+    // While this is locked, nobody else in this process can be using the library.
+    let mut started = STARTED.lock().unwrap_or_else(|error| error.into_inner());
+    let nvml = Nvml::init().ok()?;
+    if !*started {
+        *started = true;
+        #[cfg(target_os = "linux")]
+        give_back_zeros();
+    }
+    Some(nvml)
+}
+
+/// When NVML starts, it fills 20 MB of its own memory with zeros and then uses almost none of it.
+/// Pages without content go back to the system, and read as zeros again when they are used.
+#[cfg(target_os = "linux")]
+fn give_back_zeros() {
+    let Ok(maps) = std::fs::read_to_string("/proc/self/maps") else {
+        return;
+    };
+    // SAFETY: only asks for a number.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let mut follows_nvml = false;
+    for line in maps.lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let (range, rights, path) = (fields.next(), fields.next(), fields.nth(3));
+        let range = range.and_then(|range| {
+            let (start, end) = range.split_once('-')?;
+            let number = |text| usize::from_str_radix(text, 16).ok();
+            Some(number(start)?..number(end)?)
+        });
+        // The library's own zero-initialised memory has no path and comes right after it.
+        if follows_nvml && path.is_none() && rights == Some("rw-p") {
+            for start in range.into_iter().flat_map(|range| range.step_by(page)) {
+                let address = std::ptr::with_exposed_provenance_mut::<u8>(start);
+                // SAFETY: this is mapped, private memory of the library, which works only during
+                // calls, and there are none now. A page of zeros has the same content afterwards.
+                unsafe {
+                    let content = std::slice::from_raw_parts(address, page);
+                    if content.iter().all(|byte| *byte == 0) {
+                        libc::madvise(address.cast(), page, libc::MADV_DONTNEED);
+                    }
+                }
+            }
+        }
+        follows_nvml = path.is_some_and(|path| path.contains("/libnvidia-ml.so"));
     }
 }
 

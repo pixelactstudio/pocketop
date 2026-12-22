@@ -1,0 +1,63 @@
+# Written by `pocketop install`. Change it with `systemctl edit pocketop.service`.
+[Unit]
+Description=Pocketop agent: records what this machine does
+Requires=pocketop.socket
+After=pocketop.socket network.target
+
+[Service]
+Type=exec
+ExecStart={program} agent
+User=pocketop
+Restart=on-failure
+RestartSec=5
+# For secrets that the config file takes from the environment.
+EnvironmentFile=-/etc/pocketop/environment
+StateDirectory=pocketop
+StateDirectoryMode=0700
+UMask=0077
+
+# CAP_BPF loads the eBPF programs that count traffic per process, and CAP_PERFMON lets them read
+# the kernel structures they need. Without these two, only that measurement is missing.
+#
+# Disk use, open sockets and program paths of processes that belong to other users are in
+# /proc/PID/io, fd and exe. The kernel protects them twice. The files belong to the user of the
+# process and nobody else may open them: CAP_DAC_READ_SEARCH passes that check. Then the kernel
+# asks whether the reader could debug the process: CAP_SYS_PTRACE passes that one. Neither is
+# enough alone.
+#
+# Together they let the agent read every file and process. They do not let it change any:
+# CAP_DAC_READ_SEARCH does not cover writing, and the calls that could use CAP_SYS_PTRACE to
+# change a process are blocked below.
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+NoNewPrivileges=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service bpf perf_event_open
+SystemCallFilter=~ptrace process_vm_readv process_vm_writev pidfd_getfd
+
+# Read-only instead of hidden, because the agent reports how full these disks are.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+# Raw disks and keyboards are out of reach. NVML needs the NVIDIA devices, AMD only sysfs.
+DevicePolicy=closed
+DeviceAllow=char-nvidia* rw
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+# The internet is for alerts and paired devices, netlink for the list of sockets.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# Left out on purpose: ProtectProc and ProcSubset would hide the processes, PrivateDevices the
+# NVIDIA devices, PrivateNetwork the interfaces, PrivateUsers makes the capabilities useless,
+# and ProtectHostname would keep showing the old name after a change.
+
+[Install]
+WantedBy=multi-user.target

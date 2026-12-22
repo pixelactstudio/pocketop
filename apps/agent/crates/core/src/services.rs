@@ -1,0 +1,533 @@
+//! Services: systemd units on Linux, the service control manager on Windows.
+
+#[cfg(any(target_os = "linux", windows))]
+use std::{collections::HashMap, time::Instant};
+
+#[cfg(target_os = "linux")]
+use crate::ServiceState;
+use crate::{Process, Service};
+
+#[cfg(windows)]
+pub(crate) use control_manager::{Handle, by_process, shown_name};
+
+/// How long something is remembered that can change without a sign of it, such as whether a
+/// service starts with the system.
+#[cfg(any(target_os = "linux", windows))]
+const REMEMBERED_SECS: u64 = 600;
+
+// shortcut: no services on macOS, read `launchctl list` when macOS moves past best effort.
+#[cfg(not(any(target_os = "linux", windows)))]
+#[derive(Default)]
+pub(crate) struct Services {}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+impl Services {
+    pub(crate) fn read(&mut self, _: &[Process]) -> Vec<Service> {
+        Vec::new()
+    }
+}
+
+/// Details cost systemd about 2 ms of CPU time per unit, and a list of all units almost nothing.
+/// So the details are only read again for units that have changed.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+pub(crate) struct Services {
+    known: HashMap<String, Known>,
+    all_read_at: Option<Instant>,
+}
+
+#[cfg(target_os = "linux")]
+struct Known {
+    /// As in the list, such as `active running`.
+    state: (String, String),
+    details: Details,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Details {
+    pid: Option<u32>,
+    group: Option<String>,
+    enabled: Option<bool>,
+    restarts: Option<u32>,
+    since: Option<i64>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, PartialEq)]
+struct Unit<'a> {
+    name: &'a str,
+    active: &'a str,
+    sub: &'a str,
+    description: &'a str,
+}
+
+#[cfg(target_os = "linux")]
+impl Services {
+    pub(crate) fn read(&mut self, _: &[Process]) -> Vec<Service> {
+        // Only systems that were started by systemd have this.
+        if !std::path::Path::new("/run/systemd/system").exists() {
+            return Vec::new();
+        }
+        // Not `list-unit-files`, which would add services that are not loaded: it costs systemd
+        // more than a second of CPU time.
+        let list = systemctl(&[
+            "list-units",
+            "--type=service",
+            "--all",
+            "--full",
+            "--plain",
+            "--no-legend",
+        ]);
+        let units = parse_units(&list);
+        if self
+            .all_read_at
+            .is_none_or(|time| time.elapsed().as_secs() > REMEMBERED_SECS)
+        {
+            self.known.clear();
+            self.all_read_at = Some(Instant::now());
+        }
+        let mut known: HashMap<_, _> = units
+            .iter()
+            .filter_map(|unit| self.known.remove_entry(unit.name))
+            .filter(|(_, known)| {
+                // A service that was restarted between two readings has another main process.
+                let pid = known.details.pid;
+                pid.is_none_or(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists())
+            })
+            .collect();
+        let changed: Vec<_> = units
+            .iter()
+            .filter(|unit| {
+                known.get(unit.name).is_none_or(|known| {
+                    (known.state.0.as_str(), known.state.1.as_str()) != (unit.active, unit.sub)
+                })
+            })
+            .collect();
+        if !changed.is_empty() {
+            let mut arguments = vec![
+                "show",
+                "--property=Id,MainPID,ControlGroup,UnitFileState,NRestarts,StateChangeTimestamp",
+                "--",
+            ];
+            arguments.extend(changed.iter().map(|unit| unit.name));
+            let shown = systemctl(&arguments);
+            let mut details: HashMap<_, _> =
+                shown.split("\n\n").filter_map(parse_details).collect();
+            for unit in changed {
+                let details = details.remove(unit.name).unwrap_or_default();
+                let state = (unit.active.to_owned(), unit.sub.to_owned());
+                known.insert(unit.name.to_owned(), Known { state, details });
+            }
+        }
+        self.known = known;
+        units
+            .iter()
+            .map(|unit| {
+                let details = &self.known[unit.name].details;
+                let state = state(unit.active, unit.sub);
+                Service {
+                    name: unit.name.to_owned(),
+                    description: unit.description.to_owned(),
+                    state,
+                    pid: details.pid,
+                    enabled: details.enabled,
+                    memory: details.group.as_deref().and_then(crate::cgroup::memory),
+                    restarts: details.restarts,
+                    since: details.since,
+                }
+            })
+            .collect()
+    }
+}
+
+/// What it prints, or nothing when it fails.
+#[cfg(target_os = "linux")]
+fn systemctl(arguments: &[&str]) -> String {
+    let output = std::process::Command::new("systemctl")
+        .args(arguments)
+        .env("LC_ALL", "C")
+        // For `parse_time`.
+        .env("TZ", "UTC")
+        .stdin(std::process::Stdio::null())
+        .output();
+    output
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// Lines of `<name> <load> <active> <sub> <description>`.
+#[cfg(target_os = "linux")]
+fn parse_units(list: &str) -> Vec<Unit<'_>> {
+    list.lines()
+        .filter_map(|line| {
+            let mut rest = line;
+            let mut word = || {
+                let (word, after) = rest.trim_start().split_once(' ')?;
+                rest = after;
+                Some(word)
+            };
+            let (name, load, active, sub) = (word()?, word()?, word()?, word()?);
+            // Others mention this unit, but it is not installed.
+            (load != "not-found").then_some(Unit {
+                name,
+                active,
+                sub,
+                description: rest.trim(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn state(active: &str, sub: &str) -> ServiceState {
+    match (active, sub) {
+        ("failed", _) => ServiceState::Failed,
+        // It ran once, and has done what it was there for.
+        ("active", "exited") | ("inactive", _) => ServiceState::Stopped,
+        ("active", _) => ServiceState::Running,
+        _ => ServiceState::Changing,
+    }
+}
+
+/// Lines of `<property>=<value>` about one unit.
+#[cfg(target_os = "linux")]
+fn parse_details(block: &str) -> Option<(&str, Details)> {
+    let mut id = None;
+    let mut details = Details::default();
+    for (property, value) in block.lines().filter_map(|line| line.split_once('=')) {
+        match property {
+            "Id" => id = Some(value),
+            "MainPID" => details.pid = value.parse().ok().filter(|pid| *pid != 0),
+            "ControlGroup" => {
+                details.group = Some(value.to_owned()).filter(|group| !group.is_empty());
+            }
+            "UnitFileState" => {
+                details.enabled = match value {
+                    "enabled" | "enabled-runtime" => Some(true),
+                    "disabled" | "masked" | "masked-runtime" => Some(false),
+                    // Such as `static`: other services start it when they need it.
+                    _ => None,
+                }
+            }
+            "NRestarts" => details.restarts = value.parse().ok(),
+            "StateChangeTimestamp" => details.since = parse_time(value),
+            _ => {}
+        }
+    }
+    Some((id?, details))
+}
+
+/// Unix milliseconds of a time like `Sat 2026-12-19 06:52:40 UTC`. Older versions of systemd
+/// cannot print a number.
+#[cfg(target_os = "linux")]
+fn parse_time(text: &str) -> Option<i64> {
+    let mut words = text.split(' ').skip(1);
+    let mut date = words
+        .next()?
+        .split('-')
+        .map(|part| part.parse::<i64>().ok());
+    let mut time = words
+        .next()?
+        .split(':')
+        .map(|part| part.parse::<i64>().ok());
+    if words.next()? != "UTC" {
+        return None;
+    }
+    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
+    let (hours, minutes, seconds) = (time.next()??, time.next()??, time.next()??);
+    // Years start in March here, so that the leap day is the last one.
+    let year = if month <= 2 { year - 1 } else { year };
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = 365 * year + year / 4 - year / 100 + year / 400 + day_of_year - 719_468;
+    Some((((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000)
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+pub(crate) struct Services {
+    /// Whether each service starts with the system.
+    enabled: HashMap<String, Option<bool>>,
+    enabled_read_at: Option<Instant>,
+}
+
+#[cfg(windows)]
+impl Services {
+    /// Takes memory and start times from `processes`.
+    pub(crate) fn read(&mut self, processes: &[Process]) -> Vec<Service> {
+        let Ok(manager) = control_manager::connect() else {
+            return Vec::new();
+        };
+        if self
+            .enabled_read_at
+            .is_none_or(|time| time.elapsed().as_secs() > REMEMBERED_SECS)
+        {
+            self.enabled.clear();
+            self.enabled_read_at = Some(Instant::now());
+        }
+        let entries = control_manager::list(&manager);
+        self.enabled
+            .retain(|name, _| entries.iter().any(|entry| entry.name == *name));
+        let mut services: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                let process = entry
+                    .pid
+                    .and_then(|pid| processes.iter().find(|process| process.pid == pid));
+                let shared = entries
+                    .iter()
+                    .filter(|other| entry.pid.is_some() && other.pid == entry.pid)
+                    .count()
+                    > 1;
+                let enabled = *self
+                    .enabled
+                    .entry(entry.name.clone())
+                    .or_insert_with(|| control_manager::starts_with_system(&manager, &entry.name));
+                Service {
+                    name: entry.name.clone(),
+                    description: entry.description.clone(),
+                    state: entry.state,
+                    pid: entry.pid,
+                    enabled,
+                    // Nobody can tell how much of a shared process is for which service.
+                    memory: process.filter(|_| !shared).map(|process| process.memory),
+                    restarts: None,
+                    since: process
+                        .filter(|_| !shared)
+                        .map(|process| process.started as i64 * 1000),
+                }
+            })
+            .collect();
+        services.sort_by_cached_key(|service| service.name.to_lowercase());
+        services
+    }
+}
+
+#[cfg(windows)]
+mod control_manager {
+    use std::collections::HashMap;
+
+    use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SERVICE_NEVER_STARTED, NO_ERROR};
+    use windows::Win32::System::Services::{
+        CloseServiceHandle, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW,
+        OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_HANDLE,
+        SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_BOOT_START,
+        SERVICE_QUERY_CONFIG, SERVICE_RUNNING, SERVICE_STATE_ALL, SERVICE_STOPPED,
+        SERVICE_SYSTEM_START, SERVICE_WIN32,
+    };
+    use windows::core::{HSTRING, PCWSTR};
+
+    use crate::ServiceState;
+
+    pub(crate) struct Handle(pub SC_HANDLE);
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            // SAFETY: the handle is open, and nothing uses it after this.
+            let _ = unsafe { CloseServiceHandle(self.0) };
+        }
+    }
+
+    pub(super) struct Entry {
+        pub name: String,
+        pub description: String,
+        pub state: ServiceState,
+        pub pid: Option<u32>,
+    }
+
+    pub(super) fn connect() -> windows::core::Result<Handle> {
+        let access = SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE;
+        // SAFETY: takes no pointers.
+        unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), access) }.map(Handle)
+    }
+
+    pub(super) fn list(manager: &Handle) -> Vec<Entry> {
+        // Numbers of 64 bits, because the entries hold pointers and must be aligned for them.
+        let mut buffer: Vec<u64> = vec![0; 8 << 10];
+        // The list can grow between two calls.
+        for _ in 0..8 {
+            let (mut missing, mut count, mut resume) = (0, 0, 0);
+            // SAFETY: a `u64` can be seen as eight bytes, and nothing else uses the buffer.
+            let bytes = unsafe {
+                std::slice::from_raw_parts_mut(buffer.as_mut_ptr().cast::<u8>(), buffer.len() * 8)
+            };
+            // SAFETY: all pointers are valid for the whole call.
+            let result = unsafe {
+                EnumServicesStatusExW(
+                    manager.0,
+                    SC_ENUM_PROCESS_INFO,
+                    SERVICE_WIN32,
+                    SERVICE_STATE_ALL,
+                    Some(bytes),
+                    &mut missing,
+                    &mut count,
+                    Some(&mut resume),
+                    PCWSTR::null(),
+                )
+            };
+            match result {
+                Ok(()) => {
+                    // SAFETY: the system has written this many entries. Their texts are in the
+                    // buffer too, which lives until the end of the function.
+                    let entries = unsafe {
+                        std::slice::from_raw_parts(
+                            buffer.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>(),
+                            count as usize,
+                        )
+                    };
+                    return entries.iter().map(read_entry).collect();
+                }
+                Err(error) if error.code() == ERROR_MORE_DATA.to_hresult() => {
+                    let length = buffer.len() + missing as usize / 8 + 512;
+                    buffer = vec![0; length];
+                }
+                Err(_) => break,
+            }
+        }
+        Vec::new()
+    }
+
+    fn read_entry(entry: &ENUM_SERVICE_STATUS_PROCESSW) -> Entry {
+        // SAFETY: both point to texts that end with a zero, as long as the buffer lives.
+        let (name, description) = unsafe {
+            (
+                entry.lpServiceName.to_string(),
+                entry.lpDisplayName.to_string(),
+            )
+        };
+        let status = &entry.ServiceStatusProcess;
+        let ended_well =
+            [NO_ERROR.0, ERROR_SERVICE_NEVER_STARTED.0].contains(&status.dwWin32ExitCode);
+        Entry {
+            name: name.unwrap_or_default(),
+            description: description.unwrap_or_default(),
+            state: match status.dwCurrentState {
+                SERVICE_RUNNING => ServiceState::Running,
+                SERVICE_STOPPED if ended_well => ServiceState::Stopped,
+                SERVICE_STOPPED => ServiceState::Failed,
+                _ => ServiceState::Changing,
+            },
+            pid: Some(status.dwProcessId).filter(|pid| *pid != 0),
+        }
+    }
+
+    pub(super) fn starts_with_system(manager: &Handle, name: &str) -> Option<bool> {
+        // The largest that the system allows is 8 KB.
+        let mut buffer = [0_u64; 1 << 10];
+        let config = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
+        // SAFETY: the buffer is large enough and aligned, and only read after a success.
+        let start = unsafe {
+            let service = OpenServiceW(manager.0, &HSTRING::from(name), SERVICE_QUERY_CONFIG);
+            let service = Handle(service.ok()?);
+            let size = size_of_val(&buffer) as u32;
+            QueryServiceConfigW(service.0, Some(config), size, &mut 0).ok()?;
+            (*config).dwStartType
+        };
+        Some([SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_SYSTEM_START].contains(&start))
+    }
+
+    /// Such as `Print Spooler` for `Spooler`.
+    pub(crate) fn shown_name(service: &str) -> Option<String> {
+        let entries = list(&connect().ok()?);
+        let entry = entries.into_iter().find(|entry| entry.name == service)?;
+        Some(entry.description)
+    }
+
+    /// The services in each process, by PID. One process can host several.
+    pub(crate) fn by_process() -> HashMap<u32, String> {
+        let mut entries = connect().map(|manager| list(&manager)).unwrap_or_default();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut services: HashMap<u32, String> = HashMap::new();
+        for entry in entries {
+            if let Some(pid) = entry.pid {
+                let names = services.entry(pid).or_default();
+                if !names.is_empty() {
+                    names.push_str(", ");
+                }
+                names.push_str(&entry.name);
+            }
+        }
+        services
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_the_list_of_units() {
+        let list = "\
+accounts-daemon.service                                         loaded    inactive   dead    Accounts Service
+docker.service                                                  loaded    active     running Docker Application Container Engine
+display-manager.service                                         not-found inactive   dead    display-manager.service
+nginx.service                                                   loaded    failed     failed  A high performance web server
+systemd-fsck@dev-disk-by\\x2duuid-CB2E.service                    loaded    active     exited  File System Check
+sshd.service                                                    loaded    activating auto-restart OpenSSH Daemon
+
+";
+        let units = parse_units(list);
+        let states: Vec<_> = units
+            .iter()
+            .map(|unit| (unit.name, state(unit.active, unit.sub)))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("accounts-daemon.service", ServiceState::Stopped),
+                ("docker.service", ServiceState::Running),
+                ("nginx.service", ServiceState::Failed),
+                (
+                    r"systemd-fsck@dev-disk-by\x2duuid-CB2E.service",
+                    ServiceState::Stopped
+                ),
+                ("sshd.service", ServiceState::Changing),
+            ]
+        );
+        assert_eq!(units[1].description, "Docker Application Container Engine");
+    }
+
+    #[test]
+    fn parses_details() {
+        let docker = "Id=docker.service\nUnitFileState=disabled\n\
+            StateChangeTimestamp=Sat 2026-12-19 06:52:40 UTC\nMainPID=1234\nNRestarts=2\n\
+            ControlGroup=/system.slice/docker.service";
+        assert_eq!(
+            parse_details(docker),
+            Some((
+                "docker.service",
+                Details {
+                    pid: Some(1234),
+                    group: Some("/system.slice/docker.service".into()),
+                    enabled: Some(false),
+                    restarts: Some(2),
+                    since: Some(1_797_663_160_000),
+                }
+            ))
+        );
+        let never = "MainPID=0\nControlGroup=\nUnitFileState=static\nStateChangeTimestamp=\nId=a";
+        assert_eq!(parse_details(never), Some(("a", Details::default())));
+        assert_eq!(parse_details(""), None);
+    }
+
+    #[test]
+    fn parses_times() {
+        for (text, seconds) in [
+            ("Thu 1970-01-01 00:00:00 UTC", 0),
+            ("Thu 2024-02-29 23:59:59 UTC", 1_709_251_199),
+            ("Fri 2024-03-01 00:00:00 UTC", 1_709_251_200),
+            ("Fri 2100-01-01 00:00:00 UTC", 4_102_444_800),
+        ] {
+            assert_eq!(parse_time(text), Some(seconds * 1000), "{text}");
+        }
+        for text in [
+            "",
+            "n/a",
+            "Thu 1970-01-01 00:00:00 CET",
+            "a b c UTC",
+            "a 1-1 1:1 UTC",
+        ] {
+            assert_eq!(parse_time(text), None, "{text}");
+        }
+    }
+}

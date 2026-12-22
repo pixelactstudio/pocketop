@@ -13,9 +13,13 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  CARGO_TERM_COLOR: always
+  # Line numbers are enough for a backtrace. Full debug data takes long to link on Windows.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   TURBO_TELEMETRY_DISABLED: 1
 
 jobs:
+  # Checks and tests the agent, then installs it for real, uses it and removes it again.
   agent:
     strategy:
       fail-fast: false
@@ -25,27 +29,111 @@ jobs:
     # macOS is best effort and never blocks a change.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/agent
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/agent
+          # The dependencies are the slow part, and they are fine even when a test fails.
+          cache-on-failure: true
+      - if: runner.os == 'Linux'
+        run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Prints what the collectors and the real terminal show on this system.
+      - run: cargo test --workspace --locked -- --nocapture
+      # Counts known amounts of traffic through a network namespace of its own.
+      - name: Tests that need root
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p pocketop-traffic --test linux -- --ignored --nocapture --test-threads=1
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+      # The service of the agent has only these two rights for it.
+      - name: Traffic with two capabilities instead of root
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p pocketop-traffic --example traffic
+          sudo setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups \
+            --inh-caps=-all,+bpf,+perfmon --ambient-caps=-all,+bpf,+perfmon \
+            target/debug/examples/traffic 5
+      - name: Tests that need an administrator
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p pocketop-traffic -- --ignored --nocapture --test-threads=1
+      - name: The TypeScript types match the Rust types
+        if: runner.os == 'Linux'
+        run: node ../../packages/protocol/generate.mjs --check
+      - name: Install, use and uninstall
+        if: runner.os != 'macOS'
+        run: node ../../packaging/e2e.mjs target/debug/pocketop${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  # The programs that count traffic in the kernel read registers, which differ on ARM.
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/agent
+          cache-on-failure: true
+      - run: cargo test --locked -p pocketop-traffic -- --include-ignored --nocapture --test-threads=1
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+
+  # The release build, which takes long to link, next to the tests instead of after them.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      BINARY: apps/agent/target/release/pocketop${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/agent
+          cache-on-failure: true
+      - run: cargo build --release --locked
+        working-directory: apps/agent
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pocketop-${{ runner.os }}
+          path: ${{ env.BINARY }}
+          if-no-files-found: error
+      # At most 0.5% of one core and 20 MB while nobody is connected.
+      - run: node scripts/measure-idle.mjs "$BINARY" 0.5 20
+        shell: bash
+
+  # Everything that is not Rust.
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/agent
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      # Prints what the collectors and the real terminal show on this system.
-      - run: cargo test --workspace --locked -- --nocapture
-        working-directory: apps/agent
-      - run: pnpm build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: pocketop-${{ runner.os }}
-          path: |
-            apps/agent/target/release/pocketop
-            apps/agent/target/release/pocketop.exe
-          if-no-files-found: error
+      - run: pnpm exec turbo run lint test --filter=!@pocketop/agent
+      - run: shellcheck packaging/linux/*.sh packaging/update-tap.sh

@@ -1,0 +1,154 @@
+# Install
+
+Downloads are on the [release page](https://github.com/devchaudhary24k/pocketop/releases), with
+their checksums in `SHA256SUMS`. `gh attestation verify <file> --repo devchaudhary24k/pocketop`
+shows that a file was built from this repository.
+
+## Linux
+
+Needs systemd for the agent, Linux 5.8 and glibc 2.34. Debian 12, Ubuntu 22.04, Fedora, Arch and
+newer ones have that.
+
+**Debian and Ubuntu:** `sudo apt install ./pocketop_<version>_amd64.deb`
+
+**Fedora and openSUSE:** `sudo dnf install ./pocketop-<version>-1.x86_64.rpm`
+
+Both start the agent. If `pocketop` says that you may not use it, the package was installed
+without sudo. Then run `sudo pocketop install` once.
+
+**Others:** unpack the archive and run `sudo ./pocketop install`.
+
+This is what `install` does:
+
+| | |
+|---|---|
+| `/usr/local/bin/pocketop` | The program. Packages use `/usr/bin` |
+| `/etc/pocketop/config.toml` | The config, readable for root and the agent. An existing file stays |
+| `/var/lib/pocketop` | History, certificate and paired devices, only for the agent |
+| `/etc/systemd/system/pocketop.service` | The agent |
+| `/etc/systemd/system/pocketop.socket` | `/run/pocketop/pocketop.sock`, only for the user who ran `sudo` |
+| User `pocketop` | The account of the agent. Nobody can log in with it |
+
+To change a unit, use `sudo systemctl edit pocketop.service`. Changes in the files themselves are
+lost with the next upgrade.
+
+**Containers:** to see them, set `containers = true` under `[collectors]` and give the agent
+access to Docker. This amounts to full control of the machine:
+
+```sh
+sudo usermod -aG docker pocketop
+sudo systemctl restart pocketop
+```
+
+**Without systemd:** let your service manager run `pocketop agent`. The variables
+`POCKETOP_CONFIG`, `POCKETOP_STATE` and `POCKETOP_SOCKET` say where its files are. Set
+`POCKETOP_SOCKET` for the interface too.
+
+## Windows
+
+Needs Windows 10 or newer. Unpack the archive, open a terminal as administrator and run
+`.\pocketop.exe install`.
+
+| | |
+|---|---|
+| `C:\Program Files\pocketop` | The program |
+| `C:\ProgramData\pocketop\config.toml` | The config, only for administrators and the agent |
+| `C:\ProgramData\pocketop\state` | History, certificate, paired devices and `agent.log` |
+| Service `pocketop` | The agent, with the account `NT SERVICE\pocketop` |
+
+The user who runs `install` can use the agent, and so can administrators. If you enter the
+password of another account to become administrator, that account counts as the user.
+
+## macOS
+
+Best effort. Unpack the archive and run `sudo ./pocketop install` from your own account. The
+agent runs as you, so it only sees details of your own processes. Config and history are in
+`/usr/local/etc/pocketop` and `/usr/local/var/pocketop`.
+
+## Paired devices
+
+Turn on `[remote]` in the config, then run `pocketop pair`. If the device cannot connect, a
+firewall may block TCP port 7677. Open it only for the network you chose:
+
+```sh
+sudo ufw allow in on tailscale0 to any port 7677 proto tcp           # Ubuntu
+sudo firewall-cmd --permanent --zone=home --add-port=7677/tcp        # Fedora
+```
+
+```powershell
+New-NetFirewallRule -DisplayName Pocketop -Direction Inbound -Protocol TCP -LocalPort 7677 -Profile Private -Action Allow
+```
+
+A device may only look. To let it end processes or restart services, install the helper and
+permit it:
+
+```sh
+sudo pocketop install --helper
+pocketop devices allow <id> --kill --services
+```
+
+The helper is a second service with full rights that only listens to the agent. It refuses to
+touch what the system needs to run.
+
+## Upgrade
+
+Install the new package, or run `install` of the new version. Config, history, paired devices
+and the helper stay. So does the user who can use the agent. To change that user, run
+`uninstall` and then `install` as the other user.
+
+## Uninstall
+
+```sh
+sudo pocketop uninstall           # keeps config and history
+sudo pocketop uninstall --purge   # deletes them too, after asking
+```
+
+For packages, remove the package. `apt purge` also deletes config and history.
+
+## Secrets
+
+Passwords and tokens in the config can come from a file or from the environment:
+
+```toml
+token = { file = "/etc/pocketop/ntfy.token" }
+token = { env = "NTFY_TOKEN" }
+```
+
+On Linux, the agent gets its environment from `/etc/pocketop/environment`, with one `NAME=value`
+per line. It is read when the agent starts. On Windows, use files in `C:\ProgramData\pocketop`.
+Only administrators and the agent can read them there.
+
+## When something is wrong
+
+`pocketop status` lists what the agent misses, and why. The log says more:
+
+- Linux: `journalctl -u pocketop`
+- Windows: `C:\ProgramData\pocketop\state\agent.log`, as administrator
+- macOS: `/usr/local/var/pocketop/agent.log`
+
+## What the agent may do
+
+**Linux.** It runs as `pocketop` with four capabilities instead of as root:
+
+| | |
+|---|---|
+| `CAP_DAC_READ_SEARCH`, `CAP_SYS_PTRACE` | Disk use and open sockets of processes that belong to others. The kernel asks for both |
+| `CAP_BPF`, `CAP_PERFMON` | Network use per process |
+
+With these, the agent can read every file and process, but it cannot change them: the system
+calls for that are blocked, and it sees the file system read-only, except for its own directory.
+The reasons are in `pocketop.service`. To do without the first two, run
+`sudo systemctl edit pocketop.service` and add:
+
+```ini
+[Service]
+AmbientCapabilities=
+AmbientCapabilities=CAP_BPF CAP_PERFMON
+CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON
+```
+
+**Windows.** Its account is a member of Performance Log Users, which measuring network use per
+process takes, and has `SeDebugPrivilege`, because Windows tells nothing else about processes of
+other accounts. That privilege is powerful. The account cannot write anywhere but in its own
+directory.

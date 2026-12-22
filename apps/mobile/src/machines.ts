@@ -1,0 +1,171 @@
+// The paired machines: saved on this phone, and connected while the app is open.
+import { useIsFocused } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
+import { useEffect, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import type { Needs } from '@pocketop/protocol';
+
+import PocketopLink from '../modules/pocketop-link/index.ts';
+import { clean } from './lib/check.ts';
+import { Connection, pair, type State } from './lib/connection.ts';
+import type { PairingLink } from './lib/link.ts';
+import { createTransport } from './lib/transport.ts';
+
+export type Machine = {
+  /** Says which machine it is. Also names its key in the Keystore and its entry in the secure store. */
+  fingerprint: string;
+  name: string;
+  tags: string[];
+  /** `host:port` */
+  hosts: string[];
+  /** What the machine calls this phone. */
+  device: string;
+  lastSeen: number | null;
+};
+
+export type Entry = { machine: Machine; connection: Connection };
+
+const INDEX = 'machines';
+const entryName = (id: string) => `machine.${id}`;
+const keyName = (id: string) => `pocketop.${id}`;
+
+const transport = createTransport(PocketopLink);
+const listeners = new Set<() => void>();
+let entries: Entry[] = load();
+let open = false;
+
+function load(): Entry[] {
+  return read<string[]>(INDEX, [])
+    .map((id) => read<Machine | null>(entryName(id), null))
+    .filter((machine) => machine !== null)
+    .map(entry);
+}
+
+function read<T>(key: string, otherwise: T): T {
+  try {
+    return JSON.parse(SecureStore.getItem(key) ?? 'null') ?? otherwise;
+  } catch {
+    // The system lost the key it was encrypted with. Pairing again replaces it.
+    return otherwise;
+  }
+}
+
+function entry(machine: Machine): Entry {
+  const connection = new Connection(transport, { ...machine, key: keyName(machine.fingerprint) });
+  let online = false;
+  connection.subscribe(() => {
+    const now = connection.state.status === 'online';
+    // Once on arrival and once on departure. In between, the screen says that it is online.
+    if (now !== online) change(machine.fingerprint, { lastSeen: Date.now() });
+    online = now;
+  });
+  return { machine, connection };
+}
+
+function publish(next: Entry[]): void {
+  entries = next;
+  for (const listener of listeners) listener();
+}
+
+function saveIndex(next: Entry[]): void {
+  SecureStore.setItem(INDEX, JSON.stringify(next.map(({ machine }) => machine.fingerprint)));
+}
+
+function change(id: string, parts: Partial<Machine>): void {
+  publish(
+    entries.map((entry) => {
+      if (entry.machine.fingerprint !== id) return entry;
+      const machine = { ...entry.machine, ...parts };
+      SecureStore.setItem(entryName(id), JSON.stringify(machine));
+      return { ...entry, machine };
+    }),
+  );
+}
+
+export function rename(id: string, name: string, tags: string[]): void {
+  change(id, { name: clean(name), tags: [...new Set(tags.map(clean).filter(Boolean))].slice(0, 10) });
+}
+
+/**
+ * Pairing again with the same machine replaces the old pairing. It uses the same key then, so that
+ * the machine recognizes this phone. That is also why the key stays when an attempt fails.
+ */
+export async function add(link: PairingLink): Promise<void> {
+  const id = link.fingerprint;
+  const welcome = await pair(transport, link, keyName(id));
+  const old = paired(link);
+  const machine: Machine = {
+    fingerprint: id,
+    name: old?.machine.name ?? link.name,
+    tags: old?.machine.tags ?? [],
+    hosts: link.hosts,
+    device: welcome.device,
+    lastSeen: Date.now(),
+  };
+  SecureStore.setItem(entryName(id), JSON.stringify(machine));
+  const added = entry(machine);
+  const next = [...entries.filter((entry) => entry !== old), added];
+  saveIndex(next);
+  publish(next);
+  old?.connection.stop();
+  if (open) added.connection.start();
+}
+
+export function paired(link: PairingLink): Entry | undefined {
+  return entries.find(({ machine }) => machine.fingerprint === link.fingerprint);
+}
+
+export async function remove(id: string): Promise<void> {
+  const removed = entries.find(({ machine }) => machine.fingerprint === id);
+  if (!removed) return;
+  const next = entries.filter((entry) => entry !== removed);
+  saveIndex(next);
+  publish(next);
+  removed.connection.stop();
+  await PocketopLink.deleteKey(keyName(id));
+  await SecureStore.deleteItemAsync(entryName(id));
+}
+
+/** Connects to all machines while the app is on the screen. Returns a function that ends this. */
+export function connectWhileOpen(): () => void {
+  const follow = (state: string) => {
+    if (state === 'background' && open) {
+      open = false;
+      for (const { connection } of entries) connection.stop();
+    } else if (state === 'active' && !open) {
+      open = true;
+      for (const { connection } of entries) connection.start();
+    }
+  };
+  follow(AppState.currentState ?? 'active');
+  const subscription = AppState.addEventListener('change', follow);
+  return () => {
+    subscription.remove();
+    follow('background');
+  };
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const subscribeToNothing = () => () => {};
+
+export function useMachines(): Entry[] {
+  return useSyncExternalStore(subscribe, () => entries);
+}
+
+/** The state of a machine. Watches what the screen needs, and rests while the screen is hidden. */
+export function useMachineState(connection: Connection, needs?: Partial<Needs>): State {
+  const focused = useIsFocused();
+  useEffect(
+    () => (focused && needs ? connection.watch(needs) : undefined),
+    [focused, connection, needs],
+  );
+  return useSyncExternalStore(focused ? connection.subscribe : subscribeToNothing, connection.getState);
+}
+
+/** Only changes with the alerts, not with every update. */
+export function useAlerts(connection: Connection): State['alerts'] {
+  return useSyncExternalStore(connection.subscribe, () => connection.state.alerts);
+}
