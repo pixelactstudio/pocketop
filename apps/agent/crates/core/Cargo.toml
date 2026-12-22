@@ -1,0 +1,18 @@
+[package]
+name = "pocketop-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Default features include `gpu`, which Linux does not use: see src/gpu.rs.
+sysinfo = "0.40.5"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+nvml-wrapper = "0.13.0"
+
+[target.'cfg(windows)'.dependencies]
+# Same version as sysinfo uses, so it is not compiled twice.
+windows = { version = "0.62", features = ["Win32_System_Power"] }

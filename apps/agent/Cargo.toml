@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+pocketop-core = { path = "crates/core" }
+pocketop-tui = { path = "crates/tui" }
+
+# A panic on any thread must run the terminal restore hook and then end the process.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = true

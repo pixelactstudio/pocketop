@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+
+jobs:
+  agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # macOS is best effort and never blocks a change.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/agent
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      # Prints what the collectors and the real terminal show on this system.
+      - run: cargo test --workspace --locked -- --nocapture
+        working-directory: apps/agent
+      - run: pnpm build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pocketop-${{ runner.os }}
+          path: |
+            apps/agent/target/release/pocketop
+            apps/agent/target/release/pocketop.exe
+          if-no-files-found: error

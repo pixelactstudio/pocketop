@@ -1,0 +1,11 @@
+[package]
+name = "pocketop-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pocketop-core.workspace = true
+ratatui = "0.30.2"
