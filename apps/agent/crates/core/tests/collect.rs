@@ -13,6 +13,9 @@ const EVERYTHING: Needs = Needs {
     batteries: true,
     gpus: true,
     processes: true,
+    services: true,
+    containers: true,
+    ports: true,
 };
 
 #[test]

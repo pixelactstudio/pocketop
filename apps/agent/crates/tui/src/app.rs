@@ -95,6 +95,7 @@ impl App {
             batteries: overview,
             gpus: overview,
             processes: self.screen == Screen::Processes,
+            ..Needs::default()
         }
     }
 

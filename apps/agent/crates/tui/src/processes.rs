@@ -55,7 +55,8 @@ impl Column {
             Self::Memory => a.memory.cmp(&b.memory),
             Self::Read => a.read_rate.total_cmp(&b.read_rate),
             Self::Write => a.write_rate.total_cmp(&b.write_rate),
-            Self::Time => a.running_secs.cmp(&b.running_secs),
+            // The longest running one started first.
+            Self::Time => b.started.cmp(&a.started),
             Self::Command => a.command.to_lowercase().cmp(&b.command.to_lowercase()),
         }
     }

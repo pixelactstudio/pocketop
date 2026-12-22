@@ -1,0 +1,18 @@
+[package]
+name = "pocketop-daemon"
+description = "The background service: records, watches, and serves clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pocketop-alerts.workspace = true
+pocketop-config.workspace = true
+pocketop-core.workspace = true
+pocketop-ipc.workspace = true
+pocketop-remote.workspace = true
+pocketop-store.workspace = true
+pocketop-traffic.workspace = true
+tokio.workspace = true

@@ -48,6 +48,7 @@ impl Collector {
 
     pub fn collect(&mut self, needs: Needs) -> Snapshot {
         Snapshot {
+            time: crate::now(),
             uptime_secs: System::uptime().unwrap_or(0),
             cpu: needs.cpu.then(|| self.cpu()),
             memory: needs.memory.then(|| self.memory()),
@@ -57,6 +58,7 @@ impl Collector {
             batteries: when(needs.batteries, battery::read),
             gpus: when(needs.gpus, || self.gpus.read()),
             processes: when(needs.processes, || self.processes()),
+            ..Snapshot::default()
         }
     }
 
@@ -244,7 +246,7 @@ impl Collector {
                     read_rate: rate(usage.read_bytes, elapsed),
                     write_rate: rate(usage.written_bytes, elapsed),
                     started: process.start_time(),
-                    running_secs: process.run_time(),
+                    ..Process::default()
                 }
             })
             .collect();

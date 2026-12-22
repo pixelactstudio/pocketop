@@ -1,0 +1,460 @@
+//! Messages between the agent and its clients. The local TUI and paired devices use the same
+//! ones: as one JSON text per WebSocket message, or one per line on the local socket.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::types::wire;
+use crate::{
+    Battery, Container, Cpu, Disk, Event, EventKind, Gpu, GroupBy, HistoryQuery, Memory, Needs,
+    Network, Port, Process, ProcessesAt, Series, Service, Severity, Snapshot, Temperature,
+    TimeRange, UsageTotal,
+};
+
+pub const VERSION: u32 = 1;
+
+wire! {
+    /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.
+    pub struct Call {
+        pub id: u32,
+        pub request: Request,
+    }
+
+    #[derive(Copy, Default, Eq)]
+    #[serde(default)]
+    pub struct Permissions {
+        /// End processes.
+        pub kill: bool,
+        /// Restart services.
+        pub services: bool,
+    }
+
+    #[derive(Copy, Eq)]
+    pub enum Route {
+        Tailscale,
+        Lan,
+    }
+
+    pub struct Status {
+        pub version: String,
+        pub host_name: String,
+        /// Such as `Arch Linux` or `Windows 11 Pro`.
+        pub system: String,
+        /// Unix milliseconds.
+        pub started: i64,
+        /// Percent of one core over the last minutes.
+        pub cpu: f32,
+        pub memory: u64,
+        pub database_bytes: u64,
+        /// Start of the oldest record.
+        pub oldest: Option<i64>,
+        pub clients: u32,
+        /// Where paired devices connect, when remote access is on.
+        pub address: Option<String>,
+        /// What is missing and why, such as network use per process without permission.
+        pub problems: Vec<String>,
+    }
+
+    pub struct Alert {
+        pub rule: String,
+        /// Which disk, sensor, process or service. Empty when there is only one.
+        pub subject: String,
+        pub severity: Severity,
+        pub message: String,
+        /// Unix milliseconds since it is firing.
+        pub since: i64,
+    }
+
+    pub struct AlertRule {
+        pub name: String,
+        pub when: String,
+        pub severity: Severity,
+        /// Comes with Pocketop instead of the config file.
+        pub preset: bool,
+        /// Names of the receivers it goes to.
+        pub notify: Vec<String>,
+    }
+
+    pub struct Pairing {
+        /// Works once. The QR code shows the same text.
+        pub link: String,
+        /// Unix milliseconds.
+        pub expires: i64,
+    }
+
+    pub struct Device {
+        pub id: String,
+        pub name: String,
+        pub permissions: Permissions,
+        /// Unix milliseconds.
+        pub paired: i64,
+        pub last_seen: Option<i64>,
+        pub online: bool,
+    }
+
+    /// What changed since the update before. Missing sections did not change.
+    #[derive(Default)]
+    pub struct Update {
+        pub time: i64,
+        pub uptime_secs: u64,
+        pub cpu: Option<Cpu>,
+        pub memory: Option<Memory>,
+        pub disks: Option<Vec<Disk>>,
+        pub networks: Option<Vec<Network>>,
+        pub temperatures: Option<Vec<Temperature>>,
+        pub batteries: Option<Vec<Battery>>,
+        pub gpus: Option<Vec<Gpu>>,
+        pub processes: Option<ProcessChanges>,
+        pub services: Option<Vec<Service>>,
+        pub containers: Option<Vec<Container>>,
+        pub ports: Option<Vec<Port>>,
+    }
+
+    #[derive(Default)]
+    pub struct ProcessChanges {
+        /// New processes, and those that changed.
+        pub changed: Vec<Process>,
+        /// PIDs that no longer exist.
+        pub gone: Vec<u32>,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Request {
+    /// Streams these metrics from now on. Asking for nothing stops the stream.
+    Watch {
+        needs: Needs,
+    },
+    Status,
+    History {
+        query: HistoryQuery,
+    },
+    ProcessesAt {
+        time: i64,
+    },
+    Usage {
+        range: TimeRange,
+        by: GroupBy,
+    },
+    /// Newest first. All kinds when `kinds` is empty.
+    Events {
+        range: TimeRange,
+        kinds: Vec<EventKind>,
+        limit: u32,
+    },
+    Alerts,
+    AlertRules,
+
+    /// The start time guards against a PID that was given to another process.
+    Kill {
+        pid: u32,
+        started: u64,
+    },
+    RestartService {
+        name: String,
+    },
+
+    TestReceiver {
+        name: String,
+    },
+    Pair {
+        route: Option<Route>,
+        permissions: Permissions,
+    },
+    Devices,
+    SetPermissions {
+        device: String,
+        permissions: Permissions,
+    },
+    Revoke {
+        device: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum Reply {
+    Done,
+    Status(Status),
+    History(Vec<Series>),
+    ProcessesAt(ProcessesAt),
+    Usage(Vec<UsageTotal>),
+    Events(Vec<Event>),
+    Alerts(Vec<Alert>),
+    AlertRules(Vec<AlertRule>),
+    Pairing(Pairing),
+    Devices(Vec<Device>),
+    /// The device may not do this.
+    Denied,
+    Failed(String),
+}
+
+/// Agent to client.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Message {
+    Reply {
+        id: u32,
+        reply: Reply,
+    },
+    Update {
+        update: Box<Update>,
+    },
+    /// The list of firing alerts changed.
+    Alerts {
+        alerts: Vec<Alert>,
+    },
+}
+
+/// Who is on the other end of a connection.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Access {
+    /// The local socket. The operating system decides who can open it.
+    Local,
+    Device {
+        id: String,
+        name: String,
+        permissions: Permissions,
+    },
+}
+
+impl Access {
+    /// The one place that decides what a client may do. There is no catch-all on purpose: a new
+    /// request does not compile until someone decides who may send it.
+    pub fn allows(&self, request: &Request) -> bool {
+        match request {
+            Request::Watch { .. }
+            | Request::Status
+            | Request::History { .. }
+            | Request::ProcessesAt { .. }
+            | Request::Usage { .. }
+            | Request::Events { .. }
+            | Request::Alerts
+            | Request::AlertRules => true,
+            // Local users act with their own privileges, never with those of the agent.
+            Request::Kill { .. } => {
+                matches!(self, Self::Device { permissions, .. } if permissions.kill)
+            }
+            Request::RestartService { .. } => {
+                matches!(self, Self::Device { permissions, .. } if permissions.services)
+            }
+            Request::TestReceiver { .. }
+            | Request::Pair { .. }
+            | Request::Devices
+            | Request::SetPermissions { .. }
+            | Request::Revoke { .. } => matches!(self, Self::Local),
+        }
+    }
+}
+
+impl Update {
+    /// What a client that has `before` needs in order to have `after`. Only looks at `needs`.
+    pub fn between(before: &Snapshot, after: &Snapshot, needs: Needs) -> Self {
+        fn changed<T: PartialEq + Clone>(needed: bool, before: &T, after: &T) -> Option<T> {
+            (needed && before != after).then(|| after.clone())
+        }
+        Self {
+            time: after.time,
+            uptime_secs: after.uptime_secs,
+            cpu: changed(needs.cpu, &before.cpu, &after.cpu).flatten(),
+            memory: changed(needs.memory, &before.memory, &after.memory).flatten(),
+            disks: changed(needs.disks, &before.disks, &after.disks),
+            networks: changed(needs.networks, &before.networks, &after.networks),
+            temperatures: changed(
+                needs.temperatures,
+                &before.temperatures,
+                &after.temperatures,
+            ),
+            batteries: changed(needs.batteries, &before.batteries, &after.batteries),
+            gpus: changed(needs.gpus, &before.gpus, &after.gpus),
+            processes: (needs.processes && before.processes != after.processes)
+                .then(|| ProcessChanges::between(&before.processes, &after.processes)),
+            services: changed(needs.services, &before.services, &after.services),
+            containers: changed(needs.containers, &before.containers, &after.containers),
+            ports: changed(needs.ports, &before.ports, &after.ports),
+        }
+    }
+
+    pub fn apply(self, snapshot: &mut Snapshot) {
+        fn set<T>(target: &mut T, value: Option<T>) {
+            if let Some(value) = value {
+                *target = value;
+            }
+        }
+        snapshot.time = self.time;
+        snapshot.uptime_secs = self.uptime_secs;
+        if self.cpu.is_some() {
+            snapshot.cpu = self.cpu;
+        }
+        if self.memory.is_some() {
+            snapshot.memory = self.memory;
+        }
+        set(&mut snapshot.disks, self.disks);
+        set(&mut snapshot.networks, self.networks);
+        set(&mut snapshot.temperatures, self.temperatures);
+        set(&mut snapshot.batteries, self.batteries);
+        set(&mut snapshot.gpus, self.gpus);
+        set(&mut snapshot.services, self.services);
+        set(&mut snapshot.containers, self.containers);
+        set(&mut snapshot.ports, self.ports);
+        if let Some(changes) = self.processes {
+            changes.apply(&mut snapshot.processes);
+        }
+    }
+}
+
+impl ProcessChanges {
+    fn between(before: &[Process], after: &[Process]) -> Self {
+        let old: HashMap<u32, &Process> = before.iter().map(|old| (old.pid, old)).collect();
+        let new: HashMap<u32, &Process> = after.iter().map(|new| (new.pid, new)).collect();
+        Self {
+            changed: after
+                .iter()
+                .filter(|new| old.get(&new.pid) != Some(new))
+                .cloned()
+                .collect(),
+            gone: before
+                .iter()
+                .map(|old| old.pid)
+                .filter(|pid| !new.contains_key(pid))
+                .collect(),
+        }
+    }
+
+    fn apply(self, processes: &mut Vec<Process>) {
+        let gone: HashSet<u32> = self.gone.into_iter().collect();
+        processes.retain(|process| !gone.contains(&process.pid));
+        let places: HashMap<u32, usize> = processes
+            .iter()
+            .enumerate()
+            .map(|(place, process)| (process.pid, place))
+            .collect();
+        for process in self.changed {
+            match places.get(&process.pid) {
+                Some(&place) => processes[place] = process,
+                None => processes.push(process),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn process(pid: u32, cpu: f32) -> Process {
+        Process {
+            pid,
+            cpu,
+            ..Process::default()
+        }
+    }
+
+    #[test]
+    fn updates_carry_only_changes_and_rebuild_the_snapshot() {
+        let needs = Needs {
+            memory: true,
+            disks: true,
+            processes: true,
+            ..Needs::default()
+        };
+        let mut client = Snapshot::default();
+        let first = Snapshot {
+            time: 1,
+            memory: Some(Memory::default()),
+            disks: vec![Disk::default()],
+            processes: vec![process(1, 0.0), process(2, 5.0), process(3, 0.0)],
+            ports: vec![Port {
+                protocol: crate::PortProtocol::Tcp,
+                address: "::".into(),
+                port: 22,
+                pid: None,
+                process: None,
+            }],
+            ..Snapshot::default()
+        };
+        let update = Update::between(&client, &first, needs);
+        assert_eq!(update.ports, None, "nobody asked for ports");
+        update.apply(&mut client);
+        assert_eq!(client.processes, first.processes);
+        assert_eq!(client.memory, first.memory);
+
+        let second = Snapshot {
+            time: 2,
+            processes: vec![process(1, 0.0), process(3, 9.0), process(4, 1.0)],
+            ..first.clone()
+        };
+        let update = Update::between(&first, &second, needs);
+        assert_eq!((&update.memory, &update.disks), (&None, &None));
+        let changes = update.processes.as_ref().unwrap();
+        assert_eq!(changes.changed, [process(3, 9.0), process(4, 1.0)]);
+        assert_eq!(changes.gone, [2]);
+        update.apply(&mut client);
+        assert_eq!(client.processes, second.processes);
+        assert_eq!(client.time, 2);
+    }
+
+    #[test]
+    fn devices_do_only_what_they_are_permitted() {
+        let device = |kill, services| Access::Device {
+            id: "1".into(),
+            name: "phone".into(),
+            permissions: Permissions { kill, services },
+        };
+        let kill = Request::Kill { pid: 1, started: 1 };
+        let restart = Request::RestartService {
+            name: "nginx".into(),
+        };
+        let pair = Request::Pair {
+            route: None,
+            permissions: Permissions::default(),
+        };
+        let revoke = Request::Revoke { device: "1".into() };
+        let raise = Request::SetPermissions {
+            device: "1".into(),
+            permissions: Permissions {
+                kill: true,
+                services: true,
+            },
+        };
+
+        let viewer = device(false, false);
+        assert!(viewer.allows(&Request::Status) && viewer.allows(&Request::Alerts));
+        assert!(!viewer.allows(&kill) && !viewer.allows(&restart));
+        assert!(device(true, false).allows(&kill) && !device(true, false).allows(&restart));
+        assert!(device(false, true).allows(&restart) && !device(false, true).allows(&kill));
+        for request in [&pair, &revoke, &raise, &Request::Devices] {
+            assert!(!device(true, true).allows(request), "{request:?}");
+            assert!(Access::Local.allows(request));
+        }
+        assert!(!Access::Local.allows(&kill) && !Access::Local.allows(&restart));
+    }
+
+    #[test]
+    fn messages_have_a_stable_shape() {
+        let call: Call = serde_json::from_str(
+            r#"{"id":7,"request":{"type":"watch","needs":{"cpu":true,"processes":true}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(call.request, Request::Watch { needs } if needs.cpu && !needs.disks));
+        assert_eq!(
+            serde_json::to_string(&Message::Reply {
+                id: 7,
+                reply: Reply::Failed("no".into()),
+            })
+            .unwrap(),
+            r#"{"type":"reply","id":7,"reply":{"type":"failed","value":"no"}}"#
+        );
+    }
+}

@@ -1,0 +1,186 @@
+//! What the machine looks like at one moment. These types are also sent to clients.
+
+use crate::{Battery, Gpu};
+
+/// Types that travel between the agent and its clients, and end up in TypeScript.
+macro_rules! wire {
+    ($($item:item)*) => {$(
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+        #[serde(rename_all = "camelCase")]
+        $item
+    )*};
+}
+pub(crate) use wire;
+
+wire! {
+    /// Which metrics to collect. Everything is off by default, so a caller pays only for what it
+    /// asks.
+    #[derive(Copy, Default, Eq)]
+    #[serde(default)]
+    pub struct Needs {
+        pub cpu: bool,
+        pub memory: bool,
+        pub disks: bool,
+        pub networks: bool,
+        pub temperatures: bool,
+        pub batteries: bool,
+        pub gpus: bool,
+        pub processes: bool,
+        pub services: bool,
+        pub containers: bool,
+        pub ports: bool,
+    }
+
+    /// One reading of the machine. Metrics that were not in [`Needs`] stay empty.
+    #[derive(Default)]
+    pub struct Snapshot {
+        /// Unix milliseconds.
+        pub time: i64,
+        pub uptime_secs: u64,
+        pub cpu: Option<Cpu>,
+        pub memory: Option<Memory>,
+        pub disks: Vec<Disk>,
+        pub networks: Vec<Network>,
+        pub temperatures: Vec<Temperature>,
+        pub batteries: Vec<Battery>,
+        pub gpus: Vec<Gpu>,
+        pub processes: Vec<Process>,
+        pub services: Vec<Service>,
+        pub containers: Vec<Container>,
+        pub ports: Vec<Port>,
+    }
+
+    #[derive(Default)]
+    pub struct Cpu {
+        pub model: String,
+        /// Percent of the whole machine, 0 to 100.
+        pub usage: f32,
+        /// Percent per logical core, 0 to 100.
+        pub cores: Vec<f32>,
+        /// 1, 5 and 15 minute load averages. Windows has none.
+        pub load: Option<[f64; 3]>,
+    }
+
+    /// Bytes.
+    #[derive(Default)]
+    pub struct Memory {
+        pub total: u64,
+        pub used: u64,
+        pub swap_total: u64,
+        pub swap_used: u64,
+    }
+
+    #[derive(Default)]
+    pub struct Disk {
+        pub mount: String,
+        pub total: u64,
+        pub used: u64,
+        /// Bytes per second.
+        pub read_rate: f64,
+        pub write_rate: f64,
+    }
+
+    #[derive(Default)]
+    pub struct Network {
+        pub name: String,
+        /// False for loopback, bridges, containers and VPNs. Their traffic also passes through a
+        /// physical interface, so adding both would count it twice.
+        pub physical: bool,
+        /// Bytes per second.
+        pub down_rate: f64,
+        pub up_rate: f64,
+        /// Bytes since the interface came up.
+        pub down_total: u64,
+        pub up_total: u64,
+    }
+
+    #[derive(Default)]
+    pub struct Temperature {
+        pub label: String,
+        pub celsius: f32,
+        pub critical: Option<f32>,
+    }
+
+    #[derive(Default)]
+    pub struct Process {
+        pub pid: u32,
+        pub parent: Option<u32>,
+        pub name: String,
+        /// Program and arguments, or the name when the system does not share them.
+        pub command: String,
+        pub user: String,
+        /// The service it belongs to: a systemd unit or a Windows service.
+        pub service: Option<String>,
+        /// Name of its container, or the short ID when the name is not known.
+        pub container: Option<String>,
+        /// Percent of one core, so a busy multi-threaded process passes 100.
+        pub cpu: f32,
+        pub memory: u64,
+        /// Bytes per second.
+        pub read_rate: f64,
+        pub write_rate: f64,
+        /// Bytes per second over the network. Nothing when it is not measured.
+        pub down_rate: Option<f64>,
+        pub up_rate: Option<f64>,
+        /// Unix seconds.
+        pub started: u64,
+    }
+
+    #[derive(Default)]
+    pub struct Service {
+        /// What the system calls it, such as `nginx.service` or `Spooler`.
+        pub name: String,
+        pub description: String,
+        pub state: ServiceState,
+        pub pid: Option<u32>,
+        /// Whether it starts with the system.
+        pub enabled: Option<bool>,
+        pub memory: Option<u64>,
+        pub restarts: Option<u32>,
+        /// Unix milliseconds of the last state change.
+        pub since: Option<i64>,
+    }
+
+    #[derive(Copy, Default, Eq)]
+    pub enum ServiceState {
+        Running,
+        /// Finished its work, or was stopped on purpose.
+        #[default]
+        Stopped,
+        Failed,
+        /// Starting, stopping or reloading.
+        Changing,
+    }
+
+    #[derive(Default)]
+    pub struct Container {
+        /// Short ID.
+        pub id: String,
+        pub name: String,
+        pub image: String,
+        pub running: bool,
+        /// As the engine says it, such as `Up 3 hours (healthy)`.
+        pub status: String,
+        /// Percent of one core.
+        pub cpu: Option<f32>,
+        pub memory: Option<u64>,
+    }
+
+    /// A port that something listens on.
+    #[derive(Eq)]
+    pub struct Port {
+        pub protocol: PortProtocol,
+        pub address: String,
+        pub port: u16,
+        /// Unknown when it belongs to another user and this one may not look.
+        pub pid: Option<u32>,
+        pub process: Option<String>,
+    }
+
+    #[derive(Copy, Eq)]
+    pub enum PortProtocol {
+        Tcp,
+        Udp,
+    }
+}

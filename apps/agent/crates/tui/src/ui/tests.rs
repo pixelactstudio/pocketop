@@ -82,10 +82,10 @@ fn snapshot(cores: usize) -> Snapshot {
                 cpu: pid as f32 / 2.0,
                 memory: GB,
                 started: 1,
-                running_secs: 60,
                 ..Process::default()
             })
             .collect(),
+        ..Snapshot::default()
     }
 }
 

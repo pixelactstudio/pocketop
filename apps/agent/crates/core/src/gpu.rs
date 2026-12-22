@@ -1,4 +1,7 @@
-#[derive(Debug, Clone, Default, PartialEq)]
+use crate::types::wire;
+
+wire! {
+#[derive(Default)]
 pub struct Gpu {
     pub name: String,
     /// Powered down by the system. Reading it would wake it and drain the battery.
@@ -9,6 +12,7 @@ pub struct Gpu {
     pub memory_total: Option<u64>,
     pub celsius: Option<f32>,
     pub watts: Option<f32>,
+}
 }
 
 #[cfg(any(target_os = "linux", windows))]

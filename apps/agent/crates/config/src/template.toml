@@ -1,0 +1,67 @@
+# Pocketop configuration. Every value here is the default, so you can delete any line.
+# Changes are picked up while the agent runs. Check them with `pocketop config check`.
+
+[sampling]
+# How often things are read while nobody is watching. Shorter means finer history and more CPU.
+system = "10s"     # CPU, memory, disks, network, sensors
+processes = "30s"  # processes, services, ports
+# How often a screen updates while someone is watching.
+live = "1s"
+# History is collected in memory and written to disk this often.
+write = "1m"
+
+[collectors]
+# What gets recorded in the background.
+temperatures = true
+gpus = true
+processes = true
+traffic = true      # network use per process and remote address
+services = true
+ports = true
+# Needs access to the Docker or Podman socket, which amounts to full control of the machine.
+containers = false
+
+[history]
+enabled = true
+raw = "2d"            # every sample
+minute = "14d"        # 1-minute averages
+quarter_hour = "1y"   # 15-minute averages
+max_size = "500MB"    # hard limit, the oldest records go first
+events = "90d"        # service, container and port changes, and what paired devices did
+alerts = "1y"
+commands = "redacted" # full, redacted or name: command lines can hold passwords
+
+[remote]
+# Access from paired devices.
+enabled = false
+interface = "tailscale" # tailscale, lan or the name of an interface
+port = 7677
+
+[alerting]
+# Ready-made rules for the problems that hurt most. See `pocketop alerts list`.
+presets = true
+skip = []
+# quiet_hours = "22:00-07:00"
+#
+# [alerting.routes]
+# warning = ["team-webhook"]
+# critical = ["ntfy-phone", "team-webhook"]
+#
+# [alerting.heartbeat]
+# url = "https://hc-ping.com/your-id"
+# every = "5m"
+
+# [receivers.ntfy-phone]
+# type = "ntfy"
+# url = "https://ntfy.sh/my-topic"
+# token = { env = "NTFY_TOKEN" }   # or { file = "/etc/pocketop/ntfy.token" }
+
+# [[alerts]]
+# name = "disk almost full"
+# when = "disk.used_percent > 90"
+# for = "5m"
+# cooldown = "1h"
+# notify = ["ntfy-phone"]
+
+[ui]
+theme = "dark"

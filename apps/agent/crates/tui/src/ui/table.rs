@@ -46,7 +46,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         let process = &app.snapshot.processes[row.index];
         let cells = columns
             .iter()
-            .map(|column| cell(*column, process, &row.branch));
+            .map(|column| cell(*column, process, &row.branch, app.snapshot.time));
         let mut style = Style::new().fg(theme::TEXT);
         if app.selected == Some(process.pid) {
             style = style.bg(theme::SELECTED).bold();
@@ -106,7 +106,7 @@ fn title(column: Column, app: &App) -> Cell<'static> {
     align(column, Span::styled(text, style).into())
 }
 
-fn cell(column: Column, process: &Process, branch: &str) -> Cell<'static> {
+fn cell(column: Column, process: &Process, branch: &str, now: i64) -> Cell<'static> {
     // Zero is the normal case, so it steps back.
     let rate = |rate: f64| {
         let color = if rate < 1.0 {
@@ -127,7 +127,12 @@ fn cell(column: Column, process: &Process, branch: &str) -> Cell<'static> {
         Column::Memory => format::bytes(process.memory).into(),
         Column::Read => rate(process.read_rate).into(),
         Column::Write => rate(process.write_rate).into(),
-        Column::Time => format::duration(process.running_secs).fg(theme::DIM).into(),
+        Column::Time => {
+            let running = (now / 1000).saturating_sub_unsigned(process.started);
+            format::duration(running.max(0) as u64)
+                .fg(theme::DIM)
+                .into()
+        }
         Column::Command => Line::from(vec![
             branch.to_owned().fg(theme::DIM),
             process.command.clone().into(),
