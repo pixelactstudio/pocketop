@@ -1,35 +1,72 @@
-//! The terminal interface. A second thread collects, a third reads input, this one draws.
+//! The terminal interface. This thread draws and never waits for anything but events. One thread
+//! has the data, from the agent or from the system, one reads input, and slow jobs get their own.
 
 mod app;
+mod commands;
+/// The machine of `examples/demo`.
+#[cfg(test)]
+#[path = "../examples/demo/data.rs"]
+mod demo;
+mod entries;
 mod format;
+mod fuzzy;
+mod logs;
+mod lookup;
+mod palette;
+mod past;
 mod processes;
+mod source;
+mod table;
 mod theme;
 mod ui;
+mod views;
 
 use std::io::{self, stdout};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 use std::{panic, thread};
 
-use pocketop_core::{Collector, Needs, Snapshot};
+use pocketop_config::Ui;
+use pocketop_core::protocol::{Alert, Reply, Update};
+use pocketop_core::{Needs, Snapshot, actions};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture};
 use ratatui::crossterm::execute;
 
-use app::App;
-
-const INTERVAL: Duration = Duration::from_secs(1);
-/// Rates and CPU usage need two readings, so the second one follows quickly.
-const SECOND_READING: Duration = Duration::from_millis(250);
+use app::{App, Done, Job, Source};
+use lookup::Ask;
+use theme::Depth;
 
 enum Event {
     Input(event::Event),
+    /// Everything that was collected or watched.
     Snapshot(Needs, Box<Snapshot>),
+    /// Only what changed.
+    Update(Needs, Box<Update>),
+    Source(Source),
+    Reply(u32, Reply),
+    Alerts(Vec<Alert>),
+    Done(Done),
+    /// Someone asked the program to end from outside.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Quit,
     Failed(io::Error),
 }
 
 /// Runs until the user quits, and always gives the terminal back as it was.
 pub fn run() -> io::Result<()> {
+    // A mistake in the config file is no reason to show nothing.
+    let (config, problem) = match Ui::load() {
+        Ok(config) => (config, None),
+        Err(error) => (Ui::default(), Some(error.to_string())),
+    };
+    let mut app = App::new(pocketop_core::host_name(), config, Depth::detect());
+    app.use_views(views::path());
+    if let Some(problem) = problem {
+        let text = format!("{problem}\n\nUntil that is fixed, this uses the default settings.");
+        app.message("The config file has a mistake", text);
+    }
+
     let mut terminal = ratatui::try_init()?;
     // ratatui restores the rest on a panic, but does not know about the mouse.
     let restore = panic::take_hook();
@@ -37,44 +74,89 @@ pub fn run() -> io::Result<()> {
         let _ = execute!(stdout(), DisableMouseCapture);
         restore(info);
     }));
-    let result = execute!(stdout(), EnableMouseCapture).and_then(|()| run_app(&mut terminal));
+    let result =
+        execute!(stdout(), EnableMouseCapture).and_then(|()| run_app(&mut terminal, &mut app));
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
     result
 }
 
-fn run_app(terminal: &mut DefaultTerminal) -> io::Result<()> {
-    let mut app = App::new(pocketop_core::host_name());
+fn run_app(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
     let mut needs = app.needs();
     let (events, inbox) = channel();
-    let (ask, asked) = channel();
+    let (ask, asked) = tokio::sync::mpsc::unbounded_channel();
 
     let input = events.clone();
     thread::spawn(move || read_input(&input));
-    thread::spawn(move || collect(needs, &asked, &events));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let feed = events.clone();
+    thread::spawn(move || {
+        runtime.block_on(async {
+            tokio::select! {
+                () = source::run(needs, asked, feed.clone()) => {}
+                () = stopped() => {
+                    let _ = feed.send(Event::Quit);
+                }
+            }
+        });
+    });
 
-    terminal.draw(|frame| ui::draw(frame, &mut app))?;
+    terminal.draw(|frame| ui::draw(frame, app))?;
     while !app.quit {
-        let Ok(first) = inbox.recv() else { break };
         let mut changed = false;
+        let first = match inbox.recv_timeout(Duration::from_secs(1)) {
+            Ok(event) => Some(event),
+            Err(RecvTimeoutError::Timeout) => {
+                changed |= app.on_time();
+                None
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         // Handle everything that is waiting before drawing once.
-        for event in std::iter::once(first).chain(inbox.try_iter()) {
+        for event in first.into_iter().chain(inbox.try_iter()) {
             changed |= match event {
                 Event::Input(event) => app.on_input(event),
-                Event::Snapshot(needs, snapshot) => {
-                    app.on_snapshot(needs, *snapshot);
+                other => {
+                    handle(app, other)?;
                     true
                 }
-                Event::Failed(error) => return Err(error),
             };
         }
         if app.needs() != needs {
             needs = app.needs();
-            let _ = ask.send(needs);
+            let _ = ask.send(Ask::Watch(needs));
         }
         if changed {
-            terminal.draw(|frame| ui::draw(frame, &mut app))?;
+            terminal.draw(|frame| ui::draw(frame, app))?;
         }
+        // After drawing, because the questions depend on the size of what was drawn.
+        app.ask();
+        for question in app.outbox.asks.drain(..) {
+            let _ = ask.send(question);
+        }
+        for job in app.jobs.drain(..) {
+            let events = events.clone();
+            thread::spawn(move || {
+                let _ = events.send(Event::Done(work(job)));
+            });
+        }
+    }
+    Ok(())
+}
+
+fn handle(app: &mut App, event: Event) -> io::Result<()> {
+    match event {
+        Event::Snapshot(needs, snapshot) => app.on_snapshot(needs, *snapshot),
+        Event::Update(needs, update) => app.on_update(needs, *update),
+        Event::Source(source) => app.on_source(source),
+        Event::Reply(id, reply) => app.on_reply(id, reply),
+        Event::Alerts(alerts) => app.on_alerts(alerts),
+        Event::Done(done) => app.on_done(done),
+        Event::Input(event) => _ = app.on_input(event),
+        Event::Quit => app.quit = true,
+        Event::Failed(error) => return Err(error),
     }
     Ok(())
 }
@@ -92,28 +174,57 @@ fn read_input(events: &Sender<Event>) {
     }
 }
 
-fn collect(mut needs: Needs, asked: &Receiver<Needs>, events: &Sender<Event>) {
-    // Created here because Windows ties sensor access to the thread that opened it.
-    let mut collector = match Collector::new() {
-        Ok(collector) => collector,
-        Err(error) => {
-            let _ = events.send(Event::Failed(io::Error::other(error)));
-            return;
+fn work(job: Job) -> Done {
+    match job {
+        Job::Look(pid) => Done::Look(pid, pocketop_core::process_details(pid).map(Box::new)),
+        Job::Logs(query) => {
+            let lines = pocketop_core::logs(&query);
+            Done::Logs(query, lines)
         }
-    };
-    let mut wait = SECOND_READING;
-    loop {
-        let snapshot = Box::new(collector.collect(needs));
-        if events.send(Event::Snapshot(needs, snapshot)).is_err() {
-            return;
+        Job::End { target, force } => {
+            let result = actions::end_process(target.pid, target.started, force);
+            let what = match (&result, force) {
+                (Ok(()), false) => "Asked to end",
+                (Ok(()), true) => "Ended by force",
+                (Err(_), _) => "Could not end",
+            };
+            Done::Acted(
+                format!("{what}: {}, PID {}", target.name, target.pid),
+                result,
+            )
         }
-        match asked.recv_timeout(wait) {
-            Ok(changed) => {
-                needs = changed;
-                wait = SECOND_READING;
-            }
-            Err(RecvTimeoutError::Timeout) => wait = INTERVAL,
-            Err(RecvTimeoutError::Disconnected) => return,
+        Job::Restart(name) => {
+            let result = actions::restart_service(&name);
+            let what = match &result {
+                Ok(()) => "Restarted",
+                Err(_) => "Could not restart",
+            };
+            Done::Acted(format!("{what} {name}"), result)
         }
     }
+}
+
+/// Done when the system asks the program to end. Raw mode already turns Ctrl-C into a key.
+async fn stopped() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let handlers = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::hangup()),
+            signal(SignalKind::interrupt()),
+            signal(SignalKind::quit()),
+        );
+        if let (Ok(mut terminate), Ok(mut hangup), Ok(mut interrupt), Ok(mut quit)) = handlers {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = hangup.recv() => {}
+                _ = interrupt.recv() => {}
+                _ = quit.recv() => {}
+            }
+            return;
+        }
+    }
+    // Windows ends the program together with its window.
+    std::future::pending::<()>().await;
 }

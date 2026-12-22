@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["app.pocketop.link.PocketopLinkModule"]
+  }
+}

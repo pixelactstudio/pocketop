@@ -1,0 +1,13 @@
+# Written by `pocketop install --helper`.
+[Unit]
+Description=Access to the Pocketop helper for the agent
+
+[Socket]
+ListenStream=/run/pocketop-helper/helper.sock
+# The account of the agent, and nobody else.
+SocketUser=pocketop
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

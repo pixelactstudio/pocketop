@@ -1,0 +1,39 @@
+# Written by `pocketop install --helper`. Starts when the agent first asks for something.
+[Unit]
+Description=Pocketop helper: ends processes and restarts services for permitted devices
+Requires=pocketop-helper.socket
+After=pocketop-helper.socket
+
+[Service]
+Type=exec
+ExecStart={program} helper
+Restart=on-failure
+UMask=0077
+
+# It stays root, because systemd lets only root restart services without asking. CAP_KILL is for
+# ending processes of other users. All other privileges of root are gone.
+CapabilityBoundingSet=CAP_KILL
+NoNewPrivileges=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service
+SystemCallFilter=~@chown @keyring @setuid
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+# systemd listens on Unix sockets.
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes

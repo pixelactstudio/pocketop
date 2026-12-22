@@ -1,0 +1,233 @@
+// Everything a machine sends is data from somewhere else. What does not have the expected form is
+// left out here, so that no screen has to deal with it.
+import type {
+  Alert,
+  Battery,
+  Cpu,
+  Disk,
+  Event,
+  Gpu,
+  Memory,
+  Network,
+  Permissions,
+  Point,
+  Process,
+  ProcessesAt,
+  ProcessUsage,
+  Series,
+  Service,
+  Status,
+  Temperature,
+  TimeRange,
+  UsageTotal,
+} from '@pocketop/protocol';
+
+export type Check<T> = (value: unknown) => value is T;
+
+const number: Check<number> = (value) => typeof value === 'number';
+const string: Check<string> = (value): value is string =>
+  typeof value === 'string' && value.length <= 65536;
+const boolean: Check<boolean> = (value) => typeof value === 'boolean';
+
+/** One of a few words. A newer machine may know more of them, so any text passes. */
+const word = string as Check<never>;
+
+const optional =
+  <T>(check: Check<T>): Check<T | null> =>
+  (value): value is T | null =>
+    value === null || value === undefined || check(value);
+
+const array =
+  <T>(check: Check<T>, max: number): Check<T[]> =>
+  (value): value is T[] =>
+    Array.isArray(value) && value.length <= max && value.every((item) => check(item));
+
+const object =
+  <T extends object>(fields: { [Key in keyof T]-?: Check<T[Key]> }): Check<T> =>
+  (value): value is T => {
+    if (typeof value !== 'object' || value === null) return false;
+    for (const key in fields) {
+      if (!fields[key]((value as Record<string, unknown>)[key])) return false;
+    }
+    return true;
+  };
+
+/** The valid items of a list, or null when it is no list. */
+export function list<T>(value: unknown, check: Check<T>, max: number): T[] | null {
+  return Array.isArray(value) ? value.slice(0, max).filter(check) : null;
+}
+
+/** For names from outside: one short line, without characters that hide or reorder text. */
+export function clean(name: string): string {
+  return name
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
+    .trim()
+    .slice(0, 64);
+}
+
+const load: Check<[number, number, number]> = (value): value is [number, number, number] =>
+  Array.isArray(value) && value.length === 3 && value.every(number);
+
+export const isCpu = object<Cpu>({
+  model: string,
+  usage: number,
+  cores: array(number, 4096),
+  load: optional(load),
+});
+
+export const isMemory = object<Memory>({
+  total: number,
+  used: number,
+  swapTotal: number,
+  swapUsed: number,
+});
+
+export const isDisk = object<Disk>({
+  mount: string,
+  total: number,
+  used: number,
+  readRate: number,
+  writeRate: number,
+});
+
+export const isNetwork = object<Network>({
+  name: string,
+  physical: boolean,
+  downRate: number,
+  upRate: number,
+  downTotal: number,
+  upTotal: number,
+});
+
+export const isTemperature = object<Temperature>({
+  label: string,
+  celsius: number,
+  critical: optional(number),
+});
+
+export const isBattery = object<Battery>({
+  percent: number,
+  state: word,
+  watts: optional(number),
+  secondsLeft: optional(number),
+});
+
+export const isGpu = object<Gpu>({
+  name: string,
+  asleep: boolean,
+  usage: optional(number),
+  memoryUsed: optional(number),
+  memoryTotal: optional(number),
+  celsius: optional(number),
+  watts: optional(number),
+});
+
+export const isProcess = object<Process>({
+  pid: number,
+  parent: optional(number),
+  name: string,
+  command: string,
+  user: string,
+  service: optional(string),
+  container: optional(string),
+  cpu: number,
+  memory: number,
+  readRate: number,
+  writeRate: number,
+  downRate: optional(number),
+  upRate: optional(number),
+  started: number,
+});
+
+export const isService = object<Service>({
+  name: string,
+  description: string,
+  state: word,
+  pid: optional(number),
+  enabled: optional(boolean),
+  memory: optional(number),
+  restarts: optional(number),
+  since: optional(number),
+});
+
+export const isAlert = object<Alert>({
+  rule: string,
+  subject: string,
+  severity: word,
+  message: string,
+  since: number,
+});
+
+export const isEvent = object<Event>({
+  time: number,
+  kind: word,
+  severity: word,
+  subject: string,
+  message: string,
+});
+
+const isPoint = object<Point>({ time: number, average: number, peak: number });
+
+export const isSeries = object<Series>({
+  metric: word,
+  label: string,
+  points: array(isPoint, 10_000),
+});
+
+export const isUsage = object<UsageTotal>({
+  name: string,
+  cpuMs: number,
+  memoryAverage: number,
+  memoryPeak: number,
+  readBytes: number,
+  writtenBytes: number,
+  downBytes: number,
+  upBytes: number,
+});
+
+const isProcessUsage = object<ProcessUsage>({
+  pid: number,
+  started: number,
+  parent: optional(number),
+  name: string,
+  command: string,
+  user: string,
+  service: optional(string),
+  container: optional(string),
+  cpuMs: number,
+  memory: number,
+  readBytes: number,
+  writtenBytes: number,
+  downBytes: number,
+  upBytes: number,
+});
+
+export const isProcessesAt = object<ProcessesAt>({
+  range: object<TimeRange>({ from: number, to: number }),
+  exact: boolean,
+  processes: array(isProcessUsage, 20_000),
+});
+
+export const isStatus = object<Status>({
+  version: string,
+  hostName: string,
+  system: string,
+  started: number,
+  cpu: number,
+  memory: number,
+  databaseBytes: number,
+  oldest: optional(number),
+  clients: number,
+  address: optional(string),
+  problems: array(string, 100),
+});
+
+export type Welcome = { type: 'welcome'; device: string; permissions: Permissions; hostName: string };
+
+export const isWelcome = object<Welcome>({
+  type: (value): value is 'welcome' => value === 'welcome',
+  // The app shows it as part of commands to copy.
+  device: (value): value is string => string(value) && /^[\w-]{1,128}$/.test(value),
+  permissions: object<Permissions>({ kill: boolean, services: boolean }),
+  hostName: string,
+});

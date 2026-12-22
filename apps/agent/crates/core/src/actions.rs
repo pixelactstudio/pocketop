@@ -1,0 +1,442 @@
+//! Things that change the machine. They run with the privileges of the caller.
+//!
+//! The privileged helper passes on what a process with fewer privileges asks for, so the
+//! arguments can be hostile.
+
+/// Asks a process to end, or ends it right away with `force`. Does nothing when the PID belongs
+/// to another process by now, which the start time (Unix seconds) shows.
+pub fn end_process(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    // 0 and 4 are the kernel on Windows, 1 starts everything else on the others.
+    if pid <= 1 || (cfg!(windows) && pid == 4) {
+        return Err("The system cannot run without this process.".into());
+    }
+    if pid == std::process::id() {
+        return Err("Pocketop cannot end itself.".into());
+    }
+    end(pid, started, force)
+}
+
+/// Restarts a service that [`crate::Service::name`] names. Waits until it runs again.
+pub fn restart_service(name: &str) -> Result<(), String> {
+    if !is_service_name(name) {
+        return Err("This is not the name of a service.".into());
+    }
+    restart(name)
+}
+
+/// Whether the name can be one, and cannot be taken for an option or a pattern.
+pub(crate) fn is_service_name(name: &str) -> bool {
+    if cfg!(target_os = "linux") {
+        // The characters that systemd allows. Its limit is 255 with the zero at the end.
+        let allowed = |byte: u8| byte.is_ascii_alphanumeric() || b":-_.\\@".contains(&byte);
+        name.strip_suffix(".service")
+            .is_some_and(|start| !start.is_empty())
+            && name.len() < 255
+            && !name.starts_with(['-', '.'])
+            && name.bytes().all(allowed)
+    } else {
+        // Windows allows anything but slashes, up to 256 characters.
+        !name.is_empty()
+            && name.chars().count() <= 256
+            && !name.contains(|letter: char| letter.is_control() || "/\\\"'<>&".contains(letter))
+    }
+}
+
+const ENDED: &str = "This process has already ended.";
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+const NOT_PERMITTED: &str = "You do not have permission to end this process.";
+
+#[cfg(target_os = "linux")]
+fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    use std::io::Error;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    let id = libc::pid_t::try_from(pid).map_err(|_| ENDED)?;
+    // The descriptor stays with this process, even when it ends and its PID is used again. So
+    // open it first, and then check that it is the right one.
+    // SAFETY: takes no pointers.
+    let result = unsafe { libc::syscall(libc::SYS_pidfd_open, id, 0) };
+    let process = if result >= 0 {
+        // SAFETY: the descriptor was just opened, and nothing else owns it.
+        Some(unsafe { OwnedFd::from_raw_fd(result as i32) })
+    } else {
+        let error = Error::last_os_error();
+        // Linux before 5.3. A PID that is used again in the next microseconds is missed.
+        if error.raw_os_error() != Some(libc::ENOSYS) {
+            return Err(explain(&error));
+        }
+        None
+    };
+    let mut buffer = [0; 4096];
+    let stat = crate::procfs::stat(pid, &mut buffer).ok_or(ENDED)?;
+    // The program that read the start time can have rounded it the other way.
+    if (crate::procfs::boot_time() + stat.started).abs_diff(started) > 1 {
+        return Err(ENDED.into());
+    }
+    if stat.kernel {
+        return Err("This is a part of the kernel, which cannot be ended.".into());
+    }
+    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+    // SAFETY: a missing signal description is allowed.
+    let result = unsafe {
+        match &process {
+            Some(process) => libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                process.as_raw_fd(),
+                signal,
+                std::ptr::null::<libc::siginfo_t>(),
+                0,
+            ),
+            None => libc::kill(id, signal).into(),
+        }
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(explain(&Error::last_os_error()))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+    let id = libc::pid_t::try_from(pid).map_err(|_| ENDED)?;
+    let mut system = System::new().map_err(|error| error.to_string())?;
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    // macOS has no way to hold on to a process, so a PID that is used again right now is missed.
+    system
+        .process(Pid::from_u32(pid))
+        .filter(|process| process.start_time() == started)
+        .ok_or(ENDED)?;
+    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+    // SAFETY: takes no pointers.
+    if unsafe { libc::kill(id, signal) } == 0 {
+        Ok(())
+    } else {
+        Err(explain(&std::io::Error::last_os_error()))
+    }
+}
+
+#[cfg(unix)]
+fn explain(error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        Some(libc::ESRCH) => ENDED.into(),
+        Some(libc::EPERM) => NOT_PERMITTED.into(),
+        _ => format!("The process could not be ended: {error}"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn restart(name: &str) -> Result<(), String> {
+    // Without a shell, and with a checked name after `--`.
+    let output = std::process::Command::new("systemctl")
+        // Asking for a password would draw over the terminal.
+        .args(["restart", "--no-ask-password", "--", name])
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|_| "This system does not use systemd.")?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(explain_systemctl(
+        name,
+        &String::from_utf8_lossy(&output.stderr),
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn explain_systemctl(name: &str, error: &str) -> String {
+    let says = |text| error.contains(text);
+    if says("authentication required") || says("Access denied") || says("Permission denied") {
+        format!(
+            "You do not have permission to restart {name}. Run `sudo systemctl restart {name}`."
+        )
+    } else if says("not found") {
+        format!("There is no service {name}.")
+    } else if says("masked") {
+        format!("{name} is masked, so it cannot be started.")
+    } else if says("not been booted with systemd") {
+        "This system does not use systemd.".into()
+    } else {
+        // Such as "Job for nginx.service failed because the control process exited with ...".
+        let reason = error.lines().next().unwrap_or("systemctl gave no reason");
+        format!("{name} did not restart: {reason}")
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn restart(_: &str) -> Result<(), String> {
+    Err("Restarting services does not work on macOS yet.".into())
+}
+
+#[cfg(windows)]
+fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME};
+    use windows::Win32::System::Threading::{
+        GetProcessTimes, IsProcessCritical, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_TERMINATE, TerminateProcess,
+    };
+    use windows::core::{BOOL, Error, Owned};
+
+    /// Seconds from 1601, where Windows starts to count, to 1970.
+    const UNIX_EPOCH: u64 = 11_644_473_600;
+
+    let explain = |error: Error| {
+        if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
+            NOT_PERMITTED.to_owned()
+        } else if error.code() == ERROR_INVALID_PARAMETER.to_hresult() {
+            ENDED.to_owned()
+        } else {
+            format!("The process could not be ended: {}", error.message())
+        }
+    };
+    let rights = if force {
+        PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE
+    } else {
+        PROCESS_QUERY_LIMITED_INFORMATION
+    };
+    // Windows does not use a PID again as long as someone has a handle of its process.
+    // SAFETY: takes no pointers, and nothing else owns the new handle.
+    let process = unsafe { OpenProcess(rights, false, pid).map(|handle| Owned::new(handle)) }
+        .map_err(explain)?;
+
+    let mut created = FILETIME::default();
+    let (mut exited, mut kernel, mut user) = Default::default();
+    let mut critical = BOOL(0);
+    // SAFETY: the handle is open and all pointers are valid for the whole call.
+    unsafe {
+        GetProcessTimes(*process, &mut created, &mut exited, &mut kernel, &mut user)
+            .map_err(explain)?;
+        IsProcessCritical(*process, &mut critical).map_err(explain)?;
+    }
+    let created = u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime);
+    if (created / 10_000_000).checked_sub(UNIX_EPOCH) != Some(started) {
+        return Err(ENDED.into());
+    }
+    if critical.as_bool() {
+        return Err("Windows cannot run without this process.".into());
+    }
+    if force {
+        // SAFETY: the handle is open.
+        unsafe { TerminateProcess(*process, 1) }.map_err(explain)
+    } else if close_windows(pid) {
+        Ok(())
+    } else {
+        Err("This program has no window that could be asked to close. End it by force.".into())
+    }
+}
+
+/// What a click on the X does. False when there is no window that this user may close.
+#[cfg(windows)]
+fn close_windows(pid: u32) -> bool {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+    };
+    use windows::core::BOOL;
+
+    struct Search {
+        pid: u32,
+        closed: bool,
+    }
+
+    unsafe extern "system" fn visit(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: `close_windows` passes this pointer, and waits until the last visit is over.
+        let search = unsafe { &mut *(search.0 as *mut Search) };
+        let mut owner = 0;
+        // SAFETY: the pointer is valid, and a window that is gone by now only gives an error.
+        unsafe {
+            GetWindowThreadProcessId(window, Some(&mut owner));
+            if owner == search.pid && IsWindowVisible(window).as_bool() {
+                search.closed |= PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok();
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut search = Search { pid, closed: false };
+    // SAFETY: `visit` only runs during this call, and gets the pointer that it expects.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&raw mut search as isize)) };
+    search.closed
+}
+
+#[cfg(windows)]
+fn restart(name: &str) -> Result<(), String> {
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_DEPENDENT_SERVICES_RUNNING, ERROR_SERVICE_DISABLED,
+        ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE,
+    };
+    use windows::Win32::System::Services::{
+        ControlService, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+        SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS,
+        SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOPPED, StartServiceW,
+    };
+    use windows::core::{Error, HSTRING, PCWSTR};
+
+    use crate::services::Handle;
+
+    let explain = |error: Error| {
+        let is =
+            |other: windows::Win32::Foundation::WIN32_ERROR| error.code() == other.to_hresult();
+        if is(ERROR_ACCESS_DENIED) {
+            format!(
+                "You do not have permission to restart {name}. Start Pocketop as administrator."
+            )
+        } else if is(ERROR_SERVICE_DOES_NOT_EXIST) {
+            format!("There is no service {name}.")
+        } else if is(ERROR_SERVICE_DISABLED) {
+            format!("{name} is disabled, so it cannot be started.")
+        } else if is(ERROR_DEPENDENT_SERVICES_RUNNING) {
+            format!("{name} cannot stop, because other running services need it.")
+        } else {
+            format!("{name} did not restart: {}", error.message())
+        }
+    };
+    let rights = SERVICE_STOP | SERVICE_START | SERVICE_QUERY_STATUS;
+    // SAFETY: the texts live during the calls, and nothing else owns the new handles.
+    let service = unsafe {
+        let manager = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)
+            .map(Handle)
+            .map_err(explain)?;
+        OpenServiceW(manager.0, &HSTRING::from(name), rights)
+            .map(Handle)
+            .map_err(explain)?
+    };
+    let wait_for = |wanted: SERVICE_STATUS_CURRENT_STATE| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let mut status = SERVICE_STATUS::default();
+            // SAFETY: the handle is open, and the pointer is valid for the whole call.
+            unsafe { QueryServiceStatus(service.0, &mut status) }.map_err(explain)?;
+            if status.dwCurrentState == wanted {
+                return Ok(());
+            }
+            if wanted == SERVICE_RUNNING && status.dwCurrentState == SERVICE_STOPPED {
+                return Err(format!("{name} stopped again right after it was started."));
+            }
+            if Instant::now() > deadline {
+                return Err(format!("{name} did not answer within 30 seconds."));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let mut status = SERVICE_STATUS::default();
+    // SAFETY: the handle is open, and the pointer is valid for the whole call.
+    match unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut status) } {
+        Ok(()) => {}
+        Err(error) if error.code() == ERROR_SERVICE_NOT_ACTIVE.to_hresult() => {}
+        Err(error) => return Err(explain(error)),
+    }
+    wait_for(SERVICE_STOPPED)?;
+    // SAFETY: the handle is open.
+    unsafe { StartServiceW(service.0, None) }.map_err(explain)?;
+    wait_for(SERVICE_RUNNING)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_what_must_not_end() {
+        for pid in [0, 1, std::process::id()] {
+            assert!(end_process(pid, 0, true).is_err(), "{pid}");
+        }
+        // Not a PID, and negative for the kernel, where it would mean a group of processes.
+        assert_eq!(end_process(u32::MAX, 0, true), Err(ENDED.into()));
+    }
+
+    #[test]
+    fn service_names_cannot_be_options_or_patterns() {
+        let long = format!("{}.service", "a".repeat(260));
+        for name in ["", "a/b", "a\nb", "\0", long.as_str()] {
+            assert!(!is_service_name(name), "{name:?}");
+            assert!(restart_service(name).is_err());
+        }
+        if cfg!(target_os = "linux") {
+            for name in [
+                "nginx.service",
+                "getty@tty1.service",
+                r"a\x2db.service",
+                "dbus-:1.2-org.a@0.service",
+            ] {
+                assert!(is_service_name(name), "{name:?}");
+            }
+            for name in [
+                "nginx",
+                ".service",
+                "--now.service",
+                "-H.service",
+                "*.service",
+                "a b.service",
+                "a;b.service",
+                "é.service",
+                "reboot.target",
+                "nginx.service --now",
+            ] {
+                assert!(!is_service_name(name), "{name:?}");
+            }
+        } else {
+            assert!(is_service_name("Print Spooler"));
+            assert!(is_service_name("MSSQL$EXPRESS"));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn explains_why_a_service_did_not_restart() {
+        let explain = |error| explain_systemctl("a.service", error);
+        for (error, answer) in [
+            (
+                "Failed to restart a.service: Interactive authentication required.\n",
+                "You do not have permission",
+            ),
+            (
+                "Failed to restart a.service: Unit a.service not found.\n",
+                "There is no service",
+            ),
+            (
+                "Failed to restart a.service: Unit a.service is masked.",
+                "a.service is masked",
+            ),
+            ("", "a.service did not restart"),
+        ] {
+            assert!(explain(error).starts_with(answer), "{error}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ends_the_right_process_only() {
+        use std::os::unix::process::ExitStatusExt;
+
+        for (force, signal) in [(false, libc::SIGTERM), (true, libc::SIGKILL)] {
+            let mut child = std::process::Command::new("sleep")
+                .arg("60")
+                .spawn()
+                .unwrap();
+            let mut buffer = [0; 4096];
+            let stat = crate::procfs::stat(child.id(), &mut buffer).unwrap();
+            let started = crate::procfs::boot_time() + stat.started;
+
+            // Another process had this PID before.
+            assert_eq!(
+                end_process(child.id(), started - 100, force),
+                Err(ENDED.into())
+            );
+            assert!(child.try_wait().unwrap().is_none());
+
+            end_process(child.id(), started, force).unwrap();
+            assert_eq!(child.wait().unwrap().signal(), Some(signal));
+            assert_eq!(end_process(child.id(), started, force), Err(ENDED.into()));
+        }
+    }
+}

@@ -1,4 +1,7 @@
-#[derive(Debug, Clone, Default, PartialEq)]
+use crate::types::wire;
+
+wire! {
+#[derive(Default)]
 pub struct Gpu {
     pub name: String,
     /// Powered down by the system. Reading it would wake it and drain the battery.
@@ -10,20 +13,39 @@ pub struct Gpu {
     pub celsius: Option<f32>,
     pub watts: Option<f32>,
 }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+use std::time::Instant;
+
+#[cfg(target_os = "linux")]
+use std::collections::HashMap;
 
 #[cfg(any(target_os = "linux", windows))]
 use nvml_wrapper::{Nvml, enum_wrappers::device::TemperatureSensor};
 
-/// Opens the NVIDIA library on first use. Most machines do not have it.
+/// Opens the NVIDIA library on first use. Only machines with a card from NVIDIA get that far.
 #[cfg(any(target_os = "linux", windows))]
 #[derive(Default)]
-struct Nvidia(Option<Option<Nvml>>);
+struct Nvidia {
+    library: Option<Nvml>,
+    tried_at: Option<Instant>,
+}
 
 #[cfg(any(target_os = "linux", windows))]
 impl Nvidia {
     fn read(&mut self, pci_address: &str) -> Option<Gpu> {
-        let nvml = self.0.get_or_insert_with(|| Nvml::init().ok());
-        let device = nvml.as_ref()?.device_by_pci_bus_id(pci_address).ok()?;
+        // It fails for as long as the driver is not ready, such as during an update.
+        if self.library.is_none()
+            && self
+                .tried_at
+                .is_none_or(|time| time.elapsed().as_secs() >= 300)
+        {
+            self.library = start_nvml();
+            self.tried_at = Some(Instant::now());
+        }
+        let device = self.library.as_ref()?;
+        let device = device.device_by_pci_bus_id(pci_address).ok()?;
         let memory = device.memory_info().ok();
         Some(Gpu {
             name: device.name().ok()?,
@@ -46,12 +68,66 @@ impl Nvidia {
     }
 }
 
+#[cfg(any(target_os = "linux", windows))]
+fn start_nvml() -> Option<Nvml> {
+    use std::sync::Mutex;
+
+    static STARTED: Mutex<bool> = Mutex::new(false);
+    // While this is locked, nobody else in this process can be using the library.
+    let mut started = STARTED.lock().unwrap_or_else(|error| error.into_inner());
+    let nvml = Nvml::init().ok()?;
+    if !*started {
+        *started = true;
+        #[cfg(target_os = "linux")]
+        give_back_zeros();
+    }
+    Some(nvml)
+}
+
+/// When NVML starts, it fills 20 MB of its own memory with zeros and then uses almost none of it.
+/// Pages without content go back to the system, and read as zeros again when they are used.
+#[cfg(target_os = "linux")]
+fn give_back_zeros() {
+    let Ok(maps) = std::fs::read_to_string("/proc/self/maps") else {
+        return;
+    };
+    // SAFETY: only asks for a number.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let mut follows_nvml = false;
+    for line in maps.lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let (range, rights, path) = (fields.next(), fields.next(), fields.nth(3));
+        let range = range.and_then(|range| {
+            let (start, end) = range.split_once('-')?;
+            let number = |text| usize::from_str_radix(text, 16).ok();
+            Some(number(start)?..number(end)?)
+        });
+        // The library's own zero-initialised memory has no path and comes right after it.
+        if follows_nvml && path.is_none() && rights == Some("rw-p") {
+            for start in range.into_iter().flat_map(|range| range.step_by(page)) {
+                let address = std::ptr::with_exposed_provenance_mut::<u8>(start);
+                // SAFETY: this is mapped, private memory of the library, which works only during
+                // calls, and there are none now. A page of zeros has the same content afterwards.
+                unsafe {
+                    let content = std::slice::from_raw_parts(address, page);
+                    if content.iter().all(|byte| *byte == 0) {
+                        libc::madvise(address.cast(), page, libc::MADV_DONTNEED);
+                    }
+                }
+            }
+        }
+        follows_nvml = path.is_some_and(|path| path.contains("/libnvidia-ml.so"));
+    }
+}
+
 /// Reads sysfs and NVML directly. sysinfo's Linux GPU code reloads NVML on every refresh, wakes
 /// sleeping NVIDIA cards, and loads the whole Vulkan driver for Intel.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
 pub(crate) struct Gpus {
     nvidia: Nvidia,
+    /// Names of cards from NVIDIA by their address.
+    names: HashMap<String, String>,
 }
 
 #[cfg(target_os = "linux")]
@@ -60,11 +136,22 @@ impl Gpus {
         let drivers = std::path::Path::new("/sys/bus/pci/drivers");
         let mut gpus = Vec::new();
         for device in pci_devices(&drivers.join("nvidia")) {
-            if is_asleep(&device) {
-                gpus.push(asleep("NVIDIA GPU"));
-            } else if let Some(address) = device.file_name().and_then(|name| name.to_str()) {
-                gpus.extend(self.nvidia.read(address));
-            }
+            let address = device.file_name().unwrap_or_default().to_string_lossy();
+            // The driver says it without waking the card, which the library would do.
+            let name = self.names.entry(address.clone().into_owned());
+            let name = name.or_insert_with(|| {
+                let file = format!("/proc/driver/nvidia/gpus/{address}/information");
+                let text = std::fs::read_to_string(file).unwrap_or_default();
+                nvidia_name(&text).unwrap_or("NVIDIA GPU").to_owned()
+            });
+            gpus.push(if is_asleep(&device) {
+                asleep(name)
+            } else {
+                Gpu {
+                    name: name.clone(),
+                    ..self.nvidia.read(&address).unwrap_or_default()
+                }
+            });
         }
         for device in pci_devices(&drivers.join("amdgpu")) {
             gpus.push(if is_asleep(&device) {
@@ -73,7 +160,32 @@ impl Gpus {
                 read_amd(&device)
             });
         }
+        number(&mut gpus);
         gpus
+    }
+}
+
+/// From a line such as `Model:           NVIDIA GeForce RTX 3050 Laptop GPU`.
+#[cfg(target_os = "linux")]
+fn nvidia_name(information: &str) -> Option<&str> {
+    let model = information
+        .lines()
+        .find_map(|line| line.strip_prefix("Model:"))?
+        .trim();
+    // The driver does not know every card.
+    (!model.is_empty() && model != "Unknown").then_some(model)
+}
+
+/// Tells cards with the same name apart: the second one becomes `AMD GPU 2`. They must always
+/// come in the same order.
+fn number(gpus: &mut [Gpu]) {
+    let names: Vec<_> = gpus.iter().map(|gpu| gpu.name.clone()).collect();
+    for (index, gpu) in gpus.iter_mut().enumerate() {
+        let before = names[..index].iter().filter(|name| **name == gpu.name);
+        match before.count() {
+            0 => {}
+            before => gpu.name = format!("{} {}", gpu.name, before + 1),
+        }
     }
 }
 
@@ -149,7 +261,7 @@ impl Gpus {
             return Vec::new();
         };
         system.refresh(true);
-        system
+        let mut gpus: Vec<_> = system
             .iter()
             // Windows always lists this one, but it draws with the CPU.
             .filter(|gpu| gpu.model() != Some("Microsoft Basic Render Driver"))
@@ -168,14 +280,42 @@ impl Gpus {
                     ..Gpu::default()
                 }
             })
-            .collect()
+            .collect();
+        number(&mut gpus);
+        gpus
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn cards_with_the_same_name_get_a_number() {
+        let mut gpus = ["AMD GPU", "GeForce", "AMD GPU", "AMD GPU"].map(|name| Gpu {
+            name: name.into(),
+            ..Gpu::default()
+        });
+        // Sleeping cards count too.
+        gpus[0].asleep = true;
+        number(&mut gpus);
+        let names = gpus.map(|gpu| gpu.name);
+        assert_eq!(names, ["AMD GPU", "GeForce", "AMD GPU 2", "AMD GPU 3"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_the_name_of_a_sleeping_nvidia_card() {
+        let text = "Model: \t\t NVIDIA GeForce RTX 3050 Laptop GPU\nIRQ:   \t\t 88\n";
+        assert_eq!(
+            nvidia_name(text),
+            Some("NVIDIA GeForce RTX 3050 Laptop GPU")
+        );
+        assert_eq!(nvidia_name("Model: \t\t Unknown\n"), None);
+        assert_eq!(nvidia_name(""), None);
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn reads_amd_sysfs_and_sees_sleeping_cards() {
         let driver = std::env::temp_dir().join(format!("pocketop-gpu-{}", std::process::id()));

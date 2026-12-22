@@ -1,24 +1,247 @@
+mod client;
+mod install;
+mod service;
+
+use std::error::Error;
 use std::io::{IsTerminal, stdout};
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::{CommandFactory, Parser, Subcommand};
+use pocketop_core::protocol::{Permissions, Request, Route};
+
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 /// System monitor for this machine. Run it without arguments to open the terminal interface.
 #[derive(Parser)]
 #[command(version)]
-struct Cli {}
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Install the agent as a service of this machine, or upgrade it
+    Install {
+        /// Also install the helper that lets paired devices end processes and restart services
+        #[arg(long)]
+        helper: bool,
+    },
+    /// Remove the agent. Config and history stay
+    Uninstall {
+        /// Also delete config, history and paired devices. Asks first
+        #[arg(long)]
+        purge: bool,
+    },
+    /// Start the agent
+    Start,
+    /// Stop the agent until the next start of the machine
+    Stop,
+    /// Show whether the agent runs, what it uses and what is missing
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Pair an Android device: shows a code that works once, for five minutes
+    Pair {
+        /// Connect through Tailscale
+        #[arg(long, conflicts_with = "lan")]
+        tailscale: bool,
+        /// Connect through the local network
+        #[arg(long)]
+        lan: bool,
+        /// Let the device end processes. Only an administrator can permit this
+        #[arg(long)]
+        allow_kill: bool,
+        /// Let the device restart services. Only an administrator can permit this
+        #[arg(long)]
+        allow_services: bool,
+    },
+    /// Paired devices
+    #[command(subcommand)]
+    Devices(Devices),
+    /// The config file
+    #[command(subcommand)]
+    Config(Config),
+    /// Alert rules and receivers
+    #[command(subcommand)]
+    Alerts(Alerts),
+    /// Print the completions for a shell
+    Completions { shell: clap_complete::Shell },
+    /// Run the agent in the foreground, until Ctrl-C or SIGTERM
+    #[command(hide = true)]
+    Agent,
+    /// Run the privileged helper
+    #[command(hide = true)]
+    Helper,
+}
+
+#[derive(Subcommand)]
+enum Devices {
+    /// List paired devices
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Forget a device. It cannot connect any more
+    Revoke { id: String },
+    /// Set what a device may do. Without options, it may only look. Only an administrator can
+    /// permit more
+    Allow {
+        id: String,
+        /// End processes
+        #[arg(long)]
+        kill: bool,
+        /// Restart services
+        #[arg(long)]
+        services: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum Config {
+    /// Look for mistakes in the config file
+    Check,
+    /// Print where the config file is
+    Path,
+}
+
+#[derive(Subcommand)]
+enum Alerts {
+    /// List the alert rules in use, with the ones that are firing
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Send a test message to a receiver
+    Test { receiver: String },
+}
 
 fn main() -> ExitCode {
-    Cli::parse();
-    if !stdout().is_terminal() {
-        eprintln!("pocketop: the interface needs a terminal, but the output goes elsewhere");
-        return ExitCode::FAILURE;
-    }
-    match pocketop_tui::run() {
+    match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("pocketop: {error}");
+            eprint!("pocketop: {error}");
+            // Some errors only say what went wrong in their source.
+            let mut source = error.source();
+            while let Some(error) = source {
+                eprint!(": {error}");
+                source = error.source();
+            }
+            eprintln!();
             ExitCode::FAILURE
         }
+    }
+}
+
+fn run(cli: Cli) -> Result {
+    let Some(command) = cli.command else {
+        if !stdout().is_terminal() {
+            return Err("the interface needs a terminal, but the output goes elsewhere".into());
+        }
+        return Ok(pocketop_tui::run()?);
+    };
+    // Such as `pocketop status | head -1`: ends quietly instead of with a panic. The agent must
+    // not end when a client goes away.
+    #[cfg(unix)]
+    if !matches!(command, Command::Agent | Command::Helper) {
+        // SAFETY: no other thread runs yet.
+        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+    }
+    match command {
+        Command::Install { helper } => install::install(helper),
+        Command::Uninstall { purge } => install::uninstall(purge),
+        Command::Start => install::start(),
+        Command::Stop => install::stop(),
+        Command::Status { json } => client::run(client::status(json)),
+        Command::Pair {
+            tailscale,
+            lan,
+            allow_kill,
+            allow_services,
+        } => {
+            let route = if tailscale {
+                Some(Route::Tailscale)
+            } else {
+                lan.then_some(Route::Lan)
+            };
+            let permissions = Permissions {
+                kill: allow_kill,
+                services: allow_services,
+            };
+            client::run(client::pair(route, permissions))
+        }
+        Command::Devices(Devices::List { json }) => client::run(client::devices(json)),
+        Command::Devices(Devices::Revoke { id }) => client::run(client::ask(
+            Request::Revoke { device: id.clone() },
+            format!("{id} cannot connect any more."),
+        )),
+        Command::Devices(Devices::Allow { id, kill, services }) => {
+            let permissions = Permissions { kill, services };
+            client::run(client::ask(
+                Request::SetPermissions {
+                    device: id.clone(),
+                    permissions,
+                },
+                format!("{id} may now: {}.", client::allowed(permissions)),
+            ))
+        }
+        Command::Config(Config::Check) => check_config(),
+        Command::Config(Config::Path) => {
+            println!("{}", pocketop_config::path().display());
+            Ok(())
+        }
+        Command::Alerts(Alerts::List { json }) => client::run(client::alerts(json)),
+        Command::Alerts(Alerts::Test { receiver }) => client::run(client::ask(
+            Request::TestReceiver {
+                name: receiver.clone(),
+            },
+            format!("Sent a test message to {receiver}."),
+        )),
+        Command::Completions { shell } => {
+            clap_complete::generate(shell, &mut Cli::command(), "pocketop", &mut stdout());
+            Ok(())
+        }
+        Command::Agent => Ok(service::agent()?),
+        Command::Helper => Ok(service::helper()?),
+    }
+}
+
+fn check_config() -> Result {
+    let path = pocketop_config::path();
+    let config = match pocketop_config::Config::load(&path) {
+        Err(pocketop_config::Error::Read(path, error))
+            if error.kind() == std::io::ErrorKind::PermissionDenied =>
+        {
+            return Err(format!(
+                "{} is only for administrators, because it can hold passwords. {}",
+                path.display(),
+                install::advice("config check")
+            )
+            .into());
+        }
+        Err(error) => return Err(format!("{}:\n{error}", path.display()).into()),
+        Ok(config) => config,
+    };
+    let problems = pocketop_alerts::check(&config);
+    if !problems.is_empty() {
+        return Err(format!("{}:\n{}", path.display(), problems.join("\n")).into());
+    }
+    if path.exists() {
+        println!("{} is fine.", path.display());
+    } else {
+        println!("There is no {}. The defaults are used.", path.display());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_consistent() {
+        Cli::command().debug_assert();
+        assert!(Cli::try_parse_from(["pocketop", "pair", "--lan", "--tailscale"]).is_err());
     }
 }

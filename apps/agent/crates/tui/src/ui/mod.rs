@@ -1,49 +1,168 @@
-//! Draws the state. The only thing it changes is what depends on the screen size: click targets
-//! and scrolling.
+//! Draws the state. The only things it changes are those that depend on the screen size: click
+//! targets, scrolling, and how much of the past fits.
 
+mod alerts;
+mod details;
+mod graph;
+mod history;
+mod logs;
+mod overlay;
 mod overview;
 mod table;
 
+use std::mem::take;
+
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
-use crate::app::{Action, App, Screen};
+use crate::app::{Action, App, Screen, Source};
+use crate::commands::{self, COMMANDS};
 use crate::{format, theme};
+use table::Look;
 
 const SMALLEST: (u16, u16) = (40, 10);
 
+type Targets = Vec<(Rect, Action)>;
+
 pub fn draw(frame: &mut Frame, app: &mut App) {
-    app.targets.clear();
+    // Apart from the rest, so drawing can add to them while it reads the state.
+    let mut targets = take(&mut app.targets);
+    targets.clear();
     let area = frame.area();
     if area.width < SMALLEST.0 || area.height < SMALLEST.1 {
         let text = format!("Needs at least {}x{}", SMALLEST.0, SMALLEST.1);
         frame.render_widget(Paragraph::new(text).centered(), area);
-        return;
+    } else {
+        let [header, body, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .areas(area);
+        draw_header(frame, app, &mut targets, header);
+        draw_body(frame, app, &mut targets, body);
+        draw_footer(frame, app, &mut targets, footer);
+        overlay::draw(frame, app, &mut targets, area);
     }
-    let [header, body, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(0),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-    draw_header(frame, app, header);
-    match app.screen {
-        Screen::Overview => overview::draw(frame, app, body),
-        Screen::Processes => table::draw(frame, app, body),
-    }
-    draw_footer(frame, app, footer);
+    app.targets = targets;
+    clean(frame.buffer_mut());
+    app.theme.apply(frame.buffer_mut());
 }
 
-fn draw_header(frame: &mut Frame, app: &mut App, area: Rect) {
-    let mut tabs = vec![(" pocketop ".bold().fg(theme::ACCENT), None)];
-    for (title, screen) in [
-        (" 1 Overview ", Screen::Overview),
-        (" 2 Processes ", Screen::Processes),
-    ] {
-        let style = if app.screen == screen {
+/// Names come from anyone who can start a process. ratatui leaves out control characters, but not
+/// those that turn the direction of the text around, which would mix up the whole line.
+fn clean(buffer: &mut Buffer) {
+    let turns = |char: char| {
+        char.is_control()
+            || matches!(char, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    for cell in &mut buffer.content {
+        if !cell.symbol().is_ascii() && cell.symbol().contains(turns) {
+            let symbol = cell.symbol().replace(turns, "");
+            cell.set_symbol(if symbol.is_empty() { " " } else { &symbol });
+        }
+    }
+}
+
+fn draw_body(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect) {
+    let look = |empty| Look {
+        now: app.snapshot.time,
+        filtering: app.filtering,
+        empty,
+        focus: None,
+    };
+    match app.place() {
+        Screen::Overview => overview::draw(frame, app, targets, area),
+        Screen::Details => details::draw(frame, app, area),
+        Screen::History => history::draw(frame, app, targets, area),
+        Screen::Alerts => alerts::draw(frame, app, targets, area),
+        Screen::Logs => logs::draw(frame, app, targets, area),
+        Screen::Processes => {
+            let look = look("Reading processes…");
+            let items = &app.snapshot.processes;
+            table::draw(
+                frame,
+                targets,
+                area,
+                "Processes",
+                &mut app.processes,
+                items,
+                look,
+            );
+        }
+        Screen::Services => {
+            let look = look("No services yet. Reading them can take a moment");
+            let items = &app.snapshot.services;
+            table::draw(
+                frame,
+                targets,
+                area,
+                "Services",
+                &mut app.services,
+                items,
+                look,
+            );
+        }
+        Screen::Containers => {
+            let look = look(
+                "No containers. If there should be some, this user may not open the Docker or \
+                 Podman socket",
+            );
+            let items = &app.snapshot.containers;
+            table::draw(
+                frame,
+                targets,
+                area,
+                "Containers",
+                &mut app.containers,
+                items,
+                look,
+            );
+        }
+        Screen::Ports => {
+            let look = look("Nothing listens on a port");
+            let items = &app.snapshot.ports;
+            table::draw(frame, targets, area, "Ports", &mut app.ports, items, look);
+        }
+    }
+}
+
+fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
+    let firing = &app.alerts.firing;
+    let worst = firing.iter().map(|alert| alert.severity).max();
+    let badge = worst.map(|worst| {
+        let (mark, color) = table::mark(worst);
+        format!("{mark}{} ", firing.len()).fg(color).bold()
+    });
+    // With numbers, without them, and only the current one by name.
+    let label = |detail: u8, index: usize, tab: Screen| match detail {
+        0 => format!(" {} {} ", index + 1, tab.title()),
+        1 => format!(" {} ", tab.title()),
+        _ if app.screen == tab => format!(" {} {} ", index + 1, tab.title()),
+        _ => format!(" {} ", index + 1),
+    };
+    let width = |detail| -> usize {
+        let tabs = Screen::TABS.iter().enumerate();
+        let tabs: usize = tabs
+            .map(|(index, tab)| label(detail, index, *tab).len())
+            .sum();
+        tabs + badge.as_ref().map_or(0, Span::width)
+    };
+    let free = usize::from(area.width);
+    // The numbers have to leave space for the readings on the right.
+    let detail = match free {
+        _ if width(0) + 40 <= free => 0,
+        _ if width(1) <= free => 1,
+        _ => 2,
+    };
+
+    let mut tabs = Vec::new();
+    for (index, tab) in Screen::TABS.into_iter().enumerate() {
+        let style = if app.screen == tab {
             Style::new()
                 .fg(theme::ACCENT)
                 .bg(theme::SELECTED)
@@ -51,12 +170,17 @@ fn draw_header(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             Style::new().fg(theme::DIM)
         };
-        tabs.push((Span::styled(title, style), Some(Action::Show(screen))));
+        let action = Some(Action::Show(tab));
+        tabs.push((Span::styled(label(detail, index, tab), style), action));
+        if tab == Screen::Alerts
+            && let Some(badge) = badge.clone()
+        {
+            tabs.push((badge, action));
+        }
     }
-    let used = draw_buttons(frame, app, area, tabs);
+    let used = draw_buttons(frame, targets, area, tabs);
 
-    // Most important first. What does not fit is left out.
-    let mut parts: Vec<Vec<Span>> = Vec::new();
+    let mut parts: Vec<Line> = Vec::new();
     if let Some(cpu) = &app.snapshot.cpu {
         parts.push(labelled("CPU", cpu.usage.into()));
     }
@@ -64,66 +188,122 @@ fn draw_header(frame: &mut Frame, app: &mut App, area: Rect) {
         parts.push(labelled("MEM", percent(memory.used, memory.total)));
     }
     if app.ready {
-        parts.push(vec![
+        // Always as wide, so the readings next to it do not move all the time.
+        parts.push(Line::from(vec![
             "↓".fg(theme::DOWN),
-            format::rate(app.down_rate).fg(theme::TEXT),
-            " ↑".fg(theme::UP),
-            format::rate(app.up_rate).fg(theme::TEXT),
-        ]);
-        parts.push(vec![app.host.clone().fg(theme::DIM)]);
-        let uptime = format::duration(app.snapshot.uptime_secs);
-        parts.push(vec![format!("up {uptime}").fg(theme::DIM)]);
+            format!("{:<7} ", format::rate(app.down_rate)).fg(theme::TEXT),
+            "↑".fg(theme::UP),
+            format!("{:<7}", format::rate(app.up_rate)).fg(theme::TEXT),
+        ]));
     }
-    let mut line = Line::default();
-    for part in parts {
-        let part = Line::from(part);
-        if used as usize + line.width() + part.width() + 3 > area.width as usize {
-            continue;
-        }
-        line.spans.extend(part.spans);
-        line.spans.push("  ".into());
-    }
-    frame.render_widget(line.right_aligned(), area);
+    draw_parts(frame, area, used, parts);
 }
 
-fn labelled(label: &'static str, percent: f64) -> Vec<Span<'static>> {
-    vec![
+fn draw_footer(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
+    if let Some((_, text, problem)) = &app.notice {
+        let (mark, color) = if *problem {
+            (" ! ", theme::BAD)
+        } else {
+            (" ✓ ", theme::GOOD)
+        };
+        let line = Line::from(vec![mark.fg(color).bold(), text.clone().fg(theme::TEXT)]);
+        frame.render_widget(line, area);
+        return;
+    }
+    let source = match &app.source {
+        Source::Starting => "".into(),
+        Source::Here(_) => "○ no agent".fg(theme::DIM),
+        Source::Agent { silent: false } => {
+            let status = app.status.answer.as_ref();
+            if status.is_some_and(|status| !status.problems.is_empty()) {
+                "● agent !".fg(theme::WARN)
+            } else {
+                "● agent".fg(theme::DIM)
+            }
+        }
+        Source::Agent { silent: true } => "◌ agent does not answer".fg(theme::WARN),
+    };
+    let place = app.place();
+    let mut buttons = Vec::new();
+    let mut free = usize::from(area.width);
+    let mut add = |key: String, hint: &str, action, reserve: usize| {
+        let parts = [
+            (format!(" {key}").fg(theme::ACCENT), action),
+            (format!(" {hint} ").fg(theme::DIM), action),
+        ];
+        let width: usize = parts.iter().map(|(text, _)| text.width()).sum();
+        if width + reserve <= free {
+            free -= width;
+            buttons.extend(parts);
+        }
+    };
+    if app.filtering {
+        add("Enter".into(), "Keep the filter", None, 0);
+        add("Esc".into(), "Clear it", Some(Action::Clear), 0);
+    } else {
+        // Those that work everywhere always fit, and so does the source.
+        let everywhere = 30 + source.width() + 3;
+        for command in COMMANDS.iter().filter(|command| command.works_on(place)) {
+            if let Some(hint) = command.hint {
+                let key = commands::key_name(command.keys[0]);
+                let reserve = if command.on.is_empty() { 0 } else { everywhere };
+                add(key, hint, Some(command.action), reserve);
+            }
+        }
+    }
+    let used = draw_buttons(frame, targets, area, buttons);
+
+    let mut parts = vec![Line::from(source)];
+    if app.ready {
+        let uptime = format::duration(app.snapshot.uptime_secs);
+        parts.push(Line::from(format!("up {uptime}")).fg(theme::DIM));
+        parts.push(Line::from(app.host.clone()).fg(theme::DIM));
+    }
+    if let Some(Some(place)) = draw_parts(frame, area, used, parts).first() {
+        targets.push((*place, Action::About));
+    }
+}
+
+/// Texts on the right side of a line, most important first. What does not fit is left out.
+/// Returns where each one was drawn.
+fn draw_parts(frame: &mut Frame, area: Rect, used: u16, parts: Vec<Line>) -> Vec<Option<Rect>> {
+    const GAP: u16 = 2;
+    let mut free = area.width.saturating_sub(used + 1);
+    let fits: Vec<bool> = parts
+        .iter()
+        .map(|part| {
+            let width = part.width() as u16 + GAP;
+            let fits = width <= free && width > GAP;
+            free -= if fits { width } else { 0 };
+            fits
+        })
+        .collect();
+    let mut x = area.x + used + free + GAP;
+    parts
+        .into_iter()
+        .zip(fits)
+        .map(|(part, fits)| {
+            let place = Rect::new(x, area.y, part.width() as u16, 1);
+            fits.then(|| {
+                x += place.width + GAP;
+                frame.render_widget(part, place);
+                place
+            })
+        })
+        .collect()
+}
+
+fn labelled(label: &'static str, percent: f64) -> Line<'static> {
+    Line::from(vec![
         format!("{label} ").fg(theme::DIM),
         format!("{percent:>3.0}%").fg(theme::load(percent / 100.0)),
-    ]
-}
-
-fn draw_footer(frame: &mut Frame, app: &mut App, area: Rect) {
-    let hints: &[(&str, &str, Option<Action>)] = match app.screen {
-        Screen::Overview => &[
-            ("q", "Quit", Some(Action::Quit)),
-            ("Tab", "Processes", Some(Action::Show(Screen::Processes))),
-        ],
-        Screen::Processes if app.filtering => &[
-            ("Enter", "Keep filter", None),
-            ("Esc", "Clear filter", Some(Action::Clear)),
-        ],
-        Screen::Processes => &[
-            ("q", "Quit", Some(Action::Quit)),
-            ("/", "Filter", Some(Action::Filter)),
-            ("t", "Tree", Some(Action::ToggleTree)),
-            ("← →", "Sort", Some(Action::NextSort(1))),
-            ("r", "Reverse", Some(Action::Reverse)),
-            ("Esc", "Clear", Some(Action::Clear)),
-        ],
-    };
-    let mut buttons = Vec::new();
-    for (key, label, action) in hints {
-        buttons.push((format!(" {key}").fg(theme::ACCENT), *action));
-        buttons.push((format!(" {label} ").fg(theme::DIM), *action));
-    }
-    draw_buttons(frame, app, area, buttons);
+    ])
 }
 
 /// Draws clickable texts next to each other and returns the width they used.
 fn draw_buttons(
     frame: &mut Frame,
-    app: &mut App,
+    targets: &mut Targets,
     area: Rect,
     buttons: Vec<(Span, Option<Action>)>,
 ) -> u16 {
@@ -135,18 +315,55 @@ fn draw_buttons(
         if let Some(action) = action
             && width > 0
         {
-            app.targets.push((place, action));
+            targets.push((place, action));
         }
         x += width;
     }
     x - area.x
 }
 
+/// How a choice in the border of a panel looks.
+#[derive(Clone, Copy, PartialEq)]
+enum Choice {
+    Other,
+    /// On screen, but something else has the keys.
+    Shown,
+    Active,
+}
+
+impl From<bool> for Choice {
+    fn from(active: bool) -> Self {
+        if active { Self::Active } else { Self::Other }
+    }
+}
+
+/// Draws clickable choices next to each other and returns the width they used.
+fn draw_choices<'a>(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    choices: impl Iterator<Item = (String, Choice, Action)> + 'a,
+) -> u16 {
+    let buttons = choices.map(|(name, choice, action)| {
+        let style = match choice {
+            Choice::Active => Style::new().fg(theme::ACCENT).bg(theme::SELECTED).bold(),
+            Choice::Shown => Style::new().fg(theme::TEXT).bold(),
+            Choice::Other => Style::new().fg(theme::DIM),
+        };
+        (Span::styled(format!(" {name} "), style), Some(action))
+    });
+    draw_buttons(frame, targets, area, buttons.collect())
+}
+
 fn panel(title: impl Into<String>) -> Block<'static> {
-    Block::bordered()
+    let title = title.into();
+    let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(theme::BORDER)
-        .title(Line::from(format!(" {} ", title.into())).fg(theme::ACCENT))
+        .border_style(theme::BORDER);
+    if title.is_empty() {
+        return block;
+    }
+    block.title(Line::from(format!(" {title} ")).fg(theme::ACCENT))
 }
 
 /// Draws a panel and returns the space inside it, with a column free on each side.
@@ -158,6 +375,43 @@ fn draw_panel(frame: &mut Frame, area: Rect, block: Block) -> Rect {
         width: inner.width.saturating_sub(2),
         ..inner
     }
+}
+
+/// Says why there is nothing to see without the agent, and what to do about it.
+fn draw_agent_needed(frame: &mut Frame, app: &App, area: Rect, what: &str, title: &str) {
+    let inner = draw_panel(frame, area, panel(title));
+    let mut text = vec![
+        Line::from(what.to_owned()).fg(theme::TEXT).bold(),
+        Line::default(),
+    ];
+    match &app.source {
+        Source::Starting => text = vec![Line::from("Looking for the agent…").fg(theme::DIM)],
+        Source::Here(Some(problem)) => {
+            let lines = wrap(problem, inner.width.into());
+            text.extend(
+                lines
+                    .into_iter()
+                    .map(|line| Line::from(line).fg(theme::WARN)),
+            );
+        }
+        _ => {
+            text.push(Line::from("The agent records in the background.").fg(theme::DIM));
+            for (what, command) in [
+                ("Set it up with ", "pocketop install"),
+                ("If it is there, start it with ", "pocketop start"),
+            ] {
+                let command = command.fg(theme::ACCENT).bold();
+                text.push(Line::from(vec![what.fg(theme::DIM), command]));
+            }
+        }
+    }
+    let height = (text.len() as u16).min(inner.height);
+    let place = Rect {
+        y: inner.y + (inner.height - height) / 2,
+        height,
+        ..inner
+    };
+    frame.render_widget(Text::from(text).centered(), place);
 }
 
 /// `label ■■■■···· text`, exactly `width` wide.
@@ -188,6 +442,40 @@ fn draw_split(frame: &mut Frame, area: Rect, left: Line, right: Line) {
             .areas(area);
     frame.render_widget(left, left_area);
     frame.render_widget(right.alignment(Alignment::Right), right_area);
+}
+
+/// Lines of at most `width` columns, broken at spaces where possible. Line breaks stay.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        let mut used = 0;
+        for word in paragraph.split_inclusive(' ') {
+            let needed = Span::raw(word.trim_end()).width();
+            if used > 0 && used + needed > width {
+                lines.push(take(&mut line));
+                used = 0;
+            }
+            if needed <= width {
+                line.push_str(word);
+                used += Span::raw(word).width();
+                continue;
+            }
+            // Longer than a line, such as a path.
+            for char in word.chars() {
+                let needed = Span::raw(char.encode_utf8(&mut [0; 4]) as &str).width();
+                if used + needed > width {
+                    lines.push(take(&mut line));
+                    used = 0;
+                }
+                line.push(char);
+                used += needed;
+            }
+        }
+        lines.push(line);
+    }
+    lines
 }
 
 /// A panel title that says so when not every entry fits.

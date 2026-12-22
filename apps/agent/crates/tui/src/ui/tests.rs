@@ -1,14 +1,25 @@
+use std::fmt::Write;
+use std::mem::take;
+
+use pocketop_config::{Config, Ui};
 use pocketop_core::{
     Battery, BatteryState, Cpu, Disk, Gpu, Memory, Network, Process, Snapshot, Temperature,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+use ratatui::style::{Color, Modifier};
 
 use super::draw;
-use crate::app::{Action, App};
-use crate::processes::Column;
+use crate::app::{Action, App, Done, Job, Screen, Source};
+use crate::demo;
+use crate::lookup::Ask;
+use crate::past::CHARTS;
+use crate::theme::Depth;
 
+/// Half past eleven in the morning, when the invented machine is busy.
+const NOW: i64 = 1_798_111_800_000;
 const GB: u64 = 1 << 30;
 
 fn snapshot(cores: usize) -> Snapshot {
@@ -82,15 +93,15 @@ fn snapshot(cores: usize) -> Snapshot {
                 cpu: pid as f32 / 2.0,
                 memory: GB,
                 started: 1,
-                running_secs: 60,
                 ..Process::default()
             })
             .collect(),
+        ..Snapshot::default()
     }
 }
 
 fn app(cores: usize) -> App {
-    let mut app = App::new("test-host".into());
+    let mut app = App::new("test-host".into(), Ui::default(), Depth::Full);
     for _ in 0..3 {
         app.on_snapshot(app.needs(), snapshot(cores));
     }
@@ -106,10 +117,67 @@ fn show_processes(app: &mut App) {
     app.on_snapshot(app.needs(), snapshot(4));
 }
 
-fn render(app: &mut App, width: u16, height: u16) -> String {
+fn paint(app: &mut App, width: u16, height: u16) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| draw(frame, app)).unwrap();
-    terminal.backend().to_string()
+    terminal.backend().buffer().clone()
+}
+
+fn render(app: &mut App, width: u16, height: u16) -> String {
+    let buffer = paint(app, width, height);
+    let row = |y| {
+        (0..width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect::<String>()
+    };
+    (0..height).map(|y| row(y) + "\n").collect()
+}
+
+/// The invented machine with its agent, on a tab, at a size.
+fn demo(screen: Screen, width: u16, height: u16) -> App {
+    let mut app = App::new("host".into(), Ui::default(), Depth::Full);
+    app.on_source(Source::Agent { silent: false });
+    app.act(Action::Show(screen));
+    settle(&mut app, width, height);
+    app
+}
+
+/// Until the agent and the threads for slow work have nothing more to say.
+fn settle(app: &mut App, width: u16, height: u16) {
+    let now = match app.snapshot.time {
+        0 => NOW,
+        time => time,
+    };
+    app.on_snapshot(app.needs(), demo::snapshot(now));
+    if app.has_agent() && app.alerts.firing.is_empty() {
+        app.on_alerts(demo::alerts(now));
+    }
+    loop {
+        paint(app, width, height);
+        app.ask();
+        let (asks, jobs) = (take(&mut app.outbox.asks), take(&mut app.jobs));
+        if asks.is_empty() && jobs.is_empty() {
+            return;
+        }
+        for ask in asks {
+            if let Ask::Call(id, request) = ask {
+                app.on_reply(id, demo::answer(&request, now));
+            }
+        }
+        for job in jobs {
+            match job {
+                Job::Look(pid) => app.on_done(Done::Look(pid, Some(Box::new(demo::details())))),
+                Job::Logs(query) => app.on_done(Done::Logs(query, Ok(demo::logs(now)))),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn type_in(app: &mut App, text: &str) {
+    for char in text.chars() {
+        press(app, KeyCode::Char(char));
+    }
 }
 
 #[track_caller]
@@ -165,7 +233,7 @@ fn a_standard_terminal_shows_the_main_metrics() {
             "/disk0",
             "Busy GPU",
             "Laptop GPU",
-            "Temperatures, 1 of 20",
+            "Temperatures, ",
             "sensor 0",
             "Quit",
         ],
@@ -180,9 +248,35 @@ fn a_long_host_name_does_not_hide_the_uptime() {
 }
 
 #[test]
-fn many_cores_shrink_to_blocks() {
+fn many_cores_shrink_to_blocks_that_show_their_load() {
     let screen = render(&mut app(256), 80, 24);
-    assert!(screen.matches('■').count() >= 256, "{screen}");
+    for block in ["▁", "▄", "█"] {
+        assert!(screen.matches(block).count() >= 2, "{block}\n{screen}");
+    }
+    let blocks = screen.chars().filter(|c| "▁▂▃▄▅▆▇█".contains(*c));
+    assert!(blocks.count() >= 256, "{screen}");
+}
+
+#[test]
+fn the_overview_follows_the_config() {
+    let config = "[ui.overview]
+        top = [\"processes\"]
+        left = [\"disks\"]
+        right = [\"memory\", \"cpu\"]
+        split = 30
+        heights = { processes = 5 }";
+    let ui = Config::parse(config).unwrap().ui;
+    let mut app = App::new("host".into(), ui, Depth::Full);
+    settle(&mut app, 100, 30);
+    let screen = render(&mut app, 100, 30);
+    let lines: Vec<&str> = screen.lines().collect();
+    assert_shows(lines[1], &["Processes "]);
+    assert_shows(lines[2], &["ffmpeg", "%"]);
+    assert_shows(lines[6], &["Disks", "Memory"]);
+    let start = lines[6].chars().position(|c| c == 'M');
+    assert_eq!(start, Some(32), "{screen}");
+    assert!(!screen.contains("Network"), "{screen}");
+    assert_shows(&render(&mut app, 60, 40), &["Processes", "Disks", "Memory"]);
 }
 
 #[test]
@@ -200,11 +294,9 @@ fn processes_show_sort_filter_and_tree() {
             "/bin/process-200 --flag",
         ],
     );
+    assert!(!screen.contains("DOWN/s"), "nobody measures it");
 
-    press(&mut app, KeyCode::Char('/'));
-    for key in "process-77".chars() {
-        press(&mut app, KeyCode::Char(key));
-    }
+    type_in(&mut app, "/process-77");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Char('t'));
     let screen = render(&mut app, 120, 30);
@@ -220,59 +312,453 @@ fn processes_show_sort_filter_and_tree() {
 }
 
 #[test]
+fn every_tab_shows_what_it_is_for() {
+    let expected: [(Screen, &[&str]); 7] = [
+        (
+            Screen::Processes,
+            &["ffmpeg -hwaccel", "jellyfin", "● agent"],
+        ),
+        (
+            Screen::Services,
+            &["✖ failed", "backup-check.service", "● running", "○ stopped"],
+        ),
+        (
+            Screen::Containers,
+            &["photos-cache", "Up 8 days (healthy)", "Exited (0)"],
+        ),
+        (Screen::Ports, &["5432", "UDP", "127.0.0.53", "syncthing"]),
+        (
+            Screen::History,
+            &["CPU", "Memory", "Download", "1h", "At the cursor", "CPU%▼"],
+        ),
+        (
+            Screen::Alerts,
+            &["▲ critical", "/backup", "Firing 2", "History", "Rules 10"],
+        ),
+        (
+            Screen::Logs,
+            &[
+                "all services",
+                "following",
+                "● warning",
+                "checkpoint complete",
+            ],
+        ),
+    ];
+    for (screen, texts) in expected {
+        for (width, height) in [(80, 24), (120, 40)] {
+            let mut app = demo(screen, width, height);
+            let shown = render(&mut app, width, height);
+            assert_shows(&shown, texts);
+            assert_shows(&shown, &["▲2", "Commands", "Help", "Quit"]);
+        }
+    }
+    let mut app = demo(Screen::Processes, 130, 40);
+    assert_shows(
+        &render(&mut app, 130, 40),
+        &["DOWN/s", "UP/s", "1 Overview"][..2],
+    );
+    let mut app = demo(Screen::Alerts, 120, 40);
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
+    assert_shows(
+        &render(&mut app, 120, 40),
+        &["preset", "config", "ntfy-phone, mail"],
+    );
+}
+
+#[test]
+fn history_shows_totals_events_and_the_cursor() {
+    let mut app = demo(Screen::History, 120, 40);
+    press(&mut app, KeyCode::Char('p'));
+    press(&mut app, KeyCode::Char('m'));
+    settle(&mut app, 120, 40);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["│", "max ", "over 30 s", "rustc"]);
+    assert_eq!(app.past.focus, 1, "the next chart");
+    assert_shows(&screen, &["MEM▼"]);
+
+    press(&mut app, KeyCode::Char('v'));
+    app.act(Action::Span(5));
+    app.act(Action::Group(4));
+    settle(&mut app, 120, 40);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["2a04:4e42::347", "address", "DOWN", "Events"]);
+    assert!(!screen.contains("CPU TIME"), "addresses use none\n{screen}");
+
+    press(&mut app, KeyCode::Char('v'));
+    settle(&mut app, 120, 40);
+    assert_shows(
+        &render(&mut app, 120, 40),
+        &["▲ critical", "disk almost full", "was not running"],
+    );
+}
+
+#[test]
+fn without_an_agent_the_screens_say_what_to_do() {
+    for screen in [Screen::History, Screen::Alerts] {
+        let mut app = App::new("host".into(), Ui::default(), Depth::Full);
+        app.on_source(Source::Here(None));
+        app.act(Action::Show(screen));
+        let shown = render(&mut app, 80, 24);
+        assert_shows(&shown, &["pocketop install", "○ no agent"]);
+        app.on_source(Source::Here(Some("you may not talk to it".into())));
+        assert_shows(&render(&mut app, 80, 24), &["you may not talk to it"]);
+        app.on_source(Source::Agent { silent: true });
+        assert_shows(&render(&mut app, 80, 24), &["does not answer"]);
+    }
+}
+
+fn look_at_postgres(width: u16, height: u16) -> App {
+    let mut app = demo(Screen::Processes, width, height);
+    type_in(&mut app, "/var/lib/postgres");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, width, height);
+    app
+}
+
+#[test]
+fn details_show_files_ports_and_connections() {
+    let mut app = look_at_postgres(120, 40);
+    let screen = render(&mut app, 120, 40);
+    let texts = [
+        "postgres  PID 902",
+        "● running for",
+        "postgresql.service",
+        "systemd 1",
+        "Listening ports 1",
+        "TCP 5432 on 127.0.0.1",
+        "Connections 3",
+        "established",
+        "Open files 6",
+        "pg_control",
+        "CPU, last 24 hours",
+    ];
+    assert_shows(&screen, &texts);
+
+    let mut app = look_at_postgres(80, 24);
+    assert!(!render(&mut app, 80, 24).contains("pg_control"));
+    press(&mut app, KeyCode::End);
+    assert_shows(&render(&mut app, 80, 24), &["pg_control"]);
+    press(&mut app, KeyCode::Up);
+    assert!(
+        !render(&mut app, 80, 24).contains("pg_control"),
+        "one line up"
+    );
+}
+
+#[test]
+fn dialogs_name_what_they_are_about() {
+    let mut app = look_at_postgres(80, 24);
+    press(&mut app, KeyCode::Char('x'));
+    let texts = [
+        "End this process?",
+        "postgres  PID 902",
+        "y End",
+        "f Force",
+        "Esc Cancel",
+    ];
+    assert_shows(&render(&mut app, 80, 24), &texts);
+    press(&mut app, KeyCode::Esc);
+
+    app.message("Broken", "reason ".repeat(20));
+    let screen = render(&mut app, 60, 20);
+    assert_eq!(screen.matches("reason").count(), 20, "{screen}");
+    app.act(Action::About);
+    settle(&mut app, 80, 24);
+    assert_shows(
+        &render(&mut app, 80, 24),
+        &["Arch Linux", "212M", "0.3% of a core"],
+    );
+}
+
+#[test]
+fn the_help_and_the_palette_show_the_same_keys() {
+    let mut app = demo(Screen::Processes, 80, 24);
+    press(&mut app, KeyCode::Char('?'));
+    assert_shows(&render(&mut app, 80, 24), &["x, Del", "End the process"]);
+    press(&mut app, KeyCode::PageDown);
+    press(&mut app, KeyCode::PageDown);
+    press(&mut app, KeyCode::PageDown);
+    assert_shows(&render(&mut app, 80, 24), &["Mouse", "Move the timeline"]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char(':'));
+    type_in(&mut app, "end proc");
+    assert_shows(
+        &render(&mut app, 80, 24),
+        &["› end proc█", "End the process", "x, Del"],
+    );
+    type_in(&mut app, "zzzz");
+    assert_shows(&render(&mut app, 80, 24), &["Nothing matches"]);
+}
+
+#[test]
 fn clicks_land_on_what_is_drawn() {
+    for width in [50, 80, 120] {
+        for screen in [
+            Screen::Processes,
+            Screen::Services,
+            Screen::History,
+            Screen::Alerts,
+            Screen::Logs,
+        ] {
+            let mut app = demo(screen, width, 30);
+            let buffer = paint(&mut app, width, 30);
+            let text = |area: ratatui::layout::Rect| -> String {
+                let cells = area
+                    .columns()
+                    .map(|cell| buffer[(cell.x, cell.y)].symbol().to_owned());
+                cells.collect::<String>().trim().to_owned()
+            };
+            let mut seen = 0;
+            for (area, action) in &app.targets {
+                let expected = match action {
+                    Action::Show(tab) if area.y == 0 && !text(*area).starts_with('▲') => {
+                        let number =
+                            Screen::TABS.iter().position(|other| other == tab).unwrap() + 1;
+                        let shown = text(*area);
+                        let title = tab.title();
+                        assert!(
+                            shown == number.to_string() || shown.contains(title),
+                            "{shown}"
+                        );
+                        seen += 1;
+                        continue;
+                    }
+                    Action::Chart(chart) => CHARTS[*chart].name,
+                    Action::Span(3) => "6h",
+                    Action::Quit => "q",
+                    _ => continue,
+                };
+                let shown = text(*area);
+                assert!(
+                    shown.starts_with(expected) || shown == "Quit",
+                    "{shown:?} {action:?}"
+                );
+                seen += 1;
+            }
+            assert!(seen >= 9, "{screen:?} at {width}: {seen}");
+        }
+    }
     let mut app = app(4);
     show_processes(&mut app);
     for width in [50, 80, 120] {
         let screen = render(&mut app, width, 30);
-        let rows: Vec<&str> = screen.lines().collect();
-        // The backend prints each line in quotes, so one character comes first.
-        let cell = |row: u16, column: u16| rows[row as usize].chars().nth(column as usize + 1);
+        let rows: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
         for (area, action) in &app.targets {
             let first = match action {
-                Action::Sort(Column::Command) => 'C',
-                Action::Sort(Column::User) => 'U',
-                Action::Quit => ' ',
+                Action::Sort(column) => match app.processes.columns[*column].name {
+                    "COMMAND" => 'C',
+                    "USER" => 'U',
+                    _ => continue,
+                },
                 _ => continue,
             };
-            assert_eq!(cell(area.y, area.x), Some(first), "{action:?}\n{screen}");
+            assert_eq!(rows[area.y as usize][area.x as usize], first, "{screen}");
         }
         let select = app
             .targets
             .iter()
-            .find(|(_, action)| *action == Action::Select(1))
-            .unwrap();
-        assert!(
-            rows[select.0.y as usize].contains("process-199"),
-            "{screen}"
-        );
+            .find(|(_, action)| *action == Action::Select(1));
+        let row: String = rows[select.unwrap().0.y as usize].iter().collect();
+        assert!(row.contains("process-199"), "{screen}");
     }
 }
 
 #[test]
-fn control_characters_in_names_never_reach_the_terminal() {
-    let mut app = App::new("host".into());
-    press(&mut app, KeyCode::Char('2'));
-    let mut snapshot = snapshot(1);
-    snapshot.processes.truncate(1);
-    snapshot.processes[0].command = "evil\x1b[2J\r\n\x07name".into();
-    app.on_snapshot(app.needs(), snapshot);
-    let screen = render(&mut app, 80, 24);
-    assert_shows(&screen, &["evil[2Jname"]);
-    assert!(!screen.contains('\x1b') && !screen.contains('\x07'));
+fn a_click_on_a_live_graph_goes_back_to_that_moment() {
+    let mut app = demo(Screen::Overview, 100, 30);
+    paint(&mut app, 100, 30);
+    let targets = app
+        .targets
+        .iter()
+        .filter_map(|(area, action)| match action {
+            Action::GoBack(time, Some(2)) => Some((*area, *time)),
+            _ => None,
+        });
+    let targets: Vec<_> = targets.collect();
+    assert!(targets.len() > 40, "one per column of the download graph");
+    let (area, time) = targets[10];
+    let click = ratatui::crossterm::event::MouseEvent {
+        kind: ratatui::crossterm::event::MouseEventKind::Down(
+            ratatui::crossterm::event::MouseButton::Left,
+        ),
+        column: area.x,
+        row: area.y,
+        modifiers: ratatui::crossterm::event::KeyModifiers::NONE,
+    };
+    app.on_input(Event::Mouse(click));
+    assert_eq!((app.screen, app.past.cursor), (Screen::History, Some(time)));
+    assert_eq!(app.past.focus, 2);
+}
+
+/// Puts text that tries to break the screen into everything that has a name.
+fn poison(text: &str) -> String {
+    format!("\x1b[2J\r\n\x07\u{202e}漢字{text}漢字漢字\u{200b}e\u{301}")
 }
 
 #[test]
+fn names_can_not_break_the_screen() {
+    use pocketop_core::protocol::Reply;
+    let mut snapshot = demo::snapshot(NOW);
+    for process in &mut snapshot.processes {
+        process.name = poison(&process.name);
+        process.command = poison(&process.command);
+        process.user = poison(&process.user);
+        process.service = Some(poison("service"));
+        process.container = Some(poison("container"));
+    }
+    for service in &mut snapshot.services {
+        service.name = poison(&service.name);
+        service.description = poison(&service.description);
+    }
+    for container in &mut snapshot.containers {
+        container.name = poison(&container.name);
+        container.image = poison(&container.image);
+        container.status = poison(&container.status);
+    }
+    for port in &mut snapshot.ports {
+        port.process = Some(poison("process"));
+        port.address = poison(&port.address);
+    }
+    for disk in &mut snapshot.disks {
+        disk.mount = poison(&disk.mount);
+    }
+    for network in &mut snapshot.networks {
+        network.name = poison(&network.name);
+    }
+    for sensor in &mut snapshot.temperatures {
+        sensor.label = poison(&sensor.label);
+    }
+    snapshot.gpus[0].name = poison("GPU");
+    snapshot.cpu.as_mut().unwrap().model = poison("CPU");
+    let mut alerts = demo::alerts(NOW);
+    for alert in &mut alerts {
+        alert.rule = poison(&alert.rule);
+        alert.subject = poison(&alert.subject);
+        alert.message = poison(&alert.message);
+    }
+    let answer = |request: &_| match demo::answer(request, NOW) {
+        Reply::Events(mut events) => {
+            for event in &mut events {
+                event.subject = poison(&event.subject);
+                event.message = poison(&event.message);
+            }
+            Reply::Events(events)
+        }
+        Reply::AlertRules(mut rules) => {
+            for rule in &mut rules {
+                rule.name = poison(&rule.name);
+                rule.when = poison(&rule.when);
+            }
+            Reply::AlertRules(rules)
+        }
+        Reply::Usage(mut totals) => {
+            totals
+                .iter_mut()
+                .for_each(|total| total.name = poison(&total.name));
+            Reply::Usage(totals)
+        }
+        Reply::Status(mut status) => {
+            status.host_name = poison("host");
+            status.problems = vec![poison("problem")];
+            Reply::Status(status)
+        }
+        other => other,
+    };
+    let mut lines = demo::logs(NOW);
+    for line in &mut lines {
+        line.source = poison(&line.source);
+        line.message = poison(&line.message).repeat(8);
+    }
+    let mut details = demo::details();
+    details.command = poison(&details.command);
+    details.files = Some(vec![poison("file").repeat(20)]);
+    details.connections[0].state = poison("state");
+
+    let every_overlay = [
+        None,
+        Some(Action::Palette),
+        Some(Action::About),
+        Some(Action::End),
+        Some(Action::Restart),
+    ];
+    for (width, height) in [(41, 12), (80, 24), (131, 40)] {
+        for tab in Screen::TABS {
+            let mut app = App::new(poison("host"), Ui::default(), Depth::Full);
+            app.on_source(Source::Agent { silent: false });
+            app.on_alerts(alerts.clone());
+            for open in [false, true] {
+                app.act(Action::Show(tab));
+                app.on_snapshot(app.needs(), snapshot.clone());
+                for pane in 0..3 {
+                    app.act(Action::Pane(pane));
+                    paint(&mut app, width, height);
+                    app.ask();
+                    for ask in take(&mut app.outbox.asks) {
+                        if let Ask::Call(id, request) = ask {
+                            app.on_reply(id, answer(&request));
+                        }
+                    }
+                    press(&mut app, KeyCode::Down);
+                    if open {
+                        press(&mut app, KeyCode::Enter);
+                    }
+                    for job in take(&mut app.jobs) {
+                        app.on_done(match job {
+                            Job::Look(pid) => Done::Look(pid, Some(Box::new(details.clone()))),
+                            Job::Logs(query) => Done::Logs(query, Ok(lines.clone())),
+                            _ => continue,
+                        });
+                    }
+                    for overlay in every_overlay {
+                        app.act(overlay.unwrap_or(Action::Close));
+                        check_frame(&paint(&mut app, width, height), overlay.is_none());
+                    }
+                    app.act(Action::Close);
+                }
+            }
+        }
+    }
+}
+
+/// Nothing in it can control a terminal, and the border on the right is straight.
+fn check_frame(buffer: &Buffer, border: bool) {
+    let screen = |y: u16| -> String {
+        let row = (0..buffer.area.width).map(|x| buffer[(x, y)].symbol());
+        row.collect()
+    };
+    for cell in &buffer.content {
+        let bad = |c: char| c.is_control() || c == '\u{202e}';
+        assert!(!cell.symbol().contains(bad), "{:?}", cell.symbol());
+    }
+    for y in 1..buffer.area.height - 1 {
+        let last = buffer[(buffer.area.width - 1, y)].symbol();
+        assert!(
+            !border || "│╮╯┃┤".contains(last),
+            "{last:?} in {y}: {}",
+            screen(y)
+        );
+    }
+}
+
+const SIZES: [(u16, u16); 9] = [
+    (1, 1),
+    (39, 9),
+    (40, 10),
+    (41, 11),
+    (60, 12),
+    (79, 50),
+    (80, 10),
+    (200, 12),
+    (300, 90),
+];
+
+#[test]
 fn draws_at_any_size_and_before_the_first_reading() {
-    for (width, height) in [
-        (1, 1),
-        (39, 9),
-        (40, 10),
-        (60, 12),
-        (79, 50),
-        (80, 10),
-        (300, 90),
-    ] {
+    for (width, height) in SIZES {
         for cores in [0, 1, 16, 256] {
             let mut app = app(cores);
             render(&mut app, width, height);
@@ -280,9 +766,155 @@ fn draws_at_any_size_and_before_the_first_reading() {
             press(&mut app, KeyCode::End);
             render(&mut app, width, height);
         }
-        let mut empty = App::new(String::new());
-        render(&mut empty, width, height);
-        press(&mut empty, KeyCode::Char('2'));
-        render(&mut empty, width, height);
+        for tab in Screen::TABS {
+            for source in [Source::Starting, Source::Agent { silent: false }] {
+                let mut empty = App::new(String::new(), Ui::default(), Depth::Full);
+                empty.on_source(source);
+                empty.act(Action::Show(tab));
+                render(&mut empty, width, height);
+            }
+            let mut app = demo(tab, width, height);
+            for action in [
+                Action::NextPane,
+                Action::NextPane,
+                Action::Move(isize::MAX),
+                Action::Step(-3),
+                Action::Zoom(-20),
+                Action::Open,
+                Action::Help,
+                Action::Palette,
+                Action::About,
+                Action::SaveView,
+                Action::Close,
+            ] {
+                app.act(action);
+                settle(&mut app, width, height);
+            }
+        }
+        render(&mut look_at_postgres(width, height), width, height);
+    }
+}
+
+#[test]
+fn no_meaning_is_lost_without_color() {
+    let mut app = demo(Screen::Services, 80, 24);
+    app.theme = crate::theme::Theme::new("dark", &Default::default(), Depth::None);
+    press(&mut app, KeyCode::Down);
+    let buffer = paint(&mut app, 80, 24);
+    let cells = buffer.content.iter();
+    assert!(
+        cells
+            .clone()
+            .all(|cell| (cell.fg, cell.bg) == (Color::Reset, Color::Reset))
+    );
+    // The tab and the selected line.
+    let marked = cells.filter(|cell| cell.modifier.contains(Modifier::REVERSED));
+    assert!(marked.count() > 80);
+}
+
+/// What a terminal gets for a screen, as `tmux capture-pane -e` would print it.
+fn ansi(buffer: &Buffer) -> String {
+    let color = |color, base: u8| match color {
+        Color::Rgb(r, g, b) => format!(";{};2;{r};{g};{b}", base + 8),
+        Color::Indexed(index) => format!(";{};5;{index}", base + 8),
+        _ => String::new(),
+    };
+    let mut out = String::new();
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            let cell = &buffer[(x, y)];
+            let styles = [
+                (Modifier::BOLD, ";1"),
+                (Modifier::DIM, ";2"),
+                (Modifier::REVERSED, ";7"),
+            ];
+            let styles = styles
+                .iter()
+                .filter(|(style, _)| cell.modifier.contains(*style));
+            let styles: String = styles.map(|(_, code)| *code).collect();
+            let (fg, bg) = (color(cell.fg, 30), color(cell.bg, 40));
+            write!(out, "\x1b[0{styles}{fg}{bg}m{}", cell.symbol()).unwrap();
+        }
+        out.push_str("\x1b[0m\n");
+    }
+    out
+}
+
+#[test]
+#[ignore = "writes the pictures for the documentation to POCKETOP_PICTURES"]
+fn pictures() {
+    let directory = std::path::PathBuf::from(std::env::var_os("POCKETOP_PICTURES").unwrap());
+    let save = |name: &str, app: &mut App, width, height| {
+        let text = ansi(&paint(app, width, height));
+        std::fs::write(directory.join(name).with_extension("ansi"), text).unwrap();
+    };
+    // In the afternoon, just after a big build began.
+    let builds = |time: &i64| {
+        let processes = demo::snapshot(*time).processes;
+        processes.iter().any(|process| process.name == "rustc")
+    };
+    let calm = NOW + 4 * 3_600_000 - 1_800_000;
+    let now = (calm..).step_by(1000).find(builds).unwrap() + 25_000;
+    // Some time passes, so the live graphs show something.
+    let wait = |app: &mut App| {
+        for second in -100..=0 {
+            app.on_snapshot(app.needs(), demo::snapshot(now + second * 1000));
+        }
+    };
+    let at = |tab| {
+        let mut app = App::new("host".into(), Ui::default(), Depth::Full);
+        app.on_source(Source::Agent { silent: false });
+        app.act(Action::Show(tab));
+        wait(&mut app);
+        settle(&mut app, 120, 34);
+        app
+    };
+    for tab in Screen::TABS {
+        let mut app = at(tab);
+        if tab == Screen::History {
+            app.act(Action::Span(4));
+            settle(&mut app, 120, 34);
+            press(&mut app, KeyCode::Char('p'));
+            settle(&mut app, 120, 34);
+        }
+        save(&tab.title().to_lowercase(), &mut app, 120, 34);
+        settle(&mut app, 80, 24);
+        save(
+            &format!("{}-80x24", tab.title().to_lowercase()),
+            &mut app,
+            80,
+            24,
+        );
+    }
+    let mut app = at(Screen::History);
+    app.act(Action::Span(6));
+    app.act(Action::Pane(1));
+    app.act(Action::Chart(2));
+    settle(&mut app, 120, 34);
+    save("totals", &mut app, 120, 34);
+    let mut app = at(Screen::Processes);
+    type_in(&mut app, "/var/lib/postgres");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, 120, 34);
+    save("details", &mut app, 120, 34);
+    let mut app = at(Screen::Processes);
+    press(&mut app, KeyCode::Char(':'));
+    settle(&mut app, 120, 34);
+    type_in(&mut app, "jelly");
+    save("palette", &mut app, 120, 34);
+    for name in Ui::THEMES {
+        let ui = Config::parse(&format!("[ui]\ntheme = \"{name}\""))
+            .unwrap()
+            .ui;
+        let mut app = App::new("host".into(), ui, Depth::Full);
+        app.on_source(Source::Agent { silent: false });
+        app.act(Action::Show(Screen::History));
+        wait(&mut app);
+        settle(&mut app, 120, 34);
+        app.act(Action::Span(4));
+        settle(&mut app, 120, 34);
+        save(&format!("theme-{name}"), &mut app, 120, 34);
     }
 }

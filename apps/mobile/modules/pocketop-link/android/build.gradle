@@ -1,0 +1,32 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.pocketop.link'
+version = '1.0.0'
+
+android {
+  namespace "app.pocketop.link"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  testOptions {
+    unitTests.all { test ->
+      test.testLogging.exceptionFormat = 'full'
+      test.systemProperty('vectors', file('../../../../../docs/protocol-vectors.json').path)
+    }
+  }
+}
+
+dependencies {
+  // The version that React Native uses.
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.9.2'
+  testImplementation 'com.squareup.okhttp3:okhttp-tls:4.9.2'
+  // The one in android.jar only throws in unit tests.
+  testImplementation 'org.json:json:20250517'
+}

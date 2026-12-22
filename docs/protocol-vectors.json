@@ -1,0 +1,23 @@
+{
+  "certificate": "MIIBXDCCAQKgAwIBAgIUSS6aC5KCdDFEtgt9XiX6cd_6fl0wCgYIKoZIzj0EAwIwEzERMA8GA1UEAwwIcG9ja2V0b3AwIBcNMjYxMjIyMTc0NzU5WhgPMzk0MzA3MDYxNzQ3NTlaMBMxETAPBgNVBAMMCHBvY2tldG9wMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuU4Lx4zp9OSYG7-baaehhNHP1OqznBo8XmeephnziY8w15PfpbI1GFga19wJUBUgxh0iQGiY1XiVTFK3pxyzNKMyMDAwHQYDVR0OBBYEFG86v-aj-aVRocuNDVMoAr1nH_PUMA8GA1UdEwEB_wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIhAI4SNb11iIAEw-LvjOoNlR3jCuw48t4tFv8JwMs9G4N_AiBIn5qdhLQX668SWqCVUmQTsIN2G1mFvTVaNq769CcXHg",
+  "fingerprint": "-KvvzfYJ1rpXfDdy2U2EAOO2ZnEvNJJcJW-mZPkA7gY",
+  "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "publicKey": "BGDoN1LPef701DwNoKiltw8bNHFRGXI2pDhsp1SwFfKXMxsRS7Tj13QHSy--vD-7QxjcylaTDkxz6mC-kYOyquY",
+  "pair": {
+    "signedBytes": "cG9ja2V0b3AtdjEAcGFpcgAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eH_ir7832Cda6V3w3ctlNhADjtmZxLzSSXCVvpmT5AO4G",
+    "signature": "MEYCIQC0yq8ki_8mYRrNiJJjbQ90eWRK1hf39R18qDCegaT_9wIhAL9r5726vZwoY4tOPEiyjqwo7jUBhTwM36mFMmfhLdOw"
+  },
+  "hello": {
+    "signedBytes": "cG9ja2V0b3AtdjEAaGVsbG8AAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh_4q-_N9gnWuld8N3LZTYQA47ZmcS80klwlb6Zk-QDuBg",
+    "signature": "MEUCIQCt3NS2SEaPMmZ5Q-ZYvzwug5Eq88mn2eMxWCV4m8RHFwIgXjK-A8YLJ2AEyHBSeOBflz-HBebeZoS67HqaPgO81l0"
+  },
+  "link": {
+    "hosts": [
+      "100.64.0.7:7677",
+      "[fd7a:115c:a1e0::7]:7677"
+    ],
+    "code": "8PHy8_T19vf4-fr7_P3-_w",
+    "name": "Büro & Küche",
+    "text": "pocketop://pair?v=1&h=100.64.0.7:7677&h=%5Bfd7a:115c:a1e0::7%5D:7677&f=-KvvzfYJ1rpXfDdy2U2EAOO2ZnEvNJJcJW-mZPkA7gY&c=8PHy8_T19vf4-fr7_P3-_w&n=B%C3%BCro%20%26%20K%C3%BCche"
+  }
+}
