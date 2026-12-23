@@ -4,7 +4,7 @@ class Pocketop < Formula
   version "@VERSION@"
   license "GPL-3.0-only"
 
-  download = "https://github.com/devchaudhary24k/pocketop/releases/download/v#{version}/pocketop-#{version}"
+  download = "https://github.com/devchaudhary24k/pocketop/releases/download/v#{version}/pocketop"
   on_macos do
     on_arm do
       url "#{download}-aarch64-apple-darwin.tar.gz"

@@ -9,9 +9,9 @@ shows that a file was built from this repository.
 Needs systemd for the agent, Linux 5.8 and glibc 2.34. Debian 12, Ubuntu 22.04, Fedora, Arch and
 newer ones have that.
 
-**Debian and Ubuntu:** `sudo apt install ./pocketop_<version>_amd64.deb`
+**Debian and Ubuntu:** `sudo apt install ./pocketop-amd64.deb`
 
-**Fedora and openSUSE:** `sudo dnf install ./pocketop-<version>-1.x86_64.rpm`
+**Fedora and openSUSE:** `sudo dnf install ./pocketop-amd64.rpm`
 
 Both start the agent. If `pocketop` says that you may not use it, the package was installed
 without sudo. Then run `sudo pocketop install` once.

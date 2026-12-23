@@ -1,4 +1,4 @@
-# Builds the .deb and the .rpm: see release.yml. Needs VERSION, ARCH (amd64 or arm64) and a
+# Builds the .deb and the .rpm: see build.yml. Needs VERSION, ARCH (amd64 or arm64) and a
 # directory `package` with the program and its completions.
 name: pocketop
 version: ${VERSION}

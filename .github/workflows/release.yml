@@ -1,113 +1,46 @@
-# A tag such as v0.2.0 builds everything and prepares a draft release. Nothing is public until
-# someone publishes the draft on GitHub. Started by hand, it only builds.
+# Keeps a pull request open with the next version and its changelog. Merging that pull request
+# builds everything and publishes the release. See packaging/README.md.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
-  workflow_dispatch:
-  release:
-    types: [published]
+    branches: [main]
 
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}-${{ github.event_name }}
-
 jobs:
-  build:
-    if: github.event_name != 'release'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The C library of the build machine decides which systems the program runs on.
-          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, package: amd64 }
-          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, package: arm64 }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest }
-          # Best effort: these do not stop a release.
-          - { target: aarch64-pc-windows-msvc, os: windows-11-arm, optional: true }
-          - { target: aarch64-apple-darwin, os: macos-latest, optional: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, optional: true }
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.optional || false }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    env:
-      TARGET: ${{ matrix.target }}
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: release-please
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
     steps:
-      # No cache here: a poisoned one would end up in the release.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
-          persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$TARGET"
-      - name: Read the version
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/agent/Cargo.toml | head -n 1)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but apps/agent/Cargo.toml says $version"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "NAME=pocketop-$version-$TARGET" >> "$GITHUB_ENV"
-      - run: cargo build --release --locked --target "$TARGET"
-        working-directory: apps/agent
-      - name: Pack
-        run: |
-          mkdir -p dist "$NAME/completions"
-          program=pocketop
-          if [ "$RUNNER_OS" = Windows ]; then program=pocketop.exe; fi
-          cp LICENSE README.md docs/install.md "apps/agent/target/$TARGET/release/$program" "$NAME"
-          # The Intel program also runs on the Apple silicon of the build machine, by Rosetta.
-          for shell in bash zsh fish; do
-            "$NAME/$program" completions $shell > "$NAME/completions/pocketop.$shell"
-          done
-          if [ "$RUNNER_OS" = Windows ]; then
-            "$NAME/$program" completions powershell > "$NAME/completions/pocketop.ps1"
-            7z a "dist/$NAME.zip" "$NAME"
-          else
-            tar -czf "dist/$NAME.tar.gz" "$NAME"
-          fi
-      - name: Build the .deb and the .rpm
-        if: matrix.package
-        env:
-          ARCH: ${{ matrix.package }}
-          NFPM: 2.49.2
-        run: |
-          case $ARCH in
-            amd64) file=nfpm_${NFPM}_Linux_x86_64.tar.gz sum=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15 ;;
-            arm64) file=nfpm_${NFPM}_Linux_arm64.tar.gz sum=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde ;;
-          esac
-          curl -fsSLo "$RUNNER_TEMP/$file" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/$file"
-          echo "$sum  $RUNNER_TEMP/$file" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" nfpm
-          # The packages say that they need glibc 2.34. Anything newer in here breaks that.
-          newest=$(objdump -T "$NAME/pocketop" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
-          echo "Needs $newest"
-          test "$(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -n 1)" = GLIBC_2.34
-          ln -s "$NAME" package
-          for format in deb rpm; do
-            "$RUNNER_TEMP/nfpm" package --config packaging/linux/nfpm.yaml --packager $format --target dist/
-          done
-      - name: Try the .deb on the oldest supported system
-        if: matrix.package
-        run: |
-          sudo apt-get install -y ./dist/*.deb
-          pocketop status
-          sudo apt-get purge -y pocketop
-          test ! -e /etc/systemd/system/pocketop.service
-          test ! -e /var/lib/pocketop
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ matrix.target }}
-          path: dist/*
-          if-no-files-found: error
+          # GitHub runs no checks on a pull request that was made with its own token.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
-  draft:
-    needs: build
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}
+      version: ${{ needs.release-please.outputs.version }}
+    secrets: inherit
+
+  # The release is a draft until here, so nobody finds one without its files.
+  publish:
+    needs: [release-please, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -115,39 +48,29 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-*
+          name: downloads
           path: dist
-          merge-multiple: true
-      - name: Checksums and manifests for package managers
-        run: |
-          (cd dist && sha256sum -- * | tee ../SHA256SUMS && mv ../SHA256SUMS .)
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/agent/Cargo.toml | head -n 1)
-          node packaging/manifests.mjs "$version" dist/SHA256SUMS manifests
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: manifests
-          path: manifests/*
       # Proves that the files come from this workflow: `gh attestation verify <file>`. GitHub
       # offers it for public repositories only.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: github.ref_type == 'tag' && !github.event.repository.private
+        if: ${{ !github.event.repository.private }}
         with:
           subject-path: dist/*
-      - name: Draft the release
-        if: github.ref_type == 'tag'
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+      - run: |
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false --latest
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
 
   # Off until the repository has the variable HOMEBREW_TAP, such as you/homebrew-tap, and the
   # secret HOMEBREW_TAP_KEY with a deploy key that may write to it. See packaging/README.md.
   homebrew:
-    if: github.event_name == 'release' && vars.HOMEBREW_TAP != ''
+    needs: [release-please, publish]
+    if: vars.HOMEBREW_TAP != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -157,6 +80,7 @@ jobs:
       - name: Update the tap
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release-please.outputs.version }}
           TAP: ${{ vars.HOMEBREW_TAP }}
           KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
         run: |
@@ -166,4 +90,4 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes"
           git config --global user.name pocketop
           git config --global user.email pocketop@users.noreply.github.com
-          packaging/update-tap.sh "${GITHUB_REF_NAME#v}" "git@github.com:$TAP.git"
+          packaging/update-tap.sh "$VERSION" "git@github.com:$TAP.git"

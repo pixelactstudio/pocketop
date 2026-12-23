@@ -1,19 +1,62 @@
 # Releases
 
-1. Set the version in `apps/agent/Cargo.toml`, run `cargo check` there so that `Cargo.lock`
-   follows, and commit.
-2. `git tag v0.2.0 && git push origin v0.2.0`
-3. The workflow [release.yml](../.github/workflows/release.yml) builds everything and prepares a
-   draft. Look at it on GitHub, then publish it.
+[release.yml](../.github/workflows/release.yml) keeps a pull request open with the next version and
+its changelog. Merge it, and the release is built and published. Until all files are there, it is a
+draft that nobody else sees.
 
-`gh workflow run release.yml` builds the same files without a release.
+The version follows from the titles of the pull requests since the last release:
+
+| Title | 0.1.0 becomes |
+|---|---|
+| `fix: ...`, `perf: ...` | 0.1.1 |
+| `feat: ...`, or `!` as in `feat!: ...` | 0.2.0 |
+| `docs: ...`, `ci: ...`, `chore: ...`, `test: ...` | no release on their own |
+
+If a build fails, use "Re-run failed jobs" on that run.
+
+## Set up once
+
+1. In Settings, Actions, General, turn on "Allow GitHub Actions to create and approve pull
+   requests".
+2. In Settings, General, allow only squash merging, with the title of the pull request as the
+   message. Otherwise the changelog lists commits instead of pull requests.
+3. GitHub runs no checks on a pull request that was made with its own token. To get them on the
+   release pull request, add the secret `RELEASE_TOKEN`: a fine-grained token for this repository
+   that may write contents, pull requests and issues.
+
+## Nightly builds
+
+[nightly.yml](../.github/workflows/nightly.yml) builds `main` every night, if anything changed, and
+replaces the release `nightly`. The names of the files never contain a version, so links stay the
+same:
+
+- `https://github.com/devchaudhary24k/pocketop/releases/latest/download/<file>`
+- `https://github.com/devchaudhary24k/pocketop/releases/download/nightly/<file>`
+
+`gh workflow run nightly.yml` starts one by hand. While the repository is private, that is the only
+way: nobody else could download the result, and the macOS builds use up the free minutes.
 
 GitHub makes the proof of origin (attestation) for public repositories only. While this one is
 private, that step is left out.
 
+## Android
+
+The app is left out until it has a key of its own:
+
+```sh
+keytool -genkeypair -keystore pocketop.keystore -alias pocketop -keyalg RSA -keysize 4096 \
+  -validity 10000 -dname CN=Pocketop
+base64 -w 0 pocketop.keystore | gh secret set ANDROID_KEYSTORE
+gh secret set ANDROID_KEYSTORE_PASSWORD
+gh variable set ANDROID_KEY_ALIAS --body pocketop
+```
+
+Keep a copy of the file and the password. Without them, people have to remove the app to get a newer
+one.
+
 ## Package managers
 
-Each release run has an artifact `manifests` with the files below, with version and checksums
+Each run that builds has an artifact `manifests` with the files below, with version and checksums
 filled in. Their downloads only work once the release is published and the repository is public.
 Nothing is sent to a package manager until you set it up:
 
