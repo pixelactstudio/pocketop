@@ -19,14 +19,14 @@ pnpm test     # builds, then checks pages and links
 
 ## Deploy
 
-On Cloudflare, create a Worker from this repository once. From then on, each push to `main` updates
-the website.
+The Cloudflare Pages project `pocketop` builds this repository. Each push to `main` updates
+<https://pocketop.damnlabs.com>, and each pull request gets a preview.
 
 | Setting | Value |
 |---|---|
-| Project name | `pocketop` |
-| Build command | `pnpm install --frozen-lockfile && pnpm --filter @pocketop/web build` |
-| Deploy command | `pnpm dlx wrangler@4 deploy --config apps/web/wrangler.jsonc` |
+| Build command | `pnpm install --frozen-lockfile --filter @pocketop/web && pnpm --filter @pocketop/web build` |
+| Output directory | `apps/web/dist/client` |
+| Variables | `SKIP_DEPENDENCY_INSTALL=1`, `NODE_VERSION=24`, `PNPM_VERSION=12.28.0` |
 
-Another address has to change in `wrangler.jsonc`, `src/lib/site.ts`, both install scripts, the
-README and `docs/install.md`. A test finds the ones that were forgotten.
+Another address has to change in the Pages project, `src/lib/site.ts`, both install scripts, the
+README and `docs/install.md`. A test finds the files that were forgotten.

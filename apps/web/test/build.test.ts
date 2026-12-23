@@ -45,6 +45,4 @@ test("everything names the same website", () => {
     const found = readFileSync(repository + file, "utf8").match(/https:\/\/[\w.-]+(?=\/install\.)/g);
     assert.deepEqual([...new Set(found)], [SITE], file);
   }
-  const { hostname } = new URL(SITE);
-  assert.ok(readFileSync(repository + "apps/web/wrangler.jsonc", "utf8").includes(`"${hostname}"`));
 });
