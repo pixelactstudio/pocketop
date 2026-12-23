@@ -1,15 +1,15 @@
 # Installs Pocketop on Windows, or upgrades it. In PowerShell as administrator:
 #
-#   irm https://pocketop.devtalan.com/install.ps1 | iex
+#   irm https://pocketop.damnlabs.com/install.ps1 | iex
 #
 # With options:
 #
-#   & ([scriptblock]::Create((irm https://pocketop.devtalan.com/install.ps1))) -Nightly
+#   & ([scriptblock]::Create((irm https://pocketop.damnlabs.com/install.ps1))) -Nightly
 #
 #   -Nightly  the build of last night instead of the latest release
 #   -Cli      only the program, for you alone. No agent, no administrator
 #
-# Source: https://github.com/devchaudhary24k/pocketop
+# Source: https://github.com/pixelactstudio/pocketop
 param([switch]$Nightly, [switch]$Cli)
 
 # In a block of its own, so that nothing of this stays in the session.
@@ -19,7 +19,7 @@ param([switch]$Nightly, [switch]$Cli)
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $releases = 'https://github.com/devchaudhary24k/pocketop/releases'
+    $releases = 'https://github.com/pixelactstudio/pocketop/releases'
     $from = if ($Nightly) { "$releases/download/nightly" } else { "$releases/latest/download" }
     # For tests.
     if ($env:POCKETOP_DOWNLOADS) { $from = $env:POCKETOP_DOWNLOADS }

@@ -1,16 +1,16 @@
 #!/bin/sh
 # Installs Pocketop on Linux and macOS, or upgrades it:
 #
-#   curl -fsSL https://pocketop.devtalan.com/install.sh | sh
+#   curl -fsSL https://pocketop.damnlabs.com/install.sh | sh
 #
 # With options:
 #
-#   curl -fsSL https://pocketop.devtalan.com/install.sh | sh -s -- --nightly
+#   curl -fsSL https://pocketop.damnlabs.com/install.sh | sh -s -- --nightly
 #
 #   --nightly  the build of last night instead of the latest release
 #   --cli      only the program, for you alone, in ~/.local/bin. No agent, no sudo
 #
-# Source: https://github.com/devchaudhary24k/pocketop
+# Source: https://github.com/pixelactstudio/pocketop
 set -eu
 
 fail() {
@@ -20,7 +20,7 @@ fail() {
 
 # In a function, so that nothing runs when only a part of this file arrives.
 main() {
-	releases=https://github.com/devchaudhary24k/pocketop/releases
+	releases=https://github.com/pixelactstudio/pocketop/releases
 	from=$releases/latest/download
 	only_program=
 	for option; do

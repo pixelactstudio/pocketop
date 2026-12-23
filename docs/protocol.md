@@ -97,7 +97,7 @@ A device that pairs again with the same key keeps its ID and gets the new name a
 So when the connection breaks before `welcome` arrives, pair again with a new link and the same
 key.
 
-[protocol-vectors.json](https://github.com/devchaudhary24k/pocketop/blob/main/docs/protocol-vectors.json) has a certificate, a key, both signatures with the
+[protocol-vectors.json](https://github.com/pixelactstudio/pocketop/blob/main/docs/protocol-vectors.json) has a certificate, a key, both signatures with the
 bytes they are for, and a link with its parts. The tests of the agent check against it, and those
 of the app should too.
 

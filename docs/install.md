@@ -7,12 +7,12 @@ description: What gets installed on Linux, Windows and macOS, how to upgrade, an
 
 ```sh
 # Linux and macOS
-curl -fsSL https://pocketop.devtalan.com/install.sh | sh
+curl -fsSL https://pocketop.damnlabs.com/install.sh | sh
 ```
 
 ```powershell
 # Windows, in PowerShell as administrator
-irm https://pocketop.devtalan.com/install.ps1 | iex
+irm https://pocketop.damnlabs.com/install.ps1 | iex
 ```
 
 This downloads the latest release, compares its checksum and runs `pocketop install`, which the
@@ -28,13 +28,13 @@ Without the agent there is no history and there are no alerts. The program then 
 
 ```powershell
 # Options on Windows: -Nightly and -Cli
-& ([scriptblock]::Create((irm https://pocketop.devtalan.com/install.ps1))) -Cli
+& ([scriptblock]::Create((irm https://pocketop.damnlabs.com/install.ps1))) -Cli
 ```
 
 ## Files
 
-All files are on the [download page](https://pocketop.devtalan.com/download), with their checksums
-in `SHA256SUMS`. `gh attestation verify <file> --repo devchaudhary24k/pocketop` shows that a file
+All files are on the [download page](https://pocketop.damnlabs.com/download), with their checksums
+in `SHA256SUMS`. `gh attestation verify <file> --repo pixelactstudio/pocketop` shows that a file
 was built from this repository.
 
 ## Linux

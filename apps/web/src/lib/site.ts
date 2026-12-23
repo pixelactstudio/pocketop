@@ -1,6 +1,6 @@
 /** Where this website lives. The install commands in the README and in `docs` name it too. */
-export const SITE = "https://pocketop.devtalan.com";
-export const REPOSITORY = "devchaudhary24k/pocketop";
+export const SITE = "https://pocketop.damnlabs.com";
+export const REPOSITORY = "pixelactstudio/pocketop";
 export const GITHUB = `https://github.com/${REPOSITORY}`;
 
 export type Channel = "stable" | "nightly";

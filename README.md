@@ -32,15 +32,15 @@ History shows what the machine did, and what was running at that moment:
 
 ```sh
 # Linux and macOS
-curl -fsSL https://pocketop.devtalan.com/install.sh | sh
+curl -fsSL https://pocketop.damnlabs.com/install.sh | sh
 ```
 
 ```powershell
 # Windows, in PowerShell as administrator
-irm https://pocketop.devtalan.com/install.ps1 | iex
+irm https://pocketop.damnlabs.com/install.ps1 | iex
 ```
 
-Packages and nightly builds: [download page](https://pocketop.devtalan.com/download). All details:
+Packages and nightly builds: [download page](https://pocketop.damnlabs.com/download). All details:
 [docs/install.md](docs/install.md).
 
 To see it without installing anything, unpack an archive and run `./pocketop`.
