@@ -1,4 +1,7 @@
-#[derive(Debug, Clone, PartialEq)]
+use crate::types::wire;
+
+wire! {
+#[derive(Default)]
 pub struct Battery {
     /// 0 to 100.
     pub percent: f32,
@@ -9,13 +12,15 @@ pub struct Battery {
     pub seconds_left: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Copy, Default, Eq)]
 pub enum BatteryState {
     Charging,
     Discharging,
+    #[default]
     Full,
     /// Plugged in, but neither charging nor full.
     Idle,
+}
 }
 
 #[cfg(target_os = "linux")]

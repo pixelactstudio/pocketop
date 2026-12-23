@@ -1,0 +1,30 @@
+/** What went wrong, and what the user can do about it. The agent and the native module name it. */
+const REASONS: Record<string, string> = {
+  // The machine said no.
+  code: 'The code is wrong, was already used, or is older than five minutes. Run “pocketop pair” on the machine and use the new code.',
+  unknown:
+    'The machine does not know this phone any more. Run “pocketop pair” on it and pair again.',
+  signature:
+    'The machine could not verify the key of this phone. Remove it here, then pair again with “pocketop pair”.',
+  limit: 'Too many attempts. Wait a minute, then try again.',
+  version:
+    'This app and Pocketop on the machine do not speak the same version. Update both, then try again.',
+  // The connection failed.
+  certificate:
+    'Something else answers at this address: its certificate is not the one from the pairing. If Pocketop was installed again on the machine, remove it here and pair again.',
+  key: 'The key of this phone for this machine is gone. Remove the machine here and pair again.',
+  protocol:
+    'The answer was not from Pocketop, or from a version this app does not understand. Update both, then try again.',
+  network:
+    'The machine does not answer. Check that it is on, that Pocketop runs on it, and that this phone is in the same network or Tailscale.',
+};
+
+export function explain(reason: string): string {
+  if (Object.hasOwn(REASONS, reason)) return REASONS[reason]!;
+  return 'The machine refused the connection. Update Pocketop and this app, then try again.';
+}
+
+/** Trying again does not help until the user does something. */
+export function isFinal(reason: string): boolean {
+  return ['unknown', 'signature', 'version', 'key'].includes(reason) || !Object.hasOwn(REASONS, reason);
+}

@@ -1,0 +1,173 @@
+//! What gets recorded, and what can be asked about the past. All times are Unix milliseconds.
+
+use crate::types::wire;
+use crate::{Metric, Process, Reading};
+
+/// Everything that happened between two moments, ready to be stored.
+///
+/// System metrics are read more often than processes, so most samples have no process scan.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Sample {
+    pub start: i64,
+    pub end: i64,
+    pub readings: Vec<Reading>,
+    pub scan: Option<Scan>,
+}
+
+/// All processes, with what each one used since the scan before.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Scan {
+    pub start: i64,
+    pub end: i64,
+    pub processes: Vec<ProcessUsage>,
+    /// Network traffic by process and remote address, for processes that still run and for
+    /// those that ended since the last scan.
+    pub remotes: Vec<RemoteUsage>,
+}
+
+wire! {
+    /// What one process used during an interval. Amounts, not rates, so they can be added up.
+    #[derive(Default)]
+    pub struct ProcessUsage {
+        pub pid: u32,
+        /// Unix seconds.
+        pub started: u64,
+        pub parent: Option<u32>,
+        pub name: String,
+        pub command: String,
+        pub user: String,
+        pub service: Option<String>,
+        pub container: Option<String>,
+        /// Milliseconds of CPU time. One busy core uses 1000 per second.
+        pub cpu_ms: u64,
+        /// Bytes at the end of the interval.
+        pub memory: u64,
+        pub read_bytes: u64,
+        pub written_bytes: u64,
+        pub down_bytes: u64,
+        pub up_bytes: u64,
+    }
+
+    pub struct RemoteUsage {
+        /// Name of the program.
+        pub name: String,
+        pub address: std::net::IpAddr,
+        pub down_bytes: u64,
+        pub up_bytes: u64,
+    }
+
+    #[derive(Copy, Eq)]
+    pub struct TimeRange {
+        pub from: i64,
+        pub to: i64,
+    }
+
+    pub struct HistoryQuery {
+        pub range: TimeRange,
+        /// Upper limit for the points per series. The agent picks the best tier for it.
+        pub points: u32,
+        pub metrics: Vec<Metric>,
+    }
+
+    pub struct Series {
+        pub metric: Metric,
+        pub label: String,
+        pub points: Vec<Point>,
+    }
+
+    #[derive(Copy)]
+    pub struct Point {
+        /// Start of the interval. Intervals without data are left out.
+        pub time: i64,
+        pub average: f64,
+        pub peak: f64,
+    }
+
+    /// The processes at one moment in the past.
+    pub struct ProcessesAt {
+        pub range: TimeRange,
+        /// False when only 15-minute totals are left. Then an entry is an app and has no PID.
+        pub exact: bool,
+        pub processes: Vec<ProcessUsage>,
+    }
+
+    #[derive(Copy, Eq)]
+    pub enum GroupBy {
+        App,
+        User,
+        Service,
+        Container,
+        /// Remote address. Only network amounts are filled in.
+        Remote,
+    }
+
+    /// Everything one group used in a range, for questions such as "what used the network".
+    #[derive(Default)]
+    pub struct UsageTotal {
+        pub name: String,
+        pub cpu_ms: u64,
+        pub memory_average: u64,
+        pub memory_peak: u64,
+        pub read_bytes: u64,
+        pub written_bytes: u64,
+        pub down_bytes: u64,
+        pub up_bytes: u64,
+    }
+
+    /// Something that happened, as opposed to something that was measured.
+    pub struct Event {
+        pub time: i64,
+        pub kind: EventKind,
+        pub severity: Severity,
+        /// The service, container, port, rule or device it is about.
+        pub subject: String,
+        pub message: String,
+    }
+
+    #[derive(Copy, Eq, Hash)]
+    pub enum EventKind {
+        /// The agent started, stopped, or was not running for a while.
+        Agent,
+        Service,
+        Container,
+        Port,
+        AlertFiring,
+        AlertResolved,
+        /// A device paired, connected for the first time, or was revoked.
+        Device,
+        /// A device killed a process or restarted a service, or was not allowed to.
+        Action,
+    }
+
+    #[derive(Copy, Default, Eq, PartialOrd, Ord, Hash)]
+    pub enum Severity {
+        Info,
+        #[default]
+        Warning,
+        Critical,
+    }
+}
+
+impl ProcessUsage {
+    /// What a process used over `seconds`, from its rates in that time.
+    pub fn over(process: &Process, seconds: f64) -> Self {
+        let amount = |rate: f64| (rate * seconds).round() as u64;
+        Self {
+            pid: process.pid,
+            started: process.started,
+            parent: process.parent,
+            name: process.name.clone(),
+            command: process.command.clone(),
+            user: process.user.clone(),
+            service: process.service.clone(),
+            container: process.container.clone(),
+            // A hundred percent is 1000 ms per second.
+            cpu_ms: amount(f64::from(process.cpu) * 10.0),
+            memory: process.memory,
+            read_bytes: amount(process.read_rate),
+            written_bytes: amount(process.write_rate),
+            down_bytes: amount(process.down_rate.unwrap_or(0.0)),
+            up_bytes: amount(process.up_rate.unwrap_or(0.0)),
+        }
+    }
+}

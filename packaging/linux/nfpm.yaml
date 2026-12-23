@@ -1,0 +1,47 @@
+# Builds the .deb and the .rpm: see release.yml. Needs VERSION, ARCH (amd64 or arm64) and a
+# directory `package` with the program and its completions.
+name: pocketop
+version: ${VERSION}
+arch: ${ARCH}
+maintainer: Pocketop <https://github.com/devchaudhary24k/pocketop/issues>
+description: System monitor with history, alerts and a terminal interface
+homepage: https://github.com/devchaudhary24k/pocketop
+license: GPL-3.0-only
+section: utils
+recommends:
+  - systemd
+overrides:
+  deb:
+    # useradd is in passwd.
+    depends:
+      - libc6 (>= 2.34)
+      - passwd
+  rpm:
+    depends:
+      - glibc >= 2.34
+      - shadow-utils
+contents:
+  - src: package/pocketop
+    dst: /usr/bin/pocketop
+    file_info:
+      mode: 0755
+  - src: package/completions/pocketop.bash
+    dst: /usr/share/bash-completion/completions/pocketop
+  - src: package/completions/pocketop.zsh
+    dst: /usr/share/zsh/vendor-completions/_pocketop
+    packager: deb
+  - src: package/completions/pocketop.zsh
+    dst: /usr/share/zsh/site-functions/_pocketop
+    packager: rpm
+  - src: package/completions/pocketop.fish
+    dst: /usr/share/fish/vendor_completions.d/pocketop.fish
+  - src: package/LICENSE
+    dst: /usr/share/licenses/pocketop/LICENSE
+    packager: rpm
+  - src: packaging/linux/copyright
+    dst: /usr/share/doc/pocketop/copyright
+    packager: deb
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+  postremove: packaging/linux/postremove.sh

@@ -1,0 +1,5 @@
+/android/
+/ios/
+/dist/
+.expo/
+expo-env.d.ts

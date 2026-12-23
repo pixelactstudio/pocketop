@@ -10,8 +10,18 @@ license = "GPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
+pocketop-alerts = { path = "crates/alerts" }
+pocketop-config = { path = "crates/config" }
 pocketop-core = { path = "crates/core" }
+pocketop-daemon = { path = "crates/daemon" }
+pocketop-ipc = { path = "crates/ipc" }
+pocketop-remote = { path = "crates/remote" }
+pocketop-store = { path = "crates/store" }
+pocketop-traffic = { path = "crates/traffic" }
 pocketop-tui = { path = "crates/tui" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt", "macros", "sync", "time", "net", "io-util"] }
 
 # A panic on any thread must run the terminal restore hook and then end the process.
 [profile.dev]

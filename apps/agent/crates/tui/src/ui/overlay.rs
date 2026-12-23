@@ -1,0 +1,319 @@
+//! What lies on top of the screen: the palette, the help and dialogs.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::{Line, Text};
+use ratatui::widgets::Clear;
+
+use super::{Targets, draw_buttons, draw_panel, draw_split, panel, wrap};
+use crate::app::{Action, App, Confirm, Overlay, Screen, Source};
+use crate::commands::{COMMANDS, Command};
+use crate::palette::Palette;
+use crate::{format, theme};
+
+pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect) {
+    let place = app.place();
+    let about = matches!(app.overlay, Some(Overlay::About)).then(|| about(app));
+    let Some(overlay) = &mut app.overlay else {
+        return;
+    };
+    // Everything behind it steps back, and a click there closes it.
+    for cell in &mut frame.buffer_mut().content {
+        cell.set_fg(theme::BORDER).set_bg(Color::Reset);
+    }
+    targets.push((area, Action::Close));
+    match overlay {
+        Overlay::Palette(palette) => draw_palette(frame, targets, area, palette),
+        Overlay::Name(name) => {
+            let line = Line::from(vec![name.clone().fg(theme::TEXT), "█".fg(theme::ACCENT)]);
+            let buttons = [
+                ("Enter", "Save", None),
+                ("Esc", "Cancel", Some(Action::Close)),
+            ];
+            draw_dialog(
+                frame,
+                targets,
+                area,
+                "Name of the view",
+                vec![line],
+                &buttons,
+            );
+        }
+        Overlay::Help(offset) => draw_help(frame, targets, area, offset, place),
+        Overlay::About => {
+            let text = about.unwrap_or_default();
+            let buttons = [("Esc", "Close", Some(Action::Close))];
+            draw_dialog(frame, targets, area, "The agent", text, &buttons);
+        }
+        Overlay::Message { title, text } => {
+            let text = text
+                .lines()
+                .map(|line| Line::from(line.to_owned()))
+                .collect();
+            let buttons = [("Esc", "Close", Some(Action::Close))];
+            draw_dialog(frame, targets, area, title, text, &buttons);
+        }
+        Overlay::Confirm(confirm) => draw_confirm(frame, targets, area, confirm),
+    }
+}
+
+/// Clears a place in the middle, or a little above it, and draws a panel there.
+fn draw_box(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    size: (u16, u16),
+    title: &str,
+) -> Rect {
+    let width = size.0.min(area.width);
+    let height = size.1.min(area.height);
+    let place = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 3,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, place);
+    // A click inside does nothing, instead of closing it.
+    targets.push((place, Action::Scroll(0)));
+    draw_panel(frame, place, panel(title).border_style(theme::ACCENT))
+}
+
+type Button = (&'static str, &'static str, Option<Action>);
+
+fn draw_dialog(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    title: &str,
+    text: Vec<Line<'static>>,
+    buttons: &[Button],
+) {
+    let width = 64.min(area.width);
+    let mut lines = Vec::new();
+    for line in text {
+        // Lines of one style can be broken, the others are short.
+        if line.width() + 4 > width.into() {
+            let style = line.spans.first().map_or(Style::new(), |span| span.style);
+            let whole: String = line.spans.iter().map(|span| &*span.content).collect();
+            let parts = wrap(&whole, usize::from(width.saturating_sub(4)));
+            lines.extend(parts.into_iter().map(|part| Line::from(part).style(style)));
+        } else {
+            lines.push(line);
+        }
+    }
+    let height = (lines.len() as u16).saturating_add(4);
+    let inner = draw_box(frame, targets, area, (width, height), title);
+    if inner.height < 2 {
+        return;
+    }
+    let text = Rect {
+        height: inner.height - 2,
+        ..inner
+    };
+    frame.render_widget(Text::from(lines).fg(theme::TEXT), text);
+    let bottom = Rect {
+        y: inner.bottom() - 1,
+        height: 1,
+        ..inner
+    };
+    let mut parts = Vec::new();
+    for (key, label, action) in buttons {
+        parts.push((format!("{key} ").fg(theme::ACCENT).bold(), *action));
+        parts.push((format!("{label}   ").fg(theme::TEXT), *action));
+    }
+    draw_buttons(frame, targets, bottom, parts);
+}
+
+fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &Confirm) {
+    let cancel = ("Esc", "Cancel", Some(Action::Close));
+    match confirm {
+        Confirm::End { target, gone } => {
+            let name = Line::from(vec![
+                target.name.clone().fg(theme::ACCENT).bold(),
+                format!("  PID {}", target.pid).fg(theme::TEXT).bold(),
+            ]);
+            let mut text = vec![name, Line::default()];
+            if *gone {
+                text.push(Line::from("It has already ended.").fg(theme::GOOD));
+                draw_dialog(frame, targets, area, "End this process?", text, &[cancel]);
+                return;
+            }
+            text.push(
+                Line::from("Ending asks it to close, so it can save its work.").fg(theme::DIM),
+            );
+            text.push(
+                Line::from("Force ends it at once, and unsaved work is lost.").fg(theme::DIM),
+            );
+            let buttons = [
+                ("y", "End", Some(Action::Confirm(false))),
+                ("f", "Force", Some(Action::Confirm(true))),
+                cancel,
+            ];
+            draw_dialog(frame, targets, area, "End this process?", text, &buttons);
+        }
+        Confirm::Restart(name) => {
+            let text = vec![
+                Line::from(name.clone()).fg(theme::ACCENT).bold(),
+                Line::default(),
+                Line::from("It stops for a moment. This uses your own rights.").fg(theme::DIM),
+            ];
+            let buttons = [("y", "Restart", Some(Action::Confirm(false))), cancel];
+            draw_dialog(
+                frame,
+                targets,
+                area,
+                "Restart this service?",
+                text,
+                &buttons,
+            );
+        }
+    }
+}
+
+fn draw_palette(frame: &mut Frame, targets: &mut Targets, area: Rect, palette: &mut Palette) {
+    let size = (72, (area.height * 2 / 3).max(8));
+    let inner = draw_box(frame, targets, area, size, "Commands");
+    let mut rows = inner.rows();
+    let Some(first) = rows.next() else { return };
+    let typed = Line::from(vec![
+        "› ".fg(theme::ACCENT).bold(),
+        palette.typed.clone().fg(theme::TEXT),
+        "█".fg(theme::ACCENT),
+    ]);
+    let count = Line::from(palette.found.len().to_string()).fg(theme::DIM);
+    draw_split(frame, first, typed, count);
+
+    let page = usize::from(inner.height.saturating_sub(1));
+    palette.offset = palette
+        .offset
+        .clamp((palette.cursor + 1).saturating_sub(page), palette.cursor);
+    let visible = palette.found.iter().enumerate().skip(palette.offset);
+    for (line, (place, &index)) in rows.zip(visible) {
+        let item = &palette.items[index];
+        let mut left = Line::from(vec![
+            format!("{:<9}", item.kind).fg(theme::DIM),
+            item.text.clone().fg(theme::TEXT),
+        ]);
+        let mut right = Line::from(item.keys.clone()).fg(theme::ACCENT);
+        if place == palette.cursor {
+            frame
+                .buffer_mut()
+                .set_style(line, Style::new().bg(theme::SELECTED));
+            left = left.bold();
+            right = right.bold();
+        }
+        draw_split(frame, line, left, right);
+        targets.push((line, Action::Choose(place)));
+    }
+    if palette.found.is_empty() {
+        let line = Rect {
+            y: (inner.y + 1).min(inner.bottom() - 1),
+            height: 1,
+            ..inner
+        };
+        frame.render_widget(Line::from("Nothing matches").fg(theme::DIM), line);
+    }
+}
+
+fn draw_help(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    offset: &mut usize,
+    place: Screen,
+) {
+    let line = |command: &Command| {
+        Line::from(vec![
+            format!("{:>14}  ", command.key_names()).fg(theme::ACCENT),
+            command.about.fg(theme::TEXT),
+        ])
+    };
+    let with_keys = COMMANDS.iter().filter(|command| !command.keys.is_empty());
+    let (everywhere, here): (Vec<_>, Vec<_>) = with_keys
+        .filter(|command| command.works_on(place))
+        .partition(|command| command.on.is_empty());
+    let mut lines = Vec::new();
+    if !here.is_empty() {
+        lines.push(Line::from(place.title()).fg(theme::ACCENT).bold());
+        lines.extend(here.into_iter().map(line));
+        lines.push(Line::default());
+    }
+    lines.push(Line::from("Everywhere").fg(theme::ACCENT).bold());
+    lines.extend(everywhere.into_iter().map(line));
+    lines.push(Line::default());
+    lines.push(Line::from("Mouse").fg(theme::ACCENT).bold());
+    for (what, does) in [
+        ("Click", "Tabs, rows, column titles, and these hints"),
+        ("Click again", "Open the selected row"),
+        ("Click a graph", "Go back to that moment"),
+        ("Wheel", "Scroll, or zoom the timeline"),
+        ("Drag", "Move the timeline"),
+    ] {
+        lines.push(Line::from(vec![
+            format!("{what:>14}  ").fg(theme::ACCENT),
+            does.fg(theme::TEXT),
+        ]));
+    }
+
+    let height = (lines.len() as u16 + 2).min(area.height);
+    let inner = draw_box(frame, targets, area, (72, height), "Keys");
+    *offset = (*offset).min(lines.len().saturating_sub(inner.height.into()));
+    let total = lines.len();
+    let visible: Vec<Line> = lines.into_iter().skip(*offset).collect();
+    frame.render_widget(Text::from(visible), inner);
+    super::table::draw_scrollbar(frame, inner, *offset, total);
+}
+
+fn about(app: &App) -> Vec<Line<'static>> {
+    let status = match (&app.source, &app.status.answer) {
+        (Source::Agent { .. }, Some(status)) => status,
+        (Source::Agent { .. }, None) => return vec!["Asking the agent…".into()],
+        (Source::Starting, _) => return vec!["Looking for the agent…".into()],
+        (Source::Here(problem), _) => {
+            let mut text = vec![Line::from("This program reads all numbers itself.")];
+            text.push(Line::default());
+            match problem {
+                Some(problem) => text.push(Line::from(problem.clone()).fg(theme::WARN)),
+                None => text.push("No agent runs. History and alerts need one:".into()),
+            }
+            if problem.is_none() {
+                text.push(Line::from("pocketop install").fg(theme::ACCENT).bold());
+            }
+            return text;
+        }
+    };
+    let fact = |name: &str, text: String| {
+        Line::from(vec![
+            format!("{name:<10}").fg(theme::DIM),
+            text.fg(theme::TEXT),
+        ])
+    };
+    let running = (app.snapshot.time - status.started) / 1000;
+    let mut text = vec![
+        fact("Version", status.version.clone()),
+        fact("System", status.system.clone()),
+        fact("Running", format::duration(running.max(0) as u64)),
+        fact(
+            "Uses",
+            format!(
+                "{:.1}% of a core, {}",
+                status.cpu,
+                format::bytes(status.memory)
+            ),
+        ),
+        fact("Recorded", format::bytes(status.database_bytes)),
+    ];
+    if let Some(oldest) = status.oldest {
+        text.push(fact("Since", format::moment(oldest)));
+    }
+    if let Some(address) = &status.address {
+        text.push(fact("Devices", address.clone()));
+    }
+    for problem in &status.problems {
+        text.push(Line::default());
+        text.push(Line::from(problem.clone()).fg(theme::WARN));
+    }
+    text
+}

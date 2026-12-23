@@ -1,0 +1,13 @@
+[package]
+name = "pocketop-store"
+description = "History in SQLite: recording, averaging, expiry and queries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pocketop-config.workspace = true
+pocketop-core.workspace = true
+rusqlite = { version = "0.44.0", features = ["bundled"] }

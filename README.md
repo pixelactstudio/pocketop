@@ -1,23 +1,137 @@
 # Pocketop
 
-A system monitor for Linux and Windows, written in Rust. One binary, no accounts, no cloud, no
-telemetry.
+A system monitor for Linux and Windows, written in Rust. One program does two jobs:
 
-Early development. Today it has a terminal interface with two screens:
+- `pocketop` opens an interface in the terminal: CPU, memory, disks, network, GPU, temperatures,
+  battery, processes, services, containers, open ports and logs.
+- The **agent** is a small background service. It records what the machine does, so you can look
+  back later, and sends alerts.
 
-- **Overview:** CPU per core, memory, disks, network, GPU, temperatures, battery
-- **Processes:** tree, sorting, filter, mouse
+An Android app can pair with the agent. The interface also works without the agent, only
+without history and alerts.
 
-macOS builds, but gets best-effort support only.
+There are no accounts, there is no cloud, and nothing is sent anywhere unless you set it up.
 
-## Run
+Pocketop is in early development. macOS builds, but gets best-effort support only.
 
-Needs Rust 1.95 or newer.
+![Overview: processor, memory, network, disks, graphics card and temperatures](docs/images/overview.png)
+
+History shows what the machine did, and what was running at that moment:
+
+![History: charts of one day, with the processes at the cursor below](docs/images/history.png)
+
+<details>
+<summary>Processes, and one of the light themes</summary>
+
+![Processes with their use of processor, memory, disk and network](docs/images/processes.png)
+![History in the light theme](docs/images/light.png)
+
+</details>
+
+## Install
+
+Packages, archives and all details: [docs/install.md](docs/install.md). In short:
 
 ```sh
-cd apps/agent
-cargo run --release
+# Linux and macOS, from the unpacked archive
+sudo ./pocketop install
 ```
+
+```powershell
+# Windows, from the unpacked archive, in a terminal as administrator
+.\pocketop.exe install
+```
+
+To see it without installing anything, run `./pocketop`.
+
+## First steps
+
+```sh
+pocketop                 # the interface
+pocketop status          # what the agent does, what it uses, what it misses
+pocketop alerts list     # the rules, and which ones are firing
+```
+
+The config file is `/etc/pocketop/config.toml`, or `C:\ProgramData\pocketop\config.toml` on
+Windows. `pocketop config path` prints the place. Every setting is explained in the file and has
+a default. The agent notices changes by itself, and `sudo pocketop config check` finds mistakes.
+
+**Alerts.** Rules for common problems are there from the start. They need to know where to send
+messages, for example to [ntfy](https://ntfy.sh):
+
+```toml
+[receivers.phone]
+type = "ntfy"
+url = "https://ntfy.sh/a-name-that-nobody-guesses"
+```
+
+Then try it with `pocketop alerts test phone`. [docs/alerts.md](docs/alerts.md) explains rules and
+all receivers. [docs/tui.md](docs/tui.md) is about the interface.
+
+**Android app.** Turn on access in the config file, for your [Tailscale](https://tailscale.com)
+network or the local one, then pair the device:
+
+```toml
+[remote]
+enabled = true
+interface = "tailscale" # or "lan"
+```
+
+```sh
+pocketop pair            # shows a QR code
+pocketop devices list
+pocketop devices revoke <id>
+```
+
+A device may only look. To let it end processes and restart services takes an administrator:
+[docs/install.md](docs/install.md#paired-devices).
+
+## What is recorded
+
+The agent keeps this on the machine and nowhere else:
+
+- CPU, memory, disks, network, GPU, temperatures and battery, every 10 seconds
+- Every process, every 30 seconds: name, command line, user, service, container, and how much
+  CPU, memory, disk and network it used
+- The remote addresses that programs exchange data with, and how much
+- Services, containers and open ports that change, alerts, and what paired devices do
+
+On Windows, the disk use of a process includes everything it reads and writes, also over the
+network and to other programs. Windows does not count them apart.
+
+Command lines can hold passwords. Values that look like one are replaced before they are stored.
+`commands = "name"` keeps only the name of the program.
+
+Details stay for 2 days, 1-minute averages for 14 days and 15-minute averages for a year. The
+database never grows beyond 500 MB. All of this can be changed, and turned off:
+
+```toml
+[history]
+enabled = false     # records nothing at all
+
+[collectors]
+processes = false   # or only leave out single things
+traffic = false
+```
+
+`sudo pocketop uninstall --purge` removes the agent with everything it recorded.
+
+## Security
+
+- The agent does not run as root or as administrator. It has its own account with the few rights
+  that it needs to see all processes. [docs/install.md](docs/install.md#what-the-agent-may-do)
+  lists them. They let it read a lot, so treat its account like that of an administrator.
+- Only the user who installed the agent, and administrators, can use it.
+- What you do in the interface, such as ending a process, happens with your own rights.
+- Access from other devices is off until you turn it on. Then the agent listens on the one
+  interface you chose, with TLS and its own certificate. The QR code carries the fingerprint of
+  that certificate, works once and expires after five minutes.
+- A paired device proves who it is with its own key every time, before the agent sends anything.
+  It may only look, until an administrator permits more. Every action is recorded.
+- Ending processes and restarting services from a device takes a second, very small service with
+  full rights. It only exists if you install it with `pocketop install --helper`.
+
+[docs/protocol.md](docs/protocol.md) describes how devices connect.
 
 ## What each system reports
 
@@ -27,19 +141,37 @@ cargo run --release
 | GPU temperature and power | NVIDIA, AMD | NVIDIA | no |
 | Temperatures | yes | rarely shared by the system | yes |
 | Battery | yes | yes | no |
+| Network use per process | yes, Linux 5.8 or newer | yes | no |
 
 On Linux, a sleeping GPU is shown as asleep and not read, because reading would wake it.
 
-## Develop
+## Build
 
-Needs Node 24 and pnpm as well.
+Needs Rust 1.95 or newer and a C compiler.
+
+```sh
+cd apps/agent
+cargo build --release
+```
+
+For everything else in this repository, Node 24 and pnpm as well:
 
 ```sh
 pnpm install
 pnpm lint
 pnpm test
-pnpm build
 ```
+
+| Path | |
+|---|---|
+| `apps/agent` | The program: agent, interface and command line |
+| `apps/mobile` | The Android app |
+| `packages/protocol` | TypeScript types, generated from the Rust types |
+| `packaging` | Packages, and the test that installs and removes the agent |
+
+`node packaging/e2e.mjs <program> --foreground` tries most features against an agent in a
+temporary directory. `node scripts/measure-idle.mjs <program>` measures what the agent costs.
+The limits are 0.5% of one core and 20 MB.
 
 ## License
 

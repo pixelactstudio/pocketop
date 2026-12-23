@@ -1,146 +1,225 @@
-use pocketop_core::Process;
+//! Draws any table.
+
+use pocketop_core::{ServiceState, Severity};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Cell, Row, Table};
+use ratatui::widgets::{Block, Cell, Row, Table as Widget};
 
-use super::{draw_panel, panel};
-use crate::app::{Action, App};
-use crate::processes::Column;
+use super::{Targets, draw_panel, panel};
+use crate::app::Action;
+use crate::table::{Entry, Table, Value};
 use crate::{format, theme};
 
-pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
-    let total = app.snapshot.processes.len();
-    let count = if app.view.filter.is_empty() {
-        format!("Processes {total}")
-    } else {
-        format!("Processes {} of {total}", app.rows.len())
-    };
-    let mut block = panel(count);
-    if app.filtering || !app.view.filter.is_empty() {
-        let cursor = if app.filtering { "█" } else { "" };
-        let filter = format!(" filter: {}{cursor} ", app.view.filter);
-        block = block.title(Line::from(filter).fg(theme::TEXT));
+/// Draws a table in a panel of its own.
+pub fn draw<T: Entry>(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    title: &str,
+    table: &mut Table,
+    items: &[T],
+    look: Look,
+) {
+    let mut block = panel(count(title, table));
+    if let Some(filter) = filter(table, look.filtering) {
+        block = block.title(filter);
     }
     let sort = format!(
         " {}sorted by {} ",
-        if app.view.tree { "tree, " } else { "" },
-        app.view.sort.title()
+        if table.tree { "tree, " } else { "" },
+        table.columns[table.sort].name
     );
     block = block.title(Line::from(sort).fg(theme::DIM).right_aligned());
-    let inner = draw_panel(frame, area, block);
+    draw_in(frame, targets, area, block, table, items, look);
+}
 
-    let columns = columns(inner.width);
-    let widths: Vec<Constraint> = columns.iter().map(|column| width(*column)).collect();
+pub struct Look<'a> {
+    pub now: i64,
+    /// The filter is being typed.
+    pub filtering: bool,
+    /// Without any items.
+    pub empty: &'a str,
+    /// The action for a click anywhere, when the table does not have the keys.
+    pub focus: Option<Action>,
+}
+
+pub fn count(title: &str, table: &Table) -> String {
+    if table.filter.is_empty() && table.rows.len() == table.total {
+        format!("{title} {}", table.total)
+    } else {
+        format!("{title} {} of {}", table.rows.len(), table.total)
+    }
+}
+
+pub fn filter(table: &Table, filtering: bool) -> Option<Line<'static>> {
+    if !filtering && table.filter.is_empty() {
+        return None;
+    }
+    let mut text = vec![
+        " filter: ".fg(theme::DIM),
+        table.filter.clone().fg(theme::TEXT),
+        if filtering { "█ " } else { " " }.fg(theme::ACCENT),
+    ];
+    if table.similar {
+        text.push("no exact match, these are similar ".fg(theme::WARN));
+    }
+    Some(Line::from(text))
+}
+
+/// Draws a table in a panel with a title of the caller's making.
+pub fn draw_in<T: Entry>(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    block: Block,
+    table: &mut Table,
+    items: &[T],
+    look: Look,
+) {
+    let inner = draw_panel(frame, area, block);
+    if inner.is_empty() {
+        return;
+    }
+    let shown = table.shown(items, inner.width);
+    let columns: Vec<_> = shown.iter().map(|index| &table.columns[*index]).collect();
+    let widths: Vec<Constraint> = columns.iter().map(|column| column.width).collect();
     let [header, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
-    app.scroll_into_view(body.height as usize);
+    table.scroll_into_view(body.height.into());
 
     let places = Layout::horizontal(&widths).spacing(1).split(header);
-    for (&column, &place) in columns.iter().zip(places.iter()) {
-        app.targets.push((place, Action::Sort(column)));
+    for (&column, &place) in shown.iter().zip(places.iter()) {
+        targets.push((place, Action::Sort(column)));
     }
-    let visible = app.rows.iter().enumerate().skip(app.offset);
+    let last = shown.last().copied();
     let mut rows = Vec::new();
+    let visible = table.rows.iter().enumerate().skip(table.offset);
     for ((index, row), place) in visible.zip(body.rows()) {
-        let process = &app.snapshot.processes[row.index];
-        let cells = columns
-            .iter()
-            .map(|column| cell(*column, process, &row.branch));
+        // The list can be newer than the rows for a moment.
+        let Some(item) = items.get(row.index) else {
+            continue;
+        };
+        let selected = table.selected.is_some() && table.cursor == index;
+        let cells = shown.iter().map(|&column| {
+            let info = &table.columns[column];
+            let mut value = show(item.value(info.name, look.now));
+            // What steps back would disappear on the selected line.
+            if selected && value.style.fg == Some(theme::BORDER) {
+                value = value.fg(theme::DIM);
+            }
+            let mut line = Line::from(value);
+            if !row.branch.is_empty() && Some(column) == last {
+                line.spans.insert(0, row.branch.clone().fg(theme::DIM));
+            }
+            align(info.number, line)
+        });
         let mut style = Style::new().fg(theme::TEXT);
-        if app.selected == Some(process.pid) {
+        if selected {
             style = style.bg(theme::SELECTED).bold();
         }
         rows.push(Row::new(cells).style(style));
-        app.targets.push((place, Action::Select(index)));
+        targets.push((place, Action::Select(index)));
     }
-    let message = match (rows.is_empty(), total) {
+    let nothing = match (rows.is_empty(), table.total) {
         (false, _) => None,
-        (true, 0) => Some("Reading processes…"),
-        (true, _) => Some("No process matches the filter"),
+        (true, 0) => Some(look.empty),
+        (true, _) => Some("Nothing matches the filter. Esc clears it"),
     };
 
-    let titles = columns.iter().map(|column| title(*column, app));
-    let table = Table::new(rows, widths)
+    let titles = shown.iter().map(|&column| {
+        let info = &table.columns[column];
+        let mut text = info.name.to_owned();
+        let mut style = Style::new().fg(theme::DIM);
+        if column == table.sort {
+            text.push(if table.descending { '▼' } else { '▲' });
+            style = Style::new().fg(theme::ACCENT).bold();
+        }
+        align(info.number, Span::styled(text, style).into())
+    });
+    let widget = Widget::new(rows, widths)
         .column_spacing(1)
         .header(Row::new(titles));
-    frame.render_widget(table, inner);
-    if let Some(message) = message {
-        frame.render_widget(Line::from(message).fg(theme::DIM), body);
+    frame.render_widget(widget, inner);
+    if let Some(text) = nothing {
+        let text = super::wrap(text, body.width.into());
+        let text: Vec<Line> = text.into_iter().map(Line::from).collect();
+        frame.render_widget(Text::from(text).fg(theme::DIM), body);
     }
-}
-
-/// Narrow terminals leave out the least important columns.
-fn columns(width: u16) -> Vec<Column> {
-    Column::ALL
-        .into_iter()
-        .filter(|column| match column {
-            Column::Read | Column::Write => width >= 90,
-            Column::User | Column::Time => width >= 60,
-            _ => true,
-        })
-        .collect()
-}
-
-fn width(column: Column) -> Constraint {
-    match column {
-        Column::Pid => Constraint::Length(7),
-        Column::User => Constraint::Length(12),
-        Column::Cpu | Column::Memory => Constraint::Length(6),
-        Column::Read | Column::Write | Column::Time => Constraint::Length(8),
-        Column::Command => Constraint::Fill(1),
+    draw_scrollbar(frame, body, table.offset, table.rows.len());
+    if let Some(action) = look.focus {
+        targets.push((area, action));
     }
+    table.visible = shown;
 }
 
-fn is_number(column: Column) -> bool {
-    !matches!(column, Column::User | Column::Command)
-}
-
-fn title(column: Column, app: &App) -> Cell<'static> {
-    let mut text = column.title().to_owned();
-    let mut style = Style::new().fg(theme::DIM);
-    if column == app.view.sort {
-        text.push(if app.view.descending { '▼' } else { '▲' });
-        style = Style::new().fg(theme::ACCENT).bold();
+/// On the border to the right of a list, when not everything fits.
+pub fn draw_scrollbar(frame: &mut Frame, area: Rect, offset: usize, total: usize) {
+    let height = usize::from(area.height);
+    if total <= height || height == 0 {
+        return;
     }
-    align(column, Span::styled(text, style).into())
-}
-
-fn cell(column: Column, process: &Process, branch: &str) -> Cell<'static> {
-    // Zero is the normal case, so it steps back.
-    let rate = |rate: f64| {
-        let color = if rate < 1.0 {
-            theme::BORDER
-        } else {
-            theme::TEXT
-        };
-        format::bytes(rate as u64).fg(color)
-    };
-    let text = match column {
-        Column::Pid => process.pid.to_string().fg(theme::DIM).into(),
-        Column::User => process.user.clone().fg(theme::DIM).into(),
-        Column::Cpu if process.cpu < 0.05 => "0.0".fg(theme::BORDER).into(),
-        Column::Cpu => {
-            let color = theme::load(f64::from(process.cpu) / 100.0);
-            format!("{:.1}", process.cpu).fg(color).into()
+    let length = (height * height / total).max(1);
+    let start = (offset * (height - length)).div_ceil(total - height);
+    let x = area.right() + 1;
+    for y in start..(start + length).min(height) {
+        if let Some(cell) = frame.buffer_mut().cell_mut((x, area.y + y as u16)) {
+            cell.set_symbol("┃").set_fg(theme::DIM);
         }
-        Column::Memory => format::bytes(process.memory).into(),
-        Column::Read => rate(process.read_rate).into(),
-        Column::Write => rate(process.write_rate).into(),
-        Column::Time => format::duration(process.running_secs).fg(theme::DIM).into(),
-        Column::Command => Line::from(vec![
-            branch.to_owned().fg(theme::DIM),
-            process.command.clone().into(),
-        ]),
-    };
-    align(column, text)
+    }
 }
 
-fn align(column: Column, line: Line<'static>) -> Cell<'static> {
+fn align(number: bool, line: Line<'static>) -> Cell<'static> {
     let text = Text::from(line);
-    Cell::from(if is_number(column) {
-        text.right_aligned()
-    } else {
-        text
-    })
+    Cell::from(if number { text.right_aligned() } else { text })
+}
+
+/// Zero is the normal case, so it steps back.
+fn show(value: Value) -> Span<'static> {
+    match value {
+        Value::Missing => "–".fg(theme::BORDER),
+        Value::Text(text) => text.to_owned().into(),
+        Value::Aside(text) => text.to_owned().fg(theme::DIM),
+        Value::Id(id) => id.to_string().fg(theme::DIM),
+        Value::Count(0) => "0".fg(theme::BORDER),
+        Value::Count(count) => count.to_string().into(),
+        Value::Cpu(cpu) if cpu < 0.05 => "0.0".fg(theme::BORDER),
+        Value::Cpu(cpu) => format!("{cpu:.1}").fg(theme::load(cpu / 100.0)),
+        Value::Bytes(0) => "·".fg(theme::BORDER),
+        Value::Bytes(bytes) => format::bytes(bytes).into(),
+        Value::Rate(rate) if rate < 1.0 => "·".fg(theme::BORDER),
+        Value::Rate(rate) => format::bytes(rate as u64).into(),
+        Value::Seconds(seconds) => format::duration(seconds).fg(theme::DIM),
+        Value::Moment(time) => format::moment(time).fg(theme::DIM),
+        Value::Severity(value) => severity(value),
+        Value::State(state) => match state {
+            ServiceState::Running => "● running".fg(theme::GOOD),
+            ServiceState::Stopped => "○ stopped".fg(theme::DIM),
+            ServiceState::Failed => "✖ failed".fg(theme::BAD),
+            ServiceState::Changing => "◐ changing".fg(theme::WARN),
+        },
+        Value::Running(true) => "● running".fg(theme::GOOD),
+        Value::Running(false) => "○ stopped".fg(theme::DIM),
+        Value::Flag(true) => "yes".fg(theme::DIM),
+        Value::Flag(false) => "no".fg(theme::BORDER),
+    }
+}
+
+fn severity(value: Severity) -> Span<'static> {
+    let name = match value {
+        Severity::Info => "info",
+        Severity::Warning => "warning",
+        Severity::Critical => "critical",
+    };
+    let (mark, color) = mark(value);
+    format!("{mark} {name}").fg(color)
+}
+
+/// Shape and color for a severity, because color alone is not enough.
+pub fn mark(value: Severity) -> (&'static str, ratatui::style::Color) {
+    match value {
+        Severity::Info => ("·", theme::DIM),
+        Severity::Warning => ("●", theme::WARN),
+        Severity::Critical => ("▲", theme::BAD),
+    }
 }

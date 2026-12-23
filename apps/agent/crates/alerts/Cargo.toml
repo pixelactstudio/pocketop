@@ -1,0 +1,30 @@
+[package]
+name = "pocketop-alerts"
+description = "Alert rules and the receivers that get told"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+httpdate = "1.0.4"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "hostname", "smtp-transport", "rustls", "ring", "rustls-platform-verifier"] }
+pocketop-config.workspace = true
+pocketop-core.workspace = true
+# The same version and cryptography that lettre, ureq and the remote crate use.
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+# Without its default features, which bring a second cryptography library and their own list of
+# certificate authorities. The one of the system also knows the authorities people run at home.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.192"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Time"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
