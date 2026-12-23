@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none" stroke-linecap="round" stroke-width="72">
+  <!-- Stays within the inner circle that every launcher shows. -->
+  <path stroke="#6aabf1" d="M332 640v-96M452 640v-216"/>
+  <path stroke="#efefef" d="M572 640v-288"/>
+  <path stroke="#6aabf1" d="M692 640v-152"/>
+</svg>

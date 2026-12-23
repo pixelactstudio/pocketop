@@ -1,0 +1,32 @@
+# The website
+
+The landing page, the downloads, and the docs at `/docs`. TanStack Start and
+[Fumadocs](https://fumadocs.dev), built to static files in `dist/client`. There is no server.
+
+```sh
+pnpm dev      # http://localhost:3000
+pnpm build
+pnpm test     # builds, then checks pages and links
+```
+
+- **Docs** are the Markdown files in [`docs`](../../docs) at the top of the repository, which also
+  read well on GitHub. Each starts with a `title` and a `description`, and `meta.json` has their
+  order. Link to another page as `alerts.md#rules`. Code blocks with the language `mermaid` become
+  diagrams.
+- **Install scripts** are `public/install.sh` and `public/install.ps1`. CI runs both.
+- **Downloads** are the files of the GitHub releases, listed in `src/lib/site.ts`. The page asks
+  GitHub which of them the current release has.
+
+## Deploy
+
+On Cloudflare, create a Worker from this repository once. From then on, each push to `main` updates
+the website.
+
+| Setting | Value |
+|---|---|
+| Project name | `pocketop` |
+| Build command | `pnpm install --frozen-lockfile && pnpm --filter @pocketop/web build` |
+| Deploy command | `pnpm dlx wrangler@4 deploy --config apps/web/wrangler.jsonc` |
+
+Another address has to change in `wrangler.jsonc`, `src/lib/site.ts`, both install scripts, the
+README and `docs/install.md`. A test finds the ones that were forgotten.

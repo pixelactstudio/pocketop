@@ -1,0 +1,76 @@
+---
+title: History
+description: What is recorded, how it is stored, and when it is removed
+---
+
+The history is a SQLite database on the machine and nowhere else: `/var/lib/pocketop` on Linux,
+`C:\ProgramData\pocketop\state` on Windows. Only the agent and administrators can read it.
+
+## What is recorded
+
+- CPU, memory, disks, network, GPU, temperatures and battery, every 10 seconds
+- Every process, every 30 seconds: name, command line, user, service, container, and how much CPU,
+  memory, disk and network it used
+- The remote addresses that programs exchange data with, and how much
+- Events: services, containers and ports that change, alerts, gaps, and what paired devices do
+
+[Configuration](configuration.md#collectors) can turn off each part.
+
+## Three levels of detail
+
+```mermaid
+flowchart LR
+  raw[Every sample<br/>2 days] -->|average| minute[1 minute<br/>14 days]
+  raw -->|average, by app| quarter[15 minutes<br/>1 year]
+```
+
+When a quarter hour is over, its samples become 15 averages of a minute and one of the whole. All
+three stay until they are too old. A question always gets the finest data that is still there and that
+[makes a difference](calculations.md#a-chart).
+
+Minutes still know each process. Quarter hours add processes up by app, which is a name with its user,
+service and container. So for a moment last week you see single processes, and for one last spring
+you see apps.
+
+## How it stays small
+
+- One row holds everything of one interval. Numbers have variable lengths, and lists only store the
+  distance to the entry before.
+- The name of an app is stored once, and a command line once per process. Rows refer to them by number.
+- Processes that did nothing and have less than 1 MB of memory are only noted as running.
+- Of the processes that lived for less than one interval, the ten largest are listed. The others are
+  added up by app.
+
+## When it is written
+
+Records wait in memory and are written once a minute, in one transaction. This lets disks sleep and
+spares flash memory. When the agent stops, it writes what is left. After a power cut, the last minutes
+can be missing, but the file is intact.
+
+## When it is removed
+
+**By age.** What is older than its level allows is removed a little at a time, with each write. If the
+clock is wrong for a moment, only little is lost.
+
+**By size.** The files never grow beyond `max_size`. When they get close to it, room is made in this
+order, the oldest first:
+
+1. Samples older than 6 hours
+2. Minutes older than 2 days
+3. Quarter hours older than 30 days
+4. Then the rest of the samples, the minutes and the quarter hours
+
+So a busy machine with a small limit still has a long history, only with less detail.
+
+## Passwords in command lines
+
+Command lines can hold passwords. With `commands = "redacted"`, the default, these become `***` before
+anything is stored:
+
+- Values of options and variables whose names end like `password`, `token`, `secret` or `apikey`
+- Passwords in addresses, such as `https://user:password@host`
+- Short options of well-known tools, such as `mysql -p`, `sshpass -p` or `curl -u`
+- Tokens with a known beginning, such as those of GitHub, GitLab and Slack
+
+When in doubt, too much is hidden. It is still a guess: a password without any sign of one stays. To be
+sure, use `commands = "name"`, which keeps only the name of the program.

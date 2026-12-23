@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  /* The blue of the app icon, darker here so that text in it stays readable on white. */
+  --color-fd-primary: #1f6fc0;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-background: #ffffff;
+}
+
+/* The background of the screenshots, so that they have no edge. */
+.dark {
+  --color-fd-primary: #6aabf1;
+  --color-fd-primary-foreground: #10161d;
+  --color-fd-background: #121212;
+  --color-fd-card: #191919;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-fd-primary);
+  outline-offset: 2px;
+}

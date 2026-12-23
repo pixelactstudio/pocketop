@@ -1,4 +1,7 @@
-# The terminal interface
+---
+title: Terminal interface
+description: Tabs, keys, themes and layout
+---
 
 `pocketop` opens it. With the agent running, it shows what the agent collects. Without it, it reads
 everything itself, except for history and alerts. It switches over by itself, and the lower right

@@ -30,19 +30,20 @@ History shows what the machine did, and what was running at that moment:
 
 ## Install
 
-Packages, archives and all details: [docs/install.md](docs/install.md). In short:
-
 ```sh
-# Linux and macOS, from the unpacked archive
-sudo ./pocketop install
+# Linux and macOS
+curl -fsSL https://pocketop.damnlabs.com/install.sh | sh
 ```
 
 ```powershell
-# Windows, from the unpacked archive, in a terminal as administrator
-.\pocketop.exe install
+# Windows, in PowerShell as administrator
+irm https://pocketop.damnlabs.com/install.ps1 | iex
 ```
 
-To see it without installing anything, run `./pocketop`.
+Packages and nightly builds: [download page](https://pocketop.damnlabs.com/download). All details:
+[docs/install.md](docs/install.md).
+
+To see it without installing anything, unpack an archive and run `./pocketop`.
 
 ## First steps
 
@@ -54,7 +55,8 @@ pocketop alerts list     # the rules, and which ones are firing
 
 The config file is `/etc/pocketop/config.toml`, or `C:\ProgramData\pocketop\config.toml` on
 Windows. `pocketop config path` prints the place. Every setting is explained in the file and has
-a default. The agent notices changes by itself, and `sudo pocketop config check` finds mistakes.
+a default: see [docs/configuration.md](docs/configuration.md). The agent notices changes by itself,
+and `sudo pocketop config check` finds mistakes.
 
 **Alerts.** Rules for common problems are there from the start. They need to know where to send
 messages, for example to [ntfy](https://ntfy.sh). Open the Alerts tab (`7`) and press `m`, or put it
@@ -133,7 +135,8 @@ traffic = false
 - Ending processes and restarting services from a device takes a second, very small service with
   full rights. It only exists if you install it with `pocketop install --helper`.
 
-[docs/protocol.md](docs/protocol.md) describes how devices connect.
+[docs/protocol.md](docs/protocol.md) describes how devices connect, and
+[docs/how-it-works.md](docs/how-it-works.md) how everything else does.
 
 ## What each system reports
 
@@ -143,7 +146,7 @@ traffic = false
 | GPU temperature and power | NVIDIA, AMD | NVIDIA | no |
 | Temperatures | yes | rarely shared by the system | yes |
 | Battery | yes | yes | no |
-| Network use per process | yes, Linux 5.8 or newer | yes | no |
+| Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | no |
 
 On Linux, a sleeping GPU is shown as asleep and not read, because reading would wake it.
 
@@ -168,6 +171,7 @@ pnpm test
 |---|---|
 | `apps/agent` | The program: agent, interface and command line |
 | `apps/mobile` | The Android app |
+| `apps/web` | The website. It shows the pages in `docs` |
 | `packages/protocol` | TypeScript types, generated from the Rust types |
 | `packaging` | Packages, and the test that installs and removes the agent |
 

@@ -1,4 +1,7 @@
-# Alerts
+---
+title: Alerts
+description: Rules, receivers, quiet hours and the heartbeat
+---
 
 Pocketop watches the machine in the background and tells you when something is wrong. A **rule** says
 what to watch for. A **receiver** is where the message goes: your phone, a chat or a mailbox.
