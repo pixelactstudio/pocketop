@@ -1,10 +1,10 @@
 class Pocketop < Formula
   desc "System monitor with history, alerts and a terminal interface"
-  homepage "https://github.com/devchaudhary24k/pocketop"
+  homepage "https://github.com/pixelactstudio/pocketop"
   version "@VERSION@"
   license "GPL-3.0-only"
 
-  download = "https://github.com/devchaudhary24k/pocketop/releases/download/v#{version}/pocketop"
+  download = "https://github.com/pixelactstudio/pocketop/releases/download/v#{version}/pocketop"
   on_macos do
     on_arm do
       url "#{download}-aarch64-apple-darwin.tar.gz"

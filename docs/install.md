@@ -1,7 +1,7 @@
 # Install
 
-Downloads are on the [release page](https://github.com/devchaudhary24k/pocketop/releases), with
-their checksums in `SHA256SUMS`. `gh attestation verify <file> --repo devchaudhary24k/pocketop`
+Downloads are on the [release page](https://github.com/pixelactstudio/pocketop/releases), with
+their checksums in `SHA256SUMS`. `gh attestation verify <file> --repo pixelactstudio/pocketop`
 shows that a file was built from this repository.
 
 ## Linux

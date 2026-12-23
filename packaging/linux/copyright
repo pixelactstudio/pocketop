@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: pocketop
-Source: https://github.com/devchaudhary24k/pocketop
+Source: https://github.com/pixelactstudio/pocketop
 
 Files: *
 Copyright: Pocketop contributors

@@ -30,8 +30,8 @@ If a build fails, use "Re-run failed jobs" on that run.
 replaces the release `nightly`. The names of the files never contain a version, so links stay the
 same:
 
-- `https://github.com/devchaudhary24k/pocketop/releases/latest/download/<file>`
-- `https://github.com/devchaudhary24k/pocketop/releases/download/nightly/<file>`
+- `https://github.com/pixelactstudio/pocketop/releases/latest/download/<file>`
+- `https://github.com/pixelactstudio/pocketop/releases/download/nightly/<file>`
 
 `gh workflow run nightly.yml` starts one by hand. While the repository is private, that is the only
 way: nobody else could download the result, and the macOS builds use up the free minutes.

@@ -1,10 +1,10 @@
-# Maintainer: Pocketop <https://github.com/devchaudhary24k/pocketop/issues>
+# Maintainer: Pocketop <https://github.com/pixelactstudio/pocketop/issues>
 pkgname=pocketop-bin
 pkgver=@VERSION@
 pkgrel=1
 pkgdesc='System monitor with history, alerts and a terminal interface'
 arch=(x86_64 aarch64)
-url='https://github.com/devchaudhary24k/pocketop'
+url='https://github.com/pixelactstudio/pocketop'
 license=(GPL-3.0-only)
 depends=(glibc gcc-libs)
 provides=(pocketop)
