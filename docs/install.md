@@ -1,17 +1,50 @@
-# Install
+---
+title: Install
+description: What gets installed on Linux, Windows and macOS, how to upgrade, and how to remove it
+---
 
-Downloads are on the [release page](https://github.com/devchaudhary24k/pocketop/releases), with
-their checksums in `SHA256SUMS`. `gh attestation verify <file> --repo devchaudhary24k/pocketop`
-shows that a file was built from this repository.
+## With one command
+
+```sh
+# Linux and macOS
+curl -fsSL https://pocketop.devtalan.com/install.sh | sh
+```
+
+```powershell
+# Windows, in PowerShell as administrator
+irm https://pocketop.devtalan.com/install.ps1 | iex
+```
+
+This downloads the latest release, compares its checksum and runs `pocketop install`, which the
+sections below describe. Run it again to upgrade.
+
+| | Linux and macOS | Windows |
+|---|---|---|
+| Nightly build | `sh -s -- --nightly` instead of `sh` | see below |
+| Only the program, without the agent | `sh -s -- --cli` | see below |
+
+Without the agent there is no history and there are no alerts. The program then goes to
+`~/.local/bin`, or `%LOCALAPPDATA%\Programs\pocketop` on Windows, and needs no administrator.
+
+```powershell
+# Options on Windows: -Nightly and -Cli
+& ([scriptblock]::Create((irm https://pocketop.devtalan.com/install.ps1))) -Cli
+```
+
+## Files
+
+All files are on the [download page](https://pocketop.devtalan.com/download), with their checksums
+in `SHA256SUMS`. `gh attestation verify <file> --repo devchaudhary24k/pocketop` shows that a file
+was built from this repository.
 
 ## Linux
 
 Needs systemd for the agent, Linux 5.8 and glibc 2.34. Debian 12, Ubuntu 22.04, Fedora, Arch and
 newer ones have that.
 
-**Debian and Ubuntu:** `sudo apt install ./pocketop_<version>_amd64.deb`
+**Debian and Ubuntu:** `sudo apt install ./pocketop-amd64.deb`
 
-**Fedora and openSUSE:** `sudo dnf install ./pocketop-<version>-1.x86_64.rpm`
+**Fedora and openSUSE:** `sudo dnf install ./pocketop-amd64.rpm`
 
 Both start the agent. If `pocketop` says that you may not use it, the package was installed
 without sudo. Then run `sudo pocketop install` once.

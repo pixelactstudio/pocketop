@@ -1,0 +1,170 @@
+---
+title: How it works
+description: The parts of Pocketop, and what happens between them
+---
+
+## The parts
+
+There is one program. Depending on how it is started, it is the interface, the agent or the helper.
+
+```mermaid
+flowchart TB
+  os[Your machine] --> collector
+  subgraph agent [Agent]
+    collector[Collector] --> recorder[Recorder] --> history[(History)]
+    collector --> engine[Alert rules] --> notifier[Notifier]
+    history -->|past| server[Clients]
+    collector -->|live| server
+  end
+  server <-->|local socket| tui[Interface]
+  server <-->|TLS| app[Android app]
+  notifier --> receivers[ntfy, email<br/>and others]
+```
+
+- The **agent** is a service with its own account and few rights. It reads the machine, keeps the
+  history, follows the alert rules and answers the clients.
+- The **interface** asks the agent. When there is none, it reads the machine itself, with the same
+  code, and only history and alerts are missing. It switches over when the agent comes or goes.
+- The **helper** has full rights, does only two things, and is only there if you
+  [install it](security.md#the-helper).
+
+## Inside the agent
+
+Each job has its own thread, so none of them can hold up another:
+
+| Thread | Does |
+|---|---|
+| Collector | Reads the machine, adds up what was used, and follows the alert rules |
+| History | Owns the database. New records go before queries |
+| Notifier | Sends messages. Each one goes out on a thread of its own, one at a time per receiver |
+| Clients | Serves the interface and paired devices |
+
+A disk or server that hangs would stop the collector, because asking for free space can take
+forever. So another thread asks, and gets two seconds. After that, the collector goes on with the
+last size it knows.
+
+## Idle and live
+
+Most of the time nobody is watching, and the agent should cost next to nothing. So there are two
+speeds:
+
+```mermaid
+sequenceDiagram
+  participant T as Interface
+  participant A as Agent
+  participant M as Machine
+  loop every 10 s, idle
+    A->>M: read CPU, memory, disks, network, sensors
+  end
+  loop every 30 s, idle
+    A->>M: read processes, services, ports
+  end
+  T->>A: watch CPU and memory
+  A->>M: read them now
+  A->>T: everything the screen needs
+  loop every second, live
+    A->>M: read CPU and memory
+    A->>T: only what changed
+  end
+  T->>A: leave
+  Note over A: idle again
+```
+
+- A client says what its current screen shows, and only that is read more often. The process list is
+  the expensive part, so it is not read for the overview.
+- Several clients share one reading.
+- Readings that are due within 100 ms of each other become one. Two readings are never closer than
+  200 ms, because CPU usage over less time is noise.
+- The history gets the same averages, whether somebody watches or not:
+  see [Calculations](calculations.md#between-two-recordings).
+
+The limits while idle are 0.5% of one core and 20 MB of memory. Every change to the code is measured
+against them. `pocketop status` shows what your agent uses.
+
+## From a reading to the disk
+
+```mermaid
+flowchart TD
+  read[Read the machine] --> add[Add up since the last recording]
+  add --> sample[Metrics: 10 s<br/>Processes: 30 s]
+  sample --> memory[Wait in memory]
+  memory -->|every minute| db[(Raw rows)]
+  db -->|quarter hour is over| minute[(1-minute averages)]
+  db -->|quarter hour is over| quarter[(15-minute averages)]
+  add --> rules{Rule holds<br/>long enough?}
+  rules -->|yes| message[Message and event]
+```
+
+[History](history.md) describes the database, and [Alerts](alerts.md#when-messages-are-sent) when a
+message is sent.
+
+## Where the numbers come from
+
+| | Linux | Windows |
+|---|---|---|
+| CPU, memory | `/proc/stat`, `/proc/meminfo` | System counters |
+| Processes | `/proc/<pid>` | Process list |
+| Disks | `/proc/mounts`, `/proc/diskstats`, `statvfs` | Volumes and their counters |
+| Network | Counters of each interface | Counters of each interface |
+| Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
+| NVIDIA | NVML | System counters, and NVML for temperature and power |
+| AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
+| Services | `systemctl` | Service control manager |
+| Containers | Docker or Podman socket, and control groups | Docker or Podman |
+| Open ports | `/proc/net` and the open files of each process | System tables |
+| Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
+| Logs | The journal | The event log |
+
+Some work is left out on purpose:
+
+- On Linux, one cheap system call asks for the CPU time of each process. When it has not changed,
+  the process has not run, and none of its files are read.
+- A sleeping GPU is not asked, because that would wake it and drain the battery.
+- Details of a service are only read again when its state has changed.
+
+## Network use per process
+
+The network interface only knows totals. To know who sent what, small eBPF programs in the Linux
+kernel run whenever a process sends or receives over TCP or UDP, and add the bytes to a table by
+process and remote address.
+
+```mermaid
+flowchart TB
+  process[Process sends or receives] --> program[eBPF program in the kernel]
+  program -->|adds bytes| table[(Table in use)]
+  table -->|at each reading| meter[Agent]
+  meter -.->|swaps in| spare[(Empty table)]
+```
+
+The agent swaps the full table for an empty one at each reading, so no byte is lost or counted
+twice. At the start it sends itself a little data and checks that all of it was counted. If not, it
+says so in `pocketop status`, instead of showing wrong numbers.
+
+Windows reports each transfer as an event, and the agent adds them up.
+
+## When something goes wrong
+
+| What | Then |
+|---|---|
+| The machine sleeps | The gap is in the history as an event. It counts for no average and no alert |
+| The clock jumps | Lengths of time come from a clock that never jumps |
+| The config file is broken | The old settings stay, and `pocketop status` says why |
+| The disk is full or slow | Records wait in memory, up to 4 MB. Then the oldest are dropped |
+| The database is damaged | It is kept with `.damaged` at the end of its name, and a new one is started |
+| A receiver does not answer | Messages wait on disk and are tried again for a day |
+| The agent hangs or dies | The [heartbeat](alerts.md#heartbeat) stops, and another service can tell you |
+
+## The code
+
+| Path in `apps/agent/crates` | |
+|---|---|
+| `core` | Reads the machine, and has the types that all parts share |
+| `traffic` | Network use per process |
+| `daemon` | The agent: when to read, what to add up, who gets it |
+| `store` | The history |
+| `alerts` | Conditions, rules and receivers |
+| `remote` | Paired devices and the helper |
+| `ipc` | The local socket |
+| `config` | The config file |
+| `tui` | The interface |
+| `cli` | Commands, and the installers |

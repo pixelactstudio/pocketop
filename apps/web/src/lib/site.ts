@@ -1,0 +1,64 @@
+/** Where this website lives. The install commands in the README and in `docs` name it too. */
+export const SITE = "https://pocketop.devtalan.com";
+export const REPOSITORY = "devchaudhary24k/pocketop";
+export const GITHUB = `https://github.com/${REPOSITORY}`;
+
+export type Channel = "stable" | "nightly";
+export type Shell = "sh" | "powershell";
+
+/** The command that installs the program and the agent. */
+export function installCommand(shell: Shell, channel: Channel = "stable") {
+  if (shell === "sh") {
+    return `curl -fsSL ${SITE}/install.sh | sh${channel === "nightly" ? " -s -- --nightly" : ""}`;
+  }
+  return channel === "nightly"
+    ? `& ([scriptblock]::Create((irm ${SITE}/install.ps1))) -Nightly`
+    : `irm ${SITE}/install.ps1 | iex`;
+}
+
+/** Links that never change, see `packaging/README.md`. */
+export function downloads(channel: Channel) {
+  return channel === "stable"
+    ? `${GITHUB}/releases/latest/download`
+    : `${GITHUB}/releases/download/nightly`;
+}
+
+export const releaseNotes = (channel: Channel) =>
+  `${GITHUB}/releases/${channel === "stable" ? "latest" : "tag/nightly"}`;
+
+/** Every file of a release. Names and targets are those of `.github/workflows/build.yml`. */
+export const FILES = [
+  {
+    system: "Linux",
+    note: "systemd, glibc 2.34 or newer: Debian 12, Ubuntu 22.04, Fedora, Arch and later",
+    files: [
+      { name: "pocketop-amd64.deb", label: "Debian, Ubuntu", chip: "x86-64" },
+      { name: "pocketop-arm64.deb", label: "Debian, Ubuntu", chip: "ARM64" },
+      { name: "pocketop-amd64.rpm", label: "Fedora, openSUSE", chip: "x86-64" },
+      { name: "pocketop-arm64.rpm", label: "Fedora, openSUSE", chip: "ARM64" },
+      { name: "pocketop-x86_64-unknown-linux-gnu.tar.gz", label: "Any other", chip: "x86-64" },
+      { name: "pocketop-aarch64-unknown-linux-gnu.tar.gz", label: "Any other", chip: "ARM64" },
+    ],
+  },
+  {
+    system: "Windows",
+    note: "Windows 10 or newer. The program is not signed yet, so Windows warns about it",
+    files: [
+      { name: "pocketop-x86_64-pc-windows-msvc.zip", label: "Archive", chip: "x86-64" },
+      { name: "pocketop-aarch64-pc-windows-msvc.zip", label: "Archive", chip: "ARM64" },
+    ],
+  },
+  {
+    system: "macOS",
+    note: "Best effort: it builds and runs, but sees less than on the other systems",
+    files: [
+      { name: "pocketop-aarch64-apple-darwin.tar.gz", label: "Archive", chip: "Apple silicon" },
+      { name: "pocketop-x86_64-apple-darwin.tar.gz", label: "Archive", chip: "Intel" },
+    ],
+  },
+  {
+    system: "Android",
+    note: "The app that pairs with the agent. It needs Pocketop on the machine you want to see",
+    files: [{ name: "pocketop-android.apk", label: "App", chip: "ARM64" }],
+  },
+];

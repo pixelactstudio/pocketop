@@ -1,0 +1,218 @@
+---
+title: Calculations
+description: What each number means, and how it is worked out
+---
+
+Most counters of a system only go up: CPU time since the start, bytes since the start. A rate is the
+difference between two readings, divided by the time between them:
+
+```text
+rate = (counter now − counter before) / seconds between
+```
+
+So the first reading shows zero, because there is nothing to compare it with. The time comes from a
+clock that does not jump when someone sets the time.
+
+Sizes are in powers of 1024, also with the unit MB or GB.
+
+## CPU
+
+**The machine and each core**, 0 to 100%:
+
+```text
+CPU % = time not idle / all time × 100
+```
+
+On Linux, waiting for a disk counts as idle, and time that the host of a virtual machine took away
+counts as busy.
+
+**A process**, in percent of one core. One that keeps three cores busy has 300%:
+
+```text
+CPU % = CPU time used / time between readings × 100
+```
+
+This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it.
+
+**Processes that come and go.** A compiler starts thousands of processes that live for less than a
+second, between two readings. On Linux, the kernel adds what they used to their parent when they
+end. Pocketop counts that for the parent, and takes out what it has already counted for a child it
+saw:
+
+```text
+parent = own time + time of ended children − what was already counted for them
+```
+
+The same goes for bytes read and written.
+
+**Load** is the average of 1, 5 and 15 minutes that Linux and macOS report. The history and the
+alerts use that of 1 minute.
+
+## Memory
+
+**The machine:**
+
+```text
+used   = total − available
+used % = used / total × 100
+```
+
+Available is what programs could get without swapping. It includes the file cache, which the system
+gives up when it is needed. So this is lower than tools that count the cache as used.
+
+**A process:** the part of it that is in memory now, with the libraries it shares with others.
+Adding up all processes therefore gives more than the machine uses.
+
+**A container:** what its control group uses, without file cache that was not used lately. `docker
+stats` counts the same way.
+
+## Disks
+
+```text
+used   = total − free for normal users
+used % = used / total × 100
+```
+
+Linux file systems can keep some space for the administrator. That counts as used, because your
+programs cannot have it. `df` leaves it out of the percentage, so it can show a little less.
+
+- A disk that is mounted several times is listed once.
+- Network drives, images such as snaps, and file systems in memory are left out.
+- A disk that was just attached starts at zero, although its counter has everything since the start.
+- On Windows, the reads and writes of a process include the network and other programs. Windows does
+  not count them apart.
+
+## Network
+
+**The machine** counts physical interfaces only. What goes through a VPN, a bridge or a container also
+goes through one of those, and would count twice. Inside a container, where no interface is
+physical, all but loopback count.
+
+**A process** counts the content that it sent or received over TCP and UDP, which includes QUIC. That
+leaves out the headers of the packets and what had to be sent again, so the interface shows a few
+percent more. Not counted for a process:
+
+- Connections of the machine to itself
+- Other protocols, such as ping
+- What the kernel sends itself, such as the outside of a VPN tunnel
+
+Up to 4096 pairs of process and address are kept apart between two readings. What does not fit still
+counts for the process, only without the address. What a process used that came and went between two
+readings is listed as `unknown`.
+
+## GPU
+
+Use, memory, temperature and power are what the driver reports. The percentage of memory is
+`used / total × 100`. A card that sleeps has no values, instead of zeros.
+
+## Battery
+
+Drivers report either energy and power, or charge and current:
+
+```text
+watts     = power, or current × voltage
+time left = energy left / power             discharging
+time left = (full − energy left) / power    charging
+```
+
+On Windows, percent and time left come from the system, and there are no watts.
+
+## Between two recordings
+
+The history gets one value every 10 seconds. While somebody watches, there are ten readings in that
+time. Each one counts for the seconds it covers:
+
+```text
+average = sum of (value × seconds) / seconds
+```
+
+Amounts, such as CPU time and bytes of a process, are added up instead. So the history and the
+alerts are the same, whether somebody watches or not.
+
+## Averages over minutes and quarter hours
+
+Each stored value has an average, a peak and the time it covers. To join several:
+
+```text
+average = sum of (average × time) / sum of time
+peak    = largest peak
+```
+
+- Time in which nothing was recorded has no weight. A machine that was on for five minutes of a
+  quarter hour has the average of those five.
+- The peak is the highest **sample**, which is itself an average over 10 seconds. That is the dot above a
+  bar in the charts.
+- The peak memory of an app is the most that all its processes had together at one moment, not the
+  sum of their single peaks.
+- Values are stored with about six digits, and memory of processes in steps of 16 KB.
+
+## A chart
+
+A chart has a fixed number of points, and each one stands for an equal step of time:
+
+```text
+step = range / (points − 1), rounded up to a millisecond
+```
+
+The step decides which data is good enough:
+
+| Step | Read from |
+|---|---|
+| Below 1 minute | Every sample |
+| Below 15 minutes | 1-minute averages |
+| Longer | 15-minute averages |
+
+When the finer data has expired, the next level is used for that part. Steps start at round times,
+so a chart that moves on does not flicker.
+
+## Totals
+
+The totals of a range add up what every app, user, service, container or address used. An interval
+that is only partly in the range counts by its share:
+
+```text
+total = sum of (amount × part of the interval that is in the range)
+```
+
+Memory is averaged over all the time that was recorded. An app that ran for half of it with 1 GB
+has 512 MB.
+
+`other` is what has no service or container, or was too small to be listed. One interval lists up to
+512 processes, 256 apps and 100 addresses, chosen by their share of everything: CPU time, bytes and
+memory together. The rest is added to `other`, so the totals stay complete.
+
+## Alerts
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Fine
+  Fine --> Waiting: condition holds
+  Waiting --> Fine: does not hold for a tenth of `for`
+  Waiting --> Firing: held for `for`
+  Firing --> Fine: does not hold for as long as `for`,<br/>1 to 5 minutes
+```
+
+- The time a condition has held is added up from the time between readings. A gap that is longer than
+  three intervals, and at least a minute, starts it over. So standby never fires an alert.
+- For processes, the rates since the last recording count, not those of the last second.
+- A process or service that was not running when the agent started gets at least five minutes.
+- A disk or sensor that is missing counts as gone after ten minutes.
+
+**Trying again.** When a receiver does not answer, the wait doubles from 5 seconds up to 15 minutes,
+and varies by a quarter in both directions:
+
+```text
+wait = min(5 s × 2^(failures − 1), 15 min) × (0.75 to 1.25)
+```
+
+If the receiver says how long to wait, that counts instead.
+
+## The agent itself
+
+`pocketop status` shows its CPU use as an average of about the last five minutes, in percent of one
+core.
+
+## Colors
+
+Bars and numbers with a limit are green below 60%, yellow below 85% and red from there on.

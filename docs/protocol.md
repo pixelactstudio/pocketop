@@ -1,4 +1,7 @@
-# Protocol for paired devices
+---
+title: Device protocol
+description: How the Android app connects to the agent and proves who it is
+---
 
 The Android app talks to the agent over a WebSocket inside TLS. After a device has proven who it
 is, both sides exchange the messages from `apps/agent/crates/core/src/protocol.rs`. Their
@@ -18,7 +21,7 @@ Bytes are written as base64url without padding.
 
 ## Pairing link
 
-```
+```text
 pocketop://pair?v=1&h=100.64.0.7:7677&f=<fingerprint>&c=<code>&n=<machine name>
 ```
 
@@ -94,7 +97,7 @@ A device that pairs again with the same key keeps its ID and gets the new name a
 So when the connection breaks before `welcome` arrives, pair again with a new link and the same
 key.
 
-[protocol-vectors.json](protocol-vectors.json) has a certificate, a key, both signatures with the
+[protocol-vectors.json](https://github.com/devchaudhary24k/pocketop/blob/main/docs/protocol-vectors.json) has a certificate, a key, both signatures with the
 bytes they are for, and a link with its parts. The tests of the agent check against it, and those
 of the app should too.
 

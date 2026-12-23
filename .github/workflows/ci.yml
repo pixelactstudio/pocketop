@@ -120,6 +120,9 @@ jobs:
       # At most 0.5% of one core and 20 MB while nobody is connected.
       - run: node scripts/measure-idle.mjs "$BINARY" 0.5 20
         shell: bash
+      - name: The install scripts of the website
+        run: packaging/test-install-scripts.sh "$BINARY"
+        shell: bash
 
   # Everything that is not Rust.
   apps:
@@ -136,4 +139,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run lint test --filter=!@pocketop/agent
-      - run: shellcheck packaging/linux/*.sh packaging/update-tap.sh
+      - run: shellcheck packaging/linux/*.sh packaging/*.sh apps/web/public/install.sh

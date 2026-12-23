@@ -1,4 +1,7 @@
-# Alerts
+---
+title: Alerts
+description: Rules, receivers, quiet hours and the heartbeat
+---
 
 Pocketop watches the machine in the background and tells you when something is wrong. Rules and
 receivers are in the config file (`pocketop config path`). Changes apply while the agent runs.

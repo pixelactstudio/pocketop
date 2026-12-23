@@ -1,0 +1,199 @@
+---
+title: Configuration
+description: Every setting, with its default and its limits
+---
+
+There is one file, in the format [TOML](https://toml.io):
+
+| System | Path |
+|---|---|
+| Linux | `/etc/pocketop/config.toml` |
+| Windows | `C:\ProgramData\pocketop\config.toml` |
+| macOS | `/usr/local/etc/pocketop/config.toml` |
+
+`pocketop install` writes it with all defaults and an explanation of each. Every setting is
+optional, so an empty or missing file is fine too.
+
+## How changes apply
+
+The agent notices changes by itself. It looks at the file each time it reads the machine, so every
+10 seconds by default, and waits until the file has stayed the same for a second. No restart is
+needed.
+
+A setting that does not exist or does not make sense is an error, never ignored. Then the agent
+keeps the old settings, and `pocketop status` says what is wrong. If it starts with a broken file,
+it uses the last settings that worked, from a copy in its state directory. `sudo pocketop config
+check` finds mistakes before that.
+
+## Values
+
+| Kind | Examples | |
+|---|---|---|
+| Time | `"500ms"` `"30s"` `"5m"` `"1h"` `"14d"` `"1y"` | A year has 365 days |
+| Size | `"500MB"` `"2GB"` | `B`, `KB`, `MB`, `GB` and `TB`, in powers of 1024 |
+| Secret | `"text"`, `{ env = "NAME" }`, `{ file = "/path" }` | For addresses, tokens and passwords |
+
+A secret never appears in a log or in an error. On Linux, `/etc/pocketop/environment` sets the
+environment of the agent: see [Install](install.md#secrets).
+
+## `[sampling]`
+
+How often things are read.
+
+| Setting | Default | Limits | Meaning |
+|---|---|---|---|
+| `system` | `"10s"` | 1s to 10m | CPU, memory, disks, network and sensors, while nobody is watching |
+| `processes` | `"30s"` | 1s to 1h | Processes, services and ports, while nobody is watching |
+| `live` | `"1s"` | 250ms to 1m | What is on a screen, while someone is watching |
+| `write` | `"1m"` | 1s to 1h | How long history stays in memory before it is written to disk in one go |
+
+Shorter times make a finer history, and cost more CPU time and space. After a power cut, the
+history since the last write is missing.
+
+## `[collectors]`
+
+What gets recorded in the background. A screen always reads what it shows, and an alert rule what
+it needs, whatever is set here.
+
+| Setting | Default | Records |
+|---|---|---|
+| `temperatures` | `true` | All temperature sensors |
+| `gpus` | `true` | Use, memory, temperature and power of graphics cards |
+| `processes` | `true` | Every process and what it used |
+| `traffic` | `true` | Network use per process and remote address |
+| `services` | `true` | Services that start, stop or fail |
+| `ports` | `true` | Ports that open or close |
+| `containers` | `false` | Containers that start or stop. Needs access to the Docker or Podman socket, which amounts to full control of the machine |
+
+CPU, memory, disks, network and batteries are always recorded while the history is on.
+
+## `[history]`
+
+What is kept, and for how long. [History](history.md) explains the three levels.
+
+| Setting | Default | Limits | Meaning |
+|---|---|---|---|
+| `enabled` | `true` | | `false` records nothing at all |
+| `raw` | `"2d"` | | Every sample as it was taken |
+| `minute` | `"14d"` | not shorter than `raw` | 1-minute averages |
+| `quarter_hour` | `"1y"` | not shorter than `minute`, up to 100y | 15-minute averages |
+| `max_size` | `"500MB"` | at least 10MB | The database never grows beyond this |
+| `events` | `"90d"` | up to 100y | Changes of services, containers and ports, and what paired devices did |
+| `alerts` | `"1y"` | up to 100y | Alerts that fired and ended |
+| `commands` | `"redacted"` | `full`, `redacted`, `name` | How much of each command line is kept: everything, without values that look like a password, or only the name of the program |
+
+`commands` also decides what paired devices see.
+
+## `[remote]`
+
+Access for paired devices.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Nothing listens on the network until this is `true` |
+| `interface` | `"tailscale"` | `tailscale`, `lan` or the name of an interface. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
+| `port` | `7677` | TCP port |
+
+## `[alerting]`
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `presets` | `true` | The [ready-made rules](alerts.md#presets) |
+| `skip` | `[]` | Names of ready-made rules to leave out |
+| `quiet_hours` | none | Such as `"22:00-07:00"`, in local time. Only critical alerts are sent then |
+
+### `[alerting.routes]`
+
+`info`, `warning` and `critical` each take a list of receivers. A severity that is not listed goes
+to all of them, and an empty list goes to nobody.
+
+### `[alerting.heartbeat]`
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `url` | required | An address to request regularly, so that another service notices when this machine is dead |
+| `every` | `"5m"` | How often |
+
+## `[receivers.<name>]`
+
+You choose the name. `type` decides which other settings there are. Those in bold are required.
+
+| Type | Settings |
+|---|---|
+| `ntfy` | **`url`** with the topic, `token` |
+| `gotify` | **`url`**, **`token`** |
+| `telegram` | **`token`**, **`chat`** |
+| `discord` | **`url`** |
+| `slack` | **`url`** |
+| `email` | **`host`**, `port`, `user`, `password`, **`from`**, **`to`** |
+| `webhook` | **`url`**, `headers`, `body` |
+
+[Alerts](alerts.md#receivers) has an example of each.
+
+## `[[alerts]]`
+
+One block for each rule of your own. A rule with the name of a ready-made one replaces it.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `name` | required | Title of the message |
+| `when` | required | The [condition](alerts.md#conditions) |
+| `for` | at once, `"1m"` for `stopped` | How long it must hold |
+| `severity` | `"warning"` | `info`, `warning` or `critical` |
+| `cooldown` | `"1h"` | Time between two messages about the same thing |
+| `except` | `[]` | Names of disks, services and so on to leave out |
+| `notify` | by severity | Receivers, instead of the routes |
+| `message` | made from the value | Your own text, with `{subject}` and `{value}` |
+| `recovery` | made from the value | Your own text for when it is over, or `false` for none |
+| `quiet_hours` | from `[alerting]` | Only for this rule |
+
+## `[ui]`
+
+The terminal interface. This section can also be in a file of your own, which then replaces the one
+of the system: `~/.config/pocketop/config.toml`, or `%APPDATA%\pocketop\config.toml` on Windows.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `theme` | `"dark"` | `dark`, `light`, `contrast`, `catppuccin`, `gruvbox`, `terminal` or one of your own |
+
+### `[ui.overview]`
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `top` | `["cpu"]` | Panels over the full width |
+| `left` | `["memory", "battery", "network"]` | Panels on the left |
+| `right` | `["disks", "gpu", "temperatures"]` | Panels on the right |
+| `split` | `50` | Width of the left side in percent, 20 to 80 |
+| `heights` | `{}` | Fixed heights in lines, 3 to 100, such as `{ cpu = 12 }`. The other panels share the rest |
+
+Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures` and `processes`.
+Each can be there once.
+
+### `[ui.themes.<name>]`
+
+| Setting | Meaning |
+|---|---|
+| `base` | The theme to start from |
+| `background`, `text`, `dim`, `border`, `accent`, `selected`, `good`, `warn`, `bad`, `down`, `up` | A color: `"#rrggbb"`, a number of the 256-color palette, or `"none"` for what the terminal uses |
+
+## An example
+
+```toml
+[sampling]
+processes = "1m"            # a small server, where less detail is enough
+
+[history]
+max_size = "200MB"
+
+[alerting]
+quiet_hours = "23:00-07:00"
+
+[receivers.phone]
+type = "ntfy"
+url = "https://ntfy.sh/a-name-that-nobody-guesses"
+
+[[alerts]]
+name = "database"
+when = 'process["postgres"] stopped'
+severity = "critical"
+```
