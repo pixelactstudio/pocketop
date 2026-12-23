@@ -59,10 +59,12 @@ const HOST_NAME: &str = "secret-host & co";
 const VIEW: Permissions = Permissions {
     kill: false,
     services: false,
+    alerts: false,
 };
 const KILL: Permissions = Permissions {
     kill: true,
     services: false,
+    alerts: false,
 };
 /// So long that a busy machine does not matter.
 const LONG: Duration = Duration::from_secs(120);
@@ -378,7 +380,7 @@ async fn a_device_pairs_talks_and_comes_back() {
         json!({
             "type": "welcome",
             "device": phone.id,
-            "permissions": { "kill": true, "services": false },
+            "permissions": { "kill": true, "services": false, "alerts": false },
             "hostName": HOST_NAME
         })
     );
@@ -576,7 +578,7 @@ async fn permissions_change_at_once() {
     let (welcome, _line, session) = machine.hello(&phone).await;
     assert_eq!(
         welcome["permissions"],
-        json!({ "kill": false, "services": false })
+        json!({ "kill": false, "services": false, "alerts": false })
     );
     assert!(matches!(session.access, Access::Device { permissions, .. } if permissions == VIEW));
     assert!(machine.remote.set_permissions("nobody", VIEW).is_err());

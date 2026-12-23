@@ -1,11 +1,13 @@
 // The state machine for one machine: connect, prove who we are, stay connected, ask for things.
 import type {
   Alert,
+  AlertRule,
   Event,
   HistoryQuery,
   Needs,
   Permissions,
   ProcessesAt,
+  ReceiverInfo,
   Request,
   Series,
   Status as AgentStatus,
@@ -18,6 +20,8 @@ import {
   isAlert,
   isEvent,
   isProcessesAt,
+  isReceiver,
+  isRule,
   isSeries,
   isStatus,
   isUsage,
@@ -32,9 +36,40 @@ import type { Socket, Transport } from './transport.ts';
 
 const HANDSHAKE_MS = 15_000;
 const REPLY_MS = 20_000;
+/** The agent gives a receiver 30 seconds to take a test message. */
+const TEST_MS = 40_000;
+/** The agent hangs up when a message is larger. */
+const LONGEST_CALL = 64 * 1024;
 const LONGEST_PAUSE_MS = 30_000;
 /** The agent blocks an address for a minute after too many attempts. */
 const LIMIT_PAUSE_MS = 65_000;
+
+/** An older agent hangs up when it gets a request that it does not know. */
+const NOT_FOR_OLD: Request['type'][] = [
+  'alertRules',
+  'receivers',
+  'setRule',
+  'removeRule',
+  'switchRule',
+  'setReceiver',
+  'removeReceiver',
+  'testReceiver',
+];
+
+export type Action = Extract<
+  Request,
+  {
+    type:
+      | 'kill'
+      | 'restartService'
+      | 'setRule'
+      | 'removeRule'
+      | 'switchRule'
+      | 'setReceiver'
+      | 'removeReceiver'
+      | 'testReceiver';
+  }
+>;
 
 export type Status = 'off' | 'connecting' | 'online' | 'offline' | 'refused';
 
@@ -44,6 +79,10 @@ export type State = {
   problem: string | null;
   hostName: string;
   permissions: Permissions;
+  /** The agent is from before alert rules and receivers could be changed from here. */
+  old: boolean;
+  /** Goes up when this app may have changed rules or receivers, so that lists are asked for again. */
+  edits: number;
   live: Live;
   trend: Sample[];
   alerts: Alert[];
@@ -145,7 +184,9 @@ export class Connection {
     status: 'off',
     problem: null,
     hostName: '',
-    permissions: { kill: false, services: false },
+    permissions: { kill: false, services: false, alerts: false },
+    old: false,
+    edits: 0,
     live: NOTHING,
     trend: [],
     alerts: [],
@@ -234,9 +275,23 @@ export class Connection {
     return value;
   }
 
-  /** Ends a process or restarts a service. */
-  async act(request: Extract<Request, { type: 'kill' | 'restartService' }>): Promise<void> {
-    await this.#ask(request, 'done');
+  async rules(): Promise<AlertRule[]> {
+    return list(await this.#ask({ type: 'alertRules' }, 'alertRules'), isRule, 1000) ?? [];
+  }
+
+  async receivers(): Promise<ReceiverInfo[]> {
+    return list(await this.#ask({ type: 'receivers' }, 'receivers'), isReceiver, 1000) ?? [];
+  }
+
+  /** Does something on the machine, or fails with the reason. */
+  async act(request: Action): Promise<void> {
+    if (request.type === 'testReceiver') return void (await this.#ask(request, 'done', TEST_MS));
+    try {
+      await this.#ask(request, 'done');
+    } finally {
+      // Also after an error: the answer can get lost when the change is already made.
+      if (NOT_FOR_OLD.includes(request.type)) this.#set({ edits: this.state.edits + 1 });
+    }
   }
 
   #set(change: Partial<State>): void {
@@ -293,7 +348,15 @@ export class Connection {
   #welcome({ permissions, hostName }: Welcome): void {
     this.#since = Date.now();
     this.#watched = NO_NEEDS;
-    this.#set({ status: 'online', problem: null, permissions, hostName, trend: [] });
+    const { kill, services, alerts } = permissions;
+    this.#set({
+      status: 'online',
+      problem: null,
+      permissions: { kill, services, alerts: alerts ?? false },
+      old: typeof alerts !== 'boolean',
+      hostName,
+      trend: [],
+    });
     this.#updateWatch();
     this.#ask({ type: 'alerts' }, 'alerts').then(
       (alerts) => this.#alerts(alerts),
@@ -334,8 +397,8 @@ export class Connection {
     if (alerts) this.#set({ alerts });
   }
 
-  async #ask(request: Request, expected: string): Promise<unknown> {
-    const reply = (await this.#call(request)) as { type?: unknown; value?: unknown } | null;
+  async #ask(request: Request, expected: string, patience = REPLY_MS): Promise<unknown> {
+    const reply = (await this.#call(request, patience)) as { type?: unknown; value?: unknown } | null;
     switch (reply?.type) {
       case expected:
         return reply.value;
@@ -348,18 +411,25 @@ export class Connection {
     }
   }
 
-  #call(request: Request): Promise<unknown> {
+  #call(request: Request, patience: number): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (this.state.status !== 'online' || !this.#socket) {
         return reject(new Disconnected('Not connected to the machine.'));
       }
+      if (this.state.old && NOT_FOR_OLD.includes(request.type)) {
+        return reject(new Error('Pocketop on the machine is too old for this. Update it there first.'));
+      }
       const id = ++this.#lastId;
+      const text = JSON.stringify({ id, request });
+      if (new TextEncoder().encode(text).length > LONGEST_CALL) {
+        return reject(new Error('This is too much text for the machine.'));
+      }
       const timer = setTimeout(() => {
         this.#pending.delete(id);
         reject(new Error('The machine took too long to answer. Try again.'));
-      }, REPLY_MS);
+      }, patience);
       this.#pending.set(id, { resolve, reject, timer });
-      this.#socket.send(JSON.stringify({ id, request }));
+      this.#socket.send(text);
     });
   }
 

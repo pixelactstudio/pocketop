@@ -2,6 +2,7 @@
 // left out here, so that no screen has to deal with it.
 import type {
   Alert,
+  AlertRule,
   Battery,
   Cpu,
   Disk,
@@ -14,6 +15,8 @@ import type {
   Process,
   ProcessesAt,
   ProcessUsage,
+  ReceiverInfo,
+  RuleSettings,
   Series,
   Service,
   Status,
@@ -158,6 +161,24 @@ export const isAlert = object<Alert>({
   since: number,
 });
 
+export const isRule = object<AlertRule>({
+  settings: object<RuleSettings>({
+    name: string,
+    when: string,
+    severity: word,
+    lasting: optional(string),
+    cooldown: optional(string),
+    except: array(string, 1000),
+    notify: optional(array(string, 1000)),
+    message: optional(string),
+  }),
+  source: word,
+  on: boolean,
+  goesTo: array(string, 1000),
+});
+
+export const isReceiver = object<ReceiverInfo>({ name: string, kind: string, inFile: boolean });
+
 export const isEvent = object<Event>({
   time: number,
   kind: word,
@@ -222,12 +243,15 @@ export const isStatus = object<Status>({
   problems: array(string, 100),
 });
 
-export type Welcome = { type: 'welcome'; device: string; permissions: Permissions; hostName: string };
+/** An older agent does not know the permission `alerts`. */
+type Permitted = Omit<Permissions, 'alerts'> & { alerts?: boolean | null };
+
+export type Welcome = { type: 'welcome'; device: string; permissions: Permitted; hostName: string };
 
 export const isWelcome = object<Welcome>({
   type: (value): value is 'welcome' => value === 'welcome',
   // The app shows it as part of commands to copy.
   device: (value): value is string => string(value) && /^[\w-]{1,128}$/.test(value),
-  permissions: object<Permissions>({ kill: boolean, services: boolean }),
+  permissions: object<Permitted>({ kill: boolean, services: boolean, alerts: optional(boolean) }),
   hostName: string,
 });

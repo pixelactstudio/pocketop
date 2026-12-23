@@ -298,6 +298,18 @@ async function status() {
   if (!foreground) check("the agent misses nothing", problems.length === 0, problems.join("\n"));
 }
 
+const rule = (name, when, more = {}) => ({
+  name,
+  when,
+  severity: "info",
+  lasting: null,
+  cooldown: null,
+  except: [],
+  notify: null,
+  message: null,
+  ...more,
+});
+
 async function configAndAlerts() {
   const received = [];
   const listener = createServer((request, response) => {
@@ -336,6 +348,21 @@ body = 'Test: {message}'
   check("the receiver got the message", message?.body.startsWith("Test: "), JSON.stringify(received));
   check("with the header", message?.key === "secret");
   check("an unknown receiver fails", pocketop("alerts", "test", "nobody").status === 1);
+
+  // What the interface and the app do. No restart, and nothing in the config file.
+  const url = `http://127.0.0.1:${listener.address().port}/`;
+  const hook = { type: "webhook", url, body: "Mine: {rule}" };
+  await ask({ type: "setReceiver", name: "mine", replace: false, receiver: hook });
+  const own = rule("always", "memory.used_percent > 0", { notify: ["mine"] });
+  await ask({ type: "setRule", before: null, rule: own });
+  await until("its message arrives", async () => received.some(({ body }) => body === "Mine: always"));
+  const refused = await ask({ type: "setRule", before: "local", rule: own }).catch((error) => error);
+  check("a mistake is refused", /no rule/.test(refused.message ?? refused), String(refused));
+  await ask({ type: "switchRule", name: "disk full", on: false });
+  const list = succeeds(pocketop("alerts", "list"));
+  check("a preset is off", /^off +disk full/m.test(list), list);
+  await ask({ type: "removeRule", name: "always" });
+  await ask({ type: "removeReceiver", name: "mine" });
   listener.close();
 
   writeConfig(`${config}\n[history]\nraw = "soon"\n`);
@@ -414,7 +441,14 @@ async function devices() {
   const forbidden = await device.call({ type: "devices" });
   check("it cannot manage devices", forbidden.type === "denied", JSON.stringify(forbidden));
 
-  if (!foreground) await actions(device);
+  const change = { type: "switchRule", name: "disk full", on: true };
+  check("it cannot change alerts", (await device.call(change)).type === "denied");
+  if (!foreground) {
+    await actions(device);
+    await allow(device, "--alerts");
+    const changed = await device.call(change);
+    check("it changes alerts once it may", changed.type === "done", JSON.stringify(changed));
+  }
   await onlyAdministrators(device);
 
   succeeds(pocketop("devices", "revoke", device.id));
@@ -426,7 +460,7 @@ async function devices() {
 /** Otherwise any program of the user could pair with itself, and use the rights of the helper. */
 async function onlyAdministrators(device) {
   await allow(device);
-  const give = ["devices", "allow", device.id, "--kill", "--services"];
+  const give = ["devices", "allow", device.id, "--kill", "--services", "--alerts"];
   let answers;
   if (windows) {
     // The user of CI is an administrator. This runs the program with the rights of a normal one,
@@ -441,13 +475,13 @@ async function onlyAdministrators(device) {
     answers = [{ status: 1, text: readFileSync(output, "utf8") }];
   } else {
     if (process.getuid() === 0) return;
-    answers = [pocketop(...give), pocketop("pair", "--allow-kill")];
+    answers = [pocketop(...give), pocketop("pair", "--allow-kill"), pocketop("pair", "--allow-alerts")];
   }
   for (const { status, text } of answers) {
     check("a normal user cannot give rights", status === 1 && text.includes("administrator"), text);
   }
   const { permissions } = (await ask({ type: "devices" })).find(({ id }) => id === device.id);
-  check("and nothing changed", !permissions.kill && !permissions.services);
+  check("and nothing changed", Object.values(permissions).every((may) => !may));
 }
 
 /** The agent ends the connection, and tells the device its new permissions when it comes back. */
@@ -461,9 +495,9 @@ async function allow(device, ...permissions) {
   if (devices.find(({ id }) => id === device.id).online) return;
   await closed;
   const { permissions: now } = await device.connect();
-  const expected = permissions.includes("--kill") && permissions.includes("--services");
+  const isRight = (name) => now[name] === permissions.includes(`--${name}`);
   check(`permissions${permissions.map((name) => ` ${name}`).join("") || " none"}`,
-    now.kill === expected && now.services === expected, JSON.stringify(now));
+    ["kill", "services", "alerts"].every(isRight), JSON.stringify(now));
 }
 
 async function actions(device) {

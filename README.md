@@ -57,7 +57,8 @@ Windows. `pocketop config path` prints the place. Every setting is explained in 
 a default. The agent notices changes by itself, and `sudo pocketop config check` finds mistakes.
 
 **Alerts.** Rules for common problems are there from the start. They need to know where to send
-messages, for example to [ntfy](https://ntfy.sh):
+messages, for example to [ntfy](https://ntfy.sh). Open the Alerts tab (`7`) and press `m`, or put it
+into the config file:
 
 ```toml
 [receivers.phone]
@@ -65,7 +66,8 @@ type = "ntfy"
 url = "https://ntfy.sh/a-name-that-nobody-guesses"
 ```
 
-Then try it with `pocketop alerts test phone`. [docs/alerts.md](docs/alerts.md) explains rules and
+Then try it with `pocketop alerts test phone`. The same tab makes and changes rules, and so does the
+app, if you permit it. [docs/alerts.md](docs/alerts.md) explains rules and
 all receivers. [docs/tui.md](docs/tui.md) is about the interface.
 
 **Android app.** Turn on access in the config file, for your [Tailscale](https://tailscale.com)

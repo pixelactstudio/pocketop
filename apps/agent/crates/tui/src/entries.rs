@@ -2,17 +2,13 @@
 
 use std::cmp::Ordering;
 
-use pocketop_core::protocol::{Alert, AlertRule};
+use pocketop_core::protocol::{Alert, AlertRule, ReceiverInfo, RuleSource};
 use pocketop_core::{
     Container, Event, EventKind, LogLine, Port, PortProtocol, Service, Severity, UsageTotal,
 };
 use ratatui::layout::Constraint::{Fill, Length, Max};
 
 use crate::table::{Column, Entry, Value, hash};
-
-fn aside(text: Option<&str>) -> Value<'_> {
-    text.map_or(Value::Missing, Value::Aside)
-}
 
 impl Entry for Service {
     const COLUMNS: &'static [Column] = &[
@@ -292,16 +288,19 @@ impl Entry for Alert {
     }
 }
 
-/// An active rule with its receivers as one text.
+/// A rule with its receivers as one text.
 pub struct Rule {
-    rule: AlertRule,
-    notify: String,
+    pub rule: AlertRule,
+    goes_to: String,
 }
 
 impl From<AlertRule> for Rule {
     fn from(rule: AlertRule) -> Self {
         Self {
-            notify: rule.notify.join(", "),
+            goes_to: match rule.goes_to.join(", ") {
+                names if names.is_empty() => "nobody".into(),
+                names => names,
+            },
             rule,
         }
     }
@@ -309,33 +308,71 @@ impl From<AlertRule> for Rule {
 
 impl Entry for Rule {
     const COLUMNS: &'static [Column] = &[
+        Column::text("STATE", Length(6)),
         Column::text("LEVEL", Length(10)).descending(),
-        Column::text("RULE", Fill(2)),
-        Column::text("WHEN", Fill(3)),
-        Column::text("FROM", Length(8)).from(60),
+        Column::text("RULE", Fill(1)),
+        Column::text("WHEN", Fill(1)),
+        Column::text("FROM", Length(7)).from(60),
         Column::text("SENT TO", Fill(1)).from(80),
     ];
 
     fn key(&self) -> u64 {
-        hash(&self.rule.name)
+        hash(self.rule.settings.name.as_str())
     }
 
     fn value(&self, column: &str, _now: i64) -> Value<'_> {
+        let AlertRule { settings, on, .. } = &self.rule;
         match column {
-            "LEVEL" => Value::Severity(self.rule.severity),
-            "RULE" => Value::Text(&self.rule.name),
-            "WHEN" => Value::Aside(&self.rule.when),
-            "FROM" => Value::Aside(if self.rule.preset { "preset" } else { "config" }),
-            _ => aside((!self.notify.is_empty()).then_some(&self.notify)),
+            "STATE" => Value::On(*on),
+            "LEVEL" => Value::Severity(settings.severity),
+            "RULE" if *on => Value::Text(&settings.name),
+            "RULE" => Value::Aside(&settings.name),
+            "WHEN" => Value::Aside(&settings.when),
+            "FROM" => Value::Aside(match self.rule.source {
+                RuleSource::Preset => "preset",
+                RuleSource::Changed => "changed",
+                RuleSource::Own => "own",
+                RuleSource::File => "file",
+            }),
+            _ => Value::Aside(&self.goes_to),
         }
     }
 
     fn short(&self) -> &str {
-        &self.rule.name
+        &self.rule.settings.name
     }
 
     fn text(&self) -> String {
-        format!("{} {} {}", self.rule.name, self.rule.when, self.notify)
+        let settings = &self.rule.settings;
+        format!("{} {} {}", settings.name, settings.when, self.goes_to)
+    }
+}
+
+impl Entry for ReceiverInfo {
+    const COLUMNS: &'static [Column] = &[
+        Column::text("NAME", Fill(1)),
+        Column::text("TYPE", Length(10)),
+        Column::text("FROM", Length(12)),
+    ];
+
+    fn key(&self) -> u64 {
+        hash(self.name.as_str())
+    }
+
+    fn value(&self, column: &str, _now: i64) -> Value<'_> {
+        match column {
+            "NAME" => Value::Text(&self.name),
+            "TYPE" => Value::Aside(&self.kind),
+            _ => Value::Aside(if self.in_file { "config file" } else { "own" }),
+        }
+    }
+
+    fn short(&self) -> &str {
+        &self.name
+    }
+
+    fn text(&self) -> String {
+        format!("{} {}", self.name, self.kind)
     }
 }
 
@@ -389,6 +426,7 @@ mod tests {
             Event::COLUMNS,
             Alert::COLUMNS,
             Rule::COLUMNS,
+            ReceiverInfo::COLUMNS,
             LogLine::COLUMNS,
         ] {
             for column in columns {

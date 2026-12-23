@@ -3,6 +3,7 @@
 
 mod alerts;
 mod details;
+mod form;
 mod graph;
 mod history;
 mod logs;
@@ -79,7 +80,9 @@ fn draw_body(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect
         Screen::Overview => overview::draw(frame, app, targets, area),
         Screen::Details => details::draw(frame, app, area),
         Screen::History => history::draw(frame, app, targets, area),
-        Screen::Alerts => alerts::draw(frame, app, targets, area),
+        Screen::Alerts | Screen::Rules | Screen::Receivers => {
+            alerts::draw(frame, app, targets, area)
+        }
         Screen::Logs => logs::draw(frame, app, targets, area),
         Screen::Processes => {
             let look = look("Reading processes…");

@@ -6,7 +6,9 @@ use std::mem::take;
 use std::path::PathBuf;
 
 use pocketop_config::Ui;
-use pocketop_core::protocol::{Alert, Reply, Request, Status, Update};
+use pocketop_core::protocol::{
+    Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSource, Status, Update,
+};
 use pocketop_core::{
     Container, Event as Recorded, EventKind, GroupBy, HistoryQuery, LogLine, LogQuery, Metric,
     Needs, Port, Process, ProcessDetails, Series, Service, Severity, Snapshot, TimeRange,
@@ -18,6 +20,7 @@ use ratatui::layout::{Position, Rect};
 
 use crate::commands::{self, COMMANDS};
 use crate::entries::Rule;
+use crate::form::Form;
 use crate::logs::Logs;
 use crate::lookup::{Lookup, Outbox};
 use crate::palette::{Item, Palette};
@@ -55,6 +58,9 @@ pub enum Screen {
     Logs,
     /// A close look at one process, on top of the others. Not a tab.
     Details,
+    /// Lists of the alerts tab, which have keys of their own. Not tabs either.
+    Rules,
+    Receivers,
 }
 
 impl Screen {
@@ -80,6 +86,8 @@ impl Screen {
             Self::Alerts => "Alerts",
             Self::Logs => "Logs",
             Self::Details => "Process",
+            Self::Rules => "Rules",
+            Self::Receivers => "Receivers",
         }
     }
 }
@@ -137,8 +145,22 @@ pub enum Action {
     Pane(usize),
     NextPane,
 
+    NewRule,
+    NewReceiver,
+    /// Switches the selected rule on or off.
+    Switch,
+    /// Asks whether to remove the selected rule or receiver.
+    Remove,
+    /// Sends a test message to the selected receiver.
+    Test,
+    /// A field of a form.
+    Field(usize),
+    /// One of the choices of a field.
+    Mark(usize, usize),
+    Save,
+
     Palette,
-    /// An item of the palette, by its place in the list.
+    /// An item of the palette or a suggestion in a form, by its place in the list.
     Choose(usize),
     Help,
     About,
@@ -182,6 +204,12 @@ pub enum Confirm {
         gone: bool,
     },
     Restart(String),
+    RemoveRule {
+        name: String,
+        /// It comes with Pocketop, so the original comes back.
+        is_changed: bool,
+    },
+    RemoveReceiver(String),
 }
 
 /// What is on top of the screen and gets all input.
@@ -193,6 +221,7 @@ pub enum Overlay {
     Help(usize),
     About,
     Confirm(Confirm),
+    Form(Box<Form>),
     Message {
         title: String,
         text: String,
@@ -293,13 +322,23 @@ pub enum AlertPane {
     Firing,
     History,
     Rules,
+    Receivers,
 }
 
-pub const ALERT_PANES: [(&str, AlertPane); 3] = [
+pub const ALERT_PANES: [(&str, AlertPane); 4] = [
     ("Firing", AlertPane::Firing),
     ("History", AlertPane::History),
     ("Rules", AlertPane::Rules),
+    ("Receivers", AlertPane::Receivers),
 ];
+
+/// Something that the agent was asked to do.
+struct Change {
+    id: u32,
+    /// What to say when it is done, and when not.
+    done: String,
+    failed: String,
+}
 
 pub struct Alerts {
     pub firing: Vec<Alert>,
@@ -308,9 +347,13 @@ pub struct Alerts {
     pub pane: AlertPane,
     pub events: Lookup<Vec<Recorded>>,
     pub rules: Lookup<Vec<Rule>>,
+    pub receivers: Lookup<Vec<ReceiverInfo>>,
+    /// Those without an answer.
+    changes: Vec<Change>,
     pub firing_table: Table,
     pub events_table: Table,
     pub rules_table: Table,
+    pub receivers_table: Table,
 }
 
 impl Alerts {
@@ -319,7 +362,18 @@ impl Alerts {
             AlertPane::Firing => &mut self.firing_table,
             AlertPane::History => &mut self.events_table,
             AlertPane::Rules => &mut self.rules_table,
+            AlertPane::Receivers => &mut self.receivers_table,
         }
+    }
+
+    /// Nobody gets a message.
+    pub fn has_no_receiver(&self) -> bool {
+        self.receivers.answer.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    fn refresh(&mut self) {
+        self.rules.refresh();
+        self.receivers.refresh();
     }
 }
 
@@ -410,6 +464,8 @@ pub struct App {
     /// The filter is being typed.
     pub filtering: bool,
     pub overlay: Option<Overlay>,
+    /// Comes after the form that is open.
+    later: Option<Overlay>,
     /// For the footer, with the time it appeared and whether it is a problem.
     pub notice: Option<(i64, String, bool)>,
 
@@ -453,14 +509,18 @@ impl App {
                 pane: AlertPane::Firing,
                 events: Lookup::default(),
                 rules: Lookup::default(),
+                receivers: Lookup::default(),
+                changes: Vec::new(),
                 firing_table: Table::new::<Alert>("LEVEL"),
                 events_table: Table::new::<Recorded>("TIME"),
                 rules_table: Table::new::<Rule>("LEVEL"),
+                receivers_table: Table::new::<ReceiverInfo>("NAME"),
             },
             logs: Logs::new(),
             details: None,
             filtering: false,
             overlay: None,
+            later: None,
             notice: None,
             theme: Theme::new(&config.theme, &config.themes, depth),
             layout: Layout::new(&config),
@@ -483,22 +543,26 @@ impl App {
     }
 
     pub fn message(&mut self, title: &str, text: String) {
-        self.overlay = Some(Overlay::Message {
-            title: title.into(),
-            text,
-        });
+        let title = title.into();
+        let message = Some(Overlay::Message { title, text });
+        // What someone is typing must not disappear.
+        match &self.overlay {
+            Some(Overlay::Form(_)) => self.later = message,
+            _ => self.overlay = message,
+        }
     }
 
     fn notify(&mut self, text: impl Into<String>, problem: bool) {
         self.notice = Some((self.snapshot.time, text.into(), problem));
     }
 
-    /// What gets the keys: a tab, or the close look at a process on top of it.
+    /// What gets the keys: a tab, a list in it, or the close look at a process on top of it.
     pub fn place(&self) -> Screen {
-        if self.details.is_some() {
-            Screen::Details
-        } else {
-            self.screen
+        match (self.screen, self.alerts.pane) {
+            _ if self.details.is_some() => Screen::Details,
+            (Screen::Alerts, AlertPane::Rules) => Screen::Rules,
+            (Screen::Alerts, AlertPane::Receivers) => Screen::Receivers,
+            (screen, _) => screen,
         }
     }
 
@@ -510,19 +574,22 @@ impl App {
         let screen = self.place();
         let shows = |panel| screen == Screen::Overview && self.layout.has(panel);
         let searching = matches!(self.overlay, Some(Overlay::Palette(_)));
+        // The form suggests names of everything that a rule can be about.
+        let writing = matches!(&self.overlay, Some(Overlay::Form(form)) if form.is_rule());
         Needs {
             // The header shows these on every screen.
             cpu: true,
             memory: true,
             networks: true,
-            disks: shows(Panel::Disks),
-            temperatures: shows(Panel::Temperatures),
-            batteries: shows(Panel::Battery),
-            gpus: shows(Panel::Gpus),
+            disks: shows(Panel::Disks) || writing,
+            temperatures: shows(Panel::Temperatures) || writing,
+            batteries: shows(Panel::Battery) || writing,
+            gpus: shows(Panel::Gpus) || writing,
             processes: [Screen::Processes, Screen::Details].contains(&screen)
                 || shows(Panel::Processes)
-                || searching,
-            services: screen == Screen::Services || searching,
+                || searching
+                || writing,
+            services: screen == Screen::Services || searching || writing,
             containers: screen == Screen::Containers,
             ports: screen == Screen::Ports,
         }
@@ -595,6 +662,9 @@ impl App {
             }
         }
         self.complete_palette(fresh);
+        if let Some(Overlay::Form(form)) = &mut self.overlay {
+            form.refresh(&self.snapshot);
+        }
         self.on_time();
         self.update_rows();
     }
@@ -656,6 +726,17 @@ impl App {
         self.status.forget();
         self.alerts.events.forget();
         self.alerts.rules.forget();
+        self.alerts.receivers.forget();
+        if !take(&mut self.alerts.changes).is_empty() {
+            let text = "The agent went away. Look in the list whether it was done";
+            match &mut self.overlay {
+                Some(Overlay::Form(form)) if form.saving.is_some() => {
+                    form.saving = None;
+                    form.problem = Some(format!("{text}, or save again."));
+                }
+                _ => self.notify(text, true),
+            }
+        }
         self.alerts.firing.clear();
         self.update_rows();
     }
@@ -694,6 +775,12 @@ impl App {
                 let rules = rules.into_iter().map(Rule::from).collect();
                 self.alerts.rules.settle(id, Ok(rules));
             }
+            Reply::Receivers(receivers) => {
+                if let Some(Overlay::Form(form)) = &mut self.overlay {
+                    form.know(&receivers);
+                }
+                self.alerts.receivers.settle(id, Ok(receivers));
+            }
             Reply::Status(status) => {
                 self.host.clone_from(&status.host_name);
                 self.status.settle(id, Ok(status));
@@ -701,7 +788,8 @@ impl App {
             Reply::Failed(problem) => self.on_problem(id, &problem),
             Reply::Denied => self.on_problem(id, "The agent does not permit this"),
             Reply::Alerts(alerts) => self.on_alerts(alerts),
-            Reply::Done | Reply::Pairing(_) | Reply::Devices(_) => {}
+            Reply::Done => _ = self.on_change(id, Ok(())),
+            Reply::Pairing(_) | Reply::Devices(_) => {}
         }
         self.update_rows();
     }
@@ -714,6 +802,9 @@ impl App {
             details.on_moment(id, &[]);
             return;
         }
+        if self.on_change(id, Err(problem)) {
+            return;
+        }
         let problem = || problem.to_owned();
         let _ = self.recent.settle(id, Err(problem()))
             || self.past.series.settle(id, Err(problem()))
@@ -722,7 +813,49 @@ impl App {
             || self.past.events.settle(id, Err(problem()))
             || self.alerts.events.settle(id, Err(problem()))
             || self.alerts.rules.settle(id, Err(problem()))
+            || self.alerts.receivers.settle(id, Err(problem()))
             || self.status.settle(id, Err(problem()));
+    }
+
+    /// Returns whether the answer was for a change.
+    fn on_change(&mut self, id: u32, result: Result<(), &str>) -> bool {
+        let changes = &mut self.alerts.changes;
+        let Some(place) = changes.iter().position(|change| change.id == id) else {
+            return false;
+        };
+        let change = changes.remove(place);
+        self.alerts.refresh();
+        let form = match &mut self.overlay {
+            Some(Overlay::Form(form)) if form.saving == Some(id) => Some(form),
+            _ => None,
+        };
+        match (result, form) {
+            (Ok(()), form) => {
+                if let Some(form) = form {
+                    let name = hash(form.name());
+                    let table = if form.is_rule() {
+                        &mut self.alerts.rules_table
+                    } else {
+                        &mut self.alerts.receivers_table
+                    };
+                    table.reveal(name);
+                    self.overlay = self.later.take();
+                }
+                self.notify(change.done, false);
+            }
+            (Err(problem), Some(form)) => {
+                form.saving = None;
+                form.problem = Some(problem.to_owned());
+            }
+            (Err(problem), None) => {
+                self.notice = None;
+                self.message(
+                    "That did not work",
+                    format!("{}\n\n{problem}", change.failed),
+                );
+            }
+        }
+        true
     }
 
     pub fn on_done(&mut self, done: Done) {
@@ -807,7 +940,9 @@ impl App {
                     details.ask(self.snapshot.time, &mut self.outbox);
                 }
             }
-            Screen::Alerts if self.ready => {
+            Screen::Alerts | Screen::Rules | Screen::Receivers if self.ready => {
+                let receivers = &mut self.alerts.receivers;
+                receivers.ask(Request::Receivers, &mut self.outbox);
                 self.alerts.rules.ask(Request::AlertRules, &mut self.outbox);
                 if self.alerts.changed == 0 {
                     self.alerts.changed = self.snapshot.time;
@@ -835,8 +970,27 @@ impl App {
             // Windows also reports key releases.
             Event::Key(key) if key.kind != KeyEventKind::Release => self.on_key(key),
             Event::Mouse(mouse) => self.on_mouse(mouse),
+            Event::Paste(text) => self.on_paste(&text),
             _ => false,
         }
+    }
+
+    /// Outside of a text it does nothing, instead of being taken for keys.
+    fn on_paste(&mut self, text: &str) -> bool {
+        if let Some(Overlay::Form(form)) = &mut self.overlay {
+            form.paste(text, &self.snapshot);
+            return true;
+        }
+        let is_text = match &self.overlay {
+            None => self.filtering,
+            Some(overlay) => matches!(overlay, Overlay::Palette(_) | Overlay::Name(_)),
+        };
+        // Nobody searches for more than this, and every letter is a search.
+        let typed = text.chars().filter(|char| !char.is_control()).take(200);
+        for char in typed.filter(|_| is_text) {
+            self.on_key(KeyEvent::from(KeyCode::Char(char)));
+        }
+        is_text
     }
 
     fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
@@ -929,6 +1083,12 @@ impl App {
     }
 
     fn on_overlay_key(&mut self, event: KeyEvent) -> bool {
+        if let Some(Overlay::Form(form)) = &mut self.overlay {
+            if let Some(action) = form.on_key(event, &self.snapshot) {
+                self.act(action);
+            }
+            return true;
+        }
         let control = commands::is_control(event);
         let by = match event.code {
             KeyCode::Up => -1,
@@ -988,7 +1148,7 @@ impl App {
             Screen::History => Some(self.past.table()),
             Screen::Alerts => Some(self.alerts.table()),
             Screen::Logs => Some(&mut self.logs.table),
-            Screen::Overview | Screen::Details => None,
+            Screen::Overview | Screen::Details | Screen::Rules | Screen::Receivers => None,
         }
     }
 
@@ -1020,6 +1180,7 @@ impl App {
             Action::Scroll(by) => match (&mut self.overlay, &mut self.details) {
                 (Some(Overlay::Palette(palette)), _) => palette.move_by(by.signum()),
                 (Some(Overlay::Help(offset)), _) => *offset = offset.saturating_add_signed(by),
+                (Some(Overlay::Form(form)), _) if by != 0 => form.scroll(by.signum()),
                 (Some(_), _) => return false,
                 (None, Some(details)) => {
                     details.offset = details.offset.saturating_add_signed(by);
@@ -1129,17 +1290,52 @@ impl App {
             }
             Action::Pane(pane) => self.set_pane(pane),
             Action::NextPane => {
-                let pane = match self.screen {
-                    Screen::Alerts => ALERT_PANES
-                        .iter()
-                        .position(|(_, pane)| *pane == self.alerts.pane),
-                    _ => PANES.iter().position(|(_, pane)| *pane == self.past.pane),
+                let (pane, count) = match self.screen {
+                    Screen::Alerts => {
+                        let mut panes = ALERT_PANES.iter();
+                        let pane = panes.position(|(_, pane)| *pane == self.alerts.pane);
+                        (pane, ALERT_PANES.len())
+                    }
+                    _ => {
+                        let mut panes = PANES.iter();
+                        let pane = panes.position(|(_, pane)| *pane == self.past.pane);
+                        (pane, PANES.len())
+                    }
                 };
-                self.set_pane(pane.map_or(0, |pane| (pane + 1) % PANES.len()));
+                self.set_pane(pane.map_or(0, |pane| (pane + 1) % count));
             }
+
+            Action::NewRule => {
+                self.show_alerts(AlertPane::Rules);
+                self.open_rule(None);
+            }
+            Action::NewReceiver => {
+                self.show_alerts(AlertPane::Receivers);
+                self.open_receiver(None);
+            }
+            Action::Switch => self.switch_rule(),
+            Action::Remove => self.ask_to_remove(),
+            Action::Test => self.test_receiver(),
+            Action::Field(place) => {
+                if let Some(Overlay::Form(form)) = &mut self.overlay
+                    && place != form.focus
+                {
+                    form.go(place, &self.snapshot);
+                }
+            }
+            Action::Mark(place, choice) => {
+                if let Some(Overlay::Form(form)) = &mut self.overlay {
+                    form.mark(place, choice, &self.snapshot);
+                }
+            }
+            Action::Save => self.save(),
 
             Action::Palette => self.open_palette(""),
             Action::Choose(place) => {
+                if let Some(Overlay::Form(form)) = &mut self.overlay {
+                    form.choose(place, &self.snapshot);
+                    return true;
+                }
                 let Some(Overlay::Palette(palette)) = &mut self.overlay else {
                     return false;
                 };
@@ -1158,7 +1354,13 @@ impl App {
                 self.status.refresh();
                 self.overlay = Some(Overlay::About);
             }
-            Action::Close => self.overlay = None,
+            Action::Close => match &mut self.overlay {
+                // Asks first, or goes back to the form after that.
+                Some(Overlay::Form(form)) if form.leaving || form.is_changed() => {
+                    form.leaving = !form.leaving;
+                }
+                _ => self.overlay = self.later.take(),
+            },
             Action::Theme(theme) => self.set_theme(theme),
             Action::SaveView => self.overlay = Some(Overlay::Name(String::new())),
             Action::View(view) => {
@@ -1182,6 +1384,8 @@ impl App {
         self.screen = screen;
         self.details = None;
         self.filtering = false;
+        // A phone can have changed them since.
+        self.alerts.refresh();
         self.on_time();
         self.update_rows();
     }
@@ -1261,9 +1465,11 @@ impl App {
                 alerts.events_table.update(events, now);
                 let rules = alerts.rules.answer.as_deref().unwrap_or_default();
                 alerts.rules_table.update(rules, now);
+                let receivers = alerts.receivers.answer.as_deref().unwrap_or_default();
+                alerts.receivers_table.update(receivers, now);
             }
             Screen::Logs => self.logs.update_rows(),
-            Screen::Overview | Screen::Details => {}
+            Screen::Overview | Screen::Details | Screen::Rules | Screen::Receivers => {}
         }
     }
 
@@ -1336,12 +1542,27 @@ impl App {
                         let events = self.alerts.events.answer.as_ref();
                         index.and_then(|index| Some(events?.get(index)?.time))
                     }
-                    AlertPane::Rules => None,
+                    AlertPane::Rules => {
+                        let rule = self.selected_rule().cloned();
+                        let found = rule.is_some();
+                        if found {
+                            self.open_rule(rule);
+                        }
+                        return found;
+                    }
+                    AlertPane::Receivers => {
+                        let receiver = self.selected_receiver().cloned();
+                        let found = receiver.is_some();
+                        if found {
+                            self.open_receiver(receiver);
+                        }
+                        return found;
+                    }
                 };
                 let Some(time) = time else { return false };
                 self.act(Action::GoBack(time, None));
             }
-            Screen::Overview | Screen::Logs | Screen::Details => return false,
+            _ => return false,
         }
         true
     }
@@ -1438,6 +1659,149 @@ impl App {
         self.update_rows();
     }
 
+    // ---- Rules and receivers ----
+
+    fn show_alerts(&mut self, pane: AlertPane) {
+        self.alerts.pane = pane;
+        self.show(Screen::Alerts);
+    }
+
+    fn selected_rule(&self) -> Option<&AlertRule> {
+        let index = self.alerts.rules_table.selected_item()?;
+        Some(&self.alerts.rules.answer.as_ref()?.get(index)?.rule)
+    }
+
+    fn selected_receiver(&self) -> Option<&ReceiverInfo> {
+        let index = self.alerts.receivers_table.selected_item()?;
+        self.alerts.receivers.answer.as_ref()?.get(index)
+    }
+
+    /// Says so when there is none.
+    fn agent_is_there(&mut self) -> bool {
+        if !self.has_agent() {
+            self.notify("Alerts need the agent", true);
+        }
+        self.has_agent()
+    }
+
+    fn open_rule(&mut self, rule: Option<AlertRule>) {
+        if self.agent_is_there() {
+            let receivers = self.alerts.receivers.answer.as_deref().unwrap_or_default();
+            let form = Form::rule(rule, receivers, &self.snapshot);
+            self.overlay = Some(Overlay::Form(Box::new(form)));
+        }
+    }
+
+    fn open_receiver(&mut self, replaced: Option<ReceiverInfo>) {
+        if replaced.as_ref().is_some_and(|receiver| receiver.in_file) {
+            self.explain_file("This receiver");
+        } else if self.agent_is_there() {
+            let form = Form::receiver(replaced.as_ref(), &self.snapshot);
+            self.overlay = Some(Overlay::Form(Box::new(form)));
+        }
+    }
+
+    fn explain_file(&mut self, what: &str) {
+        let path = pocketop_config::path();
+        let text = format!(
+            "{what} is in {}, and can only be changed there.",
+            path.display()
+        );
+        self.message("From the config file", text);
+    }
+
+    fn switch_rule(&mut self) {
+        let Some(rule) = self.selected_rule() else {
+            self.notify("Select a rule first", true);
+            return;
+        };
+        if rule.source == RuleSource::File {
+            return self.explain_file("This rule");
+        }
+        let (name, on) = (rule.settings.name.clone(), !rule.on);
+        let state = if on { "on" } else { "off" };
+        let done = format!("Switched {state}: {name}");
+        let failed = format!("Could not switch {state}: {name}");
+        self.change(Request::SwitchRule { name, on }, done, failed);
+    }
+
+    fn ask_to_remove(&mut self) {
+        let receiver = self.selected_receiver().cloned();
+        let confirm = match (self.alerts.pane, self.selected_rule(), receiver) {
+            (AlertPane::Rules, Some(rule), _) => match rule.source {
+                RuleSource::File => return self.explain_file("This rule"),
+                RuleSource::Preset => {
+                    let text = "This rule comes with Pocketop, so it can only be switched off. \
+                                Space does that.";
+                    self.message("It cannot be removed", text.into());
+                    return;
+                }
+                source => Confirm::RemoveRule {
+                    name: rule.settings.name.clone(),
+                    is_changed: source == RuleSource::Changed,
+                },
+            },
+            (AlertPane::Receivers, _, Some(receiver)) if receiver.in_file => {
+                return self.explain_file("This receiver");
+            }
+            (AlertPane::Receivers, _, Some(receiver)) => Confirm::RemoveReceiver(receiver.name),
+            _ => {
+                self.notify("Select one in the list first", true);
+                return;
+            }
+        };
+        self.overlay = Some(Overlay::Confirm(confirm));
+    }
+
+    fn test_receiver(&mut self) {
+        let Some(receiver) = self.selected_receiver() else {
+            self.notify("Select a receiver first", true);
+            return;
+        };
+        let name = receiver.name.clone();
+        let done = format!("Sent a test message to {name}");
+        let failed = format!("Could not send a test message to {name}");
+        self.notify(format!("Sending a test message to {name}…"), false);
+        self.change(Request::TestReceiver { name }, done, failed);
+    }
+
+    fn save(&mut self) {
+        let has_agent = self.has_agent();
+        let Some(Overlay::Form(form)) = &mut self.overlay else {
+            return;
+        };
+        if form.saving.is_some() || form.is_read_only() {
+            return;
+        }
+        if form.is_untouched_rule() {
+            self.overlay = self.later.take();
+            return;
+        }
+        let Some(request) = form.request(&self.snapshot) else {
+            return;
+        };
+        if !has_agent {
+            form.problem = Some("The agent is not there. Save again when it is back.".into());
+            return;
+        }
+        let name = form.name().to_owned();
+        let (done, failed) = (format!("Saved {name}"), format!("Could not save {name}"));
+        let id = self.change(request, done, failed);
+        if let Some(Overlay::Form(form)) = &mut self.overlay {
+            form.saving = id;
+        }
+    }
+
+    /// Asks the agent for a change and returns its number.
+    fn change(&mut self, request: Request, done: String, failed: String) -> Option<u32> {
+        if !self.agent_is_there() {
+            return None;
+        }
+        let id = self.outbox.call(request);
+        self.alerts.changes.push(Change { id, done, failed });
+        Some(id)
+    }
+
     fn ask_to_end(&mut self) {
         let process = match &self.details {
             // Of a process from the past, first make sure that it still runs.
@@ -1473,6 +1837,21 @@ impl App {
                 self.notify(format!("Restarting {name}…"), false);
                 self.jobs.push(Job::Restart(name));
             }
+            Some(Overlay::Confirm(Confirm::RemoveRule { name, is_changed })) if !force => {
+                let done = if is_changed {
+                    format!("{name} is as it was at first")
+                } else {
+                    format!("Removed {name}")
+                };
+                let failed = format!("Could not remove {name}");
+                self.change(Request::RemoveRule { name }, done, failed);
+            }
+            Some(Overlay::Confirm(Confirm::RemoveReceiver(name))) if !force => {
+                let done = format!("Removed {name}");
+                let failed = format!("Could not remove {name}");
+                self.change(Request::RemoveReceiver { name }, done, failed);
+            }
+            Some(Overlay::Form(form)) if form.leaving => self.overlay = self.later.take(),
             other => self.overlay = other,
         }
     }
@@ -2135,6 +2514,280 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.screen, Screen::History);
         assert_eq!(app.past.cursor, Some(demo::alerts(NOW)[0].since));
+    }
+
+    /// A list of the alerts tab, with what the agent says about it.
+    fn alerts(pane: AlertPane) -> App {
+        let mut app = new();
+        press(&mut app, KeyCode::Char('7'));
+        with_agent(&mut app);
+        app.show_alerts(pane);
+        answer(&mut app);
+        app
+    }
+
+    fn save(app: &mut App) {
+        let key = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
+        app.on_input(Event::Key(key));
+    }
+
+    /// The only question to the agent.
+    #[track_caller]
+    fn asked(app: &mut App) -> (u32, Request) {
+        let mut asks = take(&mut app.outbox.asks);
+        let Some(Ask::Call(id, request)) = asks.pop() else {
+            panic!("nothing was asked");
+        };
+        assert_eq!(asks, []);
+        (id, request)
+    }
+
+    fn form(app: &App) -> Option<&Form> {
+        match &app.overlay {
+            Some(Overlay::Form(form)) => Some(form),
+            _ => None,
+        }
+    }
+
+    fn select(app: &mut App, name: &str) {
+        app.alerts.table().reveal(hash(name));
+        app.update_rows();
+    }
+
+    #[test]
+    fn a_rule_is_made_with_the_keys_and_stays_until_the_agent_has_it() {
+        let mut app = alerts(AlertPane::Rules);
+        press(&mut app, KeyCode::Char('a'));
+        type_in(&mut app, "backup is full");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "disk full");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "5m");
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        for _ in 0..2 {
+            press(&mut app, KeyCode::Right);
+        }
+        press(&mut app, KeyCode::Char(' '));
+        save(&mut app);
+        let (id, request) = asked(&mut app);
+        let Request::SetRule { before: None, rule } = request.clone() else {
+            panic!("{request:?}");
+        };
+        assert_eq!(rule.name, "backup is full");
+        assert_eq!(rule.when, "disk.used_percent > 90");
+        assert_eq!(rule.lasting.as_deref(), Some("5m"));
+        assert_eq!(rule.severity, Severity::Critical);
+        assert_eq!(rule.notify, Some(vec!["ntfy-phone".into()]));
+
+        type_in(&mut app, "x");
+        save(&mut app);
+        assert!(app.outbox.asks.is_empty(), "one at a time");
+        app.on_reply(id, Reply::Failed("there are too many rules".into()));
+        let open = form(&app).unwrap();
+        assert_eq!(open.problem.as_deref(), Some("there are too many rules"));
+        save(&mut app);
+        let (id, again) = asked(&mut app);
+        assert_eq!(again, request, "nothing was lost");
+        app.on_reply(id, Reply::Done);
+        assert!(app.overlay.is_none());
+        assert_eq!(app.notice.as_ref().unwrap().1, "Saved backup is full");
+        app.ask();
+        let asks = take(&mut app.outbox.asks);
+        for wanted in [Request::AlertRules, Request::Receivers] {
+            let is_wanted = |ask: &Ask| matches!(ask, Ask::Call(_, asked) if *asked == wanted);
+            assert!(asks.iter().any(is_wanted), "{wanted:?} again");
+        }
+    }
+
+    #[test]
+    fn a_preset_keeps_its_name_and_its_condition() {
+        let mut app = alerts(AlertPane::Rules);
+        select(&mut app, "disk full");
+        press(&mut app, KeyCode::Enter);
+        save(&mut app);
+        assert!(app.overlay.is_none() && app.outbox.asks.is_empty(), "same");
+
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::BackTab);
+        type_in(&mut app, "other");
+        app.act(Action::Mark(3, 0));
+        save(&mut app);
+        let (_, request) = asked(&mut app);
+        let Request::SetRule { before, rule } = request else {
+            panic!("{request:?}");
+        };
+        assert_eq!(
+            (before.as_deref(), &*rule.name),
+            (Some("disk full"), "disk full")
+        );
+        assert_eq!(
+            rule.when,
+            "disk.used_percent > 97 and disk.free_bytes < 2GB"
+        );
+        assert_eq!(rule.severity, Severity::Info);
+    }
+
+    #[test]
+    fn changes_are_not_thrown_away_without_asking() {
+        let mut app = alerts(AlertPane::Rules);
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.overlay.is_none(), "there was nothing in it");
+        press(&mut app, KeyCode::Char('a'));
+        app.on_input(Event::Paste("my rule\n".into()));
+        // The answer of slow work must not take its place.
+        app.on_done(Done::Acted("Restart".into(), Err("not permitted".into())));
+        press(&mut app, KeyCode::Esc);
+        assert!(form(&app).unwrap().leaving);
+        type_in(&mut app, "x");
+        press(&mut app, KeyCode::Esc);
+        assert!(!form(&app).unwrap().leaving);
+        assert_eq!(form(&app).unwrap().name(), "my rule");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('y'));
+        assert!(matches!(app.overlay, Some(Overlay::Message { .. })));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.overlay.is_none());
+
+        app.on_input(Event::Paste("q".into()));
+        assert!(!app.quit, "what is pasted is no key");
+        press(&mut app, KeyCode::Char('/'));
+        app.on_input(Event::Paste("disk\n".into()));
+        assert_eq!(app.alerts.rules_table.filter, "disk");
+        assert!(app.filtering);
+    }
+
+    #[test]
+    fn a_form_outlives_the_agent() {
+        let mut app = alerts(AlertPane::Receivers);
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "team");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "https://ntfy.sh/team");
+        save(&mut app);
+        asked(&mut app);
+        app.on_source(Source::Here(None));
+        assert!(
+            form(&app)
+                .unwrap()
+                .problem
+                .as_ref()
+                .unwrap()
+                .contains("went away")
+        );
+        save(&mut app);
+        assert!(app.outbox.asks.is_empty());
+        app.on_source(Source::Agent { silent: false });
+        save(&mut app);
+        let (_, request) = asked(&mut app);
+        assert!(matches!(request, Request::SetReceiver { name, .. } if name == "team"));
+
+        let mut app = new();
+        press(&mut app, KeyCode::Char('7'));
+        press(&mut app, KeyCode::Char('a'));
+        assert!(app.overlay.is_none(), "there is nobody to ask");
+        for key in [' ', 'x', 't'] {
+            press(&mut app, KeyCode::Char(key));
+        }
+        assert!(app.overlay.is_none() && app.outbox.asks.is_empty());
+    }
+
+    #[test]
+    fn rules_are_switched_and_removed() {
+        let mut app = alerts(AlertPane::Rules);
+        for (name, on) in [("service failed", false), ("swap in heavy use", true)] {
+            select(&mut app, name);
+            press(&mut app, KeyCode::Char(' '));
+            let name = name.into();
+            assert_eq!(asked(&mut app).1, Request::SwitchRule { name, on });
+        }
+        for (name, is_changed) in [("disk almost full", true), ("uplink is slow", false)] {
+            select(&mut app, name);
+            press(&mut app, KeyCode::Char('x'));
+            assert!(app.outbox.asks.is_empty(), "it asks first");
+            let name = name.to_owned();
+            let confirm = Confirm::RemoveRule {
+                name: name.clone(),
+                is_changed,
+            };
+            assert!(matches!(&app.overlay, Some(Overlay::Confirm(shown)) if *shown == confirm));
+            press(&mut app, KeyCode::Char('f'));
+            press(&mut app, KeyCode::Char('y'));
+            assert_eq!(asked(&mut app).1, Request::RemoveRule { name });
+        }
+        // Neither a preset nor a rule of the config file.
+        for (name, keys) in [("service failed", "x"), ("nginx down", "x ")] {
+            select(&mut app, name);
+            for key in keys.chars() {
+                press(&mut app, KeyCode::Char(key));
+                assert!(matches!(app.overlay, Some(Overlay::Message { .. })));
+                press(&mut app, KeyCode::Esc);
+            }
+        }
+        assert!(app.outbox.asks.is_empty());
+    }
+
+    #[test]
+    fn a_rule_of_the_config_file_can_only_be_read() {
+        let mut app = alerts(AlertPane::Rules);
+        select(&mut app, "nginx down");
+        press(&mut app, KeyCode::Enter);
+        for _ in 0..8 {
+            type_in(&mut app, "x ");
+            app.on_input(Event::Paste("x".into()));
+            press(&mut app, KeyCode::Backspace);
+            press(&mut app, KeyCode::Tab);
+        }
+        app.act(Action::Mark(3, 0));
+        app.act(Action::Mark(5, 1));
+        save(&mut app);
+        app.act(Action::Save);
+        assert!(form(&app).unwrap().is_read_only() && !form(&app).unwrap().is_changed());
+        assert!(app.outbox.asks.is_empty());
+        press(&mut app, KeyCode::Esc);
+        assert!(app.overlay.is_none());
+    }
+
+    #[test]
+    fn a_test_message_says_how_it_went() {
+        let mut app = alerts(AlertPane::Receivers);
+        select(&mut app, "ntfy-phone");
+        press(&mut app, KeyCode::Char('t'));
+        let (id, request) = asked(&mut app);
+        let name = "ntfy-phone".into();
+        assert_eq!(request, Request::TestReceiver { name });
+        app.on_reply(id, Reply::Done);
+        assert!(
+            app.notice
+                .as_ref()
+                .unwrap()
+                .1
+                .contains("Sent a test message")
+        );
+        press(&mut app, KeyCode::Char('t'));
+        let (id, _) = asked(&mut app);
+        app.on_reply(id, Reply::Failed("wrong token".into()));
+        assert!(matches!(
+            &app.overlay,
+            Some(Overlay::Message { text, .. }) if text.contains("wrong token")
+        ));
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('x'));
+        assert!(app.outbox.asks.is_empty());
+        press(&mut app, KeyCode::Char('y'));
+        let name = "ntfy-phone".into();
+        assert_eq!(asked(&mut app).1, Request::RemoveReceiver { name });
+        select(&mut app, "mail");
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            matches!(app.overlay, Some(Overlay::Message { .. })),
+            "from the file"
+        );
     }
 
     #[test]

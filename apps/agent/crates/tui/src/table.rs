@@ -80,6 +80,8 @@ pub enum Value<'a> {
     Severity(Severity),
     State(ServiceState),
     Running(bool),
+    /// Switched on or off.
+    On(bool),
     Flag(bool),
 }
 
@@ -122,7 +124,7 @@ impl Value<'_> {
                 ServiceState::Running => 2.0,
                 ServiceState::Stopped => 3.0,
             },
-            Self::Running(value) => f64::from(u8::from(!value)),
+            Self::Running(value) | Self::On(value) => f64::from(u8::from(!value)),
             Self::Flag(value) => f64::from(u8::from(value)),
         }
     }

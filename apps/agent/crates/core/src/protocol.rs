@@ -26,6 +26,8 @@ wire! {
         pub kill: bool,
         /// Restart services.
         pub services: bool,
+        /// Change alert rules and receivers.
+        pub alerts: bool,
     }
 
     #[derive(Copy, Eq)]
@@ -65,13 +67,49 @@ wire! {
     }
 
     pub struct AlertRule {
+        pub settings: RuleSettings,
+        pub source: RuleSource,
+        pub on: bool,
+        /// Names of the receivers it goes to, after the routes of the config file.
+        pub goes_to: Vec<String>,
+    }
+
+    /// What a person fills in. Times are texts such as `5m`, and the default when missing.
+    pub struct RuleSettings {
         pub name: String,
+        /// Such as `disk.used_percent > 90`.
         pub when: String,
         pub severity: Severity,
-        /// Comes with Pocketop instead of the config file.
-        pub preset: bool,
-        /// Names of the receivers it goes to.
-        pub notify: Vec<String>,
+        /// How long it must hold. `for` in the config file.
+        pub lasting: Option<String>,
+        /// Time between two messages about the same thing.
+        pub cooldown: Option<String>,
+        /// Names of disks, services and so on to leave out.
+        pub except: Vec<String>,
+        /// Names of receivers. When missing, the routes of the config file decide.
+        pub notify: Option<Vec<String>>,
+        /// Replaces the text of the alert.
+        pub message: Option<String>,
+    }
+
+    #[derive(Copy, Eq)]
+    pub enum RuleSource {
+        /// Comes with Pocketop.
+        Preset,
+        /// A preset that somebody changed. Removing it brings the preset back.
+        Changed,
+        /// Made by a client.
+        Own,
+        /// From the config file, and can only be changed there.
+        File,
+    }
+
+    pub struct ReceiverInfo {
+        pub name: String,
+        /// The `type` of [`ReceiverSettings`]. Addresses and tokens are never sent.
+        pub kind: String,
+        /// From the config file, and can only be changed there.
+        pub in_file: bool,
     }
 
     pub struct Pairing {
@@ -151,6 +189,30 @@ pub enum Request {
     },
     Alerts,
     AlertRules,
+    Receivers,
+
+    /// Makes a rule, or changes the one that was called `before`.
+    SetRule {
+        before: Option<String>,
+        rule: RuleSettings,
+    },
+    /// Brings the preset back when it is a changed one.
+    RemoveRule {
+        name: String,
+    },
+    SwitchRule {
+        name: String,
+        on: bool,
+    },
+    /// Without `replace`, a name that is taken is refused.
+    SetReceiver {
+        name: String,
+        replace: bool,
+        receiver: ReceiverSettings,
+    },
+    RemoveReceiver {
+        name: String,
+    },
 
     /// The start time guards against a PID that was given to another process.
     Kill {
@@ -178,6 +240,50 @@ pub enum Request {
     },
 }
 
+/// How to reach a receiver. Goes only from a client to the agent, never back. Unlike in the config
+/// file, a secret is always the text itself: otherwise a client could make the agent read any file
+/// and send it somewhere.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ReceiverSettings {
+    Ntfy {
+        /// With the topic, such as `https://ntfy.sh/my-topic`.
+        url: String,
+        token: Option<String>,
+    },
+    Telegram {
+        token: String,
+        chat: String,
+    },
+    Discord {
+        url: String,
+    },
+    Slack {
+        url: String,
+    },
+    Gotify {
+        url: String,
+        token: String,
+    },
+    Email {
+        host: String,
+        port: Option<u16>,
+        user: Option<String>,
+        password: Option<String>,
+        from: String,
+        to: Vec<String>,
+    },
+    Webhook {
+        url: String,
+        body: Option<String>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
@@ -190,6 +296,7 @@ pub enum Reply {
     Events(Vec<Event>),
     Alerts(Vec<Alert>),
     AlertRules(Vec<AlertRule>),
+    Receivers(Vec<ReceiverInfo>),
     Pairing(Pairing),
     Devices(Vec<Device>),
     /// The device may not do this.
@@ -246,7 +353,17 @@ impl Access {
             | Request::Usage { .. }
             | Request::Events { .. }
             | Request::Alerts
-            | Request::AlertRules => true,
+            | Request::AlertRules
+            | Request::Receivers => true,
+            Request::SetRule { .. }
+            | Request::RemoveRule { .. }
+            | Request::SwitchRule { .. }
+            | Request::SetReceiver { .. }
+            | Request::RemoveReceiver { .. }
+            | Request::TestReceiver { .. } => match self {
+                Self::Local { .. } => true,
+                Self::Device { permissions, .. } => permissions.alerts,
+            },
             // Local users act with their own privileges, never with those of the agent.
             Request::Kill { .. } => {
                 matches!(self, Self::Device { permissions, .. } if permissions.kill)
@@ -254,7 +371,7 @@ impl Access {
             Request::RestartService { .. } => {
                 matches!(self, Self::Device { permissions, .. } if permissions.services)
             }
-            Request::TestReceiver { .. } | Request::Devices | Request::Revoke { .. } => {
+            Request::Devices | Request::Revoke { .. } => {
                 matches!(self, Self::Local { .. })
             }
             // Otherwise any program of the user could pair with itself, and end processes and
@@ -416,10 +533,17 @@ mod tests {
 
     #[test]
     fn devices_do_only_what_they_are_permitted() {
-        let device = |kill, services| Access::Device {
+        let with = |permissions| Access::Device {
             id: "1".into(),
             name: "phone".into(),
-            permissions: Permissions { kill, services },
+            permissions,
+        };
+        let device = |kill, services| {
+            with(Permissions {
+                kill,
+                services,
+                alerts: false,
+            })
         };
         let kill = Request::Kill { pid: 1, started: 1 };
         let restart = Request::RestartService {
@@ -433,10 +557,15 @@ mod tests {
         let raise = Request::SetPermissions {
             device: "1".into(),
             permissions: Permissions {
-                kill: true,
-                services: true,
+                alerts: true,
+                ..Permissions::default()
             },
         };
+        let switch = Request::SwitchRule {
+            name: "disk full".into(),
+            on: false,
+        };
+        let test = Request::TestReceiver { name: "a".into() };
 
         let viewer = device(false, false);
         assert!(viewer.allows(&Request::Status) && viewer.allows(&Request::Alerts));
@@ -449,6 +578,15 @@ mod tests {
             assert!(!device(true, true).allows(request), "{request:?}");
             assert!(admin.allows(request), "{request:?}");
         }
+        let editor = with(Permissions {
+            alerts: true,
+            ..Permissions::default()
+        });
+        for request in [&switch, &test] {
+            assert!(!device(true, true).allows(request), "{request:?}");
+            assert!(editor.allows(request) && user.allows(request));
+        }
+        assert!(!editor.allows(&kill) && !editor.allows(&raise));
         assert!(user.allows(&pair) && user.allows(&revoke) && !user.allows(&raise));
         for local in [user, admin] {
             assert!(!local.allows(&kill) && !local.allows(&restart));

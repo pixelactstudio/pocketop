@@ -6,7 +6,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
-use super::{Targets, draw_buttons, draw_panel, draw_split, panel, wrap};
+use super::{Targets, draw_buttons, draw_panel, draw_split, form, panel, wrap};
 use crate::app::{Action, App, Confirm, Overlay, Screen, Source};
 use crate::commands::{COMMANDS, Command};
 use crate::palette::Palette;
@@ -54,12 +54,13 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
             let buttons = [("Esc", "Close", Some(Action::Close))];
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
+        Overlay::Form(form) => form::draw(frame, targets, area, form),
         Overlay::Confirm(confirm) => draw_confirm(frame, targets, area, confirm),
     }
 }
 
 /// Clears a place in the middle, or a little above it, and draws a panel there.
-fn draw_box(
+pub fn draw_box(
     frame: &mut Frame,
     targets: &mut Targets,
     area: Rect,
@@ -80,7 +81,7 @@ fn draw_box(
     draw_panel(frame, place, panel(title).border_style(theme::ACCENT))
 }
 
-type Button = (&'static str, &'static str, Option<Action>);
+pub type Button = (&'static str, &'static str, Option<Action>);
 
 fn draw_dialog(
     frame: &mut Frame,
@@ -118,12 +119,16 @@ fn draw_dialog(
         height: 1,
         ..inner
     };
+    draw_keys(frame, targets, bottom, buttons);
+}
+
+pub fn draw_keys(frame: &mut Frame, targets: &mut Targets, area: Rect, buttons: &[Button]) {
     let mut parts = Vec::new();
     for (key, label, action) in buttons {
         parts.push((format!("{key} ").fg(theme::ACCENT).bold(), *action));
         parts.push((format!("{label}   ").fg(theme::TEXT), *action));
     }
-    draw_buttons(frame, targets, bottom, parts);
+    draw_buttons(frame, targets, area, parts);
 }
 
 fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &Confirm) {
@@ -168,6 +173,38 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
                 text,
                 &buttons,
             );
+        }
+        Confirm::RemoveRule { name, is_changed } => {
+            let (title, about, yes) = if *is_changed {
+                let about = "It comes with Pocketop, so the original comes back.";
+                ("Undo the changes to this rule?", about, "Undo them")
+            } else {
+                (
+                    "Remove this rule?",
+                    "Nothing watches for this then.",
+                    "Remove",
+                )
+            };
+            let text = vec![
+                Line::from(name.clone()).fg(theme::ACCENT).bold(),
+                Line::default(),
+                Line::from(about).fg(theme::DIM),
+            ];
+            let buttons = [("y", yes, Some(Action::Confirm(false))), cancel];
+            draw_dialog(frame, targets, area, title, text, &buttons);
+        }
+        Confirm::RemoveReceiver(name) => {
+            let about = "Rules that only go there go where the config says instead.";
+            let text = vec![
+                Line::from(name.clone()).fg(theme::ACCENT).bold(),
+                Line::default(),
+                Line::from("It gets no more messages, and its address is forgotten.")
+                    .fg(theme::DIM),
+                Line::from(about).fg(theme::DIM),
+            ];
+            let buttons = [("y", "Remove", Some(Action::Confirm(false))), cancel];
+            let title = "Remove this receiver?";
+            draw_dialog(frame, targets, area, title, text, &buttons);
         }
     }
 }

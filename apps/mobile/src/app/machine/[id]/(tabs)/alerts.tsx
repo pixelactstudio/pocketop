@@ -1,9 +1,10 @@
+import { useRouter } from 'expo-router';
 import { FlatList, StyleSheet, View } from 'react-native';
 import type { Alert, Event, Severity } from '@pocketop/protocol';
 
 import { moment } from '@/lib/format';
 import { useMachineState } from '@/machines';
-import { Card, Icon, Notice, styles as shared, Text } from '@/ui/kit';
+import { Card, Icon, Notice, Row, styles as shared, Text } from '@/ui/kit';
 import { ConnectionNote, useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { useColors } from '@/ui/theme';
@@ -12,8 +13,10 @@ const DAYS = 7;
 const MOST = 200;
 
 export default function Alerts() {
-  const { connection } = useEntry();
+  const { machine, connection } = useEntry();
+  const router = useRouter();
   const colors = useColors();
+  const params = { id: machine.fingerprint };
   const state = useMachineState(connection);
   const { alerts, status } = state;
   // The events include that an alert fired or was resolved, so a change means there are new ones.
@@ -48,9 +51,23 @@ export default function Alerts() {
               </View>
             </Card>
           ) : null}
+          <View>
+            <Row
+              icon="rule"
+              title="Alert rules"
+              text="What this machine watches for"
+              onPress={() => router.push({ pathname: '/machine/[id]/rules', params })}
+            />
+            <Row
+              icon="send"
+              title="Receivers"
+              text="Who gets a message about an alert"
+              onPress={() => router.push({ pathname: '/machine/[id]/receivers', params })}
+            />
+          </View>
           <Text size="small" color="muted" style={styles.note}>
-            This app sends no notifications. To hear about alerts while it is closed, set up a receiver such as
-            ntfy, Telegram or email in the Pocketop config on the machine.
+            This app sends no notifications. To hear about alerts while it is closed, add a receiver such as ntfy,
+            Telegram or email.
           </Text>
           <Text strong accessibilityRole="header" style={styles.note}>
             Events of the last {DAYS} days

@@ -75,7 +75,7 @@ function BackgroundNote() {
   return (
     <Text size="small" color="muted" style={[shared.center, styles.note]}>
       This app is connected only while it is open and sends no notifications. To hear about alerts at any
-      time, set up a receiver such as ntfy or Telegram in the Pocketop config on the machine.
+      time, open a machine and add a receiver such as ntfy or Telegram under Alerts.
     </Text>
   );
 }

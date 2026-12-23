@@ -56,6 +56,9 @@ enum Command {
         /// Let the device restart services. Only an administrator can permit this
         #[arg(long)]
         allow_services: bool,
+        /// Let the device change alert rules and receivers. Only an administrator can permit this
+        #[arg(long)]
+        allow_alerts: bool,
     },
     /// Paired devices
     #[command(subcommand)]
@@ -95,6 +98,9 @@ enum Devices {
         /// Restart services
         #[arg(long)]
         services: bool,
+        /// Change alert rules and receivers
+        #[arg(long)]
+        alerts: bool,
     },
 }
 
@@ -108,7 +114,7 @@ enum Config {
 
 #[derive(Subcommand)]
 enum Alerts {
-    /// List the alert rules in use, with the ones that are firing
+    /// List the alert rules, with the ones that are firing
     List {
         #[arg(long)]
         json: bool,
@@ -159,6 +165,7 @@ fn run(cli: Cli) -> Result {
             lan,
             allow_kill,
             allow_services,
+            allow_alerts,
         } => {
             let route = if tailscale {
                 Some(Route::Tailscale)
@@ -168,6 +175,7 @@ fn run(cli: Cli) -> Result {
             let permissions = Permissions {
                 kill: allow_kill,
                 services: allow_services,
+                alerts: allow_alerts,
             };
             client::run(client::pair(route, permissions))
         }
@@ -176,8 +184,17 @@ fn run(cli: Cli) -> Result {
             Request::Revoke { device: id.clone() },
             format!("{id} cannot connect any more."),
         )),
-        Command::Devices(Devices::Allow { id, kill, services }) => {
-            let permissions = Permissions { kill, services };
+        Command::Devices(Devices::Allow {
+            id,
+            kill,
+            services,
+            alerts,
+        }) => {
+            let permissions = Permissions {
+                kill,
+                services,
+                alerts,
+            };
             client::run(client::ask(
                 Request::SetPermissions {
                     device: id.clone(),

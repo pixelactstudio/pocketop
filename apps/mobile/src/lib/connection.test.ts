@@ -37,7 +37,7 @@ class Machine implements NativeLink {
   drop(reason = 'network', id = this.current.id) {
     this.#listeners.onClosed!({ id, reason } as never);
   }
-  welcome(permissions = { kill: false, services: false }) {
+  welcome(permissions: object = { kill: false, services: false, alerts: false }) {
     this.say({ type: 'welcome', device: 'd1', permissions, hostName: 'box' });
   }
   /** Answers the last request of a type. */
@@ -70,9 +70,10 @@ test('connects, and asks for the alerts', async () => {
   assert.equal(machine.opened.length, 1);
   assert.equal(machine.current.device, 'd1');
   assert.equal(connection.state.status, 'connecting');
-  machine.welcome({ kill: true, services: false });
+  machine.welcome({ kill: true, services: false, alerts: true, later: 1 });
   assert.equal(connection.state.status, 'online');
-  assert.deepEqual(connection.state.permissions, { kill: true, services: false });
+  assert.deepEqual(connection.state.permissions, { kill: true, services: false, alerts: true });
+  assert.equal(connection.state.old, false);
   const alert = { rule: 'cpu', subject: '', severity: 'warning', message: 'hot', since: 1 };
   machine.reply('alerts', { type: 'alerts', value: [alert, { rule: 7 }] });
   await settle();
@@ -280,6 +281,64 @@ test('answers find their question', async () => {
   const late = connection.act({ type: 'restartService', name: 'nginx' });
   mock.timers.tick(20_000);
   await assert.rejects(late, /too long/);
+});
+
+test('rules and receivers', async () => {
+  const connection = connect();
+  connection.start();
+  machine.welcome({ kill: false, services: false, alerts: true });
+  const settings = { name: 'a', when: 'cpu.load > 1', severity: 'warning', except: [] };
+  const rule = { settings, source: 'own', on: true, goesTo: [] };
+  const rules = connection.rules();
+  // The second one has the form of an older agent.
+  const old = { name: 'a', when: 'cpu.load > 1', severity: 'info', preset: true, notify: [] };
+  machine.reply('alertRules', { type: 'alertRules', value: [rule, old] });
+  assert.deepEqual(await rules, [rule]);
+  const receivers = connection.receivers();
+  machine.reply('receivers', { type: 'receivers', value: [{ name: 'phone', kind: 'later', inFile: false }, {}] });
+  assert.deepEqual((await receivers).map(({ kind }) => kind), ['later']);
+
+  const off = connection.act({ type: 'switchRule', name: 'a', on: false });
+  machine.reply('switchRule', { type: 'failed', value: 'there is no rule `a`' });
+  await assert.rejects(off, /no rule/);
+  const remove = connection.act({ type: 'removeRule', name: 'a' });
+  machine.reply('removeRule', { type: 'done' });
+  await remove;
+  assert.equal(connection.state.edits, 2, 'the lists are asked for again');
+
+  // A receiver has 30 seconds to answer.
+  const sent = connection.act({ type: 'testReceiver', name: 'phone' });
+  mock.timers.tick(31_000);
+  machine.reply('testReceiver', { type: 'done' });
+  await sent;
+
+  const count = machine.sent.length;
+  const url = 'ä'.repeat(33_000);
+  const large = connection.act({ type: 'setReceiver', name: 'a', replace: false, receiver: { type: 'slack', url } });
+  await assert.rejects(large, /too much/);
+  assert.equal(machine.sent.length, count, 'the agent would hang up');
+});
+
+test('an older agent never gets a request that it does not know', async () => {
+  const connection = connect();
+  connection.start();
+  machine.welcome({ kill: true, services: false });
+  assert.equal(connection.state.status, 'online');
+  assert.deepEqual(connection.state.permissions, { kill: true, services: false, alerts: false });
+  assert.equal(connection.state.old, true);
+  const count = machine.sent.length;
+  await assert.rejects(connection.rules(), /too old/);
+  await assert.rejects(connection.receivers(), /too old/);
+  await assert.rejects(connection.act({ type: 'removeRule', name: 'a' }), /too old/);
+  assert.equal(machine.sent.length, count);
+  const kill = connection.act({ type: 'kill', pid: 1, started: 2 });
+  machine.reply('kill', { type: 'done' });
+  await kill;
+
+  machine.drop();
+  mock.timers.tick(1000);
+  machine.welcome();
+  assert.equal(connection.state.old, false, 'it was updated');
 });
 
 test('pairing uses the code once', async () => {

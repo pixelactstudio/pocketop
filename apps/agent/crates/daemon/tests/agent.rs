@@ -3,8 +3,10 @@
 use std::time::Duration;
 use std::{env, fs};
 
-use pocketop_core::protocol::{Message, Reply, Request, Status};
-use pocketop_core::{EventKind, HistoryQuery, Metric, Needs, Snapshot, TimeRange};
+use pocketop_core::protocol::{
+    Message, ReceiverSettings, Reply, Request, RuleSettings, RuleSource, Status,
+};
+use pocketop_core::{EventKind, HistoryQuery, Metric, Needs, Severity, Snapshot, TimeRange};
 use pocketop_ipc::Client;
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
@@ -66,18 +68,44 @@ fn records_serves_and_continues_after_a_restart() {
         assert!(screen.cpu.is_some() && own(&screen));
         assert!(screen.memory.is_none(), "nobody asked for it");
 
-        // A mistake in the file is a problem, but changes nothing. A good file is used.
-        assert_eq!(status(client).await.problems, [""; 0]);
-        fs::write(&config, format!("{FAST}[remote]\nport = \"hunter2")).unwrap();
-        while status(client).await.problems.is_empty() {
+        // A rule that somebody makes fires without a restart.
+        let receiver = Request::SetReceiver {
+            name: "hook".into(),
+            replace: false,
+            receiver: ReceiverSettings::Webhook {
+                // Nobody listens there.
+                url: "http://127.0.0.1:9/".into(),
+                body: None,
+            },
+        };
+        assert_eq!(client.call(receiver).await.unwrap(), Reply::Done);
+        let mut rule = always();
+        rule.when = "cpu.usd > 1".into();
+        let mistake = Request::SetRule { before: None, rule };
+        let Reply::Failed(why) = client.call(mistake).await.unwrap() else {
+            panic!("this is no condition");
+        };
+        assert!(why.starts_with("unknown `cpu.usd`"), "{why}");
+        let rule = Request::SetRule {
+            before: None,
+            rule: always(),
+        };
+        assert_eq!(client.call(rule).await.unwrap(), Reply::Done);
+        while !fires(client).await {
             sleep(Duration::from_millis(200)).await;
         }
-        let problems = status(client).await.problems;
-        assert!(problems[0].contains("config file"), "{problems:?}");
-        assert!(!problems[0].contains("hunter2"), "{problems:?}");
+
+        // A mistake in the file is a problem, but changes nothing. A good file is used.
+        assert_eq!(file_problem(client).await, None);
+        fs::write(&config, format!("{FAST}[remote]\nport = \"hunter2")).unwrap();
+        while file_problem(client).await.is_none() {
+            sleep(Duration::from_millis(200)).await;
+        }
+        let problem = file_problem(client).await.unwrap();
+        assert!(!problem.contains("hunter2"), "{problem}");
         assert!(points(client).await >= 2);
         fs::write(&config, format!("{FAST}[history]\nenabled = false")).unwrap();
-        while !status(client).await.problems.is_empty() {
+        while file_problem(client).await.is_some() {
             sleep(Duration::from_millis(200)).await;
         }
         let events = Request::Events {
@@ -89,6 +117,7 @@ fn records_serves_and_continues_after_a_restart() {
             panic!("the history is off");
         };
         assert!(why.contains("turned off"), "{why}");
+        assert!(fires(client).await, "another file does not touch it");
         fs::write(&config, FAST).unwrap();
     });
 
@@ -107,6 +136,28 @@ fn records_serves_and_continues_after_a_restart() {
             .iter()
             .filter(|event| event.message.contains("started"));
         assert_eq!(started.count(), 2, "{events:?}");
+
+        let Reply::AlertRules(rules) = client.call(Request::AlertRules).await.unwrap() else {
+            panic!("no rules");
+        };
+        let mut rules = rules.iter();
+        let rule = rules.find(|rule| rule.settings == always()).unwrap();
+        assert_eq!((rule.source, rule.on), (RuleSource::Own, true));
+        assert_eq!(rule.goes_to, ["hook"]);
+        let events = Request::Events {
+            range: ALL,
+            kinds: vec![EventKind::Action],
+            limit: 10,
+        };
+        let Reply::Events(events) = client.call(events).await.unwrap() else {
+            panic!("no events");
+        };
+        assert_eq!(events.len(), 2, "without the mistake: {events:?}");
+        let last = &events[0].message;
+        assert!(
+            last.contains("asked to set the alert rule always"),
+            "{last}"
+        );
     });
     let _ = fs::remove_dir_all(&directory);
 }
@@ -139,6 +190,33 @@ fn with_agent(test: impl AsyncFnOnce(&mut Client)) {
         stop.send(()).unwrap();
         agent.await.unwrap().unwrap();
     });
+}
+
+fn always() -> RuleSettings {
+    RuleSettings {
+        name: "always".into(),
+        when: "memory.used_percent > 0".into(),
+        severity: Severity::Info,
+        lasting: None,
+        cooldown: None,
+        except: Vec::new(),
+        notify: None,
+        message: None,
+    }
+}
+
+async fn fires(client: &mut Client) -> bool {
+    match client.call(Request::Alerts).await.unwrap() {
+        Reply::Alerts(alerts) => alerts.iter().any(|alert| alert.rule == "always"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Without those of the receiver, which does not work.
+async fn file_problem(client: &mut Client) -> Option<String> {
+    let problems = status(client).await.problems;
+    let mut problems = problems.into_iter();
+    problems.find(|problem| problem.contains("config file"))
 }
 
 async fn status(client: &mut Client) -> Status {

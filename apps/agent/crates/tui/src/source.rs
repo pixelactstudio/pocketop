@@ -61,6 +61,8 @@ impl Feed {
             let client = self.collect_until_agent().await?;
             self.send(Event::Source(Source::Agent { silent: false }))?;
             self.follow(client).await?;
+            // It can be back so soon that nothing else says that the open questions are lost.
+            self.send(Event::Source(Source::Starting))?;
             // Free what it holds on to. It starts again from nothing next time.
             self.collector = None;
         }

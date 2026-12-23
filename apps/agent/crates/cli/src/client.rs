@@ -150,7 +150,7 @@ pub async fn devices(json: bool) -> Result {
         [
             device.id,
             device.name,
-            allowed(device.permissions).into(),
+            allowed(device.permissions),
             match device.last_seen {
                 _ if device.online => "now".into(),
                 Some(time) => format!("{} ago", duration(now() - time)),
@@ -179,21 +179,26 @@ pub async fn alerts(json: bool) -> Result {
     }
     let mut rows = vec![["STATE", "NAME", "SEVERITY", "WHEN", "GOES TO"].map(String::from)];
     rows.extend(rules.into_iter().map(|rule| {
-        let is_firing = firing.iter().any(|alert| alert.rule == rule.name);
+        let is_firing = firing.iter().any(|alert| alert.rule == rule.settings.name);
         [
-            if is_firing { "firing" } else { "ok" }.into(),
-            rule.name,
-            match rule.severity {
+            match (rule.on, is_firing) {
+                (false, _) => "off",
+                (true, true) => "firing",
+                (true, false) => "ok",
+            }
+            .into(),
+            rule.settings.name,
+            match rule.settings.severity {
                 Severity::Info => "info",
                 Severity::Warning => "warning",
                 Severity::Critical => "critical",
             }
             .into(),
-            rule.when,
-            if rule.notify.is_empty() {
+            rule.settings.when,
+            if rule.goes_to.is_empty() {
                 "nobody".into()
             } else {
-                rule.notify.join(", ")
+                rule.goes_to.join(", ")
             },
         ]
     }));
@@ -310,13 +315,15 @@ fn enable_colors() {
     }
 }
 
-pub fn allowed(permissions: Permissions) -> &'static str {
-    match (permissions.kill, permissions.services) {
-        (false, false) => "look",
-        (true, false) => "look, end processes",
-        (false, true) => "look, restart services",
-        (true, true) => "look, end processes, restart services",
-    }
+pub fn allowed(permissions: Permissions) -> String {
+    let rights = [
+        (true, "look"),
+        (permissions.kill, "end processes"),
+        (permissions.services, "restart services"),
+        (permissions.alerts, "change alerts"),
+    ];
+    let rights = rights.iter().filter(|(may, _)| *may);
+    rights.map(|(_, what)| *what).collect::<Vec<_>>().join(", ")
 }
 
 /// Devices choose their names, so a name could hold codes that control the terminal.

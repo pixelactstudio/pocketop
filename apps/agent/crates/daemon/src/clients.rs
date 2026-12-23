@@ -98,6 +98,7 @@ pub async fn serve(agent: Arc<Agent>, mut session: Session) {
     // An answer is only made when the connection has taken the one before. Otherwise a client that
     // does not read fills the memory.
     let reply_place = Arc::new(Semaphore::new(1));
+    let testing = Arc::new(Semaphore::new(1));
     let mut screen = Screen::new(&session.access);
     let mut live = agent.live.clone();
     let mut alerts = agent.alerts.clone();
@@ -140,6 +141,18 @@ pub async fn serve(agent: Arc<Agent>, mut session: Session) {
                         });
                         requests.spawn(async move {
                             let _ = action.await;
+                        });
+                    }
+                    // Without a place or a turn, because the network must not hold up the screens.
+                    // Only one, because more would fill `AT_ONCE`.
+                    Request::TestReceiver { name } => {
+                        let testing = testing.clone().try_acquire_owned();
+                        requests.spawn(async move {
+                            let reply = match testing {
+                                Ok(_testing) => agent.test_receiver(name).await,
+                                Err(_) => Reply::Failed("another test is still running".into()),
+                            };
+                            let _ = messages.send(Message::Reply { id, reply }).await;
                         });
                     }
                     request => {

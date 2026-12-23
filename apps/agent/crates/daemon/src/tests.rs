@@ -45,6 +45,8 @@ fn fixture(name: &str) -> Fixture {
         live: live_updates,
         alerts: watch::channel(Vec::new()).1,
         rules: watch::channel(Vec::new()).1,
+        receivers: watch::channel(Vec::new()).1,
+        commands: commands.clone(),
         watched: Watched::new(commands),
         remote: Mutex::default(),
         visitors: Mutex::default(),
@@ -179,6 +181,7 @@ async fn a_right_that_was_taken_away_meanwhile_does_not_reach_the_helper() {
     let phone = device(Permissions {
         kill: true,
         services: true,
+        alerts: true,
     });
     let kill = Request::Kill { pid: 5, started: 5 };
     assert!(fixture.agent.permits(&phone, &kill));
@@ -245,6 +248,7 @@ async fn a_device_that_is_not_paired_any_more_gets_nothing() {
     let everything = Permissions {
         kill: true,
         services: true,
+        alerts: true,
     };
     let mut client = Client::connect(&fixture, device(everything));
     let request = Request::Status;
