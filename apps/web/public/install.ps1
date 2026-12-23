@@ -36,7 +36,7 @@ param([switch]$Nightly, [switch]$Cli)
         Invoke-WebRequest -UseBasicParsing "$from/SHA256SUMS" -OutFile $sums
         $hashes = @{}
         foreach ($line in Get-Content $sums) {
-            $hash, $file = $line -split '\s+', 2
+            $hash, $file = $line -split '\s+\*?', 2
             $hashes[$file] = $hash
         }
 

@@ -11,7 +11,12 @@ work=$(mktemp -d)
 server=
 # shellcheck disable=SC2329 # Called by the trap.
 finish() {
-	[ -z "$server" ] || kill "$server"
+	# Windows deletes no directory that something still works in.
+	cd /
+	if [ -n "$server" ]; then
+		kill "$server"
+		wait "$server" || true
+	fi
 	rm -rf "$work"
 }
 trap finish EXIT
