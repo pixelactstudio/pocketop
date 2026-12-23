@@ -17,12 +17,22 @@ on:
       - pnpm-lock.yaml
       - .github/workflows/mobile.yml
   workflow_dispatch:
+  # From build.yml.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+    outputs:
+      apk:
+        description: The ID of the artifact
+        value: ${{ jobs.android.outputs.apk }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: mobile-${{ github.ref }}
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -34,12 +44,15 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      apk: ${{ steps.upload.outputs.artifact-id }}
     defaults:
       run:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -83,7 +96,8 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ steps.gradle.outputs.cache-primary-key }}${{ job.status != 'success' && '-partial' || '' }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pocketop-android
           path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk

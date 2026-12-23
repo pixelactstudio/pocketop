@@ -12,7 +12,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-gh release download "v$version" --repo devchaudhary24k/pocketop --pattern SHA256SUMS --dir "$work"
+gh release download "v$version" --repo pixelactstudio/pocketop --pattern SHA256SUMS --dir "$work"
 node "$root/packaging/manifests.mjs" "$version" "$work/SHA256SUMS" "$work/manifests"
 git clone --depth 1 "$tap" "$work/tap"
 mkdir -p "$work/tap/Formula"

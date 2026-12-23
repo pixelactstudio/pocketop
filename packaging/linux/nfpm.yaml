@@ -1,11 +1,11 @@
-# Builds the .deb and the .rpm: see release.yml. Needs VERSION, ARCH (amd64 or arm64) and a
+# Builds the .deb and the .rpm: see build.yml. Needs VERSION, ARCH (amd64 or arm64) and a
 # directory `package` with the program and its completions.
 name: pocketop
 version: ${VERSION}
 arch: ${ARCH}
-maintainer: Pocketop <https://github.com/devchaudhary24k/pocketop/issues>
+maintainer: Pocketop <https://github.com/pixelactstudio/pocketop/issues>
 description: System monitor with history, alerts and a terminal interface
-homepage: https://github.com/devchaudhary24k/pocketop
+homepage: https://github.com/pixelactstudio/pocketop
 license: GPL-3.0-only
 section: utils
 recommends:

@@ -1,0 +1,172 @@
+# Builds every download. Used by release.yml and nightly.yml, which publish the result: the
+# artifact `downloads` with the files and SHA256SUMS, and `manifests` for package managers.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit or tag to build
+        type: string
+        required: true
+      version:
+        description: Such as 0.2.0. It replaces the one in apps/agent/Cargo.toml
+        type: string
+        required: true
+    outputs:
+      # Not the name: when jobs run again, the run has several with the same one, also old ones.
+      downloads:
+        description: The ID of the artifact `downloads`
+        value: ${{ jobs.downloads.outputs.id }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The C library of the build machine decides which systems the program runs on.
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, package: amd64 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, package: arm64 }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          # Best effort: these do not stop a release.
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm, optional: true }
+          - { target: aarch64-apple-darwin, os: macos-latest, optional: true }
+          - { target: x86_64-apple-darwin, os: macos-latest, optional: true }
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional || false }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ inputs.version }}
+      NAME: pocketop-${{ matrix.target }}
+    steps:
+      # No cache here: a poisoned one would end up in the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$TARGET"
+      - name: Set the version
+        run: |
+          sed "s/^version = \".*\"$/version = \"$VERSION\"/" Cargo.toml > Cargo.toml.new
+          mv Cargo.toml.new Cargo.toml
+          cargo update --workspace
+        working-directory: apps/agent
+      - run: cargo build --release --locked --target "$TARGET"
+        working-directory: apps/agent
+      - name: Pack
+        run: |
+          mkdir -p dist "$NAME/completions"
+          program=pocketop
+          if [ "$RUNNER_OS" = Windows ]; then program=pocketop.exe; fi
+          cp LICENSE README.md docs/install.md "apps/agent/target/$TARGET/release/$program" "$NAME"
+          # The Intel program also runs on the Apple silicon of the build machine, by Rosetta.
+          for shell in bash zsh fish; do
+            "$NAME/$program" completions $shell > "$NAME/completions/pocketop.$shell"
+          done
+          if [ "$RUNNER_OS" = Windows ]; then
+            "$NAME/$program" completions powershell > "$NAME/completions/pocketop.ps1"
+            7z a "dist/$NAME.zip" "$NAME"
+          else
+            tar -czf "dist/$NAME.tar.gz" "$NAME"
+          fi
+      - name: Build the .deb and the .rpm
+        if: matrix.package
+        env:
+          ARCH: ${{ matrix.package }}
+          NFPM: 2.49.2
+        run: |
+          case $ARCH in
+            amd64) file=nfpm_${NFPM}_Linux_x86_64.tar.gz sum=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15 ;;
+            arm64) file=nfpm_${NFPM}_Linux_arm64.tar.gz sum=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde ;;
+          esac
+          curl -fsSLo "$RUNNER_TEMP/$file" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/$file"
+          echo "$sum  $RUNNER_TEMP/$file" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" nfpm
+          # The packages say that they need glibc 2.34. Anything newer in here breaks that.
+          newest=$(objdump -T "$NAME/pocketop" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+          echo "Needs $newest"
+          test "$(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -n 1)" = GLIBC_2.34
+          ln -s "$NAME" package
+          for format in deb rpm; do
+            "$RUNNER_TEMP/nfpm" package --config packaging/linux/nfpm.yaml --packager $format --target "dist/pocketop-$ARCH.$format"
+          done
+      - name: Try the .deb on the oldest supported system
+        if: matrix.package
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          pocketop status
+          sudo apt-get purge -y pocketop
+          test ! -e /etc/systemd/system/pocketop.service
+          test ! -e /var/lib/pocketop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # Off until the repository has the variable ANDROID_KEY_ALIAS and two secrets. Without a key of
+  # its own, anyone could make an update of the app. See packaging/README.md.
+  android:
+    if: vars.ANDROID_KEY_ALIAS != ''
+    uses: ./.github/workflows/mobile.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  downloads:
+    needs: [build, android]
+    # The app is best effort too.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - if: needs.android.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.android.outputs.apk }}
+      - name: Sign the Android app
+        if: needs.android.result == 'success'
+        env:
+          KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          (umask 077 && printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/keystore")
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/keystore" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --out dist/pocketop-android.apk app-release.apk
+          rm -f dist/*.idsig
+      - name: Checksums and manifests for package managers
+        run: |
+          (cd dist && sha256sum -- * | tee ../SHA256SUMS && mv ../SHA256SUMS .)
+          node packaging/manifests.mjs "$VERSION" dist/SHA256SUMS manifests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifests
+          path: manifests/*
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: downloads
+          path: dist/*
+          if-no-files-found: error

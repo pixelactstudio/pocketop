@@ -1,0 +1,94 @@
+# Builds main every night and replaces the release `nightly` with it, so its links never change.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: nightly
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      private: ${{ steps.check.outputs.private }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            if [ "$(git rev-parse -q --verify 'refs/tags/nightly^{commit}')" = "$GITHUB_SHA" ]; then
+              echo "::notice::Nothing changed since the last nightly build."
+              build=false
+            fi
+            # Nobody could download it, and macOS counts ten times against the free minutes.
+            if [ "$private" = true ]; then
+              echo "::notice::The repository is private, so nightly builds only start by hand."
+              build=false
+            fi
+          fi
+          # Newer than the last release, older than the next one, also for apt and dnf.
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/agent/Cargo.toml | head -n 1)
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            version=${version%.*}.$((${version##*.} + 1))
+          fi
+          {
+            echo "build=$build"
+            echo "private=$private"
+            echo "version=$version-nightly.$(date -u +%Y%m%d)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.sha }}
+      version: ${{ needs.check.outputs.version }}
+    secrets: inherit
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.downloads }}
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: needs.check.outputs.private == 'false'
+        with:
+          subject-path: dist/*
+      # Uploads first, as a draft. The old build is only gone for the moment of the exchange.
+      - name: Replace the nightly release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          draft=nightly-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
+          gh release create "$draft" dist/* --draft --prerelease --target "$GITHUB_SHA" --title "Nightly $VERSION" \
+            --notes "Built from the latest changes in \`main\`, at $GITHUB_SHA. It can have bugs that no release has."
+          if gh release view nightly > /dev/null 2>&1; then
+            gh release delete nightly --cleanup-tag --yes
+          fi
+          gh release edit "$draft" --tag nightly --target "$GITHUB_SHA" --draft=false --prerelease

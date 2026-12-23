@@ -25,7 +25,7 @@ for (const file of ["homebrew/pocketop.rb", "scoop/pocketop.json", "aur/PKGBUILD
   const text = readFileSync(join(here, file), "utf8")
     .replaceAll("@VERSION@", version)
     .replace(/@SHA256:(.+?)@/g, (_, target) => {
-      const hash = hashes.get(`pocketop-${version}-${target}`);
+      const hash = hashes.get(`pocketop-${target}`);
       if (!/^[0-9a-f]{64}$/.test(hash ?? "")) missing.push(target);
       return hash;
     });
