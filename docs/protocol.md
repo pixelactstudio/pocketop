@@ -78,7 +78,7 @@ exported. The agent sends nothing about the machine until the device has signed 
    {
      "type": "welcome",
      "device": "…",
-     "permissions": { "kill": false, "services": false },
+     "permissions": { "kill": false, "services": false, "alerts": false },
      "hostName": "workstation"
    }
    ```

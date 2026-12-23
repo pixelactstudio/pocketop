@@ -1,7 +1,9 @@
 //! An invented machine, for the demo and for tests. Everything is a function of the time, so its
 //! past always tells the same story.
 
-use pocketop_core::protocol::{Alert, AlertRule, Reply, Request, Status};
+use pocketop_core::protocol::{
+    Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSettings, RuleSource, Status,
+};
 use pocketop_core::*;
 
 const MINUTE: i64 = 60_000;
@@ -805,86 +807,103 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
 }
 
 fn rules() -> Vec<AlertRule> {
+    use RuleSource::*;
     use Severity::*;
+    const BOTH: &str = "ntfy-phone, mail";
+    const PHONE: &str = "ntfy-phone";
     [
         (
             "disk almost full",
             "disk.used_percent > 90",
             Critical,
-            true,
-            "ntfy-phone, mail",
+            Changed,
+            BOTH,
         ),
         (
-            "disk nearly full soon",
-            "disk.used_percent > 80",
-            Warning,
-            true,
-            "ntfy-phone",
+            "disk full",
+            "disk.used_percent > 97 and disk.free_bytes < 2GB",
+            Critical,
+            Preset,
+            BOTH,
         ),
         (
             "memory almost full",
             "memory.used_percent > 95",
-            Critical,
-            true,
-            "ntfy-phone, mail",
+            Warning,
+            Preset,
+            PHONE,
         ),
         (
             "swap in heavy use",
             "swap.used_percent > 80",
             Warning,
-            true,
-            "ntfy-phone",
+            Own,
+            PHONE,
         ),
         (
-            "CPU busy for long",
-            "cpu.used_percent > 90",
+            "processor busy for hours",
+            "cpu.used_percent > 95",
             Warning,
-            true,
-            "ntfy-phone",
+            Preset,
+            PHONE,
         ),
         (
-            "too hot",
-            "temperature.celsius > 90",
-            Critical,
-            true,
-            "ntfy-phone, mail",
-        ),
-        (
-            "service failed",
-            "service[\"*\"] failed",
+            "overheating",
+            "temperature.celsius > 97 and temperature.celsius < 120",
             Warning,
-            true,
-            "ntfy-phone",
+            Preset,
+            PHONE,
         ),
+        ("service failed", "service failed", Warning, Preset, PHONE),
         (
             "battery almost empty",
-            "battery.percent < 10",
-            Critical,
-            true,
-            "ntfy-phone, mail",
+            "battery.percent < 10 and battery.discharging > 0",
+            Warning,
+            Preset,
+            PHONE,
         ),
         (
             "nginx down",
             "service[\"nginx\"] stopped",
             Critical,
-            false,
-            "ntfy-phone, mail",
+            File,
+            BOTH,
         ),
-        ("uplink is slow", "network.up_rate > 40MB", Info, false, ""),
+        ("uplink is slow", "network.up_rate > 40MB", Info, Own, ""),
     ]
     .into_iter()
-    .map(|(name, when, severity, preset, notify)| AlertRule {
-        name: name.into(),
-        when: when.into(),
-        severity,
-        preset,
-        notify: notify
-            .split(", ")
-            .filter(|name| !name.is_empty())
-            .map(Into::into)
-            .collect(),
+    .map(|(name, when, severity, source, goes_to)| {
+        let names = goes_to.split(", ").filter(|name| !name.is_empty());
+        let goes_to: Vec<String> = names.map(Into::into).collect();
+        AlertRule {
+            settings: RuleSettings {
+                name: name.into(),
+                when: when.into(),
+                severity,
+                lasting: Some("10m".into()),
+                cooldown: None,
+                except: Vec::new(),
+                notify: goes_to.is_empty().then(Vec::new),
+                message: None,
+            },
+            source,
+            on: name != "swap in heavy use" && name != "battery almost empty",
+            goes_to,
+        }
     })
     .collect()
+}
+
+fn receivers() -> Vec<ReceiverInfo> {
+    let receiver = |name: &str, kind: &str, in_file| ReceiverInfo {
+        name: name.into(),
+        kind: kind.into(),
+        in_file,
+    };
+    vec![
+        receiver("mail", "email", true),
+        receiver("ntfy-phone", "ntfy", false),
+    ]
 }
 
 fn series(query: &HistoryQuery) -> Vec<Series> {
@@ -1040,6 +1059,14 @@ pub fn answer(request: &Request, now: i64) -> Reply {
         }
         Request::Alerts => Reply::Alerts(alerts(now)),
         Request::AlertRules => Reply::AlertRules(rules()),
+        Request::Receivers => Reply::Receivers(receivers()),
+        // It agrees to everything, but the lists stay as they are.
+        Request::SetRule { .. }
+        | Request::RemoveRule { .. }
+        | Request::SwitchRule { .. }
+        | Request::SetReceiver { .. }
+        | Request::RemoveReceiver { .. }
+        | Request::TestReceiver { .. } => Reply::Done,
         _ => Reply::Denied,
     }
 }

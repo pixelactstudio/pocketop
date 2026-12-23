@@ -8,4 +8,8 @@ kill: boolean,
 /**
  * Restart services.
  */
-services: boolean, };
+services: boolean, 
+/**
+ * Change alert rules and receivers.
+ */
+alerts: boolean, };

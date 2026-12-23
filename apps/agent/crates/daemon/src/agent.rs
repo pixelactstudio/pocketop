@@ -1,11 +1,14 @@
 //! What all clients share, and the answers to their requests.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use pocketop_alerts::Notifier;
-use pocketop_core::protocol::{Access, Alert, AlertRule, Permissions, Reply, Request, Status};
+use pocketop_core::protocol::{
+    Access, Alert, AlertRule, Permissions, ReceiverInfo, Reply, Request, Status,
+};
 use pocketop_core::{EventKind, HistoryQuery, Severity, TimeRange, log, now};
 use pocketop_remote::Remote;
 use pocketop_remote::helper::{self, Action};
@@ -13,7 +16,7 @@ use tokio::sync::{Semaphore, oneshot, watch};
 
 use crate::changes::{Limits, event};
 use crate::clients::Watched;
-use crate::collecting::Live;
+use crate::collecting::{Command, Live};
 use crate::history::{History, Turn};
 use crate::own::{Own, process_name};
 use crate::problems::Problems;
@@ -31,6 +34,9 @@ pub struct Agent {
     pub live: watch::Receiver<Option<Live>>,
     pub alerts: watch::Receiver<Vec<Alert>>,
     pub rules: watch::Receiver<Vec<AlertRule>>,
+    pub receivers: watch::Receiver<Vec<ReceiverInfo>>,
+    /// For the collecting thread, which has the rules.
+    pub commands: Sender<Command>,
     pub watched: Watched,
     pub remote: Mutex<Option<Arc<Remote>>>,
     pub visitors: Mutex<HashSet<String>>,
@@ -108,7 +114,10 @@ impl Agent {
         turn: Turn,
     ) -> Result<Reply, String> {
         Ok(match request {
-            Request::Watch { .. } | Request::Kill { .. } | Request::RestartService { .. } => {
+            Request::Watch { .. }
+            | Request::Kill { .. }
+            | Request::RestartService { .. }
+            | Request::TestReceiver { .. } => {
                 return Err("This is no question".into());
             }
             Request::Status => Reply::Status(self.status(turn).await),
@@ -146,17 +155,28 @@ impl Agent {
             }
             Request::Alerts => Reply::Alerts(self.alerts.borrow().clone()),
             Request::AlertRules => Reply::AlertRules(self.rules.borrow().clone()),
+            Request::Receivers => Reply::Receivers(self.receivers.borrow().clone()),
 
-            Request::TestReceiver { name } => {
-                let notifier = self.notifier.clone();
+            Request::SetRule { .. }
+            | Request::RemoveRule { .. }
+            | Request::SwitchRule { .. }
+            | Request::SetReceiver { .. }
+            | Request::RemoveReceiver { .. } => {
+                let who = who(access);
+                // Recorded over there, because the client can be gone before it is done.
+                let record = event(
+                    now(),
+                    EventKind::Action,
+                    Severity::Info,
+                    who.into(),
+                    format!("{who} asked to {}", describe(&request)),
+                );
                 let (done, result) = oneshot::channel();
-                // It waits for the network. Not on a thread of the runtime, which ends the program
-                // when the system has none left.
-                thread::Builder::new()
-                    .name("test".into())
-                    .spawn(move || done.send(notifier.test(&name)))
-                    .map_err(|error| error.to_string())?;
-                result.await.map_err(|error| error.to_string())??;
+                let sent = self
+                    .commands
+                    .send(Command::Edit(Box::new(request), record, done));
+                sent.map_err(|_| "The agent is about to stop")?;
+                result.await.map_err(|_| "The agent is about to stop")??;
                 Reply::Done
             }
             Request::Pair { route, permissions } => {
@@ -191,6 +211,25 @@ impl Agent {
                     .into()
             })
         })
+    }
+
+    /// Takes up to 30 seconds.
+    pub async fn test_receiver(&self, name: String) -> Reply {
+        let notifier = self.notifier.clone();
+        let (done, result) = oneshot::channel();
+        // It waits for the network. Not on a thread of the runtime, which ends the program when
+        // the system has none left.
+        let thread = thread::Builder::new()
+            .name("test".into())
+            .spawn(move || done.send(notifier.test(&name)));
+        if let Err(error) = thread {
+            return Reply::Failed(error.to_string());
+        }
+        match result.await {
+            Ok(Ok(())) => Reply::Done,
+            Ok(Err(error)) => Reply::Failed(error),
+            Err(error) => Reply::Failed(error.to_string()),
+        }
     }
 
     /// Ends a process or restarts a service.
@@ -306,11 +345,15 @@ fn describe(request: &Request) -> String {
             Some(name) => format!("end {name} ({pid})"),
             None => format!("end the process {pid}"),
         },
-        Request::RestartService { name } => {
-            // It comes from the client and can be anything.
-            let name: String = name.chars().filter(|c| !c.is_control()).take(100).collect();
-            format!("restart {name}")
+        Request::RestartService { name } => format!("restart {}", shown(name)),
+        Request::SetRule { rule, .. } => format!("set the alert rule {}", shown(&rule.name)),
+        Request::RemoveRule { name } => format!("remove the alert rule {}", shown(name)),
+        Request::SwitchRule { name, on } => {
+            let state = if *on { "on" } else { "off" };
+            format!("switch the alert rule {} {state}", shown(name))
         }
+        Request::SetReceiver { name, .. } => format!("set the receiver {}", shown(name)),
+        Request::RemoveReceiver { name } => format!("remove the receiver {}", shown(name)),
         Request::TestReceiver { .. } => "send a test message".into(),
         Request::Pair { .. } => "pair a device".into(),
         Request::Devices => "list the devices".into(),
@@ -323,8 +366,14 @@ fn describe(request: &Request) -> String {
         | Request::Usage { .. }
         | Request::Events { .. }
         | Request::Alerts
-        | Request::AlertRules => "look at this machine".into(),
+        | Request::AlertRules
+        | Request::Receivers => "look at this machine".into(),
     }
+}
+
+/// It comes from the client and can be anything.
+fn shown(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(100).collect()
 }
 
 fn who(access: &Access) -> &str {
@@ -340,13 +389,17 @@ fn device_name(remote: &Remote, id: &str) -> String {
 }
 
 fn may(permissions: Permissions) -> String {
-    let what = match (permissions.kill, permissions.services) {
-        (false, false) => "only look",
-        (true, false) => "end processes",
-        (false, true) => "restart services",
-        (true, true) => "end processes and restart services",
-    };
-    format!("may now {what}")
+    let rights = [
+        (permissions.kill, "end processes"),
+        (permissions.services, "restart services"),
+        (permissions.alerts, "change alerts"),
+    ];
+    let rights = rights.iter().filter(|(may, _)| *may);
+    let rights: Vec<_> = rights.map(|(_, what)| *what).collect();
+    if rights.is_empty() {
+        return "may now only look".into();
+    }
+    format!("may now {}", rights.join(", "))
 }
 
 /// Times that no clock on this machine has shown would only cause overflows.

@@ -1,6 +1,7 @@
 use pocketop_core::{Metric, Process, Reading, Service, ServiceState};
 
 use super::*;
+use crate::Edits;
 
 const SECOND: i64 = 1000;
 const HOUR: i64 = 60 * MINUTE;
@@ -334,7 +335,7 @@ fn routes_and_notify_decide_who_is_told() {
     let to = |routes: &str, rule: &str| {
         let text =
             format!("{BASE}\n{routes}\n[[alerts]]\nname = 'rule'\nwhen = 'cpu.load > 1'\n{rule}");
-        Engine::new(&config(&text)).rules().remove(0).notify
+        Edits::default().rules(&config(&text)).remove(0).goes_to
     };
     let routes = "[alerting.routes]\nwarning = ['team', 'team']\ninfo = []";
     assert_eq!(to("", ""), ["phone", "team"]);
@@ -825,8 +826,8 @@ fn presets_find_what_is_wrong() {
 fn presets_can_be_replaced_skipped_and_follow_the_collectors() {
     let names = |text: &str| {
         let engine = Engine::new(&config(text));
-        let rules = engine.rules().into_iter();
-        let names: Vec<_> = rules.map(|rule| (rule.name, rule.preset)).collect();
+        let rules = crate::rules(&config(text)).into_iter();
+        let names: Vec<_> = rules.map(|(rule, _, preset)| (rule.name, preset)).collect();
         (names, engine.needs())
     };
     let count = crate::presets().len();

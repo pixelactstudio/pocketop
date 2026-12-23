@@ -8,6 +8,7 @@ mod commands;
 #[path = "../examples/demo/data.rs"]
 mod demo;
 mod entries;
+mod form;
 mod format;
 mod fuzzy;
 mod logs;
@@ -16,6 +17,7 @@ mod palette;
 mod past;
 mod processes;
 mod source;
+mod suggest;
 mod table;
 mod theme;
 mod ui;
@@ -30,7 +32,9 @@ use pocketop_config::Ui;
 use pocketop_core::protocol::{Alert, Reply, Update};
 use pocketop_core::{Needs, Snapshot, actions};
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture};
+use ratatui::crossterm::event::{
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+};
 use ratatui::crossterm::execute;
 
 use app::{App, Done, Job, Source};
@@ -68,14 +72,18 @@ pub fn run() -> io::Result<()> {
     }
 
     let mut terminal = ratatui::try_init()?;
-    // ratatui restores the rest on a panic, but does not know about the mouse.
+    // ratatui restores the rest on a panic, but does not know about the mouse and pasting.
     let restore = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
+        let _ = execute!(stdout(), DisableBracketedPaste);
         let _ = execute!(stdout(), DisableMouseCapture);
         restore(info);
     }));
+    // A pasted text is one event then, and not many keys. Old consoles cannot do that.
+    let _ = execute!(stdout(), EnableBracketedPaste);
     let result =
         execute!(stdout(), EnableMouseCapture).and_then(|()| run_app(&mut terminal, &mut app));
+    let _ = execute!(stdout(), DisableBracketedPaste);
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
     result

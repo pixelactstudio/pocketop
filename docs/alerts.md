@@ -1,10 +1,32 @@
 # Alerts
 
-Pocketop watches the machine in the background and tells you when something is wrong. Rules and
-receivers are in the config file (`pocketop config path`). Changes apply while the agent runs.
+Pocketop watches the machine in the background and tells you when something is wrong. A **rule** says
+what to watch for. A **receiver** is where the message goes: your phone, a chat or a mailbox.
+
+There are two places to set them up, and both apply while the agent runs:
+
+- The **Alerts** tab of the terminal interface, and the app. This is the easy way.
+- The config file (`pocketop config path`). It can do everything, and is good for setting up several
+  machines the same way.
+
+What is in the config file always wins, and can only be changed there. The agent keeps the rest in
+its state directory, in `alert-edits.json`, which only the agent and administrators can read. A rule
+in the config file can only name receivers that are in the config file too.
+
+To let a paired device change alerts:
+
+```sh
+sudo pocketop devices allow <id> --alerts
+```
+
+This sets all rights of the device at once, so also name those that it should keep, such as `--kill`.
+
+The device can then make this machine send messages to any address, also inside your network, and
+sees parts of the answer when that fails. So give it only to your own devices. Changes are recorded
+in the history.
 
 Alerts are shown in the terminal interface and the app right away. To get a message as well, add a
-receiver:
+receiver. In the config file:
 
 ```toml
 [receivers.phone]

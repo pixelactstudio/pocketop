@@ -5,8 +5,9 @@ import type { Device } from "./Device";
 import type { Event } from "./Event";
 import type { Pairing } from "./Pairing";
 import type { ProcessesAt } from "./ProcessesAt";
+import type { ReceiverInfo } from "./ReceiverInfo";
 import type { Series } from "./Series";
 import type { Status } from "./Status";
 import type { UsageTotal } from "./UsageTotal";
 
-export type Reply = { "type": "done" } | { "type": "status", "value": Status } | { "type": "history", "value": Array<Series> } | { "type": "processesAt", "value": ProcessesAt } | { "type": "usage", "value": Array<UsageTotal> } | { "type": "events", "value": Array<Event> } | { "type": "alerts", "value": Array<Alert> } | { "type": "alertRules", "value": Array<AlertRule> } | { "type": "pairing", "value": Pairing } | { "type": "devices", "value": Array<Device> } | { "type": "denied" } | { "type": "failed", "value": string };
+export type Reply = { "type": "done" } | { "type": "status", "value": Status } | { "type": "history", "value": Array<Series> } | { "type": "processesAt", "value": ProcessesAt } | { "type": "usage", "value": Array<UsageTotal> } | { "type": "events", "value": Array<Event> } | { "type": "alerts", "value": Array<Alert> } | { "type": "alertRules", "value": Array<AlertRule> } | { "type": "receivers", "value": Array<ReceiverInfo> } | { "type": "pairing", "value": Pairing } | { "type": "devices", "value": Array<Device> } | { "type": "denied" } | { "type": "failed", "value": string };

@@ -75,7 +75,7 @@ impl Config {
     }
 
     /// What is wrong beyond syntax. Alert conditions are checked by the alerts crate.
-    fn problems(&self) -> Vec<String> {
+    pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         self.sampling.check(&mut problems);
         self.history.check(&mut problems);

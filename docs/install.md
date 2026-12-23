@@ -100,6 +100,9 @@ pocketop devices allow <id> --kill --services
 the rights right away when pairing. Taking rights away and revoking a device need no
 administrator.
 
+To let a device change alert rules and receivers, add `--alerts`, or `--allow-alerts` when pairing.
+That needs no helper. `devices allow` sets all rights at once, so name those that it should keep.
+
 The helper is a second service with full rights that only listens to the agent. It refuses to
 touch what the system needs to run.
 

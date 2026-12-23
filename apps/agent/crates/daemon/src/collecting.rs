@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pocketop_alerts::{Engine, Notifier, Observation};
+use pocketop_alerts::{Edits, Engine, Notifier, Observation};
 use pocketop_config::{Collectors, Commands, Config};
-use pocketop_core::protocol::{Alert, AlertRule};
-use pocketop_core::{Collector, EventKind, Needs, Process, Severity, Snapshot, log, now};
+use pocketop_core::protocol::{Alert, AlertRule, ReceiverInfo, Request};
+use pocketop_core::{Collector, Event, EventKind, Needs, Process, Severity, Snapshot, log, now};
 use pocketop_traffic::Meter;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 use crate::changes::event;
 use crate::history::History;
@@ -31,6 +31,8 @@ const RETRY_METER: Duration = Duration::from_secs(300);
 pub enum Command {
     /// What all clients together want to see.
     Watch(Needs),
+    /// Changes an alert rule or a receiver. The event is recorded when that works.
+    Edit(Box<Request>, Event, oneshot::Sender<Result<(), String>>),
     Stop(Sender<()>),
 }
 
@@ -102,13 +104,16 @@ pub struct Outputs {
     pub live: watch::Sender<Option<Live>>,
     pub alerts: watch::Sender<Vec<Alert>>,
     pub rules: watch::Sender<Vec<AlertRule>>,
+    pub receivers: watch::Sender<Vec<ReceiverInfo>>,
     pub remote: watch::Sender<pocketop_config::Remote>,
 }
 
 pub struct Worker {
     file: File,
     look_again: Option<Instant>,
+    /// The config file, without the edits.
     config: Box<Config>,
+    edits: Edits,
     schedule: Schedule,
     /// What to read with the system metrics, and what with the processes.
     needs: (Needs, Needs),
@@ -121,7 +126,13 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn new(file: File, config: Box<Config>, engine: Engine, outputs: Outputs) -> Self {
+    pub fn new(
+        file: File,
+        config: Box<Config>,
+        edits: Edits,
+        engine: Engine,
+        outputs: Outputs,
+    ) -> Self {
         let worker = Self {
             file,
             look_again: None,
@@ -132,9 +143,10 @@ impl Worker {
             meter: None,
             meter_tried: Instant::now(),
             config,
+            edits,
             outputs,
         };
-        worker.outputs.rules.send_replace(worker.engine.rules());
+        worker.publish_rules();
         worker.publish_alerts();
         worker
     }
@@ -157,6 +169,7 @@ impl Worker {
             let next = self.look_again.map_or(next, |again| again.min(next));
             match commands.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(Command::Watch(needs)) => self.watch(needs),
+                Ok(Command::Edit(request, record, done)) => self.edit(*request, record, done),
                 Ok(Command::Stop(done)) => {
                     self.finish(&mut collector);
                     let _ = done.send(());
@@ -182,6 +195,7 @@ impl Worker {
             }
             match commands.recv_timeout(RETRY) {
                 Ok(Command::Watch(needs)) => self.watch(needs),
+                Ok(Command::Edit(request, record, done)) => self.edit(*request, record, done),
                 Err(RecvTimeoutError::Timeout) => {}
                 Ok(Command::Stop(_)) | Err(RecvTimeoutError::Disconnected) => return None,
             }
@@ -193,6 +207,16 @@ impl Worker {
         if needs == Needs::default() {
             self.outputs.live.send_replace(None);
         }
+    }
+
+    fn edit(&mut self, request: Request, record: Event, done: oneshot::Sender<Result<(), String>>) {
+        let result = self.edits.change(&self.config, request);
+        if result.is_ok() {
+            self.apply_alerts();
+            log(&record.message);
+            self.outputs.history.event(record);
+        }
+        let _ = done.send(result);
     }
 
     fn read(&mut self, due: Due, collector: &mut Collector) {
@@ -282,6 +306,22 @@ impl Worker {
         });
     }
 
+    fn publish_rules(&self) {
+        let (rules, receivers) = (&self.outputs.rules, &self.outputs.receivers);
+        rules.send_replace(self.edits.rules(&self.config));
+        receivers.send_replace(self.edits.receivers(&self.config));
+    }
+
+    /// After a change of the config file or of the edits.
+    fn apply_alerts(&mut self) {
+        let config = self.edits.apply(&self.config);
+        self.engine.set_config(&config);
+        self.outputs.notifier.set_config(&config);
+        self.needs = idle_needs(&config.collectors, self.engine.needs());
+        self.publish_rules();
+        self.publish_alerts();
+    }
+
     fn look_at_config(&mut self) {
         self.look_again = None;
         match self.file.look() {
@@ -298,17 +338,14 @@ impl Worker {
 
     fn apply(&mut self, config: Box<Config>) {
         let before = std::mem::replace(&mut self.config, config);
+        self.apply_alerts();
         let config = &self.config;
-        self.engine.set_config(config);
-        self.outputs.notifier.set_config(config);
         self.outputs.history.set_config(config);
-        self.outputs.rules.send_replace(self.engine.rules());
         self.outputs.remote.send_if_modified(|remote| {
             let changed = *remote != config.remote;
             remote.clone_from(&config.remote);
             changed
         });
-        self.needs = idle_needs(&config.collectors, self.engine.needs());
         if before.sampling != config.sampling {
             self.schedule.set_sampling(&config.sampling, Instant::now());
         }
@@ -316,7 +353,6 @@ impl Worker {
             self.recorder.changes.forget();
             self.set_meter();
         }
-        self.publish_alerts();
     }
 
     fn set_meter(&mut self) {

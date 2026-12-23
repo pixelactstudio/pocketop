@@ -191,6 +191,67 @@ export function Choice<T extends string>({
   );
 }
 
+/** On or off, on its own. */
+export function Check({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+      accessibilityLabel={label}
+      android_ripple={{ color: colors.ripple }}
+      onPress={() => onChange(!checked)}
+      style={[styles.row, styles.check]}
+    >
+      <Icon name={checked ? 'check_box' : 'check_box_outline_blank'} color={checked ? colors.accent : undefined} />
+      <Text style={styles.grow}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Leads to another screen. */
+export function Row({
+  icon,
+  title,
+  text,
+  onPress,
+}: {
+  icon: SymbolName;
+  title: string;
+  text?: string;
+  onPress: () => void;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={text ? `${title}. ${text}` : title}
+      android_ripple={{ color: colors.ripple }}
+      onPress={onPress}
+      style={styles.link}
+    >
+      <Icon name={icon} size={20} />
+      <View style={styles.grow}>
+        <Text strong>{title}</Text>
+        {text ? (
+          <Text size="small" color="muted">
+            {text}
+          </Text>
+        ) : null}
+      </View>
+      <Icon name="chevron_right" size={20} />
+    </Pressable>
+  );
+}
+
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const colors = useColors();
   return (
@@ -231,6 +292,17 @@ export function Search({ label, value, onChange }: { label: string; value: strin
         value={value}
       />
       {value ? <IconButton name="close" label="Clear search" onPress={() => onChange('')} /> : null}
+    </View>
+  );
+}
+
+/** What went wrong with something the user just did. */
+export function Problem({ text }: { text: string }) {
+  const colors = useColors();
+  return (
+    <View style={styles.row} accessibilityLiveRegion="assertive">
+      <Icon name="error" color={colors.critical} />
+      <Text style={styles.grow}>{text}</Text>
     </View>
   );
 }
@@ -313,6 +385,15 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  check: { minHeight: 48 },
+  link: {
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 12,
   },
   field: { gap: 4 },
   input: { minHeight: 52, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },

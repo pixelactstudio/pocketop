@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{fs, io, panic, thread};
 
-use pocketop_alerts::Notifier;
+use pocketop_alerts::{Edits, Notifier};
 use pocketop_ipc::{Server, Session};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -59,6 +59,11 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     if let Some(problem) = problem {
         problems.set("config", problem);
     }
+    let (edits, problem) = Edits::open(&state);
+    if let Some(problem) = problem {
+        problems.set("edits", problem);
+    }
+    let with_edits = edits.apply(&config);
 
     let host_name = pocketop_core::host_name();
     let history = History::start(
@@ -68,11 +73,12 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         problems.clone(),
     );
     save_on_panic(history.clone());
-    let notifier = Arc::new(Notifier::start(&config, &host_name, &state));
+    let notifier = Arc::new(Notifier::start(&with_edits, &host_name, &state));
     let own = Arc::new(Mutex::new(Own::new()));
     let (live, live_updates) = watch::channel(None);
     let (alerts, alert_updates) = watch::channel(Vec::new());
     let (rules, rule_updates) = watch::channel(Vec::new());
+    let (receivers, receiver_updates) = watch::channel(Vec::new());
     let (remote, remote_updates) = watch::channel(config.remote.clone());
     let outputs = Outputs {
         history: history.clone(),
@@ -82,11 +88,12 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         live,
         alerts,
         rules,
+        receivers,
         remote,
     };
     let (commands, inbox) = channel();
-    let engine = pocketop_alerts::Engine::open(&config, &state);
-    let worker = Worker::new(file, config, engine, outputs);
+    let engine = pocketop_alerts::Engine::open(&with_edits, &state);
+    let worker = Worker::new(file, config, edits, engine, outputs);
     thread::Builder::new()
         .name("collector".into())
         .spawn(move || worker.run(&inbox))?;
@@ -99,6 +106,8 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         live: live_updates,
         alerts: alert_updates,
         rules: rule_updates,
+        receivers: receiver_updates,
+        commands: commands.clone(),
         watched: Watched::new(commands.clone()),
         remote: Mutex::default(),
         visitors: Mutex::default(),

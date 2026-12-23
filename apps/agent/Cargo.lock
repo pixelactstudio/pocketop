@@ -1916,6 +1916,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "nucleo-matcher",
+ "pocketop-alerts",
  "pocketop-config",
  "pocketop-core",
  "pocketop-ipc",

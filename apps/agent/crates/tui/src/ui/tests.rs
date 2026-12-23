@@ -333,7 +333,14 @@ fn every_tab_shows_what_it_is_for() {
         ),
         (
             Screen::Alerts,
-            &["▲ critical", "/backup", "Firing 2", "History", "Rules 10"],
+            &[
+                "▲ critical",
+                "/backup",
+                "Firing 2",
+                "History",
+                "Rules 10",
+                "Receivers 2",
+            ],
         ),
         (
             Screen::Logs,
@@ -363,7 +370,14 @@ fn every_tab_shows_what_it_is_for() {
     press(&mut app, KeyCode::Char('v'));
     assert_shows(
         &render(&mut app, 120, 40),
-        &["preset", "config", "ntfy-phone, mail"],
+        &[
+            "preset",
+            "changed",
+            "file",
+            "○ off",
+            "ntfy-phone, mail",
+            "nobody",
+        ],
     );
 }
 
@@ -594,6 +608,187 @@ fn a_click_on_a_live_graph_goes_back_to_that_moment() {
     assert_eq!(app.past.focus, 2);
 }
 
+/// The alerts tab after `v` was pressed so often.
+fn alerts(times: usize) -> App {
+    let mut app = demo(Screen::Alerts, 80, 24);
+    for _ in 0..times {
+        press(&mut app, KeyCode::Char('v'));
+    }
+    settle(&mut app, 80, 24);
+    app
+}
+
+#[test]
+fn a_rule_can_be_made_without_knowing_the_language() {
+    let mut app = alerts(2);
+    press(&mut app, KeyCode::Char('a'));
+    settle(&mut app, 80, 24);
+    let shown = render(&mut app, 80, 24);
+    let texts = [
+        "New rule",
+        "How long",
+        "critical",
+        "[x] as the config says  [ ] mail  [ ] ntfy-phone",
+        "Leave out",
+        "written by Pocketop",
+        "Ctrl-S Save",
+    ];
+    assert_shows(&shown, &texts);
+    press(&mut app, KeyCode::Tab);
+    type_in(&mut app, "not running");
+    let shown = render(&mut app, 80, 24);
+    assert_shows(
+        &shown,
+        &["Service: is not running", "Process: is not running"],
+    );
+
+    // The second one, with the mouse.
+    let click = |app: &mut App, wanted: Action| {
+        let target = app.targets.iter().find(|(_, action)| *action == wanted);
+        let area = target.unwrap_or_else(|| panic!("no {wanted:?}")).0;
+        app.on_input(Event::Mouse(ratatui::crossterm::event::MouseEvent {
+            kind: ratatui::crossterm::event::MouseEventKind::Down(
+                ratatui::crossterm::event::MouseButton::Left,
+            ),
+            column: area.x,
+            row: area.y,
+            modifiers: ratatui::crossterm::event::KeyModifiers::NONE,
+        }));
+    };
+    click(&mut app, Action::Choose(1));
+    type_in(&mut app, "postg");
+    assert_shows(&render(&mut app, 80, 24), &["› postgres"]);
+    press(&mut app, KeyCode::Enter);
+    type_in(&mut app, " now");
+    let shown = render(&mut app, 80, 24);
+    let texts = [
+        "! When      process[\"postgres\"] stopped now",
+        "cannot be combined",
+    ];
+    assert_shows(&shown, &texts);
+    click(&mut app, Action::Mark(3, 2));
+    click(&mut app, Action::Mark(5, 0));
+    assert_shows(&render(&mut app, 80, 24), &["Now nobody gets a message"]);
+    click(&mut app, Action::Save);
+    assert!(app.outbox.asks.is_empty(), "not with a mistake");
+    click(&mut app, Action::Close);
+    assert_shows(&render(&mut app, 80, 24), &["y Throw away what you typed"]);
+}
+
+#[test]
+fn rules_open_with_everything_they_have() {
+    let mut app = alerts(2);
+    type_in(&mut app, "/nginx down");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let path = pocketop_config::path().display().to_string();
+    let texts = [
+        "Rule: nginx down",
+        "10m",
+        &path,
+        "changed there",
+        "Esc Close",
+    ];
+    let shown = render(&mut app, 80, 24);
+    assert_shows(&shown, &texts);
+    assert!(!shown.contains("Save"), "{shown}");
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Esc);
+    type_in(&mut app, "/disk almost full");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('x'));
+    assert_shows(
+        &render(&mut app, 80, 24),
+        &["the original comes back", "y Undo"],
+    );
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Up);
+    assert_shows(&render(&mut app, 80, 24), &["it keeps its name"]);
+}
+
+#[test]
+fn receivers_are_added_and_secrets_stay_hidden() {
+    use pocketop_core::protocol::{ReceiverInfo, ReceiverSettings, Reply, Request};
+    let mut app = alerts(3);
+    let shown = render(&mut app, 80, 24);
+    assert_shows(
+        &shown,
+        &["mail", "config file", "ntfy-phone", "a Add", "t Test"],
+    );
+    press(&mut app, KeyCode::Char('a'));
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Right);
+    }
+    press(&mut app, KeyCode::Enter);
+    type_in(&mut app, "gate");
+    press(&mut app, KeyCode::Enter);
+    app.on_input(Event::Paste("https://gotify.example.com\n".into()));
+    press(&mut app, KeyCode::Enter);
+    let token = "Ab1.".repeat(50);
+    app.on_input(Event::Paste(
+        token[..100].to_owned() + "\r" + &token[100..199],
+    ));
+    press(&mut app, KeyCode::Char('.'));
+    let shown = render(&mut app, 80, 24);
+    assert_shows(
+        &shown,
+        &["https://gotify.example.com", "••••••█", "200 characters"],
+    );
+    assert!(!shown.contains("Ab1"), "{shown}");
+    press(&mut app, KeyCode::Enter);
+    let Some(Ask::Call(_, request)) = app.outbox.asks.pop() else {
+        panic!("Enter in the last field saves");
+    };
+    let receiver = ReceiverSettings::Gotify {
+        url: "https://gotify.example.com".into(),
+        token,
+    };
+    let name = "gate".into();
+    let replace = false;
+    assert_eq!(
+        request,
+        Request::SetReceiver {
+            name,
+            replace,
+            receiver
+        }
+    );
+    assert_shows(&render(&mut app, 80, 24), &["Saving…"]);
+
+    let mut app = alerts(3);
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
+    let shown = render(&mut app, 80, 24);
+    assert_shows(
+        &shown,
+        &["Receiver: ntfy-phone", "fill in everything again"],
+    );
+    press(&mut app, KeyCode::Esc);
+
+    // Without any, it says what that means and what to do.
+    let mut empty = alerts(0);
+    empty.act(Action::Show(Screen::Alerts));
+    empty.ask();
+    for ask in take(&mut empty.outbox.asks) {
+        if let Ask::Call(id, request) = ask {
+            empty.on_reply(
+                id,
+                match request {
+                    Request::Receivers => Reply::Receivers(Vec::<ReceiverInfo>::new()),
+                    other => demo::answer(&other, NOW),
+                },
+            );
+        }
+    }
+    let hint = "nobody gets a message. Press m to add a receiver";
+    assert_shows(&render(&mut empty, 80, 24), &[hint]);
+    press(&mut empty, KeyCode::Char('m'));
+    assert_shows(&render(&mut empty, 80, 24), &["New receiver"]);
+}
+
 /// Puts text that tries to break the screen into everything that has a name.
 fn poison(text: &str) -> String {
     format!("\x1b[2J\r\n\x07\u{202e}漢字{text}漢字漢字\u{200b}e\u{301}")
@@ -650,10 +845,18 @@ fn names_can_not_break_the_screen() {
         }
         Reply::AlertRules(mut rules) => {
             for rule in &mut rules {
-                rule.name = poison(&rule.name);
-                rule.when = poison(&rule.when);
+                rule.settings.name = poison(&rule.settings.name);
+                rule.settings.when = poison(&rule.settings.when);
+                rule.goes_to = vec![poison("receiver")];
             }
             Reply::AlertRules(rules)
+        }
+        Reply::Receivers(mut receivers) => {
+            for receiver in &mut receivers {
+                receiver.name = poison(&receiver.name);
+                receiver.in_file = false;
+            }
+            Reply::Receivers(receivers)
         }
         Reply::Usage(mut totals) => {
             totals
@@ -684,6 +887,7 @@ fn names_can_not_break_the_screen() {
         Some(Action::About),
         Some(Action::End),
         Some(Action::Restart),
+        Some(Action::Remove),
     ];
     for (width, height) in [(41, 12), (80, 24), (131, 40)] {
         for tab in Screen::TABS {
@@ -693,7 +897,11 @@ fn names_can_not_break_the_screen() {
             for open in [false, true] {
                 app.act(Action::Show(tab));
                 app.on_snapshot(app.needs(), snapshot.clone());
-                for pane in 0..3 {
+                let panes = if tab == Screen::Alerts { 4 } else { 3 };
+                for pane in 0..panes {
+                    if tab == Screen::Alerts {
+                        app.act(Action::Show(tab));
+                    }
                     app.act(Action::Pane(pane));
                     paint(&mut app, width, height);
                     app.ask();
@@ -713,6 +921,7 @@ fn names_can_not_break_the_screen() {
                             _ => continue,
                         });
                     }
+                    check_frame(&paint(&mut app, width, height), app.overlay.is_none());
                     for overlay in every_overlay {
                         app.act(overlay.unwrap_or(Action::Close));
                         check_frame(&paint(&mut app, width, height), overlay.is_none());
@@ -775,6 +984,16 @@ fn draws_at_any_size_and_before_the_first_reading() {
             }
             let mut app = demo(tab, width, height);
             for action in [
+                Action::NewReceiver,
+                Action::Close,
+                Action::NewRule,
+                Action::Field(1),
+                Action::Close,
+                Action::Move(isize::MAX),
+                Action::Open,
+                Action::Close,
+                Action::Remove,
+                Action::Close,
                 Action::NextPane,
                 Action::NextPane,
                 Action::Move(isize::MAX),

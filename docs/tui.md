@@ -15,7 +15,7 @@ everything. A click there tells more.
 | `4` | Containers | Docker and Podman |
 | `5` | Ports | What listens where |
 | `6` | History | The past of all of it, with what ran at any moment. Needs the agent |
-| `7` | Alerts | What is wrong now, what was before, and the rules. Needs the agent |
+| `7` | Alerts | What is wrong now, what was before, the rules and the receivers. Needs the agent |
 | `8` | Logs | The journal or the event log, of everything or of one service |
 
 ## Keys
@@ -58,6 +58,41 @@ To find out what used the network this month: `6`, click `30d` and `Download`, t
 
 Bars are averages. The dots above them are the highest values, so short spikes stay visible in long
 ranges. On the overview, a click on a graph opens the history at that moment.
+
+### Alerts
+
+`v` switches between what is firing, the history, the rules and the receivers. While there is no
+receiver, a line says so: alerts are only shown here then, and nobody gets a message.
+
+| Key | In the rules | In the receivers |
+|---|---|---|
+| `a` | Make a rule | Add a receiver |
+| `Enter` or a second click | Open the rule | Replace the settings |
+| `Space` | Switch it on or off | |
+| `x` | Remove it. A dialog asks first | The same |
+| `t` | | Send a test message, and say whether it arrived |
+| `m` | Add a receiver, also from the other lists | |
+
+`FROM` says where a rule comes from:
+
+| | |
+|---|---|
+| `preset` | Comes with Pocketop. It can be changed and switched off, but not removed |
+| `changed` | A preset that was changed. `x` brings the original back |
+| `own` | Made here or in the app |
+| `file` | From the config file. It opens to look at, and is changed in the file |
+
+In a form, `Tab` goes to the next field, `Ctrl-S` saves, `Ctrl-U` empties a text and `Esc` leaves.
+`Esc` asks first when something was typed. The form stays open until the agent has saved it, and
+says what is wrong if the agent refuses.
+
+Nobody has to know how a condition is written: in `When`, type a word such as `disk` or `service`,
+choose with `↓` and `Enter`, and change the number. The list then offers what else can be done, such
+as only one disk, or a second condition that must hold as well. Everything in
+[Alerts](alerts.md#conditions) can also be typed.
+
+The agent never shows the address or token of a receiver again. To change one, fill in everything
+once more. Passwords and tokens are hidden while they are typed or pasted.
 
 ## Settings
 
@@ -127,4 +162,5 @@ and `:` finds it again. The same name replaces it. They are in `views.json` in
 POCKETOP_SOCKET=/tmp/demo.sock cargo run -p pocketop-tui --example demo
 ```
 
-runs the interface with an invented machine behind it.
+runs the interface with an invented machine behind it. That one agrees to every change of a rule or
+receiver, but forgets it.

@@ -200,6 +200,8 @@ fn show(value: Value) -> Span<'static> {
         },
         Value::Running(true) => "● running".fg(theme::GOOD),
         Value::Running(false) => "○ stopped".fg(theme::DIM),
+        Value::On(true) => "● on".fg(theme::GOOD),
+        Value::On(false) => "○ off".fg(theme::DIM),
         Value::Flag(true) => "yes".fg(theme::DIM),
         Value::Flag(false) => "no".fg(theme::BORDER),
     }

@@ -6,8 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { parsePairingLink, type PairingLink } from '@/lib/link';
 import { add, paired } from '@/machines';
-import { Button, Card, Fact, Field, Icon, Notice, styles as shared, Text } from '@/ui/kit';
-import { useColors } from '@/ui/theme';
+import { Button, Card, Fact, Field, Notice, Problem, styles as shared, Text } from '@/ui/kit';
 
 export default function Pair() {
   // Another link can be opened while this screen is there.
@@ -141,16 +140,6 @@ function Confirm({ link, onCancel }: { link: PairingLink; onCancel: () => void }
       <Button kind="filled" label={busy ? 'Pairing…' : 'Pair'} busy={busy} onPress={pair} />
       {busy ? null : <Button label="Cancel" onPress={onCancel} />}
     </ScrollView>
-  );
-}
-
-function Problem({ text }: { text: string }) {
-  const colors = useColors();
-  return (
-    <View style={shared.row} accessibilityLiveRegion="assertive">
-      <Icon name="error" color={colors.critical} />
-      <Text style={shared.grow}>{text}</Text>
-    </View>
   );
 }
 

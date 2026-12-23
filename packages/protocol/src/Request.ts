@@ -4,11 +4,13 @@ import type { GroupBy } from "./GroupBy";
 import type { HistoryQuery } from "./HistoryQuery";
 import type { Needs } from "./Needs";
 import type { Permissions } from "./Permissions";
+import type { ReceiverSettings } from "./ReceiverSettings";
 import type { Route } from "./Route";
+import type { RuleSettings } from "./RuleSettings";
 import type { TimeRange } from "./TimeRange";
 
 export type Request = { "type": "watch", needs: Needs, } | { "type": "status" } | { "type": "history", query: HistoryQuery, } | { "type": "processesAt", time: number, } | { "type": "usage", range: TimeRange, by: GroupBy, 
 /**
  * Only this program, such as to see which addresses it talked to.
  */
-app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "kill", pid: number, started: number, } | { "type": "restartService", name: string, } | { "type": "testReceiver", name: string, } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };
+app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "receivers" } | { "type": "setRule", before: string | null, rule: RuleSettings, } | { "type": "removeRule", name: string, } | { "type": "switchRule", name: string, on: boolean, } | { "type": "setReceiver", name: string, replace: boolean, receiver: ReceiverSettings, } | { "type": "removeReceiver", name: string, } | { "type": "kill", pid: number, started: number, } | { "type": "restartService", name: string, } | { "type": "testReceiver", name: string, } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };

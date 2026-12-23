@@ -1,11 +1,12 @@
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, ToastAndroid, View } from 'react-native';
 import type { Permissions } from '@pocketop/protocol';
 
-import { asAdministrator } from '../lib/admin.ts';
-import { Disconnected, type State } from '../lib/connection.ts';
+import { allowCommand, asAdministrator } from '../lib/admin.ts';
+import { Disconnected, type Action, type State } from '../lib/connection.ts';
 import { ago } from '../lib/format.ts';
+import { readable } from '../lib/rules.ts';
 import { useMachines, type Entry } from '../machines.ts';
 import { Button, Icon, Notice, styles as shared, Text } from './kit.tsx';
 import { useNow } from './now.ts';
@@ -64,23 +65,26 @@ export function ConnectionNote({ state, empty }: { state: State; empty: boolean 
   );
 }
 
+const RIGHTS: Record<keyof Permissions, string> = {
+  kill: 'end processes',
+  services: 'restart services',
+  alerts: 'change alerts',
+};
+
 /** In place of a button that would not work. */
 export function PermitNote({ missing, state }: { missing: keyof Permissions; state: State }) {
   const { machine, connection } = useEntry();
   const { data: status, error } = useAnswer('status', state.status === 'online', () => connection.status());
   if (!status && !error) return null;
 
-  // The command sets all permissions, so it has to repeat the one that is already there.
-  const permissions = { ...state.permissions, [missing]: true };
-  const options = [permissions.kill && '--kill', permissions.services && '--services'].filter(Boolean);
   const { where, command } = asAdministrator(
-    `pocketop devices allow ${machine.device} ${options.join(' ')}`,
+    allowCommand(machine.device, state.permissions, missing),
     status?.system ?? '',
   );
   return (
     <Notice
       icon="lock"
-      title={`This phone may not ${missing === 'kill' ? 'end processes' : 'restart services'}`}
+      title={`This phone may not ${RIGHTS[missing]}`}
       text={`Only an administrator can permit it. ${where}`}
     >
       <Text selectable strong style={shared.center}>
@@ -88,6 +92,40 @@ export function PermitNote({ missing, state }: { missing: keyof Permissions; sta
       </Text>
     </Notice>
   );
+}
+
+/** In place of rules and receivers, which an older agent cannot show. */
+export function OldNote() {
+  const { machine } = useEntry();
+  return (
+    <Notice
+      icon="update"
+      title={`Update Pocketop on ${machine.name}`}
+      text="The version there is too old to show or change alert rules and receivers in this app. Everything else works as before."
+    />
+  );
+}
+
+/** Does things on the machine for a form, which stays as it is when that fails. */
+export function useAct() {
+  const { connection } = useEntry();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const act = async (request: Action, done?: string): Promise<boolean> => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await connection.act(request);
+      if (done) ToastAndroid.show(done, ToastAndroid.SHORT);
+      return true;
+    } catch (error) {
+      setProblem(readable(error instanceof Error ? error.message : String(error)));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, problem, setProblem, act };
 }
 
 export type Answer<T> = { data: T | null; error: string | null; loading: boolean; reload: () => void };

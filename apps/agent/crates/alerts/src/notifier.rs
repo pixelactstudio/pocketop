@@ -142,7 +142,7 @@ impl Notifier {
         let Some(kind) = shared.receivers.get(receiver).cloned() else {
             let names: Vec<_> = shared.receivers.keys().map(String::as_str).collect();
             return Err(if names.is_empty() {
-                "there are no receivers in the config file".into()
+                "there are no receivers".into()
             } else {
                 let names = names.join("`, `");
                 format!("there is no receiver `{receiver}`. Possible: `{names}`")

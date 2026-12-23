@@ -67,7 +67,7 @@ impl Keep {
 
 /// Replaces a file in one step, so a crash or a full disk leaves the old one. Only the current
 /// user can read it. On Windows that comes from the directory.
-fn write(path: &Path, text: &str) -> io::Result<()> {
+pub fn write(path: &Path, text: &str) -> io::Result<()> {
     let new = path.with_extension("new");
     let _ = fs::remove_file(&new);
     let mut options = OpenOptions::new();

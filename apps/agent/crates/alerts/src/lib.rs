@@ -1,6 +1,7 @@
 //! Decides when to alert, and tells the receivers.
 
 mod condition;
+mod edits;
 mod engine;
 mod keep;
 mod notifier;
@@ -17,6 +18,7 @@ use pocketop_core::protocol::Alert;
 use pocketop_core::{Event, Process, Reading, Service, Severity};
 
 use condition::Condition;
+pub use edits::Edits;
 pub use engine::Engine;
 pub use notifier::Notifier;
 use time::QuietHours;
@@ -63,6 +65,11 @@ fn severity(rule: &Rule) -> Severity {
         Some("critical") => Severity::Critical,
         _ => Severity::Warning,
     }
+}
+
+/// What is wrong with a condition, or nothing.
+pub fn check_condition(when: &str) -> Result<(), String> {
+    when.parse::<Condition>().map(|_| ())
 }
 
 /// Problems in the alert part of a config that `Config::parse` cannot see, such as a condition

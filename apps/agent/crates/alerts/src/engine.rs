@@ -5,7 +5,7 @@ use std::mem;
 use std::path::Path;
 
 use pocketop_config::{Config, Recovery, Rule};
-use pocketop_core::protocol::{Alert, AlertRule};
+use pocketop_core::protocol::Alert;
 use pocketop_core::{Event, EventKind, Needs, Severity};
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +37,6 @@ pub struct Engine {
 
 struct Active {
     rule: Rule,
-    preset: bool,
     condition: Condition,
     severity: Severity,
     quiet_hours: Option<QuietHours>,
@@ -113,7 +112,7 @@ impl Engine {
         let states = self.take_states();
         self.rules = crate::rules(config)
             .into_iter()
-            .map(|(rule, condition, preset)| Active::new(rule, condition, preset, config))
+            .map(|(rule, condition, _)| Active::new(rule, condition, config))
             .collect();
         self.adopt(states);
         let sampling = &config.sampling;
@@ -245,47 +244,38 @@ impl Engine {
         alerts.sort_by_key(|alert| std::cmp::Reverse((alert.severity, alert.since)));
         alerts
     }
+}
 
-    pub fn rules(&self) -> Vec<AlertRule> {
-        self.rules
-            .iter()
-            .map(|active| AlertRule {
-                name: active.rule.name.clone(),
-                when: active.rule.when.clone(),
-                severity: active.severity,
-                preset: active.preset,
-                notify: active.to.clone(),
-            })
-            .collect()
-    }
+/// Names of the receivers that a rule goes to.
+pub fn receivers_of(rule: &Rule, config: &Config) -> Vec<String> {
+    let routes = &config.alerting.routes;
+    let route = match crate::severity(rule) {
+        Severity::Info => &routes.info,
+        Severity::Warning => &routes.warning,
+        Severity::Critical => &routes.critical,
+    };
+    let mut to = match rule.notify.as_ref().or(route.as_ref()) {
+        Some(names) => names.clone(),
+        None => config.receivers.keys().cloned().collect(),
+    };
+    let mut known = HashSet::new();
+    to.retain(|name| known.insert(name.clone()));
+    to
 }
 
 impl Active {
-    fn new(rule: Rule, condition: Condition, preset: bool, config: &Config) -> Self {
+    fn new(rule: Rule, condition: Condition, config: &Config) -> Self {
         let severity = crate::severity(&rule);
-        let routes = &config.alerting.routes;
-        let route = match severity {
-            Severity::Info => &routes.info,
-            Severity::Warning => &routes.warning,
-            Severity::Critical => &routes.critical,
-        };
-        let mut to = match rule.notify.as_ref().or(route.as_ref()) {
-            Some(names) => names.clone(),
-            None => config.receivers.keys().cloned().collect(),
-        };
-        let mut known = HashSet::new();
-        to.retain(|name| known.insert(name.clone()));
         let quiet_hours = rule.quiet_hours.as_ref();
         let quiet_hours = quiet_hours.or(config.alerting.quiet_hours.as_ref());
         Self {
             quiet_hours: quiet_hours
                 .filter(|_| severity != Severity::Critical)
                 .and_then(|hours| hours.parse().ok()),
+            to: receivers_of(&rule, config),
             rule,
-            preset,
             condition,
             severity,
-            to,
             states: BTreeMap::new(),
         }
     }

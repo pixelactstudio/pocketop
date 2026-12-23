@@ -18,7 +18,8 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    fn call(&mut self, request: Request) -> u32 {
+    /// Asks once, and returns the number that the answer will have.
+    pub fn call(&mut self, request: Request) -> u32 {
         self.last = self.last.wrapping_add(1);
         self.asks.push(Ask::Call(self.last, request));
         self.last

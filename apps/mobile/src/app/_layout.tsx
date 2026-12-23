@@ -39,6 +39,10 @@ export default function Layout() {
         <Stack.Screen name="machine/[id]/app" options={{ title: '' }} />
         <Stack.Screen name="machine/[id]/process" options={{ title: 'Process' }} />
         <Stack.Screen name="machine/[id]/service" options={{ title: 'Service' }} />
+        <Stack.Screen name="machine/[id]/rules" options={{ title: 'Alert rules' }} />
+        <Stack.Screen name="machine/[id]/rule" options={{ title: 'Alert rule' }} />
+        <Stack.Screen name="machine/[id]/receivers" options={{ title: 'Receivers' }} />
+        <Stack.Screen name="machine/[id]/receiver" options={{ title: 'Receiver' }} />
       </Stack>
     </ThemeProvider>
   );

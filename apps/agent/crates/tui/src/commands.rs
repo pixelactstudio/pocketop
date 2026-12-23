@@ -44,12 +44,14 @@ const fn command(
 }
 
 const TABLES: &[Screen] = &[
-    Processes, Services, Containers, Ports, History, Alerts, Logs,
+    Processes, Services, Containers, Ports, History, Alerts, Rules, Receivers, Logs,
 ];
 /// Where the arrows to the side are free.
-const LISTS: &[Screen] = &[Processes, Services, Containers, Ports, Alerts, Logs];
+const LISTS: &[Screen] = &[
+    Processes, Services, Containers, Ports, Alerts, Rules, Receivers, Logs,
+];
 const MOVING: &[Screen] = &[
-    Processes, Services, Containers, Ports, History, Alerts, Logs, Details,
+    Processes, Services, Containers, Ports, History, Alerts, Rules, Receivers, Logs, Details,
 ];
 
 // One line each, so the list can be read as a table.
@@ -74,6 +76,14 @@ pub const COMMANDS: &[Command] = &[
     command(&[key(KeyCode::Enter)], "Processes", "Show the processes in the container", Action::Open, &[Containers]),
     command(&[key(KeyCode::Enter)], "Go to", "Details of the process, or go to the event", Action::Open, &[History]),
     command(&[key(KeyCode::Enter)], "What ran", "Show what ran when it happened", Action::Open, &[Alerts]),
+    command(&[key(KeyCode::Enter)], "Open", "Look at the rule and change it", Action::Open, &[Rules]),
+    command(&[key(KeyCode::Enter)], "Replace", "Replace the settings of the receiver", Action::Open, &[Receivers]),
+    command(&[char('a')], "New", "Make a rule", Action::NewRule, &[Rules]),
+    command(&[char('a')], "Add", "Add a receiver", Action::NewReceiver, &[Receivers]),
+    command(&[char(' ')], "On/off", "Switch the rule on or off", Action::Switch, &[Rules]),
+    command(&[char('t')], "Test", "Send a test message", Action::Test, &[Receivers]),
+    command(&[char('x'), key(KeyCode::Delete)], "Remove", "Remove the rule, or bring the original back", Action::Remove, &[Rules]),
+    command(&[char('x'), key(KeyCode::Delete)], "Remove", "Remove the receiver", Action::Remove, &[Receivers]),
     command(&[char('/')], "Filter", "Filter the list", Action::Filter, TABLES),
     command(&[char('x'), key(KeyCode::Delete)], "End", "End the process", Action::End, &[Processes, Details]),
     command(&[char('R')], "Restart", "Restart the service", Action::Restart, &[Services]),
@@ -85,7 +95,9 @@ pub const COMMANDS: &[Command] = &[
     command(&[char('s')], "Level", "Only warnings, only critical, or all lines", Action::NextSeverity, &[Logs]),
     command(&[char('a')], "All", "Read the logs of all services", Action::AllLogs, &[Logs]),
 
-    command(&[char('v')], "View", "Switch between firing, history and rules", Action::NextPane, &[Alerts]),
+    command(&[char('v')], "View", "Switch between firing, history, rules and receivers", Action::NextPane, &[Alerts, Rules, Receivers]),
+    command(&[char('a')], "", "Make a rule", Action::NewRule, &[Alerts]),
+    command(&[char('m')], "", "Add a receiver, to get messages", Action::NewReceiver, &[Alerts, Rules]),
     command(&[char('h')], "History", "Go back in time", Action::Show(History), &[Overview, Processes]),
     command(&[char('h')], "History", "Look for it in the past", Action::ItsHistory, &[Details]),
 
@@ -161,6 +173,7 @@ pub fn key_name((code, modifiers): Key) -> String {
         KeyCode::Char(char) if modifiers.contains(KeyModifiers::CONTROL) => {
             char.to_uppercase().to_string()
         }
+        KeyCode::Char(' ') => "Space".into(),
         KeyCode::Char(char) => char.to_string(),
         KeyCode::Left => "←".into(),
         KeyCode::Right => "→".into(),
@@ -187,7 +200,7 @@ mod tests {
 
     #[test]
     fn no_key_means_two_things_on_one_screen() {
-        for screen in Screen::TABS.into_iter().chain([Details]) {
+        for screen in Screen::TABS.into_iter().chain([Details, Rules, Receivers]) {
             let mut seen = Vec::new();
             for command in COMMANDS.iter().filter(|command| command.works_on(screen)) {
                 for key in command.keys {
