@@ -169,6 +169,8 @@ impl Feed {
                     }
                 }
                 Message::Alerts { alerts } => self.send(Event::Alerts(alerts))?,
+                // Only `pocketop api` says this.
+                Message::Source { .. } => {}
                 Message::Reply { id, .. } if watch.on_reply(id) => {}
                 Message::Reply { id, reply } => {
                     let known = calls.iter().position(|(own, _)| *own == id);

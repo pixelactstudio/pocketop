@@ -789,7 +789,7 @@ impl App {
             Reply::Denied => self.on_problem(id, "The agent does not permit this"),
             Reply::Alerts(alerts) => self.on_alerts(alerts),
             Reply::Done => _ = self.on_change(id, Ok(())),
-            Reply::Pairing(_) | Reply::Devices(_) => {}
+            Reply::Pairing(_) | Reply::Devices(_) | Reply::ProcessDetails(_) | Reply::Logs(_) => {}
         }
         self.update_rows();
     }

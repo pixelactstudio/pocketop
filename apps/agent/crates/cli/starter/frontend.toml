@@ -1,0 +1,5 @@
+# How `pocketop` starts this frontend. Everything is described in
+# https://pocketop.damnlabs.com/docs/frontends
+api = 1                     # the version of the data it was made for
+run = ["node", "main.ts"]   # any program, in any language: a file in this folder, or an installed one
+description = "My own frontend"

@@ -1,11 +1,14 @@
 //! Drives the real program in a real terminal: a pty on Unix, ConPTY on Windows.
 
 use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use std::{env, fs, process};
 
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 const SIZE: PtySize = PtySize {
     rows: 40,
@@ -19,7 +22,44 @@ struct Terminal {
     keyboard: Arc<Mutex<Box<dyn Write + Send>>>,
 }
 
+type Program = Box<dyn Child + Send + Sync>;
+
 impl Terminal {
+    fn open(arguments: &[&str], environment: &[(&str, &str)]) -> (Self, Program) {
+        let pair = native_pty_system().openpty(SIZE).unwrap();
+        let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_pocketop"));
+        command.args(arguments);
+        command.env("TERM", "xterm-256color");
+        for (name, value) in environment {
+            command.env(name, value);
+            // It would come before the file of the user.
+            command.env_remove("POCKETOP_CONFIG");
+        }
+        let program = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+
+        let terminal = Self {
+            screen: Arc::new(Mutex::new(vt100::Parser::new(SIZE.rows, SIZE.cols, 0))),
+            keyboard: Arc::new(Mutex::new(pair.master.take_writer().unwrap())),
+        };
+        let mut output = pair.master.try_clone_reader().unwrap();
+        let (screen, keyboard) = (terminal.screen.clone(), terminal.keyboard.clone());
+        thread::spawn(move || {
+            // Closing the terminal would end the program.
+            let _master = pair.master;
+            let mut buffer = [0; 4096];
+            while let Ok(read @ 1..) = output.read(&mut buffer) {
+                let bytes = &buffer[..read];
+                // ConPTY asks for the cursor position first, and waits for the answer.
+                if bytes.windows(4).any(|window| window == b"\x1b[6n") {
+                    let _ = keyboard.lock().unwrap().write_all(b"\x1b[1;1R");
+                }
+                screen.lock().unwrap().process(bytes);
+            }
+        });
+        (terminal, program)
+    }
+
     fn press(&self, keys: &str) {
         let mut keyboard = self.keyboard.lock().unwrap();
         keyboard.write_all(keys.as_bytes()).unwrap();
@@ -57,29 +97,7 @@ impl Terminal {
 
 #[test]
 fn opens_switches_filters_and_quits_cleanly() {
-    let pair = native_pty_system().openpty(SIZE).unwrap();
-    let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_pocketop"));
-    command.env("TERM", "xterm-256color");
-    let mut program = pair.slave.spawn_command(command).unwrap();
-    drop(pair.slave);
-
-    let terminal = Terminal {
-        screen: Arc::new(Mutex::new(vt100::Parser::new(SIZE.rows, SIZE.cols, 0))),
-        keyboard: Arc::new(Mutex::new(pair.master.take_writer().unwrap())),
-    };
-    let mut output = pair.master.try_clone_reader().unwrap();
-    let (screen, keyboard) = (terminal.screen.clone(), terminal.keyboard.clone());
-    thread::spawn(move || {
-        let mut buffer = [0; 4096];
-        while let Ok(read @ 1..) = output.read(&mut buffer) {
-            let bytes = &buffer[..read];
-            // ConPTY asks for the cursor position first, and waits for the answer.
-            if bytes.windows(4).any(|window| window == b"\x1b[6n") {
-                let _ = keyboard.lock().unwrap().write_all(b"\x1b[1;1R");
-            }
-            screen.lock().unwrap().process(bytes);
-        }
-    });
+    let (terminal, mut program) = Terminal::open(&[], &[]);
 
     terminal.wait_for(
         "Overview",
@@ -125,10 +143,86 @@ fn opens_switches_filters_and_quits_cleanly() {
 
 #[test]
 fn refuses_to_draw_into_a_pipe() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_pocketop"))
+    let output = Command::new(env!("CARGO_BIN_EXE_pocketop"))
         .output()
         .unwrap();
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("needs a terminal"));
+}
+
+/// A home for the settings of a user, with one frontend.
+struct Home(PathBuf);
+
+impl Home {
+    const VARIABLE: &str = if cfg!(windows) {
+        "APPDATA"
+    } else {
+        "XDG_CONFIG_HOME"
+    };
+
+    fn new(name: &str, config: &str, manifest: &str) -> Self {
+        let home = env::temp_dir().join(format!("pocketop-{name}-{}", process::id()));
+        let frontend = home.join("pocketop/frontends/mine");
+        fs::create_dir_all(&frontend).unwrap();
+        fs::write(home.join("pocketop/config.toml"), config).unwrap();
+        fs::write(frontend.join("frontend.toml"), manifest).unwrap();
+        Self(home)
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn opens_the_frontend_of_the_config_file() {
+    // Any program can be a frontend, so this one is too. TOML does not touch what is in ''.
+    let manifest = format!(
+        "api = 1\nrun = ['{}', 'frontend', 'list']\ndescription = 'Mine alone'",
+        env!("CARGO_BIN_EXE_pocketop")
+    );
+    let home = Home::new("chosen", "[ui]\nfrontend = \"mine\"", &manifest);
+    let place = [(Home::VARIABLE, home.0.to_str().unwrap())];
+    let (terminal, _program) = Terminal::open(&[], &place);
+    terminal.wait_for("Frontend", &["default", "* ", "mine", "Mine alone"]);
+
+    let (terminal, mut program) = Terminal::open(&["--frontend", "default"], &place);
+    terminal.wait_for("Built in", &["CPU", "Memory", "Disks"]);
+    program.kill().unwrap();
+}
+
+#[test]
+fn a_broken_frontend_leaves_the_interface() {
+    for (name, manifest, problem) in [
+        ("future", "api = 999\nrun = ['a']", "version 999"),
+        ("lost", "api = 1\nrun = ['no-such-program']", "cannot start"),
+    ] {
+        let home = Home::new(name, "[ui]\nfrontend = \"mine\"", manifest);
+        let place = [(Home::VARIABLE, home.0.to_str().unwrap())];
+        let (terminal, mut program) = Terminal::open(&[], &place);
+        terminal.wait_for(name, &["This is the built-in interface", problem]);
+        program.kill().unwrap();
+    }
+}
+
+#[test]
+fn one_line_gets_the_numbers() {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_pocketop"))
+        .arg("api")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let watch = r#"{"id":1,"request":{"type":"watch","needs":{"memory":true}}}"#;
+    let mut stdin = program.stdin.take().unwrap();
+    writeln!(stdin, "{watch}").unwrap();
+    drop(stdin);
+    let output = program.wait_with_output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success());
+    assert!(text.starts_with(r#"{"type":"reply","id":1,"reply":{"type":"done"}}"#));
+    assert!(text.contains(r#""memory":{"total":"#), "{text}");
 }

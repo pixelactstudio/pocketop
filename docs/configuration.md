@@ -159,6 +159,7 @@ the one of the system, so the interface would use the defaults.
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `frontend` | `"default"` | The program that `pocketop` opens: the built-in interface, or the name of [another one](frontends.md). The settings below are only for the built-in one |
 | `theme` | `"dark"` | `dark`, `light`, `contrast`, `catppuccin`, `gruvbox`, `terminal` or one of your own |
 
 ### `[ui.overview]`

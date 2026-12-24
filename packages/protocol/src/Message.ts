@@ -6,4 +6,13 @@ import type { Update } from "./Update";
 /**
  * Agent to client.
  */
-export type Message = { "type": "reply", id: number, reply: Reply, } | { "type": "update", update: Update, } | { "type": "alerts", alerts: Array<Alert>, };
+export type Message = { "type": "reply", id: number, reply: Reply, } | { "type": "update", update: Update, } | { "type": "alerts", alerts: Array<Alert>, } | { "type": "source", 
+/**
+ * False when there is no agent. Then there is no history, there are no alerts, and
+ * network use per process is not measured.
+ */
+agent: boolean, 
+/**
+ * Why the agent cannot be used, when it is there but does not work.
+ */
+problem: string | null, };

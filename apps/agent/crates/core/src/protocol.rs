@@ -1,15 +1,17 @@
-//! Messages between the agent and its clients. The local TUI and paired devices use the same
-//! ones: as one JSON text per WebSocket message, or one per line on the local socket.
+//! Messages between the agent and its clients. The local TUI, frontends and paired devices use the
+//! same ones: as one JSON text per WebSocket message, or one per line on the local socket and in
+//! `pocketop api`.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::types::wire;
 use crate::{
-    Battery, Container, Cpu, Disk, Event, EventKind, Gpu, GroupBy, HistoryQuery, Memory, Needs,
-    Network, Port, Process, ProcessesAt, Series, Service, Severity, Snapshot, Temperature,
-    TimeRange, UsageTotal,
+    Battery, Container, Cpu, Disk, Event, EventKind, Gpu, GroupBy, HistoryQuery, LogLine, LogQuery,
+    Memory, Needs, Network, Port, Process, ProcessDetails, ProcessesAt, Series, Service, Severity,
+    Snapshot, Temperature, TimeRange, UsageTotal,
 };
 
+/// Goes up when something that existed changes or goes away, not when something is added.
 pub const VERSION: u32 = 1;
 
 wire! {
@@ -222,6 +224,19 @@ pub enum Request {
     RestartService {
         name: String,
     },
+    /// Ends a process at once, without a chance to save anything. Only in `pocketop api`.
+    ForceKill {
+        pid: u32,
+        started: u64,
+    },
+    /// Everything the current user may see of one process. Only in `pocketop api`.
+    ProcessDetails {
+        pid: u32,
+    },
+    /// The journal or the event log, oldest first. Only in `pocketop api`.
+    Logs {
+        query: LogQuery,
+    },
 
     TestReceiver {
         name: String,
@@ -299,7 +314,9 @@ pub enum Reply {
     Receivers(Vec<ReceiverInfo>),
     Pairing(Pairing),
     Devices(Vec<Device>),
-    /// The device may not do this.
+    ProcessDetails(ProcessDetails),
+    Logs(Vec<LogLine>),
+    /// The client may not do this.
     Denied,
     Failed(String),
 }
@@ -323,6 +340,14 @@ pub enum Message {
     /// The list of firing alerts changed.
     Alerts {
         alerts: Vec<Alert>,
+    },
+    /// Where the numbers come from. Only in `pocketop api`, at the start and when it changes.
+    Source {
+        /// False when there is no agent. Then there is no history, there are no alerts, and
+        /// network use per process is not measured.
+        agent: bool,
+        /// Why the agent cannot be used, when it is there but does not work.
+        problem: Option<String>,
     },
 }
 
@@ -373,6 +398,10 @@ impl Access {
             }
             Request::Devices | Request::Revoke { .. } => {
                 matches!(self, Self::Local { .. })
+            }
+            // `pocketop api` answers these itself, with the rights of the user. The agent never does.
+            Request::ForceKill { .. } | Request::ProcessDetails { .. } | Request::Logs { .. } => {
+                false
             }
             // Otherwise any program of the user could pair with itself, and end processes and
             // restart services with the rights of the helper.
@@ -590,7 +619,10 @@ mod tests {
         assert!(user.allows(&pair) && user.allows(&revoke) && !user.allows(&raise));
         for local in [user, admin] {
             assert!(!local.allows(&kill) && !local.allows(&restart));
+            assert!(!local.allows(&Request::ProcessDetails { pid: 1 }));
         }
+        let details = Request::ProcessDetails { pid: 1 };
+        assert!(!device(true, true).allows(&details));
     }
 
     #[test]
