@@ -4,9 +4,9 @@ import { StaticSearch } from "#/components/Search";
 import { SITE } from "#/lib/site";
 import appCss from "#/styles/app.css?url";
 
-const TITLE = "Pocketop: a system monitor that remembers";
+const TITLE = "Pocketop: the featherweight system monitor with a perfect memory";
 const DESCRIPTION =
-  "A system monitor for Linux and Windows with a terminal interface, a year of history and alerts. No accounts, no cloud.";
+  "A tiny system monitor for Linux and Windows. A year of history, alerts, a terminal interface and an Android app. No accounts, no cloud.";
 
 export const Route = createRootRoute({
   head: () => ({

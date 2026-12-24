@@ -17,6 +17,8 @@
   --color-quiet: #5f5f5f;
   --color-accent: #1c69d0;
   --color-accent-second: #0f3f80;
+  --color-warning: #ac6800;
+  --color-critical: #b82c23;
   --color-chosen: #161616;
   --color-on-chosen: #ffffff;
 
@@ -36,6 +38,8 @@
   --color-quiet: #a9a9a9;
   --color-accent: #58a0f2;
   --color-accent-second: #c7dff8;
+  --color-warning: #f0b23c;
+  --color-critical: #fb756b;
   --color-chosen: #fafafa;
   --color-on-chosen: #151515;
 
@@ -49,7 +53,7 @@
 
 /* Everything but the docs. */
 #nd-home-layout {
-  --fd-layout-width: 75rem;
+  --fd-layout-width: 86rem;
   --color-fd-background: var(--color-stage);
   background: var(--color-stage);
   color: var(--color-text);
@@ -57,15 +61,38 @@
 
 @utility wrap {
   margin-inline: auto;
-  width: min(100% - 2rem, 73rem);
+  width: min(100% - 2rem, 84rem);
 }
 
 @utility title {
-  font-size: clamp(2rem, 1.4rem + 2.4vw, 3.25rem);
-  line-height: 1.06;
+  font-size: clamp(2.25rem, 1.4rem + 3.2vw, 4.25rem);
+  line-height: 1.03;
   font-weight: 600;
   letter-spacing: -0.035em;
   text-wrap: balance;
+}
+
+/* The text below a title. */
+@utility lead {
+  max-width: 48ch;
+  font-size: clamp(1.125rem, 1rem + 0.4vw, 1.375rem);
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: var(--color-quiet);
+}
+
+/* The start of the page rises without waiting for JavaScript. */
+@utility enter {
+  animation: enter 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
 }
 
 @utility button {
@@ -138,6 +165,11 @@
 
 html {
   scrollbar-gutter: stable;
+}
+
+/* Everything grows on large screens, instead of a small column in the middle. */
+html:has(#nd-home-layout) {
+  font-size: clamp(1rem, 0.6rem + 0.45vw, 1.5rem);
 }
 
 :focus-visible {

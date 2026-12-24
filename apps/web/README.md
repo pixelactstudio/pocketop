@@ -17,7 +17,11 @@ pnpm test     # builds, then checks pages and links
 - **Pictures** are placeholders until the look of the app is final. To change one, replace the file
   and keep its name: the phones are `src/images/phone-*.png`, 412 by 917 or a multiple of it. The
   terminal is in `docs/images`, which the README and the docs use too.
-- **The day** in the first graph is invented. Its numbers are in `src/lib/day.json`.
+- **The day** in the first graph is invented, and so is the use of the network. Their numbers are in
+  `src/lib/day.json` and `src/lib/usage.ts`.
+- **What Pocketop costs** is measured. The numbers in `src/routes/index.tsx` are those that
+  `scripts/measure-idle.mjs` prints in CI on Linux. Change them when they change.
+- **Marks** of systems and programs are `src/images/icons/<name>.svg`, from Simple Icons (CC0).
 - **Downloads** are the files of the GitHub releases, listed in `src/lib/site.ts`. The page asks
   GitHub which of them the current release has.
 

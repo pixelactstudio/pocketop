@@ -3,6 +3,7 @@ import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { useEffect, useState } from "react";
 import { Command } from "#/components/Command";
 import { Footer } from "#/components/Footer";
+import { Icon } from "#/components/Icon";
 import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
 import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes, REPOSITORY } from "#/lib/site";
@@ -108,7 +109,14 @@ function Download() {
 
         <div className="mt-8 grid gap-4 lg:grid-cols-2">
           <section className="min-w-0 rounded-[1.75rem] bg-sheet p-6 md:p-10">
-            <h2 className="text-3xl font-semibold tracking-tight">On your computer</h2>
+            <h2 className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-3xl font-semibold tracking-tight">
+              On your computer
+              <span className="flex gap-4 text-quiet">
+                {["linux", "windows", "apple"].map((icon) => (
+                  <Icon key={icon} name={icon} className="size-6" />
+                ))}
+              </span>
+            </h2>
             <p className="mt-3 mb-8 max-w-[46ch] text-quiet">
               One command for Linux, macOS and Windows. Run it again to upgrade.
             </p>
@@ -123,20 +131,28 @@ function Download() {
         </div>
 
         <h2 className="mt-20 text-3xl font-semibold tracking-tight">All files</h2>
-        {FILES.map(({ system, note, files }) => (
+        {FILES.map(({ system, icon, note, files }) => (
           <section
             key={system}
             className="mt-6 gap-10 rounded-[1.75rem] bg-sheet px-6 py-6 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:px-10 md:py-8"
           >
             <div>
-              <h3 className="text-xl font-semibold tracking-tight">{system}</h3>
-              <p className="mt-1.5 text-sm text-pretty text-quiet">{note}</p>
+              <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+                <Icon name={icon} className="size-7" />
+                {system}
+              </h3>
+              <p className="mt-3 text-sm text-pretty text-quiet">{note}</p>
             </div>
             <ul className="mt-4 divide-y divide-line md:mt-0">
-              {files.map(({ name, label, chip }) => {
+              {files.map(({ name, icons, label, chip }) => {
                 const { asset, missing } = find(release, name);
                 return (
-                  <li key={name} className="flex min-h-16 items-center gap-6 py-2">
+                  <li key={name} className="flex min-h-18 items-center gap-4 py-2 md:gap-6">
+                    <span className="flex w-14 shrink-0 gap-2.5">
+                      {icons.map((icon) => (
+                        <Icon key={icon} name={icon} className="size-6" />
+                      ))}
+                    </span>
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium">
                         {label} <span className="font-normal text-quiet">{chip}</span>
@@ -190,7 +206,10 @@ function Phone({
   const link = `${downloads(channel)}/${APK}`;
   return (
     <section id="phone" className="min-w-0 scroll-mt-20 rounded-[1.75rem] bg-sheet p-6 md:p-10">
-      <h2 className="text-3xl font-semibold tracking-tight">On your Android phone</h2>
+      <h2 className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-3xl font-semibold tracking-tight">
+        On your Android phone
+        <Icon name="android" className="size-7 text-quiet" />
+      </h2>
       {missing ? (
         <>
           <p className="mt-3 max-w-[46ch] text-quiet">

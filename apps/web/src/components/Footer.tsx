@@ -11,7 +11,7 @@ const DOCS = [
 export function Footer() {
   return (
     <footer className="mt-auto bg-stage text-sm text-quiet">
-      <div className="wrap flex flex-wrap justify-between gap-x-16 gap-y-10 border-t border-line py-14 [&_a]:py-1.5 [&_a:hover]:text-text">
+      <div className="wrap flex flex-wrap justify-between gap-x-16 gap-y-10 py-14 [&_a]:py-1.5 [&_a:hover]:text-text">
         <p className="max-w-[34ch]">
           <span className="block font-semibold text-text">Pocketop</span>
           <span className="mt-1.5 block">

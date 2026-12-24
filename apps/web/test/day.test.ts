@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clock, hour, LAST, MOMENTS, ran } from "../src/lib/day.ts";
+import { TOTAL, USAGE } from "../src/lib/usage.ts";
 
 test("the questions lead to the program that is the answer", () => {
   assert.deepEqual(
@@ -21,4 +22,10 @@ test("every moment has programs, and none uses more than there is", () => {
     assert.ok(uses.reduce((sum, { cpu }) => sum + cpu, 0) <= 32, clock(at));
   }
   assert.equal(clock(hour(12)), "12:00");
+});
+
+test("every way to count the network use has the same total", () => {
+  for (const [group, rows] of Object.entries(USAGE)) {
+    assert.equal(rows.reduce((sum, [, , used]) => sum + used, 0), TOTAL, group);
+  }
 });
