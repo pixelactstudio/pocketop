@@ -3,7 +3,7 @@ const STARS = Array.from({ length: 90 }, (_, index) => {
   const part = (step: number) => (index * step) % 1;
   return { x: part(0.618034) * 100, y: part(0.754878) ** 1.4 * 100, size: 1 + Math.round(part(0.569841) * 20) / 10 };
   // None behind the title and its text, where they look like full stops, and none in front of the moon.
-}).filter(({ x, y }) => !(x < 66 && y > 10 && y < 34));
+}).filter(({ x, y }) => !(x < 66 && y > 10 && y < 39));
 
 /** The sky behind the page while it shows the nightly builds. */
 export function Night() {
@@ -12,7 +12,8 @@ export function Night() {
       {STARS.map(({ x, y, size }, index) => (
         <span
           key={index}
-          className={index % 4 === 0 ? "twinkle" : undefined}
+          // On small screens, the text and the moon take the whole width.
+          className={`${index % 4 === 0 ? "twinkle" : ""} ${y > 10 && y < 50 ? "max-sm:hidden" : ""}`}
           style={{
             left: `${x}%`,
             top: `${y}%`,

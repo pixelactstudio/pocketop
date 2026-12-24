@@ -114,12 +114,6 @@ html:has([data-night]) {
     border-radius: 9999px;
     background: #fff;
   }
-  /* Small screens have text everywhere. */
-  @media (width < 40rem) {
-    > span:not(:nth-child(4n)) {
-      display: none;
-    }
-  }
   .twinkle {
     animation: twinkle 5s ease-in-out infinite;
   }
