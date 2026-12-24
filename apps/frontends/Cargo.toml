@@ -6,7 +6,8 @@ members = ["*"]
 exclude = ["target"]
 
 [workspace.package]
-version = "0.1.0"
+# They have no versions of their own. They belong to the release of Pocketop that they come with.
+version = "0.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
