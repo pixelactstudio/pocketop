@@ -19,6 +19,8 @@ wire! {
         pub service: Option<String>,
         /// Only lines after this time, in Unix milliseconds.
         pub after: Option<i64>,
+        /// Only lines before this time, in Unix milliseconds.
+        pub before: Option<i64>,
         /// At most this many of the newest lines.
         pub limit: usize,
     }
@@ -57,6 +59,10 @@ fn read(query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
         let after = after.max(0);
         command.arg(format!("--since=@{}.{:03}", after / 1000, after % 1000));
     }
+    if let Some(before) = query.before {
+        let before = before.max(0);
+        command.arg(format!("--until=@{}.{:03}", before / 1000, before % 1000));
+    }
     let output = command
         .output()
         .map_err(|_| "This system has no journal to read, because journalctl is missing.")?;
@@ -69,8 +75,9 @@ fn read(query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
         .stdout
         .split(|byte| *byte == b'\n')
         .filter_map(parse_line)
-        // The option includes the time itself.
+        // The options include the time itself.
         .filter(|line| query.after.is_none_or(|after| line.time > after))
+        .filter(|line| query.before.is_none_or(|before| line.time < before))
         .collect();
     if lines.is_empty()
         && query.after.is_none()
@@ -154,15 +161,12 @@ fn plain(message: &str) -> String {
 
 #[cfg(windows)]
 fn read(query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
-    let filter = match &query.service {
-        Some(name) => event_log::filter(name),
-        None => "*".to_owned(),
-    };
+    let filter = event_log::filter(query);
     let mut lines = Vec::new();
     // One after the other, because together they do not come in the order of time.
     for channel in ["System", "Application"] {
         lines.extend(
-            event_log::read(channel, &filter, query.after, limit)
+            event_log::read(channel, &filter, query, limit)
                 .map_err(|error| format!("The event log could not be read: {}", error.message()))?,
         );
     }
@@ -186,7 +190,7 @@ mod event_log {
     };
     use windows::core::{HSTRING, PCWSTR, Result};
 
-    use super::{LogLine, plain};
+    use super::{LogLine, LogQuery, plain};
     use crate::Severity;
 
     struct Handle(EVT_HANDLE);
@@ -198,16 +202,30 @@ mod event_log {
         }
     }
 
+    pub(super) fn filter(query: &LogQuery) -> String {
+        let mut conditions: Vec<_> = query.service.iter().map(|name| of_service(name)).collect();
+        // Without this, it would go through everything newer. A little more than needed, because
+        // the clock goes on until the system looks.
+        conditions.extend(query.before.map(|before| {
+            let age = crate::now().saturating_sub(before).max(0);
+            format!("System[TimeCreated[timediff(@SystemTime) >= {age}]]")
+        }));
+        if conditions.is_empty() {
+            return "*".to_owned();
+        }
+        format!("*[{}]", conditions.join(" and "))
+    }
+
     /// Events that a service wrote, and those that name it, such as when it was started. The
     /// caller has made sure that the name has no quotes.
-    pub(super) fn filter(service: &str) -> String {
+    fn of_service(service: &str) -> String {
         // Most events have the name that people see.
         let shown = crate::services::shown_name(service)
             .filter(|name| !name.contains('\''))
             .unwrap_or_else(|| service.to_owned());
         format!(
-            "*[System[Provider[@Name='{service}' or @Name='{shown}']] or \
-             EventData[Data='{service}' or Data='{shown}']]"
+            "(System[Provider[@Name='{service}' or @Name='{shown}']] or \
+             EventData[Data='{service}' or Data='{shown}'])"
         )
     }
 
@@ -215,7 +233,7 @@ mod event_log {
     pub(super) fn read(
         channel: &str,
         filter: &str,
-        after: Option<i64>,
+        query: &LogQuery,
         limit: usize,
     ) -> Result<Vec<LogLine>> {
         let flags = EvtQueryChannelPath.0 | EvtQueryReverseDirection.0;
@@ -252,8 +270,11 @@ mod event_log {
                 let Some(line) = line(event, &context, &mut publishers) else {
                     continue;
                 };
-                if lines.len() == limit || after.is_some_and(|after| line.time <= after) {
+                if lines.len() == limit || query.after.is_some_and(|after| line.time <= after) {
                     return Ok(lines);
+                }
+                if query.before.is_some_and(|before| line.time >= before) {
+                    continue;
                 }
                 lines.push(line);
             }

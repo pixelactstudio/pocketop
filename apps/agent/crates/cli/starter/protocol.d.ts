@@ -139,6 +139,8 @@ export type LogQuery = {
   service: string | null;
   /** Only lines after this time, in Unix milliseconds. */
   after: number | null;
+  /** Only lines before this time, in Unix milliseconds. */
+  before: number | null;
   /** At most this many of the newest lines. */
   limit: number;
 };

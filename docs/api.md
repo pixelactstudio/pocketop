@@ -40,6 +40,10 @@ did change is complete, except for processes:
 `changed` has new and changed processes, and `gone` has the PIDs that no longer exist. Keep them in a
 map by `pid`. A new `watch` starts from nothing again, so empty what you kept.
 
+The agent mostly has no access to Docker, so the names of containers come from your own rights. A
+process then has the short ID in `container`, and so do totals by container: look it up as `id` in
+`containers`.
+
 ## Messages that come by themselves
 
 | Message | When |
@@ -81,7 +85,7 @@ A metric with several things to measure, such as disks, has one series for each,
 | Request | Answer |
 |---|---|
 | `processDetails` | Path, folder, threads, parents, open files, ports and connections of the process `pid` |
-| `logs` | The journal or the event log, oldest first: the newest `limit` lines, of one `service`, or `after` a time |
+| `logs` | The journal or the event log, oldest first: the newest `limit` lines, of one `service`, or between the times `after` and `before` |
 
 Both show what you may see with your own rights. For more, start `sudo pocketop`.
 
@@ -265,6 +269,8 @@ export type LogQuery = {
   service: string | null;
   /** Only lines after this time, in Unix milliseconds. */
   after: number | null;
+  /** Only lines before this time, in Unix milliseconds. */
+  before: number | null;
   /** At most this many of the newest lines. */
   limit: number;
 };
