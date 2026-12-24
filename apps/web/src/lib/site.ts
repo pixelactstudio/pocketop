@@ -23,6 +23,9 @@ export function downloads(channel: Channel) {
     : `${GITHUB}/releases/download/nightly`;
 }
 
+/** The Android app. A phone that opens this link starts the download. */
+export const APK = "pocketop-android.apk";
+
 export const releaseNotes = (channel: Channel) =>
   `${GITHUB}/releases/${channel === "stable" ? "latest" : "tag/nightly"}`;
 
@@ -58,7 +61,7 @@ export const FILES = [
   },
   {
     system: "Android",
-    note: "The app that pairs with the agent. It needs Pocketop on the machine you want to see",
-    files: [{ name: "pocketop-android.apk", label: "App", chip: "ARM64" }],
+    note: "Android 7 or newer. The app needs Pocketop on the machine you want to see",
+    files: [{ name: APK, label: "App", chip: "ARM64" }],
   },
 ];

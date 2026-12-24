@@ -24,7 +24,8 @@ flowchart TB
 - The **agent** is a service with its own account and few rights. It reads the machine, keeps the
   history, follows the alert rules and answers the clients.
 - The **interface** asks the agent. When there is none, it reads the machine itself, with the same
-  code, and only history and alerts are missing. It switches over when the agent comes or goes.
+  code, and only history, alerts and network use per process are missing. It switches over when the
+  agent comes or goes.
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 
@@ -110,7 +111,7 @@ message is sent.
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
 | Services | `systemctl` | Service control manager |
-| Containers | Docker or Podman socket, and control groups | Docker or Podman |
+| Containers | Docker or Podman socket, and control groups | Docker |
 | Open ports | `/proc/net` and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
 | Logs | The journal | The event log |

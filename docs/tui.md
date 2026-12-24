@@ -4,9 +4,9 @@ description: Tabs, keys, themes and layout
 ---
 
 `pocketop` opens it. With the agent running, it shows what the agent collects. Without it, it reads
-everything itself, except for history and alerts. It switches over by itself, and the lower right
-corner says which one it is: `● agent` or `○ no agent`. With `● agent !` it cannot measure
-everything. A click there tells more.
+everything itself, except for history, alerts and network use per process. It switches over by
+itself, and the lower right corner says which one it is: `● agent` or `○ no agent`. With `● agent !`
+it cannot measure everything. A click there tells more.
 
 ## Tabs
 
@@ -30,15 +30,20 @@ themes and views. These are the ones to know:
 |---|---|
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Move. `j` and `k` work as well |
 | `/` | Filter. All words must match. Without an exact match, similar names are shown |
-| `←` `→` `r` | Sort by the next column, reverse the order |
+| `Tab` | Next tab |
+| `←` `→` `r` | Sort by the next column, reverse the order. In the history, `<` and `>` sort |
 | `c` | Choose columns |
 | `Enter` | Open: details of a process, logs of a service, processes of a container |
+| `t` | Processes as a tree or as a list |
+| `p` `l` | Processes of a service, logs of the service of a process |
 | `x` | End a process. A dialog asks first: `y` asks it to end, `f` forces it |
 | `R` | Restart a service. A dialog asks first |
 | `h` | Go back in time |
 | `Esc` | Back, or clear the filter, then the selection |
+| `q` | Quit |
 
-Ending processes and restarting services uses your own rights, never those of the agent.
+Ending processes and restarting services uses your own rights, never those of the agent. If those are
+not enough, start `sudo pocketop`, or open the terminal as administrator on Windows.
 
 The mouse works everywhere: click tabs, rows, column titles and the hints in the last line. A
 second click on a row opens it.
@@ -49,7 +54,7 @@ second click on a row opens it.
 |---|---|
 | `←` `→` | Move the cursor. The table shows what ran at that moment |
 | `+` `-` or the wheel | Zoom, from 5 minutes to a year |
-| `[` `]` or dragging | Move the timeline |
+| `[` `]`, `Shift` with `←` `→`, or dragging | Move the timeline |
 | `p` | Go to the highest peak of the chart in focus |
 | `m` or a click on a name | Another chart. The table is then sorted by what explains it |
 | `v` | Switch between the moment, totals and events |
@@ -61,6 +66,14 @@ To find out what used the network this month: `6`, click `30d` and `Download`, t
 
 Bars are averages. The dots above them are the highest values, so short spikes stay visible in long
 ranges. On the overview, a click on a graph opens the history at that moment.
+
+### Logs
+
+| Key | Does |
+|---|---|
+| `f` | Follow: keep showing the newest lines. Moving up stops it |
+| `s` | Leave out what is less than a warning, then less than critical, then show all lines |
+| `a` | All services again, after `Enter` on a service |
 
 ### Alerts
 
@@ -101,8 +114,10 @@ once more. Passwords and tokens are hidden while they are typed or pasted.
 
 They are in the `[ui]` section of a config file. Your own file is used first:
 `~/.config/pocketop/config.toml`, or `%APPDATA%\pocketop\config.toml` on Windows. Without a `[ui]`
-section there, the one of the system counts, see `pocketop config path`. A mistake is shown at the
-start, and the defaults are used until it is fixed.
+section there, the one of the system counts, see `pocketop config path`. On Linux and Windows, only
+administrators can read that file, so for everyone else the defaults apply. A mistake is shown at the
+start, and the defaults are used until it is fixed. [Configuration](configuration.md#ui) lists every
+setting with its limits.
 
 ### Themes
 
@@ -119,8 +134,8 @@ theme = "dark"
 | `catppuccin`, `gruvbox` | |
 | `terminal` | Only the 16 colors of your terminal |
 
-To try them, press `:` and type `theme`. Your own theme starts from one of these and replaces some
-colors:
+To try them, press `:` and type `theme`. That lasts until you quit, so set `theme` to keep one. Your
+own theme starts from one of these and replaces some colors:
 
 ```toml
 [ui]
@@ -150,7 +165,8 @@ heights = { cpu = 12 }                     # in lines, the others share the rest
 ```
 
 Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures` and `processes`.
-What you leave out is not collected either. `processes` lists the busiest ones. It is not there by
+What you leave out is not read for this tab either, except for CPU, memory and network, which the top
+line always shows. `processes` lists the busiest ones. It is not there by
 default, because reading all processes every second is most of the work.
 
 ## Views

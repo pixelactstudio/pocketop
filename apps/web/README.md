@@ -14,6 +14,10 @@ pnpm test     # builds, then checks pages and links
   order. Link to another page as `alerts.md#rules`. Code blocks with the language `mermaid` become
   diagrams.
 - **Install scripts** are `public/install.sh` and `public/install.ps1`. CI runs both.
+- **Pictures** are placeholders until the look of the app is final. To change one, replace the file
+  and keep its name: the phones are `src/images/phone-*.png`, 412 by 917 or a multiple of it. The
+  terminal is in `docs/images`, which the README and the docs use too.
+- **The day** in the first graph is invented. Its numbers are in `src/lib/day.json`.
 - **Downloads** are the files of the GitHub releases, listed in `src/lib/site.ts`. The page asks
   GitHub which of them the current release has.
 
