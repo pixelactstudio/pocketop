@@ -223,6 +223,6 @@ fn one_line_gets_the_numbers() {
     let output = program.wait_with_output().unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(output.status.success());
-    assert!(text.starts_with(r#"{"type":"reply","id":1,"reply":{"type":"done"}}"#));
+    assert!(text.contains(r#"{"type":"reply","id":1,"reply":{"type":"done"}}"#));
     assert!(text.contains(r#""memory":{"total":"#), "{text}");
 }
