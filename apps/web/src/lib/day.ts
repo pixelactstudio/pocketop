@@ -17,6 +17,10 @@ export function clock(at: number) {
 /** The value that is nearest to a full hour. */
 export const hour = (hour: number) => ((hour * 60 - 8 * 60 - 16 + 24 * 60) % (24 * 60)) / 4;
 
+/** The line of a graph that is as wide as the day and 100 high. */
+export const trace = (line: number[], max: number) =>
+  `M${line.map((value, x) => `${x} ${(100 - (value / max) * 100).toFixed(1)}`).join("L")}`;
+
 const cores = (value: number) => `${value.toFixed(value < 0.1 ? 2 : 1)} cores`;
 const rate = (value: number) => `${value.toFixed(value < 0.1 ? 2 : 1)} MB/s`;
 

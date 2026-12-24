@@ -35,7 +35,7 @@ function Root() {
         <HeadContent />
       </head>
       <body className="flex min-h-screen flex-col">
-        <RootProvider search={{ SearchDialog: StaticSearch }}>
+        <RootProvider search={{ SearchDialog: StaticSearch }} theme={{ disableTransitionOnChange: false }}>
           <Outlet />
         </RootProvider>
         <Scripts />

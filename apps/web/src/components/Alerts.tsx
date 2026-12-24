@@ -1,7 +1,7 @@
 import { motion, useInView } from "motion/react";
 import { useRef, useState } from "react";
 import { Icon } from "#/components/Icon";
-import { Reveal } from "#/components/motion";
+import { EASE, Reveal } from "#/components/motion";
 
 /** From 0 to 100 along the graph. The alert fires at `from`. */
 interface Story {
@@ -95,8 +95,15 @@ export function Alerts() {
               type="button"
               aria-pressed={each === story}
               onClick={() => setStory(each)}
-              className="flex-1 cursor-pointer rounded-2xl px-5 py-4 text-left transition-colors hover:bg-raised/50 aria-pressed:bg-raised"
+              className="relative isolate flex-1 cursor-pointer rounded-2xl px-5 py-4 text-left duration-300 hover:bg-raised/50"
             >
+              {each === story && (
+                <motion.span
+                  layoutId="story"
+                  transition={{ duration: 0.45, ease: EASE }}
+                  className="absolute inset-0 -z-10 rounded-2xl bg-raised"
+                />
+              )}
               <span className="block text-lg font-semibold tracking-tight">{each.name}</span>
               <span className="mt-0.5 block text-quiet">{each.rule}</span>
             </button>
@@ -146,7 +153,7 @@ function Scene({ story: { line, limit, from, message, severity, time } }: { stor
   const ref = useRef<HTMLDivElement>(null);
   const seen = useInView(ref, { once: true, amount: 0.4 });
   return (
-    <div ref={ref} className="relative min-h-104 overflow-hidden border-line max-lg:border-t lg:border-l">
+    <div ref={ref} className="swap relative min-h-104 overflow-hidden border-line max-lg:border-t lg:border-l">
       <motion.div
         initial={{ clipPath: "inset(0 100% 0 0)" }}
         animate={seen ? { clipPath: "inset(0 0% 0 0)" } : undefined}

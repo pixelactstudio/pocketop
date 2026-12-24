@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
+import { MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
+import { Chips } from "#/components/Chips";
 import { Command } from "#/components/Command";
 import { Footer } from "#/components/Footer";
 import { Icon } from "#/components/Icon";
@@ -23,18 +25,19 @@ export const Route = createFileRoute("/download")({
   }),
 });
 
-const CHANNELS: Record<Channel, { label: string; text: string }> = {
-  stable: {
-    label: "Stable",
-    text: "The latest release. The right one for most people.",
-  },
-  nightly: {
-    label: "Nightly",
-    text: "Built from the main branch every night that something changed. Newer, and with bugs that no release has.",
-  },
+const CHANNELS: Record<Channel, string> = {
+  stable: "The latest release. The right one for most people.",
+  nightly:
+    "Built from the main branch every night that something changed. Newer, and with bugs that no release has.",
 };
 
-const STEPS = [
+const FIRST_STEPS = [
+  "Run the command. The agent starts to record right away.",
+  "Open the interface with pocketop. The question mark lists the keys.",
+  "Ask pocketop status what the agent does, and what it costs.",
+];
+
+const PHONE_STEPS = [
   "Open the file on the phone. Android asks once whether your browser may install apps.",
   "Turn on access from other devices in the config of the machine.",
   "Run pocketop pair on it, and scan the code with the app.",
@@ -76,7 +79,8 @@ function Download() {
   }, []);
 
   function choose(channel: Channel) {
-    history.replaceState(history.state, "", channel === "nightly" ? "#nightly" : "#stable");
+    // Not through the router, which would start a second transition that ends this one.
+    History.prototype.replaceState.call(history, history.state, "", `#${channel}`);
     // Day turns into night slowly, in browsers that can do that.
     if (document.startViewTransition) document.startViewTransition(() => flushSync(() => setChannel(channel)));
     else setChannel(channel);
@@ -84,115 +88,102 @@ function Download() {
 
   return (
     <HomeLayout {...baseOptions()} data-night={channel === "nightly" || undefined}>
-      {channel === "nightly" && <Night />}
-      <div className="wrap pt-12 pb-24 md:pt-20">
-        <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
-          <h1 className="text-5xl leading-none font-semibold tracking-[-0.045em] md:text-7xl">Download</h1>
-          <fieldset className="flex rounded-full bg-raised p-1">
-            <legend className="sr-only">Which build</legend>
-            {(Object.keys(CHANNELS) as Channel[]).map((id) => (
-              <label
-                key={id}
-                className="chip flex items-center gap-2 px-6 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
-              >
-                <input
-                  type="radio"
-                  name="channel"
-                  value={id}
-                  checked={channel === id}
-                  onChange={() => choose(id)}
-                  className="sr-only"
-                />
-                {id === "nightly" && <Moon className="size-4" />}
-                {CHANNELS[id].label}
-              </label>
-            ))}
-          </fieldset>
-        </div>
-        <p className="mt-6 min-h-12 max-w-[70ch] text-quiet" aria-live="polite">
-          {CHANNELS[channel].text} <Status channel={channel} release={release} />
-        </p>
+      <MotionConfig reducedMotion="user">
+        {channel === "nightly" && <Night />}
+        <div className="wrap pt-12 pb-24 md:pt-20">
+          <div className="enter flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
+            <h1 className="text-5xl leading-none font-semibold tracking-[-0.045em] md:text-7xl">Download</h1>
+            <Chips
+              label="Which build"
+              options={[
+                ["stable", "Stable"],
+                [
+                  "nightly",
+                  <>
+                    <Moon className="size-4" />
+                    Nightly
+                  </>,
+                ],
+              ]}
+              value={channel}
+              onChange={choose}
+              className="rounded-full bg-raised p-1 [&>button]:px-6"
+            />
+          </div>
+          <p className="mt-6 min-h-12 max-w-[70ch] text-quiet" aria-live="polite">
+            {CHANNELS[channel]} <Status channel={channel} release={release} />
+          </p>
 
-        <div className="mt-8 grid gap-4 lg:grid-cols-2">
-          <section className="min-w-0 rounded-[1.75rem] bg-sheet p-6 md:p-10">
-            <h2 className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-3xl font-semibold tracking-tight">
-              On your computer
-              <span className="flex gap-4 text-quiet">
-                {["linux", "windows", "apple"].map((icon) => (
-                  <Icon key={icon} name={icon} className="size-6" />
-                ))}
-              </span>
-            </h2>
-            <p className="mt-3 mb-8 max-w-[46ch] text-quiet">
-              One command for Linux, macOS and Windows. Run it again to upgrade.
-            </p>
-            <Command channel={channel} />
-            <p className="mt-6">
-              <Link to="/docs/$" params={{ _splat: "install" }} hash="with-one-command" className="link">
-                What it does, and how to get only the program
-              </Link>
-            </p>
-          </section>
-          <Phone channel={channel} release={release} onNightly={() => choose("nightly")} />
-        </div>
+          {/* The first is wide enough for the longest command. */}
+          <div className="enter mt-8 grid gap-4 [animation-delay:100ms] xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+            <section className="flex min-w-0 flex-col rounded-[1.75rem] bg-sheet p-6 md:p-10">
+              <h2 className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-3xl font-semibold tracking-tight">
+                On your computer
+                <span className="flex gap-4 text-quiet">
+                  {["linux", "windows", "apple"].map((icon) => (
+                    <Icon key={icon} name={icon} className="size-6" />
+                  ))}
+                </span>
+              </h2>
+              <p className="mt-3 mb-8 max-w-[46ch] text-quiet">
+                One command for Linux, macOS and Windows. Run it again to upgrade.
+              </p>
+              <Command channel={channel} />
+              <Steps steps={FIRST_STEPS} />
+              <p className="mt-auto pt-6">
+                <Link to="/docs/$" params={{ _splat: "install" }} hash="with-one-command" className="link">
+                  What it does, and how to get only the program
+                </Link>
+              </p>
+            </section>
+            <Phone channel={channel} release={release} onNightly={() => choose("nightly")} />
+          </div>
 
-        <h2 className="mt-20 text-3xl font-semibold tracking-tight">All files</h2>
-        {FILES.map(({ system, icon, note, files }) => (
-          <section
-            key={system}
-            className="mt-6 gap-10 rounded-[1.75rem] bg-sheet px-6 py-6 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:px-10 md:py-8"
-          >
-            <div>
-              <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
-                <Icon name={icon} className="size-7" />
-                {system}
-              </h3>
-              <p className="mt-3 text-sm text-pretty text-quiet">{note}</p>
-            </div>
-            <ul className="mt-4 divide-y divide-line md:mt-0">
-              {files.map(({ name, icons, label, chip }) => {
-                const { asset, missing } = find(release, name);
-                return (
-                  <li key={name} className="flex min-h-18 items-center gap-4 py-2 md:gap-6">
-                    <span className="flex w-14 shrink-0 gap-2.5">
-                      {icons.map((icon) => (
-                        <Icon key={icon} name={icon} className="size-6" />
-                      ))}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-medium">
-                        {label} <span className="font-normal text-quiet">{chip}</span>
+          <h2 className="mt-20 text-3xl font-semibold tracking-tight">All files</h2>
+          {FILES.map(({ system, icon, note, files }) => (
+            <section
+              key={system}
+              className="mt-6 gap-10 rounded-[1.75rem] bg-sheet px-6 py-6 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:px-10 md:py-8"
+            >
+              <div>
+                <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+                  <Icon name={icon} className="size-7" />
+                  {system}
+                </h3>
+                <p className="mt-3 text-sm text-pretty text-quiet">{note}</p>
+              </div>
+              <ul className="mt-4 divide-y divide-line md:mt-0">
+                {files.map(({ name, icons, label, chip }) => {
+                  const { asset, missing } = find(release, name);
+                  return (
+                    <li key={name} className="flex min-h-18 items-center gap-4 py-2">
+                      <span className="flex shrink-0 gap-2.5">
+                        {icons.map((icon) => (
+                          <Icon key={icon} name={icon} className="size-6" />
+                        ))}
                       </span>
-                      <span className="block font-mono text-xs break-all text-quiet">{name}</span>
-                    </span>
-                    {asset && <span className="text-sm text-quiet tabular-nums max-sm:hidden">{size(asset)}</span>}
-                    {missing ? (
-                      <span className="text-sm text-quiet">Not available yet</span>
-                    ) : (
-                      <a href={`${downloads(channel)}/${name}`} aria-label={`Download ${name}`} className="link py-3">
-                        Download
-                      </a>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
-
-        <h2 className="mt-20 text-3xl font-semibold tracking-tight">Check a file</h2>
-        <p className="mt-4 max-w-[65ch] text-quiet">
-          The checksums of all files are in{" "}
-          <a href={`${downloads(channel)}/SHA256SUMS`} className="link font-mono text-sm">
-            SHA256SUMS
-          </a>
-          . The command above compares them by itself. This shows that a file was built on GitHub from the
-          public source:
-        </p>
-        <pre className="mt-5 overflow-x-auto rounded-2xl bg-raised px-5 py-4 font-mono text-sm">
-          gh attestation verify &lt;file&gt; --repo {REPOSITORY}
-        </pre>
-      </div>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">
+                          {label} <span className="font-normal text-quiet">{chip}</span>
+                        </span>
+                        <span className="block font-mono text-xs break-all text-quiet">{name}</span>
+                      </span>
+                      {asset && <span className="text-sm text-quiet tabular-nums max-sm:hidden">{size(asset)}</span>}
+                      {missing ? (
+                        <span className="text-sm text-quiet">Not available yet</span>
+                      ) : (
+                        <a href={`${downloads(channel)}/${name}`} aria-label={`Download ${name}`} className="link py-3">
+                          Download
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </MotionConfig>
       <Footer />
     </HomeLayout>
   );
@@ -235,7 +226,7 @@ function Phone({
           </p>
         </>
       ) : (
-        <div className="mt-3 flex items-start justify-between gap-8">
+        <div className="mt-3 flex items-start justify-between gap-6">
           <div>
             <p className="max-w-[34ch] text-quiet max-sm:hidden">
               Point the camera of the phone at the code. The download starts there.
@@ -244,30 +235,38 @@ function Phone({
               Download the app
             </a>
             <p className="mt-3 text-sm text-quiet">
-              Android 7 or newer, ARM64{asset && <span className="tabular-nums">, {size(asset)}</span>}
+              Android 7 or newer
+              <br />
+              ARM64{asset && <span className="tabular-nums">, {size(asset)}</span>}
             </p>
           </div>
           <QrCode
             text={link}
             label="QR code with the link to the Android app"
-            className="w-44 shrink-0 max-sm:hidden md:w-52"
+            className="w-44 shrink-0 max-sm:hidden md:w-52 xl:w-44"
           />
         </div>
       )}
-      <ol className="mt-8 space-y-3 border-t border-line pt-6 text-sm">
-        {STEPS.map((step, index) => (
-          <li key={step} className="flex gap-3">
-            <span className="font-semibold tabular-nums">{index + 1}</span>
-            <span className="text-quiet">{step}</span>
-          </li>
-        ))}
-      </ol>
+      <Steps steps={PHONE_STEPS} />
       <p className="mt-6">
         <Link to="/docs/$" params={{ _splat: "android" }} className="link">
           The app, step by step
         </Link>
       </p>
     </section>
+  );
+}
+
+function Steps({ steps }: { steps: string[] }) {
+  return (
+    <ol className="mt-8 space-y-3 border-t border-line pt-6 text-sm">
+      {steps.map((step, index) => (
+        <li key={step} className="flex gap-3">
+          <span className="font-semibold tabular-nums">{index + 1}</span>
+          <span className="text-quiet">{step}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

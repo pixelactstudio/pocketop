@@ -131,7 +131,7 @@ html:has([data-night]) {
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 600ms;
+  animation-duration: 450ms;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
@@ -143,7 +143,7 @@ html:has([data-night]) {
 }
 
 @utility title {
-  font-size: clamp(2.25rem, 1.4rem + 3.2vw, 4.25rem);
+  font-size: clamp(2.25rem, 1.4rem + 2.6vw, 3.75rem);
   line-height: 1.03;
   font-weight: 600;
   letter-spacing: -0.035em;
@@ -184,39 +184,34 @@ html:has([data-night]) {
   padding-inline: --spacing(6);
   font-weight: 600;
   color: var(--color-on-chosen);
-  transition: opacity 150ms;
   &:hover {
     opacity: 0.85;
   }
+  &:active {
+    scale: 0.97;
+  }
 }
 
-/* One of several, such as CPU or Memory above a graph. */
-@utility chip {
-  min-height: --spacing(11);
-  cursor: pointer;
-  border-radius: 9999px;
-  padding-inline: --spacing(4);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--color-quiet);
-  transition: color 150ms;
-  &:hover {
-    color: var(--color-text);
+/* Text that takes the place of another one. */
+@utility swap {
+  animation: swap 400ms cubic-bezier(0.22, 1, 0.36, 1);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
-  &[aria-pressed="true"],
-  &:has(:checked) {
-    background: var(--color-chosen);
-    color: var(--color-on-chosen);
+}
+@keyframes swap {
+  from {
+    opacity: 0;
   }
 }
 
 @utility link {
   font-weight: 500;
   color: var(--color-accent);
+  text-decoration: underline transparent;
   text-underline-offset: 4px;
   &:hover {
-    text-decoration: underline;
+    text-decoration-color: currentColor;
   }
 }
 
@@ -245,9 +240,41 @@ html {
   scrollbar-gutter: stable;
 }
 
-/* Everything grows on large screens, instead of a small column in the middle. */
+/* Everything grows a little on large screens, instead of a small column in the middle. */
 html:has(#nd-home-layout) {
-  font-size: clamp(1rem, 0.6rem + 0.45vw, 1.5rem);
+  font-size: clamp(1rem, 0.8rem + 0.22vw, 1.2rem);
+}
+
+@layer base {
+  a,
+  button {
+    transition: 250ms ease;
+    transition-property: color, background-color, border-color, text-decoration-color, opacity, scale;
+  }
+}
+
+/* Light turns into dark slowly: the colors themselves change, and all that uses them follows. */
+@property --color-stage { syntax: "<color>"; inherits: true; initial-value: #f2f2f2; }
+@property --color-sheet { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --color-raised { syntax: "<color>"; inherits: true; initial-value: #ececec; }
+@property --color-line { syntax: "<color>"; inherits: true; initial-value: #e0e0e0; }
+@property --color-text { syntax: "<color>"; inherits: true; initial-value: #161616; }
+@property --color-quiet { syntax: "<color>"; inherits: true; initial-value: #5f5f5f; }
+@property --color-accent { syntax: "<color>"; inherits: true; initial-value: #1c69d0; }
+@property --color-chosen { syntax: "<color>"; inherits: true; initial-value: #161616; }
+@property --color-on-chosen { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --color-fd-background { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --color-fd-foreground { syntax: "<color>"; inherits: true; initial-value: #161616; }
+@property --color-fd-muted-foreground { syntax: "<color>"; inherits: true; initial-value: #5f5f5f; }
+@property --color-fd-card { syntax: "<color>"; inherits: true; initial-value: #f1f1f1; }
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    transition: 450ms ease;
+    transition-property:
+      --color-stage, --color-sheet, --color-raised, --color-line, --color-text, --color-quiet, --color-accent,
+      --color-chosen, --color-on-chosen, --color-fd-background, --color-fd-foreground, --color-fd-muted-foreground,
+      --color-fd-card;
+  }
 }
 
 :focus-visible {

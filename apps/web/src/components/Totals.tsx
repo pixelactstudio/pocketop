@@ -1,7 +1,10 @@
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { Chips } from "#/components/Chips";
 import { EASE, Count, Reveal } from "#/components/motion";
 import { type Group, TOTAL, USAGE } from "#/lib/usage";
+
+const GROUPS = (Object.keys(USAGE) as Group[]).map((name) => [name, name] as const);
 
 /** Who used the network this month. */
 export function Totals() {
@@ -20,37 +23,34 @@ export function Totals() {
         </p>
       </Reveal>
       <Reveal delay={0.1}>
-        <div role="group" aria-label="Add up by" className="-ml-1 flex">
-          {(Object.keys(USAGE) as Group[]).map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={group === name}
-              onClick={() => setGroup(name)}
-              className="chip"
-            >
-              {name}
-            </button>
-          ))}
-        </div>
+        <Chips label="Add up by" options={GROUPS} value={group} onChange={setGroup} />
         <ul className="mt-4 min-h-108">
-          {rows.map(([name, of, used], index) => (
-            <li key={`${group} ${name}`} className="py-3">
-              <div className="flex items-baseline gap-3">
-                <span className="text-lg font-medium">{name}</span>
-                <span className="min-w-0 flex-1 truncate text-quiet">{of}</span>
-                <span className="text-lg font-semibold tabular-nums">{used} GB</span>
-              </div>
-              <motion.div
-                initial={{ scaleX: 0 }}
-                whileInView={{ scaleX: 1 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.8, delay: index * 0.06, ease: EASE }}
-                style={{ width: `${(used / most) * 100}%` }}
-                className="mt-2.5 h-2.5 origin-left rounded-full bg-accent"
-              />
-            </li>
-          ))}
+          <AnimatePresence initial={false}>
+            {rows.map(([name, of, used], index) => (
+              // By place and not by name, so that a bar grows or shrinks to the next one.
+              <motion.li
+                key={index}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.4 }}
+                className="py-3"
+              >
+                <div key={group} className="swap flex items-baseline gap-3">
+                  <span className="text-lg font-medium">{name}</span>
+                  <span className="min-w-0 flex-1 truncate text-quiet">{of}</span>
+                  <span className="text-lg font-semibold tabular-nums">{used} GB</span>
+                </div>
+                <motion.div
+                  initial={{ width: 0 }}
+                  whileInView={{ width: `${(used / most) * 100}%` }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.8, delay: index * 0.04, ease: EASE }}
+                  className="mt-2.5 h-2.5 rounded-full bg-accent"
+                />
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ul>
       </Reveal>
     </div>
