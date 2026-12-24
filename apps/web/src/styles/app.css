@@ -59,6 +59,90 @@
   color: var(--color-text);
 }
 
+/* The page of the nightly builds is at night, whatever the theme. */
+#nd-home-layout[data-night] {
+  --color-stage: #0e0c1f;
+  --color-sheet: #191633;
+  --color-raised: #292549;
+  --color-line: #2e2a52;
+  --color-text: #f4f2ff;
+  --color-quiet: #b3aed3;
+  --color-accent: #a99bff;
+  --color-chosen: #ece8ff;
+  --color-on-chosen: #17132e;
+
+  --color-fd-foreground: var(--color-text);
+  --color-fd-muted-foreground: var(--color-quiet);
+  --color-fd-primary: var(--color-accent);
+  --color-fd-border: var(--color-line);
+  --color-fd-secondary: var(--color-sheet);
+  --color-fd-muted: var(--color-sheet);
+  --color-fd-accent: var(--color-raised);
+  --color-fd-accent-foreground: var(--color-text);
+  --color-fd-popover: var(--color-sheet);
+  --color-fd-popover-foreground: var(--color-text);
+
+  position: relative;
+  isolation: isolate;
+
+  /* It would change nothing that one can see. */
+  [data-theme-toggle] {
+    visibility: hidden;
+  }
+}
+html:has([data-night]) {
+  color-scheme: dark;
+  & body {
+    background: #0e0c1f;
+  }
+}
+
+.night-sky {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 48rem;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 30rem at 75% 0, #43349180, transparent),
+    radial-gradient(50rem 26rem at 10% 10%, #1d2f7566, transparent);
+  mask-image: linear-gradient(#000 40%, transparent);
+
+  > span {
+    position: absolute;
+    border-radius: 9999px;
+    background: #fff;
+  }
+  /* Small screens have text everywhere. */
+  @media (width < 40rem) {
+    > span:not(:nth-child(4n)) {
+      display: none;
+    }
+  }
+  .twinkle {
+    animation: twinkle 5s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .twinkle {
+      animation: none;
+    }
+  }
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.1;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 600ms;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 @utility wrap {
   margin-inline: auto;
   width: min(100% - 2rem, 84rem);

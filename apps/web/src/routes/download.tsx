@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { Command } from "#/components/Command";
 import { Footer } from "#/components/Footer";
 import { Icon } from "#/components/Icon";
+import { Moon, Night } from "#/components/Night";
 import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
 import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes, REPOSITORY } from "#/lib/site";
@@ -75,11 +77,14 @@ function Download() {
 
   function choose(channel: Channel) {
     history.replaceState(history.state, "", channel === "nightly" ? "#nightly" : "#stable");
-    setChannel(channel);
+    // Day turns into night slowly, in browsers that can do that.
+    if (document.startViewTransition) document.startViewTransition(() => flushSync(() => setChannel(channel)));
+    else setChannel(channel);
   }
 
   return (
-    <HomeLayout {...baseOptions()}>
+    <HomeLayout {...baseOptions()} data-night={channel === "nightly" || undefined}>
+      {channel === "nightly" && <Night />}
       <div className="wrap pt-12 pb-24 md:pt-20">
         <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
           <h1 className="text-5xl leading-none font-semibold tracking-[-0.045em] md:text-7xl">Download</h1>
@@ -88,7 +93,7 @@ function Download() {
             {(Object.keys(CHANNELS) as Channel[]).map((id) => (
               <label
                 key={id}
-                className="chip flex items-center px-6 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
+                className="chip flex items-center gap-2 px-6 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
               >
                 <input
                   type="radio"
@@ -98,6 +103,7 @@ function Download() {
                   onChange={() => choose(id)}
                   className="sr-only"
                 />
+                {id === "nightly" && <Moon className="size-4" />}
                 {CHANNELS[id].label}
               </label>
             ))}
