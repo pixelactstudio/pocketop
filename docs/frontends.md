@@ -29,7 +29,8 @@ Now `pocketop` opens it.
 When a frontend cannot start, the built-in interface opens instead and says why.
 
 A frontend is a program, and it runs with your rights, like anything else you start. Only use one
-that you trust. `sudo pocketop` only opens frontends that belong to root.
+that you trust. As root, `pocketop` only opens a frontend when nobody else can change its files or
+the folders above them. So with `sudo pocketop`, you get the built-in interface.
 
 ## Make your own
 

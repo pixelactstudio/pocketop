@@ -11,8 +11,8 @@ scripts. One JSON text per line, in both directions:
 ← {"type":"reply","id":1,"reply":{"type":"status","value":{"version":"0.2.0", …}}}
 ```
 
-- Every request has an `id`: a whole number that you choose. The reply has the same one. Replies can
-  come in another order than the requests.
+- Every request has an `id`: a whole number from 0 to 4294967295 that you choose, such as 1, 2, 3 and
+  so on. The reply has the same one. Replies can come in another order than the requests.
 - Every request gets exactly one reply. When something went wrong, it is
   `{"type":"failed","value":"why"}`. A line that cannot be read gets that too, with the `id` 0 if it has
   none.
@@ -29,7 +29,8 @@ something else. What the numbers mean exactly is in [Calculations](calculations.
 | `watch` | `needs` names what you want: `cpu`, `memory`, `disks`, `networks`, `temperatures`, `batteries`, `gpus`, `processes`, `services`, `containers`, `ports`. What is missing counts as `false`. Each `watch` replaces the one before, and one with nothing in it stops the numbers |
 
 After the reply, `update` messages arrive, about one per second. The first one has everything you
-asked for. After that, a part is `null` when it did not change, so keep the last one. A part that
+asked for, and `null` in it means that there is none, such as no battery. After that, a part is `null`
+when it did not change, so keep the last one. A part that
 did change is complete, except for processes:
 
 ```json
@@ -47,7 +48,8 @@ map by `pid`. A new `watch` starts from nothing again, so empty what you kept.
 | `alerts` | All alerts that are firing, once at the start and when they change. Needs the agent |
 | `source` | At the start, and when the agent comes or goes. `agent` is `false` without one, and `problem` says why when it is there but does not work |
 
-Without the agent, live numbers and the requests of [Look closer](#look-closer) and
+Without the agent, the first update has no real rates yet, because those need two readings. The next
+one follows quickly. Live numbers and the requests of [Look closer](#look-closer) and
 [Actions](#actions) work. The others fail, network use per process is `null`, and `alerts` from before
 no longer count.
 

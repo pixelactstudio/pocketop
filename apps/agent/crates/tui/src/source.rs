@@ -10,7 +10,7 @@ use pocketop_core::protocol::{Message, Reply, Request, Update};
 use pocketop_core::{Collector, Needs, Snapshot};
 use pocketop_ipc::Client;
 use tokio::sync::mpsc::UnboundedReceiver;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::Event;
 use crate::app::Source;
@@ -59,6 +59,12 @@ impl Feed {
     async fn run(&mut self) -> Result<(), Closed> {
         loop {
             let client = self.collect_until_agent().await?;
+            // Calls to the agent before have failed for whoever asked, so this one must not do them.
+            while let Ok(ask) = self.asked.try_recv() {
+                if let Ask::Watch(needs) = ask {
+                    self.needs = needs;
+                }
+            }
             self.send(Event::Source(Source::Agent { silent: false }))?;
             self.follow(client).await?;
             // It can be back so soon that nothing else says that the open questions are lost.
@@ -119,9 +125,11 @@ impl Feed {
         }
         // Times in a row that nothing came for a while.
         let mut quiet = 0;
+        // Not since the last question: whoever keeps asking has to notice the silence too.
+        let mut heard = Instant::now();
         loop {
             let message = tokio::select! {
-                message = timeout(SILENCE, client.next()) => message,
+                message = timeout_at(heard + SILENCE, client.next()) => message,
                 ask = self.asked.recv() => {
                     let sent = match ask {
                         Some(Ask::Watch(needs)) => {
@@ -140,6 +148,7 @@ impl Feed {
                     continue;
                 }
             };
+            heard = Instant::now();
             let message = match message {
                 Ok(Ok(message)) => message,
                 Ok(Err(_)) => return Ok(()),

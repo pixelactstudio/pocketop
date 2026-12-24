@@ -45,8 +45,8 @@ pub fn run() -> io::Result<()> {
     });
     let to = input.clone();
     thread::spawn(move || {
-        for line in stdin().lock().lines().map_while(Result::ok) {
-            let _ = to.send(Input::Line(line));
+        for line in stdin().lock().split(b'\n').map_while(Result::ok) {
+            let _ = to.send(Input::Line(String::from_utf8_lossy(&line).into_owned()));
         }
         let _ = to.send(Input::End);
     });
@@ -93,11 +93,22 @@ pub fn run() -> io::Result<()> {
 }
 
 fn write(message: &Message) -> io::Result<()> {
-    let mut line = serde_json::to_vec(message)?;
-    line.push(b'\n');
     let mut stdout = stdout().lock();
-    stdout.write_all(&line)?;
+    stdout.write_all(line(message)?.as_bytes())?;
     stdout.flush()
+}
+
+fn line(message: &Message) -> io::Result<String> {
+    let mut line = serde_json::to_string(message)?;
+    // JSON allows them, but `readline` of Node.js and others end a line there. Any process can have
+    // them in its name.
+    for (separator, escaped) in [('\u{2028}', "\\u2028"), ('\u{2029}', "\\u2029")] {
+        if line.contains(separator) {
+            line = line.replace(separator, escaped);
+        }
+    }
+    line.push('\n');
+    Ok(line)
 }
 
 fn work(request: Request) -> Reply {
@@ -130,6 +141,8 @@ struct Bridge {
     sent: Snapshot,
     latest: Snapshot,
     is_changed: bool,
+    /// How often numbers have arrived since the last `watch`.
+    readings: usize,
     /// Calls from before it was clear whether there is an agent.
     waiting: Vec<Call>,
     /// Calls that the agent has not answered yet.
@@ -183,6 +196,7 @@ impl Bridge {
                 self.needs = needs;
                 self.is_fresh = needs != Needs::default();
                 self.is_changed = false;
+                self.readings = 0;
                 self.sent = Snapshot::default();
                 self.asks.push(Ask::Watch(needs));
                 self.reply(id, Reply::Done);
@@ -222,6 +236,7 @@ impl Bridge {
                 self.latest = *snapshot;
                 self.is_fresh = false;
                 self.is_changed = true;
+                self.readings += 1;
             }
             Event::Update(needs, update) if needs == self.needs && !self.is_fresh => {
                 update.apply(&mut self.latest);
@@ -229,8 +244,10 @@ impl Bridge {
             }
             Event::Source(source) => self.on_source(source),
             Event::Reply(id, reply) => {
-                self.open.retain(|open| *open != id);
-                self.reply(id, reply);
+                if let Some(place) = self.open.iter().position(|open| *open == id) {
+                    self.open.swap_remove(place);
+                    self.reply(id, reply);
+                }
             }
             Event::Alerts(alerts) => self.outbox.push(Message::Alerts { alerts }),
             _ => {}
@@ -266,6 +283,11 @@ impl Bridge {
     /// not a growing pile of old ones.
     fn update(&mut self) {
         if !self.is_changed || self.writing > 0 {
+            return;
+        }
+        // Rates need two readings, and the agent has made one before. A frontend shows the first one
+        // at once and gets the next, but whoever wants only one wants a real one.
+        if self.ended && self.readings < 2 && !matches!(self.source, Source::Agent { .. }) {
             return;
         }
         self.is_changed = false;
@@ -378,6 +400,8 @@ mod tests {
         bridge.outbox.clear();
         bridge.on_event(Event::Source(Source::Starting));
         assert_eq!(failures(&mut bridge), [(2, "The agent has gone.".into())]);
+        bridge.on_event(Event::Reply(2, Reply::Done));
+        assert!(bridge.outbox.is_empty(), "has its answer already");
 
         bridge.on_line(&status(3));
         bridge.on_event(Event::Source(Source::Here(None)));
@@ -389,6 +413,29 @@ mod tests {
         );
         assert!(failures[0].1.contains("pocketop install"));
         assert!(bridge.is_done());
+    }
+
+    #[test]
+    fn who_wants_only_one_reading_gets_a_real_one() {
+        let mut bridge = Bridge::default();
+        bridge.on_line(r#"{"id":1,"request":{"type":"watch","needs":{"processes":true}}}"#);
+        bridge.ended = true;
+        bridge.outbox.clear();
+        bridge.on_event(snapshot(&[1]));
+        assert_eq!(changes(&mut bridge), None);
+        assert!(!bridge.is_done());
+        bridge.on_event(snapshot(&[1, 2]));
+        assert_eq!(changes(&mut bridge), Some((vec![1, 2], vec![])));
+        assert!(bridge.is_done());
+    }
+
+    #[test]
+    fn one_message_is_one_line_for_everyone() {
+        let reply = Reply::Failed("a\u{2028}b\u{2029}c\nd".into());
+        let message = Message::Reply { id: 1, reply };
+        let line = line(&message).unwrap();
+        assert!(!line.trim_end().contains(['\n', '\u{2028}', '\u{2029}']));
+        assert_eq!(serde_json::from_str::<Message>(&line).unwrap(), message);
     }
 
     #[test]

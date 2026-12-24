@@ -2,6 +2,8 @@
 
 use std::env::{self, consts::EXE_SUFFIX};
 use std::fs;
+#[cfg(unix)]
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -99,28 +101,42 @@ fn start(name: &str) -> Result {
 }
 
 /// `sudo` can keep the home directory of the user. Then anything that can write there would get to
-/// run as root.
+/// run as root. So nobody but root may be able to change the folder, or put another one in its place.
 #[cfg(unix)]
 fn refuse_foreign_code(frontend: &Frontend) -> Result {
-    use std::os::unix::fs::MetadataExt;
-
     // SAFETY: geteuid cannot fail and touches no memory.
     if unsafe { libc::geteuid() } != 0 {
         return Ok(());
     }
-    for path in [
-        frontend.directory.clone(),
-        frontend.directory.join(Frontend::FILE),
-    ] {
-        if fs::metadata(&path)?.uid() != 0 {
-            return Err(format!(
-                "{} belongs to another user, so root does not run it",
-                path.display()
-            )
-            .into());
+    let directory = frontend.directory.canonicalize()?;
+    for path in directory.ancestors().skip(1) {
+        only_root_changes(path)?;
+    }
+    let mut waiting = vec![directory];
+    while let Some(path) = waiting.pop() {
+        if only_root_changes(&path)?.is_dir() {
+            for entry in fs::read_dir(&path)? {
+                waiting.push(entry?.path());
+            }
         }
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn only_root_changes(path: &Path) -> Result<fs::Metadata> {
+    use std::os::unix::fs::MetadataExt;
+
+    // A link says nothing about where it leads, and its mode always allows everything.
+    let found = fs::symlink_metadata(path)?;
+    if found.uid() != 0 || found.mode() & 0o022 != 0 {
+        return Err(format!(
+            "someone else than root can change {}, so root does not run it",
+            path.display()
+        )
+        .into());
+    }
+    Ok(found)
 }
 
 pub fn list() -> Result {
