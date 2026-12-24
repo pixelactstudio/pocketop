@@ -1,13 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
-import { motion, MotionConfig, useScroll, useTransform } from "motion/react";
-import { useRef } from "react";
+import { AnimatePresence, motion, MotionConfig, useScroll, useTransform } from "motion/react";
+import { useRef, useState } from "react";
+import history from "../../../../docs/images/history.png";
+import overview from "../../../../docs/images/overview.png";
+import processes from "../../../../docs/images/processes.png";
 import { Alerts } from "#/components/Alerts";
+import { Chips } from "#/components/Chips";
 import { Day } from "#/components/Day";
 import { Footer } from "#/components/Footer";
-import { Count, Reveal } from "#/components/motion";
+import { Count, EASE, Reveal } from "#/components/motion";
 import { Phone } from "#/components/Phone";
-import { Stack } from "#/components/Stack";
 import { Start } from "#/components/Start";
 import { Totals } from "#/components/Totals";
 import phoneAlert from "#/images/phone-alert.png";
@@ -89,41 +92,46 @@ const COSTS = [
   { to: 5, digits: 0, unit: " MB", text: "to download. One file, nothing else to install" },
   { to: 500, digits: 0, unit: " MB", text: "of disk at most, for a whole year" },
 ];
-const SECONDS = Math.round((CPU / 100) * 24 * 60 * 60);
 
 function Light() {
   return (
     <>
       <Reveal>
-        <h2 className="title max-w-[18ch]">You will forget that it runs</h2>
+        <h2 className="title max-w-[18ch]">This bar is one core. Now find Pocketop.</h2>
       </Reveal>
-      <div className="mt-12 grid gap-4 md:mt-16 lg:grid-cols-2">
-        <Reveal className="flex flex-col justify-between gap-16 rounded-[1.75rem] bg-accent p-7 text-fd-primary-foreground md:p-10">
-          <p className="text-[clamp(4.5rem,3rem+6vw,9rem)] leading-[0.85] font-semibold tracking-[-0.06em]">
-            <Count to={SECONDS} />
-            <span className="ml-3 text-[0.35em] tracking-[-0.04em]">seconds</span>
-          </p>
-          <p className="max-w-[36ch] text-xl font-medium text-pretty md:text-2xl">
-            That is how long it keeps one core busy in a whole day. The other 23 hours, 59 minutes and{" "}
-            {60 - SECONDS} seconds are yours.
+      <div className="mt-14 md:mt-20">
+        <div className="relative h-16 rounded-2xl bg-raised md:h-24">
+          <motion.div
+            initial={{ scaleY: 0 }}
+            whileInView={{ scaleY: 1 }}
+            viewport={{ once: true, margin: "0px 0px -20% 0px" }}
+            transition={{ duration: 0.8, delay: 0.3, ease: EASE }}
+            className="absolute -inset-y-3 left-6 min-w-0.5 rounded-full bg-accent"
+            style={{ width: `${CPU}%` }}
+          />
+        </div>
+        <Reveal delay={0.4}>
+          <p className="mt-7 ml-6 max-w-[44ch] text-lg text-pretty text-quiet">
+            <span className="font-medium text-accent">That hairline is Pocketop.</span> We had to draw it thicker
+            than it is, or you would not see it.
           </p>
         </Reveal>
-        <dl className="grid gap-4 sm:grid-cols-2">
-          {COSTS.map(({ to, digits, unit, text }, index) => (
-            <Reveal key={text} delay={0.08 * (index + 1)} className="flex flex-col rounded-[1.75rem] bg-raised p-7 md:p-8">
-              <dt className="order-2 mt-auto max-w-[24ch] pt-8 text-lg text-pretty text-quiet">{text}</dt>
-              <dd className="text-5xl leading-none font-semibold tracking-[-0.045em] whitespace-nowrap md:text-6xl">
-                <Count to={to} digits={digits} />
-                {unit}
-              </dd>
-            </Reveal>
-          ))}
-        </dl>
       </div>
-      <p className="mt-8 max-w-[76ch] text-pretty text-quiet">
+      <dl className="mt-16 grid gap-x-12 gap-y-12 sm:grid-cols-2 md:mt-24 lg:grid-cols-4">
+        {COSTS.map(({ to, digits, unit, text }) => (
+          <div key={text} className="flex flex-col">
+            <dt className="order-2 mt-3 max-w-[26ch] text-lg text-pretty text-quiet">{text}</dt>
+            <dd className="text-[clamp(3rem,2.4rem+2vw,4.5rem)] leading-none font-semibold tracking-[-0.045em] whitespace-nowrap">
+              <Count to={to} digits={digits} />
+              {unit}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-14 max-w-[72ch] text-pretty text-quiet">
         Measured on Linux with the default settings, on GitHub’s own machines. We measure every change again,
         on Linux and Windows, and refuse any that needs more than 0.5% of a core or 20 MB of private memory.{" "}
-        <a href={`${GITHUB}/blob/main/scripts/measure-idle.mjs`} className="link whitespace-nowrap">
+        <a href={`${GITHUB}/blob/main/scripts/measure-idle.mjs`} className="link">
           Measure it yourself
         </a>
       </p>
@@ -131,16 +139,38 @@ function Light() {
   );
 }
 
+const TABS = [
+  {
+    name: "Overview",
+    src: overview,
+    alt: "Overview in the terminal: cores, memory, network, disks, graphics card and temperatures",
+    text: "Processor, memory, disks, network, graphics card, temperatures and battery, live on one screen.",
+  },
+  {
+    name: "Processes",
+    src: processes,
+    alt: "Processes in the terminal, with their use of processor, memory, disk and network",
+    text: "Every process, with its disk and network use too. Search, sort, look inside, or end one.",
+  },
+  {
+    name: "History",
+    src: history,
+    alt: "A day of history in the terminal, with the cursor on a peak and the processes of that moment below",
+    text: "Move the cursor to a peak. The table below shows what ran at that moment, and what it used.",
+  },
+];
+
 const ALSO = [
   ["Services", "systemd and Windows"],
   ["Containers", "Docker and Podman"],
   ["Open ports", "and who listens"],
   ["Logs", "of all, or of one service"],
   ["Search", "every command, one key"],
-  ["Mouse", "for everything, if you like"],
+  ["Themes", "also your own"],
 ];
 
 function Terminal() {
+  const [tab, setTab] = useState(TABS[0]!);
   return (
     <>
       <Reveal className="grid items-end gap-x-24 gap-y-6 lg:grid-cols-2">
@@ -150,8 +180,37 @@ function Terminal() {
           nothing installed: unpack it and look.
         </p>
       </Reveal>
-      <Stack />
-      <dl className="grid grid-cols-2 gap-x-10 gap-y-8 md:grid-cols-3 lg:grid-cols-6">
+      <Reveal className="mt-14 rounded-[1.75rem] bg-sheet p-3 md:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 pb-3 md:pb-5">
+          <Chips
+            label="Tab of the interface"
+            options={TABS.map(({ name }) => [name, name])}
+            value={tab.name}
+            onChange={(name) => setTab(TABS.find((each) => each.name === name)!)}
+            className=""
+          />
+          <p className="px-2 text-quiet max-md:min-h-18 md:text-right">{tab.text}</p>
+        </div>
+        {/* Small screens scroll sideways, because the text would be too small to read. */}
+        <div className="overflow-x-auto rounded-2xl bg-[#121212]">
+          <AnimatePresence initial={false} mode="popLayout">
+            <motion.img
+              key={tab.name}
+              initial={{ opacity: 0, scale: 1.015 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.45, ease: EASE }}
+              src={tab.src}
+              alt={tab.alt}
+              width={1084}
+              height={646}
+              loading="lazy"
+              className="w-full min-w-[42rem]"
+            />
+          </AnimatePresence>
+        </div>
+      </Reveal>
+      <dl className="mt-14 grid grid-cols-2 gap-x-10 gap-y-8 md:grid-cols-3 lg:grid-cols-6">
         {ALSO.map(([name, text], index) => (
           <Reveal key={name} delay={index * 0.05}>
             <dt className="text-lg font-semibold">{name}</dt>
