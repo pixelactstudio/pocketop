@@ -24,7 +24,8 @@ sections below describe. Run it again to upgrade.
 | Only the program, without the agent | `sh -s -- --cli` | see below |
 
 Without the agent there is no history and there are no alerts. The program then goes to
-`~/.local/bin`, or `%LOCALAPPDATA%\Programs\pocketop` on Windows, and needs no administrator.
+`~/.local/bin`, or `%LOCALAPPDATA%\Programs\pocketop` on Windows, and needs no administrator. If
+that is not in your search path, the script says how to start it.
 
 ```powershell
 # Options on Windows: -Nightly and -Cli
@@ -44,10 +45,12 @@ newer ones have that.
 
 **Debian and Ubuntu:** `sudo apt install ./pocketop-amd64.deb`
 
-**Fedora and openSUSE:** `sudo dnf install ./pocketop-amd64.rpm`
+**Fedora:** `sudo dnf install ./pocketop-amd64.rpm`
 
-Both start the agent. If `pocketop` says that you may not use it, the package was installed
-without sudo. Then run `sudo pocketop install` once.
+**openSUSE:** `sudo zypper install --allow-unsigned-rpm ./pocketop-amd64.rpm`
+
+On ARM, the files are called `pocketop-arm64`. The packages start the agent. If `pocketop` says that
+you may not use it, the package was installed without sudo. Then run `sudo pocketop install` once.
 
 **Others:** unpack the archive and run `sudo ./pocketop install`.
 
@@ -65,13 +68,17 @@ This is what `install` does:
 To change a unit, use `sudo systemctl edit pocketop.service`. Changes in the files themselves are
 lost with the next upgrade.
 
-**Containers:** to see them, set `containers = true` under `[collectors]` and give the agent
-access to Docker. This amounts to full control of the machine:
+**Containers:** to see them while the agent runs, give it access to Docker. This amounts to full
+control of the machine:
 
 ```sh
 sudo usermod -aG docker pocketop
 sudo systemctl restart pocketop
 ```
+
+To also record when they start and stop, set `containers = true` under
+[`[collectors]`](configuration.md#collectors). Podman has no such group: its socket
+`/run/podman/podman.sock` belongs to root unless you change that.
 
 **Without systemd:** let your service manager run `pocketop agent`. The variables
 `POCKETOP_CONFIG`, `POCKETOP_STATE` and `POCKETOP_SOCKET` say where its files are. Set
@@ -98,16 +105,34 @@ password of another account to become administrator, that account counts as the 
 
 Best effort. Unpack the archive and run `sudo ./pocketop install` from your own account. The
 agent runs as you, so it only sees details of your own processes. Config and history are in
-`/usr/local/etc/pocketop` and `/usr/local/var/pocketop`.
+`/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is no helper, so paired devices
+cannot end processes there.
 
 ## Paired devices
 
-Turn on `[remote]` in the config, then run `pocketop pair`. If the device cannot connect, a
-firewall may block TCP port 7677. Open it only for the network you chose:
+[Android app](android.md) explains the same from the side of the phone.
+
+Turn on access in the config, as administrator. `pocketop config path` prints where the file is:
+
+```toml
+[remote]
+enabled = true
+interface = "tailscale"  # or "lan" for the local network
+```
+
+The agent notices the change within seconds. Then run `pocketop pair` and scan the code with the
+app.
+
+If the device cannot connect, a firewall may block TCP port 7677. Open it only for the network you
+chose. Here that is Tailscale on Ubuntu, and the zone `home` on Fedora:
 
 ```sh
-sudo ufw allow in on tailscale0 to any port 7677 proto tcp           # Ubuntu
-sudo firewall-cmd --permanent --zone=home --add-port=7677/tcp        # Fedora
+# Ubuntu
+sudo ufw allow in on tailscale0 to any port 7677 proto tcp
+
+# Fedora. `firewall-cmd --get-active-zones` shows the zone of your network
+sudo firewall-cmd --permanent --zone=home --add-port=7677/tcp
+sudo firewall-cmd --reload
 ```
 
 ```powershell
@@ -133,11 +158,12 @@ pocketop devices allow <id> --kill --services
 the rights right away when pairing. Taking rights away and revoking a device need no
 administrator.
 
-To let a device change alert rules and receivers, add `--alerts`, or `--allow-alerts` when pairing.
-That needs no helper. `devices allow` sets all rights at once, so name those that it should keep.
+To let a device change [alert rules and receivers](alerts.md), add `--alerts`, or `--allow-alerts`
+when pairing. That takes an administrator too, but no helper. `devices allow` sets all rights at
+once, so name those that it should keep.
 
-The helper is a second service with full rights that only listens to the agent. It refuses to
-touch what the system needs to run.
+The [helper](security.md#the-helper) is a second service with full rights that only listens to the
+agent. It refuses to touch what the system needs to run.
 
 ## Upgrade
 
@@ -152,7 +178,11 @@ sudo pocketop uninstall           # keeps config and history
 sudo pocketop uninstall --purge   # deletes them too, after asking
 ```
 
-For packages, remove the package. `apt purge` also deletes config and history.
+For packages, remove the package. `apt purge` also deletes config and history. With `dnf` and
+`zypper`, run `sudo pocketop uninstall --purge` before that to delete them.
+
+If you only installed the program, delete `~/.local/bin/pocketop`, or
+`%LOCALAPPDATA%\Programs\pocketop` on Windows.
 
 On Windows, one thing is left: the empty profile that Windows made for the account of the agent. It
 holds on to it until the next restart. `uninstall` prints the command that deletes it after that.
@@ -167,8 +197,9 @@ token = { env = "NTFY_TOKEN" }
 ```
 
 On Linux, the agent gets its environment from `/etc/pocketop/environment`, with one `NAME=value`
-per line. It is read when the agent starts. On Windows, use files in `C:\ProgramData\pocketop`.
-Only administrators and the agent can read them there.
+per line. It is read when the agent starts, so run `sudo systemctl restart pocketop` after a change.
+On Windows, use files in `C:\ProgramData\pocketop`. Only administrators and the agent can read them
+there. On macOS, use files too.
 
 ## When something is wrong
 

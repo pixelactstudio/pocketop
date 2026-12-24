@@ -4,7 +4,8 @@ description: What is recorded, how it is stored, and when it is removed
 ---
 
 The history is a SQLite database on the machine and nowhere else: `/var/lib/pocketop` on Linux,
-`C:\ProgramData\pocketop\state` on Windows. Only the agent and administrators can read it.
+`C:\ProgramData\pocketop\state` on Windows, `/usr/local/var/pocketop` on macOS. Only the agent and
+administrators can read it.
 
 ## What is recorded
 
@@ -38,6 +39,7 @@ you see apps.
   distance to the entry before.
 - The name of an app is stored once, and a command line once per process. Rows refer to them by number.
 - Processes that did nothing and have less than 1 MB of memory are only noted as running.
+- Command lines longer than 1000 characters lose their middle.
 - Of the processes that lived for less than one interval, the ten largest are listed. The others are
   added up by app.
 
@@ -50,7 +52,7 @@ can be missing, but the file is intact.
 ## When it is removed
 
 **By age.** What is older than its level allows is removed a little at a time, with each write. If the
-clock is wrong for a moment, only little is lost.
+clock is wrong for a moment, only little is lost. Of the events, the newest 100,000 stay at most.
 
 **By size.** The files never grow beyond `max_size`. When they get close to it, room is made in this
 order, the oldest first:

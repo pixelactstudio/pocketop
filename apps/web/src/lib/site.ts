@@ -23,6 +23,9 @@ export function downloads(channel: Channel) {
     : `${GITHUB}/releases/download/nightly`;
 }
 
+/** The Android app. A phone that opens this link starts the download. */
+export const APK = "pocketop-android.apk";
+
 export const releaseNotes = (channel: Channel) =>
   `${GITHUB}/releases/${channel === "stable" ? "latest" : "tag/nightly"}`;
 
@@ -30,35 +33,39 @@ export const releaseNotes = (channel: Channel) =>
 export const FILES = [
   {
     system: "Linux",
+    icon: "linux",
     note: "systemd, glibc 2.34 or newer: Debian 12, Ubuntu 22.04, Fedora, Arch and later",
     files: [
-      { name: "pocketop-amd64.deb", label: "Debian, Ubuntu", chip: "x86-64" },
-      { name: "pocketop-arm64.deb", label: "Debian, Ubuntu", chip: "ARM64" },
-      { name: "pocketop-amd64.rpm", label: "Fedora, openSUSE", chip: "x86-64" },
-      { name: "pocketop-arm64.rpm", label: "Fedora, openSUSE", chip: "ARM64" },
-      { name: "pocketop-x86_64-unknown-linux-gnu.tar.gz", label: "Any other", chip: "x86-64" },
-      { name: "pocketop-aarch64-unknown-linux-gnu.tar.gz", label: "Any other", chip: "ARM64" },
+      { name: "pocketop-amd64.deb", icons: ["debian", "ubuntu"], label: "Debian, Ubuntu", chip: "x86-64" },
+      { name: "pocketop-arm64.deb", icons: ["debian", "ubuntu"], label: "Debian, Ubuntu", chip: "ARM64" },
+      { name: "pocketop-amd64.rpm", icons: ["fedora", "opensuse"], label: "Fedora, openSUSE", chip: "x86-64" },
+      { name: "pocketop-arm64.rpm", icons: ["fedora", "opensuse"], label: "Fedora, openSUSE", chip: "ARM64" },
+      { name: "pocketop-x86_64-unknown-linux-gnu.tar.gz", icons: ["archlinux", "linux"], label: "Arch and any other", chip: "x86-64" },
+      { name: "pocketop-aarch64-unknown-linux-gnu.tar.gz", icons: ["archlinux", "linux"], label: "Arch and any other", chip: "ARM64" },
     ],
   },
   {
     system: "Windows",
+    icon: "windows",
     note: "Windows 10 or newer. The program is not signed yet, so Windows warns about it",
     files: [
-      { name: "pocketop-x86_64-pc-windows-msvc.zip", label: "Archive", chip: "x86-64" },
-      { name: "pocketop-aarch64-pc-windows-msvc.zip", label: "Archive", chip: "ARM64" },
+      { name: "pocketop-x86_64-pc-windows-msvc.zip", icons: ["windows"], label: "Archive", chip: "x86-64" },
+      { name: "pocketop-aarch64-pc-windows-msvc.zip", icons: ["windows"], label: "Archive", chip: "ARM64" },
     ],
   },
   {
     system: "macOS",
+    icon: "apple",
     note: "Best effort: it builds and runs, but sees less than on the other systems",
     files: [
-      { name: "pocketop-aarch64-apple-darwin.tar.gz", label: "Archive", chip: "Apple silicon" },
-      { name: "pocketop-x86_64-apple-darwin.tar.gz", label: "Archive", chip: "Intel" },
+      { name: "pocketop-aarch64-apple-darwin.tar.gz", icons: ["apple"], label: "Archive", chip: "Apple silicon" },
+      { name: "pocketop-x86_64-apple-darwin.tar.gz", icons: ["apple"], label: "Archive", chip: "Intel" },
     ],
   },
   {
     system: "Android",
-    note: "The app that pairs with the agent. It needs Pocketop on the machine you want to see",
-    files: [{ name: "pocketop-android.apk", label: "App", chip: "ARM64" }],
+    icon: "android",
+    note: "Android 7 or newer. The app needs Pocketop on the machine you want to see",
+    files: [{ name: APK, icons: ["android"], label: "App", chip: "ARM64" }],
   },
 ];

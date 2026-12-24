@@ -32,8 +32,12 @@ all of them, and never on a public address.
 3. From then on, it proves this with every connection, before the agent sends anything.
 
 A new device may only look. To let it do more takes an administrator, because otherwise any program
-you run could give itself these rights. Everything a device does or tries is recorded in the history.
-[Device protocol](protocol.md) has all details.
+you run could give itself these rights. What a device changes, and what it tries without the right
+to, is recorded in the history. [Device protocol](protocol.md) has all details.
+
+There are three rights: to end processes, to restart services, and to change alerts. The first two
+also need the helper. The third lets a device make this machine send messages to any address:
+see [Alerts](alerts.md).
 
 ## The helper
 
@@ -44,7 +48,7 @@ The helper only listens to the agent, and checks each request again. It refuses:
 
 - Pocketop itself, and the first processes of the system
 - systemd, D-Bus and user sessions, and their counterparts on Windows
-- Services that are not in the list of services, or are not running
+- Services that are not in the list of services, or are stopped. One that failed can be restarted
 
 On Linux it cannot reach the network, and starts only when it is asked.
 

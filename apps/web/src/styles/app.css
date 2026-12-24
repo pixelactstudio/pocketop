@@ -4,29 +4,280 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/jetbrains-mono";
 
+/* The colors of the app. The stage holds a graph and its number, lists lie on the lighter sheet. */
 @theme {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
 
-  /* The blue of the app icon, darker here so that text in it stays readable on white. */
-  --color-fd-primary: #1f6fc0;
-  --color-fd-primary-foreground: #ffffff;
+  --color-stage: #f2f2f2;
+  --color-sheet: #ffffff;
+  --color-raised: #ececec;
+  --color-line: #e0e0e0;
+  --color-text: #161616;
+  --color-quiet: #5f5f5f;
+  --color-accent: #1c69d0;
+  --color-accent-second: #0f3f80;
+  --color-warning: #ac6800;
+  --color-critical: #b82c23;
+  --color-chosen: #161616;
+  --color-on-chosen: #ffffff;
+
   --color-fd-background: #ffffff;
+  --color-fd-foreground: #161616;
+  --color-fd-muted-foreground: #5f5f5f;
+  --color-fd-primary: #1c69d0;
+  --color-fd-primary-foreground: #ffffff;
 }
 
-/* The background of the screenshots, so that they have no edge. */
 .dark {
-  --color-fd-primary: #6aabf1;
+  --color-stage: #141414;
+  --color-sheet: #1f1f1f;
+  --color-raised: #2d2d2d;
+  --color-line: #2e2e2e;
+  --color-text: #fafafa;
+  --color-quiet: #a9a9a9;
+  --color-accent: #58a0f2;
+  --color-accent-second: #c7dff8;
+  --color-warning: #f0b23c;
+  --color-critical: #fb756b;
+  --color-chosen: #fafafa;
+  --color-on-chosen: #151515;
+
+  --color-fd-background: #141414;
+  --color-fd-foreground: #fafafa;
+  --color-fd-muted-foreground: #a9a9a9;
+  --color-fd-card: #1f1f1f;
+  --color-fd-primary: #58a0f2;
   --color-fd-primary-foreground: #10161d;
-  --color-fd-background: #121212;
-  --color-fd-card: #191919;
+}
+
+/* Everything but the docs. */
+#nd-home-layout {
+  --fd-layout-width: 86rem;
+  --color-fd-background: var(--color-stage);
+  background: var(--color-stage);
+  color: var(--color-text);
+}
+
+/* The page of the nightly builds is at night, whatever the theme. */
+#nd-home-layout[data-night] {
+  --color-stage: #0e0c1f;
+  --color-sheet: #191633;
+  --color-raised: #292549;
+  --color-line: #2e2a52;
+  --color-text: #f4f2ff;
+  --color-quiet: #b3aed3;
+  --color-accent: #a99bff;
+  --color-chosen: #ece8ff;
+  --color-on-chosen: #17132e;
+
+  --color-fd-foreground: var(--color-text);
+  --color-fd-muted-foreground: var(--color-quiet);
+  --color-fd-primary: var(--color-accent);
+  --color-fd-border: var(--color-line);
+  --color-fd-secondary: var(--color-sheet);
+  --color-fd-muted: var(--color-sheet);
+  --color-fd-accent: var(--color-raised);
+  --color-fd-accent-foreground: var(--color-text);
+  --color-fd-popover: var(--color-sheet);
+  --color-fd-popover-foreground: var(--color-text);
+
+  position: relative;
+  isolation: isolate;
+
+  /* It would change nothing that one can see. */
+  [data-theme-toggle] {
+    visibility: hidden;
+  }
+}
+html:has([data-night]) {
+  color-scheme: dark;
+  & body {
+    background: #0e0c1f;
+  }
+}
+
+.night-sky {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 48rem;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 30rem at 75% 0, #43349180, transparent),
+    radial-gradient(50rem 26rem at 10% 10%, #1d2f7566, transparent);
+  mask-image: linear-gradient(#000 40%, transparent);
+
+  > span {
+    position: absolute;
+    border-radius: 9999px;
+    background: #fff;
+  }
+  .twinkle {
+    animation: twinkle 5s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .twinkle {
+      animation: none;
+    }
+  }
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.1;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 450ms;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@utility wrap {
+  margin-inline: auto;
+  width: min(100% - 2rem, 84rem);
+}
+
+@utility title {
+  font-size: clamp(2.25rem, 1.4rem + 2.6vw, 3.75rem);
+  line-height: 1.03;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+/* The text below a title. */
+@utility lead {
+  max-width: 48ch;
+  font-size: clamp(1.125rem, 1rem + 0.4vw, 1.375rem);
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: var(--color-quiet);
+}
+
+/* The start of the page rises without waiting for JavaScript. */
+@utility enter {
+  animation: enter 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
+}
+
+@utility button {
+  display: inline-flex;
+  min-height: --spacing(12);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--color-chosen);
+  padding-inline: --spacing(6);
+  font-weight: 600;
+  color: var(--color-on-chosen);
+  &:hover {
+    opacity: 0.85;
+  }
+  &:active {
+    scale: 0.97;
+  }
+}
+
+/* Text that takes the place of another one. */
+@utility swap {
+  animation: swap 400ms cubic-bezier(0.22, 1, 0.36, 1);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes swap {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility link {
+  font-weight: 500;
+  color: var(--color-accent);
+  text-decoration: underline transparent;
+  text-underline-offset: 4px;
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* The slider over the graph of a day. It is invisible: the line and its handle show the value. */
+.scrub {
+  appearance: none;
+  cursor: ew-resize;
+  opacity: 0;
+  touch-action: pan-y;
+  &::-webkit-slider-runnable-track {
+    height: 100%;
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 1px;
+    height: 100%;
+  }
+  &::-moz-range-thumb {
+    width: 1px;
+    height: 100%;
+    border: 0;
+  }
 }
 
 html {
   scrollbar-gutter: stable;
 }
 
+/* Everything grows a little on large screens, instead of a small column in the middle. */
+html:has(#nd-home-layout) {
+  font-size: clamp(1rem, 0.8rem + 0.22vw, 1.2rem);
+}
+
+@layer base {
+  a,
+  button {
+    transition: 250ms ease;
+    transition-property: color, background-color, border-color, text-decoration-color, opacity, scale;
+  }
+}
+
+/* Light turns into dark slowly: the colors themselves change, and all that uses them follows. */
+@property --color-stage { syntax: "<color>"; inherits: true; initial-value: #f2f2f2; }
+@property --color-sheet { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --color-raised { syntax: "<color>"; inherits: true; initial-value: #ececec; }
+@property --color-line { syntax: "<color>"; inherits: true; initial-value: #e0e0e0; }
+@property --color-text { syntax: "<color>"; inherits: true; initial-value: #161616; }
+@property --color-quiet { syntax: "<color>"; inherits: true; initial-value: #5f5f5f; }
+@property --color-accent { syntax: "<color>"; inherits: true; initial-value: #1c69d0; }
+@property --color-chosen { syntax: "<color>"; inherits: true; initial-value: #161616; }
+@property --color-on-chosen { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --color-fd-background { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --color-fd-foreground { syntax: "<color>"; inherits: true; initial-value: #161616; }
+@property --color-fd-muted-foreground { syntax: "<color>"; inherits: true; initial-value: #5f5f5f; }
+@property --color-fd-card { syntax: "<color>"; inherits: true; initial-value: #f1f1f1; }
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    transition: 450ms ease;
+    transition-property:
+      --color-stage, --color-sheet, --color-raised, --color-line, --color-text, --color-quiet, --color-accent,
+      --color-chosen, --color-on-chosen, --color-fd-background, --color-fd-foreground, --color-fd-muted-foreground,
+      --color-fd-card;
+  }
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-fd-primary);
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }

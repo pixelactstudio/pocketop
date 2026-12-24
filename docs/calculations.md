@@ -188,7 +188,7 @@ stateDiagram-v2
   direction LR
   [*] --> Fine
   Fine --> Waiting: condition holds
-  Waiting --> Fine: does not hold for a tenth of `for`
+  Waiting --> Fine: does not hold for a tenth of `for`,<br/>at most 5 minutes
   Waiting --> Firing: held for `for`
   Firing --> Fine: does not hold for as long as `for`,<br/>1 to 5 minutes
 ```

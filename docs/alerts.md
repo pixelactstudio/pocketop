@@ -8,9 +8,10 @@ what to watch for. A **receiver** is where the message goes: your phone, a chat 
 
 There are two places to set them up, and both apply while the agent runs:
 
-- The **Alerts** tab of the terminal interface, and the app. This is the easy way.
-- The config file (`pocketop config path`). It can do everything, and is good for setting up several
-  machines the same way.
+- The [**Alerts** tab](tui.md#alerts) of the terminal interface, and the app. This is the easy way.
+- The config file (`pocketop config path`). It is good for setting up several machines the same way.
+  Some things only work there: routes, quiet hours, `recovery`, the heartbeat, headers of a webhook,
+  and secrets from a file or the environment.
 
 What is in the config file always wins, and can only be changed there. The agent keeps the rest in
 its state directory, in `alert-edits.json`, which only the agent and administrators can read. A rule
@@ -44,24 +45,25 @@ Then try it with `pocketop alerts test phone`.
 These rules are on from the start. A machine that is well stays silent, also while it compiles,
 plays games or uses all of its swap.
 
-| Name | Condition | For | Severity |
-|---|---|---|---|
-| disk almost full | `disk.used_percent > 90 and disk.free_bytes < 10GB` | 10m | warning |
-| disk full | `disk.used_percent > 97 and disk.free_bytes < 2GB` | 1m | critical |
-| memory almost full | `memory.used_percent > 95` | 10m | warning |
-| processor busy for hours | `cpu.used_percent > 95` | 2h | warning |
-| overheating | `temperature.celsius > 97 and temperature.celsius < 120` | 15m | warning |
-| graphics card overheating | `gpu.celsius > 95 and gpu.celsius < 120` | 15m | warning |
-| service failed | `service failed` | 5m | warning |
-| process keeps cores busy | `process.cpu_percent > 300` | 4h | info |
-| process fills the memory | `process.memory_percent > 50 and memory.used_percent > 90` | 15m | warning |
-| battery almost empty | `battery.percent < 10 and battery.discharging > 0` | 2m | warning |
+| Name | Condition | For | Cooldown | Severity |
+|---|---|---|---|---|
+| disk almost full | `disk.used_percent > 90 and disk.free_bytes < 10GB` | 10m | 1d | warning |
+| disk full | `disk.used_percent > 97 and disk.free_bytes < 2GB` | 1m | 6h | critical |
+| memory almost full | `memory.used_percent > 95` | 10m | 6h | warning |
+| processor busy for hours | `cpu.used_percent > 95` | 2h | 1d | warning |
+| overheating | `temperature.celsius > 97 and temperature.celsius < 120` | 15m | 6h | warning |
+| graphics card overheating | `gpu.celsius > 95 and gpu.celsius < 120` | 15m | 6h | warning |
+| service failed | `service failed` | 5m | 1d | warning |
+| process keeps cores busy | `process.cpu_percent > 300` | 4h | 1d | info |
+| process fills the memory | `process.memory_percent > 50 and memory.used_percent > 90` | 15m | 1d | warning |
+| battery almost empty | `battery.percent < 10 and battery.discharging > 0` | 2m | 2h | warning |
 
 The disk rules leave out `/boot`, `/boot/efi` and `/efi`. Sensors above 120 °C are ignored, because
 that is what many report when nothing is connected. A preset about something that is turned off
 under `[collectors]` is off too.
 
-To change a preset, write a rule with the same name. To leave some out, or all:
+To change a preset, write a rule with the same name. It replaces the preset as a whole, so also
+repeat what should stay, such as `for`, `cooldown` and `except`. To leave some out, or all:
 
 ```toml
 [alerting]
@@ -84,13 +86,13 @@ notify = ["phone"]
 | `name` | Title of the message |
 | `when` | The condition, see below |
 | `except` | Names to leave out, such as `["/mnt/backup"]` or `["fwupd.service"]` |
-| `for` | How long it must hold before the alert fires. A dip shorter than a tenth of that is ignored |
+| `for` | How long it must hold before the alert fires. A dip shorter than a tenth of that is ignored, up to five minutes |
 | `severity` | `info`, `warning` (default) or `critical` |
 | `cooldown` | Time between two messages about the same thing, `1h` by default |
 | `notify` | Receivers. Without it, `[alerting.routes]` decides |
 | `message` | Your own text. `{subject}` and `{value}` are filled in |
 | `recovery` | Your own text for when it is over, or `false` for no message |
-| `quiet_hours` | Instead of the one under `[alerting]` |
+| `quiet_hours` | Instead of the one under `[alerting]`. Not with `critical`, which is always sent |
 
 ### Conditions
 
@@ -104,6 +106,7 @@ process.cpu_percent > 300                     three cores
 process["node"].memory_bytes > 2GB
 process.memory_percent > 50
 service["nginx"] stopped
+service["nginx"] failed
 service failed                                any service
 ```
 
@@ -119,7 +122,8 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`,
 
 - A process is found by its name or by the program it runs. When several have the same name, each is
   looked at alone and not their sum. Both sides of `and` must hold for the same one.
-- `nginx` and `nginx.service` are the same service.
+- `nginx` and `nginx.service` are the same service, and `code` and `code.exe` the same process. On
+  Windows, capital letters make no difference.
 - `stopped` fires after one minute unless `for` says something else, so a restart is no alert. When
   the process or service was not running when the agent started, it gets at least five minutes to
   start. After that the alert fires, because you asked for it by name.
@@ -219,8 +223,9 @@ body = '{"text": "{message}", "level": "{severity}"}'
 - Redirects are not followed, so a token never reaches another server.
 
 What cannot be sent is kept in the state directory and tried again, with growing waits, for a day.
-That includes a restart of the agent. A message is given up earlier when it would fail every time,
-such as with a wrong token. `pocketop status` shows receivers that do not work.
+That includes a restart of the agent. Up to 100 messages wait for each receiver, then the oldest is
+dropped. A message is given up earlier when it would fail every time, such as with a wrong token.
+`pocketop status` shows receivers that do not work.
 
 ## Heartbeat
 
