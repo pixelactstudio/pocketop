@@ -1,4 +1,5 @@
 use std::io::{self, Write, stdout};
+use std::mem::ManuallyDrop;
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -102,7 +103,8 @@ fn show(app: &mut impl App, to: Sender<Incoming>, inbox: &Receiver<Incoming>) ->
     }));
     enable_raw_mode()?;
     execute!(stdout(), EnterAlternateScreen)?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
+    // It must not clean up by itself: like `ratatui::restore`, it prints when that fails.
+    let mut terminal = ManuallyDrop::new(Terminal::new(CrosstermBackend::new(stdout()))?);
     // A pasted text is one event then, and not many keys. Old consoles cannot do that.
     let _ = execute!(stdout(), EnableBracketedPaste);
     let result = execute!(stdout(), EnableMouseCapture).and_then(|()| {

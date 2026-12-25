@@ -172,28 +172,31 @@ impl Archive {
     pub fn who(&self, from: i64, to: i64, count: usize) -> Result<Vec<Part>, Failure> {
         let count = count.max(1) as i64;
         let at = |part: i64| from + (to - from) * part / count;
-        // All questions first, so that the answers can follow each other without a pause.
-        let asked: Vec<_> = (0..count)
-            .map(|part| {
-                let (from, to) = (at(part), at(part + 1));
-                let by = |by| self.usage(from, to, by);
-                (from, to, by("service"), by("container"))
-            })
-            .collect();
-        asked
-            .into_iter()
-            .map(|(from, to, services, containers)| {
+        let mut parts = Vec::new();
+        // Several questions at once, so that the answers follow each other without a pause. Not all:
+        // an agent that is slow for a while would seem to be gone.
+        for some in (0..count).collect::<Vec<_>>().chunks(8) {
+            let asked: Vec<_> = some
+                .iter()
+                .map(|part| {
+                    let (from, to) = (at(*part), at(part + 1));
+                    let by = |by| self.usage(from, to, by);
+                    (from, to, by("service"), by("container"))
+                })
+                .collect();
+            for (from, to, services, containers) in asked {
                 let mut containers: Vec<Usage> = containers.wait()?;
                 for container in &mut containers {
                     self.0.name_container(&mut container.name);
                 }
-                Ok(Part {
+                parts.push(Part {
                     from,
                     to,
                     groups: merge(services.wait()?, containers),
-                })
-            })
-            .collect()
+                });
+            }
+        }
+        Ok(parts)
     }
 
     /// What ran at a moment, and what it used around then.
