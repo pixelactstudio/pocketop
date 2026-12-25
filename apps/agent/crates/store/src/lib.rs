@@ -11,6 +11,8 @@ mod redact;
 mod tests;
 mod write;
 
+pub use write::app_name;
+
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -23,7 +25,7 @@ use rusqlite::{Connection, ErrorCode, ffi};
 pub type Error = rusqlite::Error;
 
 /// Each entry brings the file to the next version. Never change one that was released.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("event-about.sql")];
 
 /// Metrics and processes are recorded at different intervals, so each has its own tables.
 const KINDS: [&str; 2] = ["metrics", "scan"];
@@ -163,6 +165,7 @@ impl Store {
         }
         event.subject = shorten(&event.subject);
         event.message = shorten(&event.message);
+        event.about = event.about.as_deref().map(shorten);
         self.now = event.time;
         if self.waiting_events.len() == MAX_WAITING_EVENTS {
             self.waiting_events.pop_front();
@@ -280,6 +283,7 @@ impl Store {
                 "The history file was damaged, so a new one was started. The old one is {}",
                 kept.display()
             ),
+            about: None,
         });
     }
 

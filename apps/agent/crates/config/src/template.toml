@@ -27,7 +27,7 @@ raw = "2d"            # every sample
 minute = "14d"        # 1-minute averages
 quarter_hour = "1y"   # 15-minute averages
 max_size = "500MB"    # hard limit, the most detailed records go first
-events = "90d"        # service, container and port changes, and what paired devices did
+events = "90d"        # service, container and port changes, and what paired devices did (30d or more)
 alerts = "1y"
 commands = "redacted" # full, redacted or name: command lines can hold passwords
 

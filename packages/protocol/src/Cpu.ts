@@ -12,4 +12,8 @@ cores: Array<number>,
 /**
  * 1, 5 and 15 minute load averages. Windows has none.
  */
-load: [number, number, number] | null, };
+load: [number, number, number] | null, 
+/**
+ * What the processor draws, where it says so.
+ */
+watts: number | null, };

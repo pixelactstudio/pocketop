@@ -1,0 +1,165 @@
+package app.pocketop.phone
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PersistableBundle
+import android.view.HapticFeedbackConstants
+import app.pocketop.phone.widgets.WidgetSettings
+import app.pocketop.phone.widgets.Widgets
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+/** The interface for JavaScript. The types and their meaning are in index.ts of this module. */
+class PocketopPhoneModule : Module() {
+  private val context: Context
+    get() = requireNotNull(appContext.reactContext).applicationContext
+
+  @SuppressLint("InlinedApi") // Asks for the permission only where it exists.
+  override fun definition() = ModuleDefinition {
+    Name("PocketopPhone")
+
+    Events("onIgnored", "onLock")
+
+    OnCreate {
+      current = this@PocketopPhoneModule
+      Messages.createChannels(context)
+    }
+
+    OnDestroy {
+      if (current === this@PocketopPhoneModule) current = null
+    }
+
+    Function("setReading") { tells: Boolean, hasMachines: Boolean ->
+      val prefs = Prefs(context)
+      prefs.tells = tells
+      prefs.hasMachines = hasMachines
+      Reading.follow(context)
+    }
+
+    Function("messages") {
+      mapOf(
+        "allowed" to Messages.areAllowed(context),
+        "canAsk" to Messages.canAsk(context),
+        "blocked" to Messages.blocked(context),
+      )
+    }
+
+    AsyncFunction("askForMessages") { promise: Promise ->
+      val permissions = appContext.permissions
+      if (permissions == null || !Messages.canAsk(context)) {
+        promise.resolve(Messages.areAllowed(context))
+      } else {
+        Prefs(context).asked = true
+        permissions.askForPermissions(
+          { promise.resolve(Messages.areAllowed(context)) },
+          Manifest.permission.POST_NOTIFICATIONS,
+        )
+      }
+    }
+
+    Function("openMessageSettings") { channel: String? ->
+      context.startActivity(Messages.settings(context, channel).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    Function("showMessages") { messages: List<Message> ->
+      Messages.show(context, messages)
+    }
+
+    Function("keepMessages") { keys: List<String> ->
+      Messages.keep(context, keys.toSet())
+    }
+
+    Function("ignored") {
+      Prefs(context).ignored.map { (id, time) -> mapOf("id" to id, "time" to time.toDouble()) }
+    }
+
+    Function("forgetIgnored") { ids: List<String> ->
+      Prefs(context).forgetIgnored(ids)
+    }
+
+    Function("canLock") { Lock.isPossible() }
+
+    Function("startLock") { on: Boolean -> Lock.start(on) }
+
+    Function("isLocked") { Lock.isLocked }
+
+    AsyncFunction("setLock") { on: Boolean ->
+      Lock.set(on, appContext.currentActivity)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("lockShown") {
+      Lock.shown()
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("unlock") { title: String, promise: Promise ->
+      Lock.ask(appContext.currentActivity, title) { promise.resolve(it) }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("copy") { text: String ->
+      val clipboard = context.getSystemService(ClipboardManager::class.java)
+      val clip = ClipData.newPlainText("Pocketop", text)
+      // Lines of a log can hold passwords, and Android would show a preview. The name of the extra
+      // counts before Android 13 too, only its constant is new.
+      clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+      clipboard.setPrimaryClip(clip)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("tick") {
+      val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        HapticFeedbackConstants.CONFIRM
+      } else {
+        HapticFeedbackConstants.VIRTUAL_KEY
+      }
+      appContext.currentActivity?.window?.decorView?.performHapticFeedback(confirm)
+      Unit
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("setWidgets") { text: String ->
+      Widgets.write(context, text)
+      Widgets.update(context)
+    }
+
+    Function("widget") { id: Int ->
+      Widgets.kindOf(context, id)?.let { kind ->
+        val settings = WidgetSettings(context)[id]
+        mapOf("kind" to kind.key, "machine" to settings?.machine, "shows" to settings?.shows)
+      }
+    }
+
+    Function("hasWidgets") { Widgets.exist(context) }
+
+    Function("memoryWidgets") { Widgets.withMemory(context) }
+
+    AsyncFunction("saveWidget") { id: Int, machine: String, shows: String ->
+      if (Widgets.kindOf(context, id) != null) {
+        WidgetSettings(context)[id] = WidgetSettings.One(machine, shows)
+        Widgets.update(context)
+        Reading.follow(context)
+        Reading.soon(context)
+      }
+    }
+
+    AsyncFunction("leave") {
+      appContext.currentActivity?.moveTaskToBack(true)
+      Unit
+    }.runOnQueue(Queues.MAIN)
+  }
+
+  internal companion object {
+    @SuppressLint("StaticFieldLeak") // Cleared in OnDestroy.
+    @Volatile
+    private var current: PocketopPhoneModule? = null
+
+    /** Tells JavaScript that something is new, when it runs. */
+    fun say(event: String) {
+      current?.sendEvent(event)
+    }
+  }
+}

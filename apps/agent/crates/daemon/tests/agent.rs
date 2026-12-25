@@ -68,6 +68,41 @@ fn records_serves_and_continues_after_a_restart() {
         assert!(screen.cpu.is_some() && own(&screen));
         assert!(screen.memory.is_none(), "nobody asked for it");
 
+        // Only the largest programs, without the list of all processes.
+        let needs = Needs {
+            cpu: true,
+            busiest: true,
+            ..Needs::default()
+        };
+        assert_eq!(
+            client.call(Request::Watch { needs }).await.unwrap(),
+            Reply::Done
+        );
+        let busiest = loop {
+            if let Message::Update { update } = client.next().await.unwrap()
+                && let Some(busiest) = update.busiest
+            {
+                assert_eq!(update.processes, None);
+                break busiest;
+            }
+        };
+        assert!(busiest.processes as usize >= busiest.programs.len());
+        assert!((1..=24).contains(&busiest.programs.len()));
+        let stop = Request::Watch {
+            needs: Needs::default(),
+        };
+        assert_eq!(client.call(stop).await.unwrap(), Reply::Done);
+
+        // What is recorded can be seen by everyone here, but not changed.
+        let Reply::Recording(recording) = client.call(Request::Recording).await.unwrap() else {
+            panic!("no recording");
+        };
+        assert_eq!(
+            recording.in_file,
+            ["traffic", "everySystem", "everyProcesses"]
+        );
+        assert_eq!(recording.values.keep_raw, "2d");
+
         // A rule that somebody makes fires without a restart.
         let receiver = Request::SetReceiver {
             name: "hook".into(),
@@ -221,7 +256,7 @@ async fn file_problem(client: &mut Client) -> Option<String> {
 
 async fn status(client: &mut Client) -> Status {
     match client.call(Request::Status).await.unwrap() {
-        Reply::Status(status) => status,
+        Reply::Status(status) => *status,
         other => panic!("{other:?}"),
     }
 }

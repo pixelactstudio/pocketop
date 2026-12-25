@@ -1,10 +1,19 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { connectWhileOpen } from '@/machines';
-import { useColors } from '@/ui/theme';
+import { Lock } from '@/lock';
+import { connectWhileOpen, getMachines } from '@/machines';
+import { followWhileOpen } from '@/notifications';
+import { askWhenOpen, pagesAreThere } from '@/open';
+import { feedWidgetsWhileOpen } from '@/phone';
+import { getSettings, useSettings } from '@/settings';
+import { useReducedMotion } from '@/ui/motion';
+import { ThemeSetting, useScheme, useTheme } from '@/ui/theme';
+
+import phone from '../../modules/pocketop-phone';
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -12,38 +21,53 @@ export { ErrorBoundary } from 'expo-router';
 export const unstable_settings = { anchor: 'index' };
 
 export default function Layout() {
-  const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme;
-  const colors = useColors();
   useEffect(connectWhileOpen, []);
-
+  // While the app is open, the bell says it.
+  useEffect(() => followWhileOpen(() => {}), []);
+  useEffect(feedWidgetsWhileOpen, []);
   return (
-    <ThemeProvider
-      value={{
-        ...base,
-        colors: {
-          primary: colors.accent,
-          background: colors.page,
-          card: colors.page,
-          text: colors.ink,
-          border: colors.line,
-          notification: colors.critical,
-        },
-      }}
-    >
-      <StatusBar style="auto" />
-      <Stack screenOptions={{ headerShadowVisible: false }}>
-        <Stack.Screen name="index" options={{ title: 'Machines' }} />
-        <Stack.Screen name="pair" options={{ title: 'Add a machine' }} />
-        <Stack.Screen name="machine/[id]/(tabs)" options={{ title: '' }} />
-        <Stack.Screen name="machine/[id]/edit" options={{ title: 'Edit machine' }} />
-        <Stack.Screen name="machine/[id]/app" options={{ title: '' }} />
-        <Stack.Screen name="machine/[id]/process" options={{ title: 'Process' }} />
-        <Stack.Screen name="machine/[id]/service" options={{ title: 'Service' }} />
-        <Stack.Screen name="machine/[id]/rules" options={{ title: 'Alert rules' }} />
-        <Stack.Screen name="machine/[id]/rule" options={{ title: 'Alert rule' }} />
-        <Stack.Screen name="machine/[id]/receivers" options={{ title: 'Receivers' }} />
-        <Stack.Screen name="machine/[id]/receiver" options={{ title: 'Receiver' }} />
-      </Stack>
+    <GestureHandlerRootView style={styles.fill}>
+      <ThemeSetting value={useSettings().theme}>
+        <Pages />
+      </ThemeSetting>
+    </GestureHandlerRootView>
+  );
+}
+
+function Pages() {
+  const scheme = useScheme();
+  const theme = useTheme();
+  const still = useReducedMotion();
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  return (
+    <ThemeProvider value={{ ...base, colors: { ...base.colors, background: theme.stage, card: theme.stage } }}>
+      {/* The bar of the phone follows the theme of the app, which can differ from that of the phone. */}
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <Lock>
+        <PagesAreThere />
+        {/* Every page draws its own bar. It comes from the right and goes back the same way. */}
+        <Stack screenOptions={{ headerShown: false, animation: still ? 'fade' : 'slide_from_right' }}>
+          {/* Every part in all kinds, only while developing. */}
+          <Stack.Protected guard={__DEV__}>
+            <Stack.Screen name="dev/parts" />
+          </Stack.Protected>
+        </Stack>
+      </Lock>
     </ThemeProvider>
   );
 }
+
+/** Links that arrived behind the lock can open now. */
+function PagesAreThere() {
+  useEffect(pagesAreThere, []);
+  // Android asks once. That is after pairing, but for machines from before this app had messages it
+  // is here.
+  useEffect(() => {
+    if (getMachines().length > 0 && getSettings().tell.on && phone.messages().canAsk) {
+      askWhenOpen(() => phone.askForMessages().catch(console.warn));
+    }
+  }, []);
+  return null;
+}
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });

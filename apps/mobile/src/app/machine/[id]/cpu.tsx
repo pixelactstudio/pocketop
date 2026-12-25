@@ -1,0 +1,104 @@
+// CPU: now, per thread and by program, and what was recorded.
+import { View } from 'react-native';
+
+import { clean } from '@/lib/check';
+import { count, plural, share } from '@/lib/format';
+import { loadText, processorName, samplesOf, together } from '@/lib/measures';
+import { busiestPrograms, byUse, threads } from '@/lib/programs';
+import { useMachineState } from '@/machines';
+import { LastMinute } from '@/ui/last-minute';
+import { useEntry } from '@/ui/machine';
+import { MachinePage } from '@/ui/page';
+import { ProgramRows, useOpenRunning } from '@/ui/program-rows';
+import { figuresOf, RecordedSection } from '@/ui/recorded-section';
+import { SectionTitle } from '@/ui/rows';
+import { Sheet } from '@/ui/sheet';
+import { Groups, Headline, SmallFigure, Threads } from '@/ui/stage';
+import { useFrame, useWatch } from '@/ui/use-live';
+import { Waiting } from '@/ui/waiting';
+
+const NEEDS = { cpu: true, busiest: true };
+const LOADS = ['Load, 1 min', '5 min', '15 min'];
+
+export default function Cpu() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
+  useWatch(connection, NEEDS);
+  return (
+    <MachinePage title="CPU" state={frame} live>
+      {frame.live.time === 0 ? (
+        <Waiting state={frame} />
+      ) : (
+        <>
+          <Now />
+          <Sheet>
+            <Recorded />
+          </Sheet>
+        </>
+      )}
+    </MachinePage>
+  );
+}
+
+function Now() {
+  const { connection } = useEntry();
+  const state = useMachineState(connection);
+  const all = useOpenRunning();
+  const { cpu } = state.live;
+  if (!cpu) return null;
+  const old = state.status !== 'online';
+  const { processes, programs } = busiestPrograms(state.live);
+  return (
+    <Groups>
+      <View>
+        <Headline value={share(cpu.usage)} below={clean(processorName(cpu.model))} old={old}>
+          {cpu.load?.map((load, index) => <SmallFigure key={index} value={loadText(load)} label={LOADS[index]!} />)}
+        </Headline>
+        <LastMinute
+          state={state}
+          what="CPU"
+          format={share}
+          samples={samplesOf(state.recent, 'cpu', (live) => (live.cpu ? [live.cpu.usage] : null))}
+          top={100}
+          scale={{ upper: '100%', middle: '50%' }}
+        />
+      </View>
+      {cpu.cores.length > 0 ? (
+        <View>
+          <SectionTitle
+            title={plural(cpu.cores.length, 'thread')}
+            note={`busiest ${share(Math.max(...cpu.cores))}`}
+          />
+          <Threads {...threads(cpu.cores)} />
+        </View>
+      ) : null}
+      {programs.length > 0 ? (
+        <View>
+          <SectionTitle title="Using it now" link={{ label: `All ${count(processes)}`, onPress: all }} />
+          <ProgramRows programs={byUse(programs, 'cpu').slice(0, 4)} old={old} />
+        </View>
+      ) : null}
+    </Groups>
+  );
+}
+
+function Recorded() {
+  const { connection } = useEntry();
+  return (
+    <RecordedSection
+      id="cpu"
+      by="cpu"
+      label="CPU over time"
+      load={async ({ range, points }) =>
+        (await connection.history({ range, points, metrics: ['cpu.used_percent'] }))[0]?.points ?? []
+      }
+      draw={(points) => ({
+        samples: together([points]),
+        top: 100,
+        scale: { upper: '100%' },
+        value: ({ values }) => share(values[0]!),
+        figures: figuresOf(points, share),
+      })}
+    />
+  );
+}

@@ -51,7 +51,9 @@ A new phone may only look. An administrator of the machine can permit more:
 |---|---|---|
 | End processes | `--allow-kill` | `--kill` |
 | Restart services | `--allow-services` | `--services` |
-| Change alert rules and receivers | `--allow-alerts` | `--alerts` |
+| Change alert rules, receivers and quiet hours | `--allow-alerts` | `--alerts` |
+| Read the log of the system, which can hold passwords | `--allow-logs` | `--logs` |
+| Change what is recorded and for how long, and so delete history | `--allow-settings` | `--settings` |
 
 ```sh
 sudo pocketop install --helper                      # once, for processes and services
@@ -65,14 +67,26 @@ sudo pocketop devices allow <id> --kill --services  # a phone that is already pa
 
 ## Alerts on the phone
 
-The app is connected only while it is open, and it sends no notifications. To hear about alerts at any
-time, add a [receiver](alerts.md#receivers) such as ntfy or Telegram.
+Turn on **Tell me on this phone** under **Settings**, **Notifications**. The app then reads your
+machines every 15 minutes, also when it is closed, and shows new alerts as notifications. **Ignore for
+a day** in a notification silences that alert on this phone only.
+
+Such a notification comes late: up to 15 minutes, or hours while the phone lies still with its screen
+off, and only when the phone can reach the machine. For alerts that must arrive at once, add a
+[receiver](alerts.md#receivers) such as ntfy or Telegram.
+
+## Widgets and lock
+
+- **Widgets:** touch and hold the home screen, choose the widgets of Pocketop, and pick a machine. They
+  show the values of the last reading with its time.
+- **Lock with fingerprint** in the settings asks for your fingerprint or the lock of your phone.
+  [Security](security.md#the-android-app) says what it protects.
 
 ## Remove a phone or a machine
 
 - **A phone that is lost or sold:** `pocketop devices list` shows its ID, and
   `pocketop devices revoke <id>` ends its access.
-- **A machine in the app:** open it, tap the pencil, then remove it. The phone deletes its key.
+- **A machine in the app:** open it, tap the three dots, then **Remove**. The phone deletes its key.
 
 ## When it does not connect
 
@@ -80,6 +94,6 @@ time, add a [receiver](alerts.md#receivers) such as ntfy or Telegram.
 |---|---|
 | The machine does not answer | Check that the machine is on, that `pocketop status` finds the agent, and that the phone is in the same network or in Tailscale. A [firewall](install.md#paired-devices) may block TCP port 7677 |
 | The code is wrong, was already used, or is older than five minutes | Run `pocketop pair` again |
-| The machine does not know this phone any more | Somebody revoked it, or the agent was removed with its data. Pair again |
+| The machine refused this phone | Somebody revoked it, or the agent was removed with its data. Pair again |
 | Its certificate is not the one from the pairing | Expected after a new installation of the agent: remove the machine in the app and pair again. Otherwise, something else answers at this address |
 | Not the same version | Update the app and Pocketop on the machine |

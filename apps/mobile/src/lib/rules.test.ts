@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RuleSettings } from '@pocketop/protocol';
 
-import { allowCommand } from './admin.ts';
+import { allowAllCommand, allowCommand } from './admin.ts';
 import { EMPTY } from './condition.ts';
-import { describe, formOf, isChanged, readable, settingsOf, withSimple } from './rules.ts';
+import { formOf, isChanged, readable, settingsOf, withSimple } from './rules.ts';
 
 const rule: RuleSettings = {
   name: 'disk full',
@@ -51,12 +51,12 @@ test('a new rule', () => {
   });
 });
 
-test('says what a rule is', () => {
-  assert.equal(
-    describe({ settings: rule, source: 'changed', on: false, goesTo: ['a', 'b'] }),
-    'Off · From Pocketop, changed · Goes to a, b',
-  );
-  assert.match(describe({ settings: rule, source: 'file', on: true, goesTo: [] }), /config file · Goes to nobody/);
+test('a condition that was text is sent as it was', () => {
+  const when = 'disk.used_percent > 97\n  and disk.free_bytes < 2GB ';
+  const before = { ...rule, when };
+  const other = { ...formOf(before), lasting: '2m' };
+  assert.equal((settingsOf(other, when) as RuleSettings).when, when);
+  assert.equal((settingsOf({ ...other, when: 'cpu.load > 1\nand cpu.load < 9' }, when) as RuleSettings).when, 'cpu.load > 1 and cpu.load < 9');
 });
 
 test('names the place of a mistake', () => {
@@ -67,10 +67,13 @@ test('names the place of a mistake', () => {
 });
 
 test('a command for one permission repeats the others', () => {
-  const has = { kill: true, services: false, alerts: false };
+  const has = { kill: true, services: false, alerts: false, logs: false, settings: false };
   assert.equal(allowCommand('d1', has, 'alerts'), 'pocketop devices allow d1 --kill --alerts');
   assert.equal(
     allowCommand('d1', { ...has, alerts: true }, 'services'),
     'pocketop devices allow d1 --kill --services --alerts',
   );
+  assert.equal(allowCommand('d1', has, 'logs'), 'pocketop devices allow d1 --kill --logs');
+  assert.equal(allowAllCommand('d1', 1), 'pocketop devices allow d1 --kill --services --alerts');
+  assert.match(allowAllCommand('d1', 2), /--alerts --logs --settings$/);
 });

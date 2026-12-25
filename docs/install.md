@@ -76,6 +76,8 @@ sudo usermod -aG docker pocketop
 sudo systemctl restart pocketop
 ```
 
+An [alert rule about a container](alerts.md#conditions) needs this access too.
+
 To also record when they start and stop, set `containers = true` under
 [`[collectors]`](configuration.md#collectors). Podman has no such group: its socket
 `/run/podman/podman.sock` belongs to root unless you change that.
@@ -158,9 +160,12 @@ pocketop devices allow <id> --kill --services
 the rights right away when pairing. Taking rights away and revoking a device need no
 administrator.
 
-To let a device change [alert rules and receivers](alerts.md), add `--alerts`, or `--allow-alerts`
-when pairing. That takes an administrator too, but no helper. `devices allow` sets all rights at
-once, so name those that it should keep.
+To let a device change [alert rules, receivers](alerts.md) and quiet hours, add `--alerts`, or
+`--allow-alerts` when pairing. That takes an administrator too, but no helper. `devices allow` sets
+all rights at once, so name those that it should keep.
+
+Two more rights work without the helper: `--logs` lets a device read the log of the system, which can
+hold passwords, and `--settings` lets it change [what is recorded](configuration.md#from-the-app).
 
 The [helper](security.md#the-helper) is a second service with full rights that only listens to the
 agent. It refuses to touch what the system needs to run.
@@ -216,6 +221,7 @@ there. On macOS, use files too.
 | | |
 |---|---|
 | `CAP_DAC_READ_SEARCH`, `CAP_SYS_PTRACE` | Disk use and open sockets of processes that belong to others. The kernel asks for both |
+| `CAP_DAC_READ_SEARCH` | The journal, and the power that the processor draws |
 | `CAP_BPF`, `CAP_PERFMON` | Network use per process |
 
 With these, the agent can read every file and process, but it cannot change them: the system
@@ -230,6 +236,15 @@ AmbientCapabilities=CAP_BPF CAP_PERFMON
 CapabilityBoundingSet=
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON
 ```
+
+The app then says that the agent may not read the log. To allow only that again:
+
+```sh
+sudo usermod -aG systemd-journal pocketop
+sudo systemctl restart pocketop
+```
+
+The power of the processor stays unknown, because only root may read it.
 
 **Windows.** Its account is a member of Performance Log Users and may turn on the provider
 `Microsoft-Windows-Kernel-Network`, which measuring network use per process takes. It also has

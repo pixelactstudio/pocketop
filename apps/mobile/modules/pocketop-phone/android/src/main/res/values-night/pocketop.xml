@@ -1,0 +1,21 @@
+<resources>
+  <color name="pocketop_stage">#141414</color>
+  <color name="pocketop_widget_sheet">#1f1f1f</color>
+  <color name="pocketop_widget_track">#353535</color>
+  <color name="pocketop_widget_text">#fafafa</color>
+  <color name="pocketop_widget_quiet">#a9a9a9</color>
+  <color name="pocketop_widget_faint">#939393</color>
+  <color name="pocketop_widget_accent">#58a0f2</color>
+  <color name="pocketop_widget_second">#c7dff8</color>
+  <color name="pocketop_widget_old">#7c7c7c</color>
+  <color name="pocketop_widget_warning">#f0b23c</color>
+  <color name="pocketop_widget_warning_fill">#f0b23c</color>
+  <color name="pocketop_widget_critical">#fb756b</color>
+  <color name="pocketop_widget_charging">#46c97f</color>
+  <color name="pocketop_widget_layer1">#6cadf7</color>
+  <color name="pocketop_widget_layer2">#4f91df</color>
+  <color name="pocketop_widget_layer3">#3a78c1</color>
+  <color name="pocketop_widget_layer4">#2d63a1</color>
+  <color name="pocketop_widget_layer5">#234e7f</color>
+  <color name="pocketop_widget_layer_rest">#1c385a</color>
+</resources>

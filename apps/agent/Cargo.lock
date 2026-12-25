@@ -1855,6 +1855,7 @@ dependencies = [
  "pocketop-remote",
  "pocketop-store",
  "pocketop-traffic",
+ "serde_json",
  "sysinfo",
  "tokio",
 ]

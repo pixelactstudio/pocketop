@@ -103,6 +103,7 @@ fn snapshot() -> core::Snapshot {
             pid: Some(4),
             process: None,
         }],
+        ..Default::default()
     }
 }
 
@@ -115,10 +116,10 @@ fn live_numbers_fit() {
         .keys()
         .map(|name| (name.clone(), json!(true)));
     let needs: core::Needs = serde_json::from_value(Value::Object(all.collect())).unwrap();
-    assert_fits::<Snapshot>(snapshot(), &[]);
+    assert_fits::<Snapshot>(snapshot(), &["programs", "fans", "busiest"]);
     assert_fits::<Update>(
         wire::Update::between(&core::Snapshot::default(), &snapshot(), needs),
-        &[],
+        &["programs", "fans", "busiest"],
     );
 }
 
@@ -149,8 +150,9 @@ fn answers_fit() {
         severity: core::Severity::Critical,
         subject: "a".into(),
         message: "b".into(),
+        about: None,
     };
-    assert_fits::<Event>(event, &[]);
+    assert_fits::<Event>(event, &["about"]);
     let line = core::LogLine {
         time: 1,
         severity: core::Severity::Info,
@@ -195,6 +197,9 @@ fn answers_fit() {
         clients: 1,
         address: None,
         problems: vec!["c".into()],
+        kernel: None,
+        addresses: Vec::new(),
+        utc_offset: None,
     };
     assert_fits::<Status>(
         status,
@@ -205,6 +210,9 @@ fn answers_fit() {
             "databaseBytes",
             "clients",
             "address",
+            "kernel",
+            "addresses",
+            "utcOffset",
         ],
     );
     let details = core::ProcessDetails {
@@ -219,7 +227,7 @@ fn answers_fit() {
         }],
         ..Default::default()
     };
-    assert_fits::<ProcessDetails>(details, &[]);
+    assert_fits::<ProcessDetails>(details, &["fileCount", "connectionCount", "group"]);
     let then = core::ProcessUsage {
         pid: 4,
         cpu_ms: 5,

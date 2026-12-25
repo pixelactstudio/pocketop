@@ -4,7 +4,8 @@ use std::{thread::sleep, time::Duration};
 
 use pocketop_core::actions::{end_process, restart_service};
 use pocketop_core::{
-    Collector, LogQuery, Needs, PortProtocol, ServiceState, logs, process_details,
+    Collector, LogQuery, Needs, PortProtocol, Reader, ServiceState, TimeRange, logs,
+    process_details, process_details_as,
 };
 
 const EVERYTHING: Needs = Needs {
@@ -19,6 +20,9 @@ const EVERYTHING: Needs = Needs {
     services: true,
     containers: true,
     ports: true,
+    fans: true,
+    // Only the agent fills it in.
+    busiest: false,
 };
 
 #[test]
@@ -47,12 +51,13 @@ fn reads_this_machine() {
     let snapshot = collector.collect(EVERYTHING);
     // Visible with `--nocapture`, to see what each system in CI reports.
     println!(
-        "{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{} processes",
+        "{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{} processes",
         snapshot.cpu,
         snapshot.memory,
         snapshot.disks,
         snapshot.networks,
         snapshot.temperatures,
+        snapshot.fans,
         snapshot.batteries,
         snapshot.gpus,
         snapshot.processes.len(),
@@ -182,7 +187,7 @@ fn looks_closely_at_this_process() {
     let address = server.local_addr().unwrap();
     let _client = std::net::TcpStream::connect(address).unwrap();
 
-    let details = process_details(std::process::id()).unwrap();
+    let details = process_details(std::process::id(), None).unwrap();
     println!("{details:#?}");
     assert!(details.program.unwrap().contains("collect"));
     assert!(details.command.contains("collect"));
@@ -199,7 +204,24 @@ fn looks_closely_at_this_process() {
             .unwrap();
         assert_eq!(connection.state, "ESTABLISHED");
     }
-    assert_eq!(process_details(u32::MAX - 1), None);
+    if cfg!(target_os = "linux") && std::path::Path::new("/run/systemd/system").exists() {
+        assert!(details.group.unwrap().starts_with('/'));
+    }
+    assert_eq!(process_details(u32::MAX - 1, None), None);
+
+    let mut collector = Collector::new().unwrap();
+    let processes = collector.collect(EVERYTHING).processes;
+    let me = processes
+        .iter()
+        .find(|process| process.pid == std::process::id())
+        .unwrap();
+    let show = |name: &str, command: &str| format!("{name}|{}", command.contains("collect"));
+    let details = process_details_as(me.pid, me.started, show, &|| true).unwrap();
+    assert_eq!(details.command, format!("{}|true", me.name));
+    assert_eq!(
+        process_details_as(me.pid, me.started - 100, show, &|| true),
+        None
+    );
 }
 
 #[test]
@@ -230,6 +252,27 @@ fn reads_the_newest_log_lines() {
                 assert!(!earlier.is_empty(), "the newest one is before that");
                 assert!(earlier.iter().all(|line| line.time <= newest.time));
             }
+        }
+        Err(reason) => println!("no log: {reason}"),
+    }
+    let now = pocketop_core::now();
+    let range = TimeRange {
+        from: now - 3_600_000,
+        to: now,
+    };
+    let reader = Reader {
+        show: &str::to_owned,
+        is_wanted: &|| true,
+        patience: Duration::from_secs(60),
+        longest_message: 100,
+        most_bytes: 100_000,
+        advice: None,
+    };
+    match reader.activity(range, None) {
+        Ok(minutes) => {
+            println!("{minutes:?}");
+            assert!(minutes.len() <= 61 && minutes.is_sorted_by_key(|minute| minute.time));
+            assert!(minutes.iter().all(|m| m.warnings + m.errors <= m.lines));
         }
         Err(reason) => println!("no log: {reason}"),
     }

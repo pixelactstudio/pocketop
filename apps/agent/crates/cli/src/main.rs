@@ -60,9 +60,18 @@ enum Command {
         /// Let the device restart services. Only an administrator can permit this
         #[arg(long)]
         allow_services: bool,
-        /// Let the device change alert rules and receivers. Only an administrator can permit this
+        /// Let the device change alert rules, receivers and quiet hours. Only an administrator can
+        /// permit this
         #[arg(long)]
         allow_alerts: bool,
+        /// Let the device read the log of the system, which can hold passwords. Only an
+        /// administrator can permit this
+        #[arg(long, alias = "logs")]
+        allow_logs: bool,
+        /// Let the device change what is recorded and for how long, which can delete history. Only
+        /// an administrator can permit this
+        #[arg(long, alias = "settings")]
+        allow_settings: bool,
     },
     /// Paired devices
     #[command(subcommand)]
@@ -107,9 +116,15 @@ enum Devices {
         /// Restart services
         #[arg(long)]
         services: bool,
-        /// Change alert rules and receivers
+        /// Change alert rules, receivers and quiet hours
         #[arg(long)]
         alerts: bool,
+        /// Read the log of the system. It can hold passwords
+        #[arg(long)]
+        logs: bool,
+        /// Change what is recorded and for how long. This can delete history
+        #[arg(long)]
+        settings: bool,
     },
 }
 
@@ -183,6 +198,8 @@ fn run(cli: Cli) -> Result {
             allow_kill,
             allow_services,
             allow_alerts,
+            allow_logs,
+            allow_settings,
         } => {
             let route = if tailscale {
                 Some(Route::Tailscale)
@@ -193,6 +210,8 @@ fn run(cli: Cli) -> Result {
                 kill: allow_kill,
                 services: allow_services,
                 alerts: allow_alerts,
+                logs: allow_logs,
+                settings: allow_settings,
             };
             client::run(client::pair(route, permissions))
         }
@@ -206,11 +225,15 @@ fn run(cli: Cli) -> Result {
             kill,
             services,
             alerts,
+            logs,
+            settings,
         }) => {
             let permissions = Permissions {
                 kill,
                 services,
                 alerts,
+                logs,
+                settings,
             };
             client::run(client::ask(
                 Request::SetPermissions {

@@ -4,13 +4,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 
 use pocketop_core::{
-    Event, EventKind, GroupBy, HistoryQuery, Metric, Point, ProcessUsage, ProcessesAt, Series,
-    TimeRange, UsageTotal,
+    Event, EventKind, GroupBy, HistoryQuery, Metric, Point, ProcessUsage, ProcessesAt, Run, Series,
+    TimeRange, UsagePoint, UsageQuery, UsageSeries, UsageTotal,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{CachedStatement, Connection, OptionalExtension, params};
 
 use crate::blob::{self, Item, OTHER, Usage, Value};
-use crate::write::{MINUTE, QUARTER, app_name};
+use crate::write::{MINUTE, QUARTER, RUNNING, app_name};
 use crate::{EVENT_KINDS, Error, KINDS, LONGEST, METRICS, SCANS, SEVERITIES, Store, Tier};
 
 /// Clients can ask for anything, but an answer has to fit into memory.
@@ -20,7 +20,48 @@ const MAX_EVENTS: u32 = 10_000;
 const MAX_REMOTES: usize = 20_000;
 const REMOTES: usize = 1000;
 
+/// Programs, services or containers to follow at the same time.
+const MAX_NAMES: usize = 10;
+const MAX_RUNS: usize = 200;
+
 const OTHER_NAME: &str = "other";
+
+/// A process in the table of sessions. Times are Unix milliseconds.
+struct Entry {
+    id: u32,
+    pid: u32,
+    started: i64,
+    appeared: i64,
+    ended: i64,
+}
+
+impl Entry {
+    /// Whether the next entry of the same program with this PID is about the same process. One that
+    /// was moved to a service has two entries.
+    ///
+    /// So has one whose start has moved. It is worked out from the clock, so it goes along when
+    /// somebody sets that, and rounding can change it when the agent starts again.
+    // shortcut: a clock that goes ahead by more than the age of a process, in its first minutes,
+    // still makes two of it, because that looks like a restart of the machine. Store the time since
+    // boot if it matters.
+    fn goes_on_as(&self, next: &Self) -> bool {
+        const ROUNDING: i64 = 2_000;
+        const LATE: i64 = 5_000;
+        const NOT_NEW: i64 = 5 * MINUTE;
+        if self.pid != next.pid {
+            return false;
+        }
+        // One process cannot start while another one still has its PID.
+        let overlaps = next.started + ROUNDING < self.ended;
+        // After the clock was set back, a younger process could seem to do so.
+        let was_set_back = next.appeared < self.ended;
+        let (then, now) = (self.ended - self.started, next.appeared - next.started);
+        next.started.abs_diff(self.started) <= ROUNDING as u64
+            || (overlaps && (!was_set_back || now + LATE >= then))
+            // After the clock was set ahead by a lot. Another process is new when it appears.
+            || (now >= NOT_NEW && now.abs_diff(then) <= LATE as u64)
+    }
+}
 
 struct Row<'a> {
     tier: Tier,
@@ -37,19 +78,7 @@ impl Store {
             return Ok(Vec::new());
         }
         let points = i64::from(query.points).clamp(1, MAX_POINTS);
-        // Points start at multiples of the step, so that a chart that moves on does not flicker.
-        // That can take one point more than the range alone.
-        let (origin, step) = match points {
-            1 => (range.from, span),
-            _ => (0, (span + points - 2) / (points - 1)),
-        };
-        let tier = if step < MINUTE {
-            Tier::Raw
-        } else if step < QUARTER {
-            Tier::Minute
-        } else {
-            Tier::Quarter
-        };
+        let (origin, step, tier) = steps_for(range, points);
 
         let mut series = Vec::<(Metric, String)>::new();
         let mut index = HashMap::new();
@@ -301,46 +330,21 @@ impl Store {
             return self.remote_usage(range, app);
         }
         let is_wanted = |name: &str| app.is_none_or(|app| app == name);
-        let group = |key: &str| {
-            let part = match by {
-                GroupBy::App | GroupBy::Remote => 0,
-                GroupBy::User => 1,
-                GroupBy::Service => 2,
-                GroupBy::Container => 3,
-            };
-            key.split('\n').nth(part).unwrap_or_default().to_owned()
-        };
         let mut sums = Sums::default();
         let mut by_app = HashMap::new();
         self.texts("app", |id, key| {
             let is_wanted = is_wanted(key.split('\n').next().unwrap_or_default());
-            by_app.insert(id, is_wanted.then(|| sums.group(&group(key))));
+            by_app.insert(id, is_wanted.then(|| sums.group(group_in(key, by))));
         })?;
         let other = app.is_none().then(|| sums.group(""));
 
-        let mut app_of = HashMap::new();
-        let mut find_app = self
-            .db
-            .prepare_cached("SELECT app FROM session WHERE id = ?1")?;
+        let mut app_of = AppOf::new(&self.db)?;
         self.rows(SCANS, range, Tier::Quarter, |row| {
             let share = share(range, row.start, row.stop);
-            let mut failed = None;
             let weight = blob::read_totals(row.data, |item| {
                 let (app, usage) = match item {
                     Item::App(app, usage) => (app, usage),
-                    Item::Process(session, usage) => {
-                        let app = *app_of.entry(session).or_insert_with(|| {
-                            find_app
-                                .query_row([session], |row| row.get(0))
-                                .optional()
-                                .unwrap_or_else(|error| {
-                                    failed = Some(error);
-                                    None
-                                })
-                                .unwrap_or(OTHER)
-                        });
-                        (app, usage)
-                    }
+                    Item::Process(session, usage) => (app_of.session(session), usage),
                     Item::Remote(..) => return,
                 };
                 if let Some(group) = by_app.get(&app).copied().unwrap_or(other) {
@@ -348,7 +352,7 @@ impl Store {
                 }
             });
             sums.end_row(weight.unwrap_or(0) as f64 * share);
-            failed.map_or(Ok(()), Err)
+            app_of.check()
         })?;
         for scan in self
             .waiting
@@ -362,18 +366,220 @@ impl Store {
             let weight = (scan.end - scan.start) as u64;
             let wanted = scan.processes.iter();
             for process in wanted.filter(|process| is_wanted(app_name(&process.name))) {
-                let name = match by {
-                    GroupBy::App | GroupBy::Remote => app_name(&process.name),
-                    GroupBy::User => &process.user,
-                    GroupBy::Service => process.service.as_deref().unwrap_or_default(),
-                    GroupBy::Container => process.container.as_deref().unwrap_or_default(),
-                };
-                let group = sums.group(name);
+                let group = sums.group(group_of(process, by));
                 sums.add(group, &Usage::of(process, weight), share);
             }
             sums.end_row(weight as f64 * share);
         }
         Ok(sums.finish())
+    }
+
+    /// What each of some groups used, in steps. The points of one add up to what
+    /// [`Store::usage`] says about the same range. What is in no group has no series here, so
+    /// `other` is no name.
+    pub fn usage_over(&self, query: &UsageQuery) -> Result<Vec<UsageSeries>, Error> {
+        let range = sensible(query.range);
+        let mut names: Vec<&str> = Vec::new();
+        for name in &query.names {
+            if !name.is_empty() && name != OTHER_NAME && !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        names.truncate(MAX_NAMES);
+        if range.to <= range.from || names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let points = i64::from(query.points).clamp(1, MAX_POINTS);
+        let (origin, step, tier) = steps_for(range, points);
+        let place = |name: &str| names.iter().position(|wanted| *wanted == name);
+
+        // By number of the app, or by address.
+        let mut by_app = HashMap::new();
+        if query.by != GroupBy::Remote {
+            self.texts("app", |id, key| {
+                if let Some(place) = place(group_in(key, query.by)) {
+                    by_app.insert(id, place);
+                }
+            })?;
+        }
+        let place_of_address = |address: Option<IpAddr>| place(&address?.to_string());
+
+        let mut over = Over {
+            range,
+            origin,
+            step,
+            steps: BTreeMap::new(),
+            names: names.len(),
+        };
+        let mut app_of = AppOf::new(&self.db)?;
+        let mut row_sums = vec![Usage::default(); names.len()];
+        self.rows(SCANS, range, tier, |row| {
+            row_sums.fill(Usage::default());
+            let weight = blob::read_totals(row.data, |item| {
+                let (place, usage) = match item {
+                    Item::Remote((_, address), usage) if query.by == GroupBy::Remote => {
+                        (place_of_address(address), usage)
+                    }
+                    Item::App(app, usage) => (by_app.get(&app).copied(), usage),
+                    Item::Process(session, usage) if !by_app.is_empty() => {
+                        (by_app.get(&app_of.session(session)).copied(), usage)
+                    }
+                    Item::Remote(..) | Item::Process(..) => return,
+                };
+                if let Some(place) = place {
+                    row_sums[place].join(&usage);
+                }
+            });
+            over.add((row.start, row.stop), weight.unwrap_or(0), &row_sums);
+            app_of.check()
+        })?;
+        for scan in self
+            .waiting
+            .iter()
+            .filter_map(|sample| sample.scan.as_ref())
+        {
+            if !overlaps(range, scan.start, scan.end) {
+                continue;
+            }
+            row_sums.fill(Usage::default());
+            let weight = (scan.end - scan.start) as u64;
+            if query.by == GroupBy::Remote {
+                for remote in &scan.remotes {
+                    if let Some(place) = place_of_address(Some(remote.address)) {
+                        row_sums[place].join(&Usage::traffic(remote.down_bytes, remote.up_bytes));
+                    }
+                }
+            } else {
+                for process in &scan.processes {
+                    if let Some(place) = place(group_of(process, query.by)) {
+                        row_sums[place].join(&Usage::of(process, weight));
+                    }
+                }
+            }
+            over.add((scan.start, scan.end), weight, &row_sums);
+        }
+        let series = names.iter().enumerate();
+        Ok(series
+            .map(|(place, name)| UsageSeries {
+                name: (*name).to_owned(),
+                points: over.points(place),
+            })
+            .collect())
+    }
+
+    /// Processes of a program that ran in a range, the one that started last comes first. What they
+    /// used counts from their start, as far back as there are records about single processes. The
+    /// last minute may be missing, because it is not written yet.
+    pub fn runs(&self, range: TimeRange, app: &str, limit: u32) -> Result<Vec<Run>, Error> {
+        let range = sensible(range);
+        let limit = (limit as usize).min(MAX_RUNS);
+        let mut apps = Vec::new();
+        self.texts("app", |id, key| {
+            if group_in(key, GroupBy::App) == app {
+                apps.push(id.to_string());
+            }
+        })?;
+        // The newest entry of each process first. The numbers of the entries go up, whatever the
+        // clock does.
+        let mut statement = self.db.prepare_cached(
+            "SELECT id, pid, started, appeared, ended FROM session
+             WHERE ended >= ?1 AND appeared < ?2 AND app IN (SELECT value FROM json_each(?3))
+             ORDER BY pid, id DESC",
+        )?;
+        let apps = format!("[{}]", apps.join(","));
+        let entry = |row: &rusqlite::Row| {
+            Ok::<_, Error>(Entry {
+                id: row.get(0)?,
+                pid: row.get(1)?,
+                started: row.get::<_, i64>(2)?.saturating_mul(1000),
+                appeared: row.get(3)?,
+                ended: row.get(4)?,
+            })
+        };
+        // The entries of each run, the last one first.
+        let mut found: Vec<Vec<Entry>> = Vec::new();
+        let newest = |found: &mut Vec<Vec<Entry>>| {
+            found.sort_by_key(|run| (std::cmp::Reverse(run[0].started), run[0].pid));
+            found.truncate(limit);
+        };
+        let mut rows = statement.query(params![range.from, range.to, apps])?;
+        while let Some(row) = rows.next()? {
+            let entry = entry(row)?;
+            match found.last_mut() {
+                Some(run) if entry.goes_on_as(&run[run.len() - 1]) => run.push(entry),
+                _ => {
+                    // A program can have run very often. Only between two PIDs, because the last
+                    // run may go on.
+                    let is_other = found.last().is_some_and(|run| run[0].pid != entry.pid);
+                    if is_other && found.len() > 2 * MAX_RUNS {
+                        newest(&mut found);
+                    }
+                    found.push(vec![entry]);
+                }
+            }
+        }
+        drop(rows);
+        newest(&mut found);
+        // An entry from before it was moved can lie before the range.
+        let starts = found.iter().flatten().map(|entry| entry.started);
+        let oldest = starts.min().unwrap_or(range.from);
+        if oldest < range.from {
+            let mut rows = statement.query(params![oldest, range.to, apps])?;
+            while let Some(row) = rows.next()? {
+                let entry = entry(row)?;
+                let run = found.iter_mut().find(|run| {
+                    let first = &run[run.len() - 1];
+                    entry.id < first.id && entry.goes_on_as(first)
+                });
+                if let Some(run) = run
+                    && entry.ended < range.from
+                {
+                    run.push(entry);
+                }
+            }
+        }
+
+        let mut run_of = HashMap::new();
+        let mut time: Option<TimeRange> = None;
+        for (place, run) in found.iter().enumerate() {
+            for entry in run {
+                run_of.insert(entry.id, place);
+                let time = time.get_or_insert(TimeRange {
+                    from: entry.appeared,
+                    to: entry.ended,
+                });
+                time.from = time.from.min(entry.appeared);
+                time.to = time.to.max(entry.ended);
+            }
+        }
+        let runs = found.iter().map(|run| {
+            let last = &run[0];
+            Run {
+                pid: last.pid,
+                started: last.started,
+                // The start is only known to the second.
+                ended: (last.ended != RUNNING).then_some(last.ended.max(last.started)),
+                cpu_ms: 0,
+                memory_peak: 0,
+            }
+        });
+        let mut runs: Vec<Run> = runs.collect();
+        if let Some(time) = time {
+            // Minutes still know each process.
+            self.rows(SCANS, sensible(time), Tier::Minute, |row| {
+                blob::read_totals(row.data, |item| {
+                    if let Item::Process(session, usage) = item
+                        && let Some(run) = run_of.get(&session)
+                    {
+                        let run: &mut Run = &mut runs[*run];
+                        run.cpu_ms += usage.amounts[0];
+                        run.memory_peak = run.memory_peak.max(usage.peak);
+                    }
+                });
+                Ok(())
+            })?;
+        }
+        Ok(runs)
     }
 
     fn remote_usage(&self, range: TimeRange, app: Option<&str>) -> Result<Vec<UsageTotal>, Error> {
@@ -457,7 +663,7 @@ impl Store {
         // The one that was recorded last comes first, also when the time is the same.
         events.reverse();
         let mut statement = self.db.prepare_cached(&format!(
-            "SELECT time, kind, severity, subject, message FROM event
+            "SELECT time, kind, severity, subject, message, about FROM event
              WHERE time BETWEEN ?1 AND ?2 AND kind IN ({}) ORDER BY time DESC, id DESC LIMIT ?3",
             codes.join(",")
         ))?;
@@ -473,6 +679,7 @@ impl Store {
                     .unwrap_or_default(),
                 subject: row.get(3)?,
                 message: row.get(4)?,
+                about: row.get(5)?,
             });
         }
         events.sort_by_key(|event| std::cmp::Reverse(event.time));
@@ -594,6 +801,149 @@ impl Store {
             each(row.get(0)?, row.get_ref(1)?.as_str()?);
         }
         Ok(())
+    }
+}
+
+/// Where the points of a chart start, how far apart they are, and what they are made from.
+fn steps_for(range: TimeRange, points: i64) -> (i64, i64, Tier) {
+    let span = range.to - range.from;
+    // Points start at multiples of the step, so that a chart that moves on does not flicker. That
+    // can take one point more than the range alone.
+    let (origin, step) = match points {
+        1 => (range.from, span),
+        _ => (0, (span + points - 2) / (points - 1)),
+    };
+    let tier = if step < MINUTE {
+        Tier::Raw
+    } else if step < QUARTER {
+        Tier::Minute
+    } else {
+        Tier::Quarter
+    };
+    (origin, step, tier)
+}
+
+/// The part of the key of an app that it is grouped by.
+fn group_in(key: &str, by: GroupBy) -> &str {
+    let part = match by {
+        GroupBy::App | GroupBy::Remote => 0,
+        GroupBy::User => 1,
+        GroupBy::Service => 2,
+        GroupBy::Container => 3,
+    };
+    key.split('\n').nth(part).unwrap_or_default()
+}
+
+fn group_of(process: &ProcessUsage, by: GroupBy) -> &str {
+    match by {
+        GroupBy::App | GroupBy::Remote => app_name(&process.name),
+        GroupBy::User => &process.user,
+        GroupBy::Service => process.service.as_deref().unwrap_or_default(),
+        GroupBy::Container => process.container.as_deref().unwrap_or_default(),
+    }
+}
+
+/// Finds the app of a process, and remembers it.
+struct AppOf<'a> {
+    find: CachedStatement<'a>,
+    known: HashMap<u32, u32>,
+    failed: Option<Error>,
+}
+
+impl<'a> AppOf<'a> {
+    fn new(db: &'a Connection) -> Result<Self, Error> {
+        Ok(Self {
+            find: db.prepare_cached("SELECT app FROM session WHERE id = ?1")?,
+            known: HashMap::new(),
+            failed: None,
+        })
+    }
+
+    fn session(&mut self, session: u32) -> u32 {
+        *self.known.entry(session).or_insert_with(|| {
+            let found = self.find.query_row([session], |row| row.get(0));
+            found
+                .optional()
+                .unwrap_or_else(|error| {
+                    self.failed = Some(error);
+                    None
+                })
+                .unwrap_or(OTHER)
+        })
+    }
+
+    /// Whether everything was found since the last call.
+    fn check(&mut self) -> Result<(), Error> {
+        self.failed.take().map_or(Ok(()), Err)
+    }
+}
+
+/// Usage of a few groups in steps.
+struct Over {
+    range: TimeRange,
+    origin: i64,
+    step: i64,
+    steps: BTreeMap<i64, Step>,
+    names: usize,
+}
+
+struct Step {
+    /// Milliseconds that were recorded.
+    weight: f64,
+    /// Amounts and memory by group.
+    sums: Vec<([f64; 5], f64)>,
+}
+
+impl Over {
+    /// Spreads a row evenly over the steps that it covers, so nothing is lost or counts twice.
+    fn add(&mut self, (start, stop): (i64, i64), weight: u64, usages: &[Usage]) {
+        let length = (stop - start).max(1) as f64;
+        let (from, to) = (start.max(self.range.from), stop.min(self.range.to));
+        let mut at = from;
+        while at < to {
+            let index = (at - self.origin).div_euclid(self.step);
+            let end = (self.origin + (index + 1) * self.step).min(to);
+            let share = (end - at) as f64 / length;
+            let step = self.steps.entry(index).or_insert_with(|| Step {
+                weight: 0.0,
+                sums: vec![Default::default(); self.names],
+            });
+            step.weight += weight as f64 * share;
+            for ((amounts, memory), usage) in step.sums.iter_mut().zip(usages) {
+                for (sum, amount) in amounts.iter_mut().zip(usage.amounts) {
+                    *sum += amount as f64 * share;
+                }
+                *memory += usage.memory * share;
+            }
+            at = end;
+        }
+    }
+
+    fn points(&self, group: usize) -> Vec<UsagePoint> {
+        // Rounds the sum up to each point and not the point, so that the points still add up.
+        let mut before = [0.0; 5];
+        let steps = self.steps.iter();
+        steps
+            .map(|(index, step)| {
+                let (amounts, memory) = &step.sums[group];
+                let [cpu_ms, read_bytes, written_bytes, down_bytes, up_bytes] =
+                    std::array::from_fn(|kind| {
+                        let sum = before[kind] + amounts[kind];
+                        let last = std::mem::replace(&mut before[kind], sum);
+                        sum.round() as u64 - last.round() as u64
+                    });
+                UsagePoint {
+                    time: (self.origin + index * self.step).max(self.range.from),
+                    lasting: step.weight.round() as u64,
+                    cpu_ms,
+                    memory: (memory / step.weight.max(1.0)).round() as u64,
+                    read_bytes,
+                    written_bytes,
+                    down_bytes,
+                    up_bytes,
+                }
+            })
+            .collect()
     }
 }
 

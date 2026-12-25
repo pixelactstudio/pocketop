@@ -3,9 +3,12 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use pocketop_core::protocol::{Access, Call, Message, Permissions, Reply, Request, Update};
+use pocketop_core::protocol::{
+    Access, Call, Message, Permissions, Recording, RecordingValues, Reply, Request, Update,
+};
 use pocketop_core::{
-    Event, EventKind, GroupBy, HistoryQuery, Memory, Metric, Needs, Process, Snapshot, TimeRange,
+    Event, EventKind, GroupBy, HistoryQuery, LogQuery, Memory, Metric, Needs, Process, Snapshot,
+    TimeRange, UsageQuery,
 };
 use pocketop_ipc::Session;
 
@@ -19,6 +22,8 @@ struct Fixture {
     agent: Arc<Agent>,
     live: watch::Sender<Option<Live>>,
     commands: Receiver<Command>,
+    shown_commands: watch::Sender<Commands>,
+    recording: watch::Sender<Recording>,
     directory: PathBuf,
 }
 
@@ -37,6 +42,8 @@ fn fixture(name: &str) -> Fixture {
     let problems = Problems::default();
     let (live, live_updates) = watch::channel(None);
     let (commands, inbox) = channel();
+    let shown_commands = watch::channel(Commands::Redacted);
+    let recording = watch::channel(recording::Changes::open(&directory).recording(&config));
     let agent = Agent {
         history: History::start(directory.join("history.db"), &config, 0, problems.clone()),
         notifier: Arc::new(Notifier::start(&config, "test", &directory)),
@@ -46,20 +53,26 @@ fn fixture(name: &str) -> Fixture {
         alerts: watch::channel(Vec::new()).1,
         rules: watch::channel(Vec::new()).1,
         receivers: watch::channel(Vec::new()).1,
+        recording: recording.1,
+        shown_commands: shown_commands.1,
         commands: commands.clone(),
         watched: Watched::new(commands),
         remote: Mutex::default(),
         visitors: Mutex::default(),
         denied: Mutex::default(),
         turns: Mutex::default(),
+        names: names::Names::default(),
         host_name: "test".into(),
         system: "test".into(),
+        kernel: None,
         started: 1,
     };
     Fixture {
         agent: Arc::new(agent),
         live,
         commands: inbox,
+        shown_commands: shown_commands.0,
+        recording: recording.0,
         directory,
     }
 }
@@ -156,12 +169,18 @@ async fn what_is_not_permitted_is_refused_and_recorded() {
     let viewer = device(Permissions::default());
     assert_eq!(ask(agent, &viewer, restart).await, Reply::Denied);
     assert_eq!(ask(agent, &viewer, Request::Devices).await, Reply::Denied);
+    let query = LogQuery::default();
+    assert_eq!(
+        ask(agent, &viewer, Request::Logs { query }).await,
+        Reply::Denied
+    );
     assert_eq!(ask(agent, &LOCAL, kill.clone()).await, Reply::Denied);
 
     let events = actions(agent).await;
     let messages: Vec<_> = events.iter().map(|event| &*event.message).collect();
     assert!(messages.contains(&"Pixel asked to restart nginx[2J, which is not permitted"));
     assert!(messages.contains(&"Pixel asked to list the devices, which is not permitted"));
+    assert!(messages.contains(&"Pixel asked to read the log, which is not permitted"));
     assert!(
         messages
             .iter()
@@ -182,6 +201,8 @@ async fn a_right_that_was_taken_away_meanwhile_does_not_reach_the_helper() {
         kill: true,
         services: true,
         alerts: true,
+        logs: true,
+        settings: true,
     });
     let kill = Request::Kill { pid: 5, started: 5 };
     assert!(fixture.agent.permits(&phone, &kill));
@@ -235,11 +256,16 @@ fn a_device_has_one_turn_for_all_its_connections() {
     let fixture = fixture("turns");
     let agent = &fixture.agent;
     let phone = device(Permissions::default());
-    let turn = agent.turns(&phone).try_acquire_owned().unwrap();
-    assert!(agent.turns(&phone).try_acquire_owned().is_err());
-    assert!(agent.turns(&LOCAL).try_acquire_owned().is_ok());
-    drop(turn);
-    assert!(agent.turns(&phone).try_acquire_owned().is_ok());
+    let history = |access| agent.turns(access).history.try_acquire_owned();
+    let turn = history(&phone).unwrap();
+    assert!(history(&phone).is_err());
+    assert!(history(&LOCAL).is_ok());
+    let log = agent.turns(&phone).log.try_acquire_owned().unwrap();
+    assert!(agent.turns(&phone).log.try_acquire_owned().is_err());
+    let details = agent.turns(&phone).details.try_acquire_owned().unwrap();
+    assert!(agent.turns(&phone).details.try_acquire_owned().is_err());
+    drop((turn, log, details));
+    assert!(history(&phone).is_ok());
 }
 
 #[tokio::test]
@@ -249,6 +275,8 @@ async fn a_device_that_is_not_paired_any_more_gets_nothing() {
         kill: true,
         services: true,
         alerts: true,
+        logs: true,
+        settings: true,
     };
     let mut client = Client::connect(&fixture, device(everything));
     let request = Request::Status;
@@ -385,6 +413,19 @@ async fn strange_questions_get_an_answer() {
                     by,
                     app: None,
                 },
+                Request::UsageOver {
+                    query: UsageQuery {
+                        range,
+                        by,
+                        names: vec!["a".into(); 10],
+                        points: u32::MAX,
+                    },
+                },
+                Request::Runs {
+                    range,
+                    app: "a\nb".into(),
+                    limit: u32::MAX,
+                },
             ] {
                 let reply = ask(agent, &LOCAL, request).await;
                 let failed = matches!(reply, Reply::Failed(_));
@@ -392,6 +433,14 @@ async fn strange_questions_get_an_answer() {
             }
         }
     }
+    let query = UsageQuery {
+        range: TimeRange { from: 0, to: 1 },
+        by: GroupBy::App,
+        names: vec!["a".into(); 11],
+        points: 1,
+    };
+    let many = ask(agent, &LOCAL, Request::UsageOver { query }).await;
+    assert!(matches!(many, Reply::Failed(_)));
     let Reply::Status(status) = ask(agent, &LOCAL, Request::Status).await else {
         panic!("no status");
     };
@@ -404,4 +453,298 @@ async fn strange_questions_get_an_answer() {
         panic!("remote access is off");
     };
     assert!(why.contains("enabled = true"));
+}
+
+#[tokio::test]
+async fn a_close_look_hides_what_the_history_hides() {
+    let fixture = fixture("details");
+    let agent = &fixture.agent;
+    let mut child = std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
+        .args(if cfg!(windows) {
+            ["-n", "60", "127.0.0.1"].as_slice()
+        } else {
+            ["60", "0"].as_slice()
+        })
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let look = async |started| {
+        let turn = Semaphore::new(1);
+        let turn = Arc::new(turn).acquire_owned().await.unwrap();
+        agent.details(pid, Some(started), Arc::new(turn)).await
+    };
+    let now = pocketop_core::now() as u64 / 1000;
+    let mut found = None;
+    for started in now - 2..=now + 2 {
+        if let Reply::ProcessDetails(details) = look(started).await {
+            found = Some((started, details));
+        }
+    }
+    let (started, details) = found.expect("it was just started");
+    assert!(details.command.contains("60"), "{details:?}");
+    fixture.shown_commands.send_replace(Commands::Name);
+    let Reply::ProcessDetails(details) = look(started).await else {
+        panic!("it still runs");
+    };
+    assert!(!details.command.contains("60"), "{details:?}");
+    let other = look(started - 100).await;
+    assert!(matches!(other, Reply::Failed(_)), "{other:?}");
+    let turn = agent.turns(&LOCAL).details.acquire_owned().await.unwrap();
+    let any = agent.details(pid, None, Arc::new(turn)).await;
+    assert!(matches!(any, Reply::Failed(_)), "{any:?}");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let gone = look(started).await;
+    assert!(matches!(gone, Reply::Failed(_)), "{gone:?}");
+}
+
+#[tokio::test]
+async fn names_are_only_for_what_a_client_has_seen() {
+    let fixture = fixture("names");
+    let agent = &fixture.agent;
+    let look_up = |address| {
+        let turns = agent.turns(&device(Permissions::default())).names;
+        async move {
+            let addresses = vec!["other".into(), address];
+            match agent.names(addresses, &turns).await {
+                Reply::Names(names) => names,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    // Somebody else asks for the names, so this only shows what is allowed.
+    let is_known = |address: &str| agent.names.knows(address.parse().unwrap());
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let _client = std::net::TcpStream::connect(server.local_addr().unwrap()).unwrap();
+    assert!(!is_known("127.0.0.1"));
+    let names = look_up("127.0.0.1".into()).await;
+    assert_eq!((names.len(), &names[1].name), (2, &None));
+
+    let me = std::process::id();
+    let now = pocketop_core::now() as u64 / 1000;
+    if cfg!(any(target_os = "linux", windows)) {
+        let mut found = false;
+        for started in (now - 600..=now + 2).rev() {
+            let turn = agent.turns(&LOCAL).details.acquire_owned().await.unwrap();
+            let reply = agent.details(me, Some(started), Arc::new(turn)).await;
+            found = matches!(reply, Reply::ProcessDetails(_));
+            if found {
+                break;
+            }
+        }
+        assert!(found && is_known("127.0.0.1"));
+        assert_eq!(look_up("127.0.0.1".into()).await[0].name, None);
+    }
+
+    let traffic = pocketop_core::Sample {
+        start: now as i64 * 1000 - 1_000,
+        end: now as i64 * 1000,
+        readings: Vec::new(),
+        scan: Some(pocketop_core::Scan {
+            start: now as i64 * 1000 - 1_000,
+            end: now as i64 * 1000,
+            processes: Vec::new(),
+            remotes: vec![pocketop_core::RemoteUsage {
+                name: "app".into(),
+                address: "192.0.2.7".parse().unwrap(),
+                down_bytes: 1 << 20,
+                up_bytes: 0,
+            }],
+        }),
+    };
+    agent.history.record(traffic);
+    let usage = Request::Usage {
+        range: TimeRange {
+            from: 0,
+            to: i64::MAX,
+        },
+        by: GroupBy::Remote,
+        app: None,
+    };
+    assert!(!is_known("192.0.2.7"));
+    let Reply::Usage(totals) = ask(agent, &LOCAL, usage).await else {
+        panic!("no usage");
+    };
+    assert_eq!(totals.len(), 1);
+    assert!(is_known("192.0.2.7") && !is_known("192.0.2.8"));
+}
+
+#[tokio::test]
+async fn a_client_that_leaves_ends_the_close_look() {
+    let fixture = fixture("left");
+    let agent = &fixture.agent;
+    let phone = device(Permissions::default());
+    let turns = || agent.turns(&phone).details;
+    // Enough to be busy with for a moment.
+    let _sockets: Vec<_> = (0..200)
+        .map(|_| std::net::UdpSocket::bind("127.0.0.1:0"))
+        .collect();
+    for _ in 0..20 {
+        let turn = Arc::new(turns().acquire_owned().await.unwrap());
+        let agent = agent.clone();
+        let look =
+            tokio::spawn(async move { agent.details(std::process::id(), Some(0), turn).await });
+        tokio::task::yield_now().await;
+        // It leaves and comes back at once. The thread has the turn until it is over.
+        look.abort();
+        let _ = look.await;
+    }
+    assert!(turns().acquire_owned().await.is_ok());
+}
+
+/// The part of the agent that has the settings, without its thread.
+fn worker(fixture: &Fixture) -> Worker {
+    let state = &fixture.directory;
+    let config = Box::new(Config::default());
+    let changes = recording::Changes::open(state);
+    let settings = Settings {
+        file: settings::File::open(state.join("config.toml"), state).0,
+        in_file: config.clone(),
+        used: Box::new(changes.apply(&config, false)),
+        changes,
+        edits: Edits::open(state).0,
+    };
+    let engine = pocketop_alerts::Engine::open(&config, state);
+    let agent = &fixture.agent;
+    let outputs = Outputs {
+        history: agent.history.clone(),
+        notifier: agent.notifier.clone(),
+        problems: agent.problems.clone(),
+        own: agent.own.clone(),
+        live: fixture.live.clone(),
+        alerts: watch::channel(Vec::new()).0,
+        rules: watch::channel(Vec::new()).0,
+        receivers: watch::channel(Vec::new()).0,
+        remote: watch::channel(config.remote.clone()).0,
+        recording: fixture.recording.clone(),
+        commands: fixture.shown_commands.clone(),
+    };
+    Worker::new(settings, engine, outputs)
+}
+
+/// Sends a request, and lets the worker do it.
+async fn edit(fixture: &Fixture, worker: &mut Worker, request: Request) -> Reply {
+    let agent = fixture.agent.clone();
+    let phone = device(Permissions {
+        alerts: true,
+        settings: true,
+        ..Permissions::default()
+    });
+    let reply = tokio::spawn(async move { ask(&agent, &phone, request).await });
+    let mut command = None;
+    while command.is_none() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        command = fixture.commands.try_recv().ok();
+    }
+    let Some(Command::Edit(request, record, done)) = command else {
+        panic!("this is no edit");
+    };
+    worker.edit(*request, record, done);
+    reply.await.unwrap()
+}
+
+#[tokio::test]
+async fn two_clients_that_change_the_recording_undo_nothing() {
+    let fixture = fixture("two");
+    let mut worker = worker(&fixture);
+    let recording = async || match ask(&fixture.agent, &LOCAL, Request::Recording).await {
+        Reply::Recording(recording) => recording.values,
+        other => panic!("{other:?}"),
+    };
+    let both_have = recording().await;
+    let set = |from: &RecordingValues, change: fn(&mut RecordingValues)| {
+        let mut values = from.clone();
+        change(&mut values);
+        Request::SetRecording {
+            from: Box::new(from.clone()),
+            values: Box::new(values),
+        }
+    };
+    let longer = set(&both_have, |values| values.keep_quarter_hour = "5y".into());
+    assert_eq!(edit(&fixture, &mut worker, longer).await, Reply::Done);
+    let other = |from| set(from, |values| values.gpus = false);
+    let Reply::Failed(why) = edit(&fixture, &mut worker, other(&both_have)).await else {
+        panic!("it would undo the first one");
+    };
+    assert!(why.contains("changed meanwhile"), "{why}");
+    // It loads them again.
+    let now = recording().await;
+    assert_eq!((&*now.keep_quarter_hour, now.gpus), ("5y", true));
+    assert_eq!(edit(&fixture, &mut worker, other(&now)).await, Reply::Done);
+    let now = recording().await;
+    assert_eq!((&*now.keep_quarter_hour, now.gpus), ("5y", false));
+    let events = actions(&fixture.agent).await;
+    assert_eq!(events.len(), 2, "{events:?}");
+}
+
+#[tokio::test]
+async fn who_turns_the_history_off_is_in_it() {
+    let fixture = fixture("off");
+    let mut worker = worker(&fixture);
+    let from = fixture.agent.recording.borrow().values.clone();
+    let values = RecordingValues {
+        history: false,
+        keep_events: "0s".into(),
+        ..from.clone()
+    };
+    let off = Request::SetRecording {
+        from: Box::new(from),
+        values: Box::new(values),
+    };
+    assert_eq!(edit(&fixture, &mut worker, off).await, Reply::Done);
+    let all = Request::Events {
+        range: TimeRange {
+            from: 0,
+            to: i64::MAX,
+        },
+        kinds: Vec::new(),
+        limit: 9,
+    };
+    let off = ask(&fixture.agent, &LOCAL, all).await;
+    assert!(matches!(off, Reply::Failed(_)), "{off:?}");
+    assert!(fixture.agent.history.close(PATIENCE));
+
+    // Also not after the next writing with these settings.
+    let limits = pocketop_config::History {
+        events: pocketop_config::Period::days(0),
+        ..pocketop_config::History::default()
+    };
+    let path = fixture.directory.join("history.db");
+    let mut store = pocketop_store::Store::open(&path, &limits).unwrap();
+    let now = pocketop_core::now();
+    store.record_event(changes::event(
+        now + 60_000,
+        EventKind::Agent,
+        pocketop_core::Severity::Info,
+        String::new(),
+        "later".into(),
+    ));
+    store.flush().unwrap();
+    let all = TimeRange {
+        from: 0,
+        to: i64::MAX,
+    };
+    let events = store.events(all, &[EventKind::Action], 9).unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    let message = &events[0].message;
+    assert!(
+        message.starts_with("Pixel asked to change what is recorded: history.enabled from true")
+    );
+}
+
+#[tokio::test]
+async fn work_on_the_side_knows_when_nobody_waits() {
+    let (seen, is_over) = channel();
+    let work = outside::aside("test", move |is_wanted| {
+        let _ = seen.send(is_wanted());
+        while is_wanted() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let _ = seen.send(false);
+    });
+    let wait = tokio::spawn(work);
+    until(|| is_over.try_recv() == Ok(true)).await;
+    wait.abort();
+    until(|| is_over.try_recv() == Ok(false)).await;
 }

@@ -1,0 +1,207 @@
+import Constants from 'expo-constants';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Linking, StyleSheet, View } from 'react-native';
+
+import { energy, midnight, money } from '@/lib/format';
+import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
+import { inSteps } from '@/lib/fired';
+import { CURRENCIES, priceOf, tellsWhat } from '@/lib/settings';
+import { getMachines } from '@/machines';
+import { changeSettings, useSettings } from '@/settings';
+import { Field, OptionRow } from '@/ui/alerts';
+import { TopBar } from '@/ui/bars';
+import { Button, Chips } from '@/ui/button';
+import { Page } from '@/ui/page';
+import { useBack } from '@/ui/use-back';
+import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
+import { Sheet, SheetOverPage } from '@/ui/sheet';
+import { Text } from '@/ui/text';
+import { space } from '@/ui/theme';
+
+import phone from '../../../modules/pocketop-phone';
+
+const REPOSITORY = 'https://github.com/pixelactstudio/pocketop';
+const THEMES = { system: 'System', light: 'Light', dark: 'Dark' } as const;
+
+type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
+
+export default function Settings() {
+  const router = useRouter();
+  const settings = useSettings();
+  const { theme, scale, cost, lock } = settings;
+  const [open, setOpen] = useState<Open>(null);
+  const [android, setAndroid] = useState(lookAtAndroid);
+  useBack(() => setAndroid(lookAtAndroid()));
+  const pricing = open === 'price' || open === 'switched-on';
+
+  const closePrice = () => {
+    // Turned on by the switch: on again when a price is kept, otherwise off.
+    if (open === 'switched-on' && cost.price !== null) changeSettings({ cost: { ...cost, on: true } });
+    setOpen(null);
+  };
+  // All digits of a price with more than cents.
+  const price =
+    cost.price === null
+      ? ''
+      : /\.\d{3,}$/.test(String(cost.price))
+        ? `${cost.price} ${cost.currency}`
+        : money(cost.price, cost.currency);
+
+  /** Turning it on asks once, so that it surely can be opened again. */
+  const changeLock = async (on: boolean) => {
+    if (on && !(await phone.unlock('Lock with fingerprint'))) return;
+    changeSettings({ lock: on });
+    await phone.setLock(on);
+  };
+
+  return (
+    <Page top={<TopBar title="Settings" onBack={() => router.back()} />}>
+      <Sheet>
+        <View>
+          <ListRow
+            icon="bell"
+            title="Notifications"
+            second={tellsWhat({ ...settings.tell, on: settings.tell.on && android.allowed })}
+            onPress={() => router.push('/settings/notifications')}
+          />
+          <ListRow icon="theme" title="Theme" value={THEMES[theme]} onPress={() => setOpen('theme')} />
+          <ListRow icon="heat" title="Temperature" value={`°${scale}`} onPress={() => setOpen('scale')} />
+          <ListRow
+            icon="cost"
+            title="Show what electricity costs"
+            second={cost.on ? `${price} for 1 kWh` : 'On the page Power'}
+            toggle={{
+              on: cost.on || open === 'switched-on',
+              onChange: (on) => (on ? setOpen('switched-on') : changeSettings({ cost: { ...cost, on: false } })),
+            }}
+            onPress={() => setOpen('price')}
+          />
+          <ListRow
+            icon="lock"
+            title="Lock with fingerprint"
+            second={
+              android.canLock ? 'At the start. Widgets stay visible.' : 'This phone has no screen lock'
+            }
+            toggle={{ on: lock && android.canLock, onChange: changeLock, disabled: !android.canLock }}
+          />
+        </View>
+        <View>
+          <SectionTitle title="About Pocketop" />
+          <FactRow name="Version" value={Constants.expoConfig?.version ?? '–'} />
+          <FactRow name="Source code" value="GitHub" onPress={() => Linking.openURL(REPOSITORY)} />
+          <FactRow name="Licence" value="GPL-3.0" onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/LICENSE`)} />
+          <Text kind="secondLine" color="textQuiet" style={styles.note}>
+            No account and no server. This app talks only to your machines.
+          </Text>
+        </View>
+      </Sheet>
+      <SheetOverPage visible={open === 'theme'} title="Theme" onClose={() => setOpen(null)}>
+        {(Object.keys(THEMES) as (keyof typeof THEMES)[]).map((value) => (
+          <OptionRow
+            key={value}
+            title={THEMES[value]}
+            chosen={value === theme}
+            onPress={() => {
+              changeSettings({ theme: value });
+              setOpen(null);
+            }}
+          />
+        ))}
+      </SheetOverPage>
+      <SheetOverPage visible={open === 'scale'} title="Temperature" onClose={() => setOpen(null)}>
+        {(['C', 'F'] as const).map((value) => (
+          <OptionRow
+            key={value}
+            title={`°${value}`}
+            chosen={value === scale}
+            onPress={() => {
+              changeSettings({ scale: value });
+              setOpen(null);
+            }}
+          />
+        ))}
+      </SheetOverPage>
+      <SheetOverPage visible={pricing} title="Price of one kWh" onClose={closePrice}>
+        <Price onDone={() => setOpen(null)} />
+      </SheetOverPage>
+    </Page>
+  );
+}
+
+/** What can change in the settings of Android while the app is open. */
+const lookAtAndroid = () => ({ canLock: phone.canLock(), allowed: phone.messages().allowed });
+
+function Price({ onDone }: { onDone: () => void }) {
+  const { cost } = useSettings();
+  const [text, setText] = useState(cost.price === null ? '' : String(cost.price));
+  const [currency, setCurrency] = useState(cost.currency);
+  const [wrong, setWrong] = useState(false);
+  const today = useToday();
+  const value = priceOf(text);
+
+  const save = () => {
+    if (value === null) return setWrong(true);
+    changeSettings({ cost: { on: true, price: value, currency } });
+    onDone();
+  };
+
+  return (
+    <View>
+      <Field
+        label="Price"
+        value={text}
+        onChangeText={(next) => {
+          setText(next);
+          setWrong(false);
+        }}
+        inputMode="decimal"
+        maxLength={12}
+        autoFocus
+        onSubmitEditing={save}
+        wrong={wrong ? 'Write a price such as 0.30.' : undefined}
+      />
+      <Chips label="Currency" options={CURRENCIES} value={currency} onChange={setCurrency} top={4} bottom={4} />
+      {today ? (
+        <Text kind="secondLine" color="textQuiet" style={styles.note}>
+          {`${today.parts} of ${today.machine} today: ${energy(today.kwh)}${value === null ? '' : `, ${money(value * today.kwh, currency)}`}. The bill is higher.`}
+        </Text>
+      ) : null}
+      <View style={styles.save}>
+        <Button label="Save" onPress={save} />
+      </View>
+    </View>
+  );
+}
+
+/** What the first connected machine that measures has used today, as an example. */
+function useToday() {
+  const [today, setToday] = useState<{ machine: string; parts: string; kwh: number } | null>(null);
+  useEffect(() => {
+    let current = true;
+    const look = async () => {
+      for (const { machine, connection } of getMachines()) {
+        if (connection.state.status !== 'online') continue;
+        const now = Date.now();
+        const range = { from: midnight(now), to: now };
+        const series = await inSteps((query) => connection.history(query), POWER, range, ENERGY_STEP).catch(() => []);
+        const found: Parts = kwhByPart(series, ENERGY_STEP, now);
+        if (found.total === null) continue;
+        const parts =
+          found.processor === null ? 'Graphics card' : found.graphics === null ? 'Processor' : 'Processor and graphics card';
+        if (current) setToday({ machine: machine.name, parts, kwh: found.total });
+        return;
+      }
+    };
+    look();
+    return () => {
+      current = false;
+    };
+  }, []);
+  return today;
+}
+
+const styles = StyleSheet.create({
+  note: { paddingHorizontal: space.margin, paddingTop: 8 },
+  save: { paddingHorizontal: space.margin, paddingTop: 16 },
+});

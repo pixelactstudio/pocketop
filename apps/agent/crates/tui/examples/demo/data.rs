@@ -425,6 +425,7 @@ pub fn snapshot(time: i64) -> Snapshot {
                     (used * own).clamp(0.0, 100.0) as f32
                 })
                 .collect(),
+            watts: None,
             load: Some([used / 6.0, used / 6.6, used / 7.4]),
         }),
         memory: Some(Memory {
@@ -471,6 +472,8 @@ pub fn snapshot(time: i64) -> Snapshot {
         services: services(time),
         containers: containers(time),
         ports: ports(),
+        fans: Vec::new(),
+        busiest: None,
     }
 }
 
@@ -797,6 +800,7 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
                     severity: *severity,
                     subject: (*subject).into(),
                     message: (*message).into(),
+                    about: None,
                 });
             }
         }
@@ -899,6 +903,7 @@ fn receivers() -> Vec<ReceiverInfo> {
         name: name.into(),
         kind: kind.into(),
         in_file,
+        problem: None,
     };
     vec![
         receiver("mail", "email", true),
@@ -1017,10 +1022,11 @@ fn usage(range: TimeRange, by: GroupBy) -> Vec<UsageTotal> {
 pub fn answer(request: &Request, now: i64) -> Reply {
     match request {
         Request::Watch { .. } => Reply::Done,
-        Request::Status => Reply::Status(Status {
+        Request::Status => Reply::Status(Box::new(Status {
             version: "1.0.0".into(),
             host_name: "atlas".into(),
             system: "Arch Linux".into(),
+            kernel: Some("6.18.2-arch1-1".into()),
             started: now - 2 * DAY - 5 * HOUR,
             cpu: 0.3,
             memory: 16 * MB,
@@ -1028,8 +1034,10 @@ pub fn answer(request: &Request, now: i64) -> Reply {
             oldest: Some(now - 214 * DAY),
             clients: 1,
             address: Some("100.64.0.7:7677".into()),
+            addresses: vec!["192.168.1.20".into(), "100.64.0.7".into()],
             problems: Vec::new(),
-        }),
+            utc_offset: Some(60),
+        })),
         Request::History { query } => Reply::History(series(query)),
         Request::ProcessesAt { time } => {
             let from = time.div_euclid(30_000) * 30_000;
@@ -1170,6 +1178,7 @@ pub fn details() -> ProcessDetails {
         state: "ESTABLISHED".into(),
     };
     ProcessDetails {
+        group: Some("/system.slice/postgresql.service".into()),
         program: Some("/usr/bin/postgres".into()),
         directory: Some("/var/lib/postgres/data".into()),
         command: "/usr/bin/postgres -D /var/lib/postgres/data".into(),
@@ -1187,6 +1196,7 @@ pub fn details() -> ProcessDetails {
             .map(Into::into)
             .into(),
         ),
+        file_count: Some(6),
         ports: ports()
             .into_iter()
             .filter(|port| port.pid == Some(902))
@@ -1196,5 +1206,6 @@ pub fn details() -> ProcessDetails {
             connection("172.18.0.4:51830"),
             connection("127.0.0.1:40112"),
         ],
+        connection_count: 3,
     }
 }

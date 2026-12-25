@@ -7,7 +7,7 @@ use crate::disks::Disks;
 use crate::ports::Ports;
 use crate::processes::{Processes, elapsed, rate};
 use crate::services::Services;
-use crate::{Cpu, Memory, Needs, Network, Snapshot, Temperature, battery, gpu};
+use crate::{Cpu, Memory, Needs, Network, Snapshot, Temperature, battery, fans, gpu};
 
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
@@ -20,11 +20,16 @@ pub struct Collector {
     /// Missing when the system exposes no sensors.
     components: Option<Components>,
     gpus: gpu::Gpus,
+    #[cfg(target_os = "linux")]
+    power: crate::power::Power,
     processes: Processes,
     services: Services,
     containers: Containers,
     ports: Ports,
     networks_read_at: Option<Instant>,
+    /// Also read which programs use the memory of graphics cards. Only for a screen that shows them,
+    /// because the history does not have it.
+    pub gpu_programs: bool,
 }
 
 impl Collector {
@@ -36,6 +41,8 @@ impl Collector {
             components: Components::new().ok(),
             gpus: gpu::Gpus::default(),
             #[cfg(target_os = "linux")]
+            power: crate::power::Power::default(),
+            #[cfg(target_os = "linux")]
             processes: Processes::new(),
             #[cfg(not(target_os = "linux"))]
             processes: Processes::new()?,
@@ -43,6 +50,7 @@ impl Collector {
             containers: Containers::default(),
             ports: Ports::default(),
             networks_read_at: None,
+            gpu_programs: false,
         })
     }
 
@@ -74,12 +82,34 @@ impl Collector {
             networks: when(needs.networks, || self.networks()),
             temperatures: when(needs.temperatures, || self.temperatures()),
             batteries: when(needs.batteries, battery::read),
-            gpus: when(needs.gpus, || self.gpus.read()),
+            gpus: when(needs.gpus, || self.gpus.read(self.gpu_programs)),
             processes,
             services,
             containers,
             ports,
+            fans: when(needs.fans, fans::read),
+            // Whoever sees all readings of the processes fills it in.
+            busiest: None,
         }
+    }
+
+    /// When to call [`Collector::count`] if there is no reading before.
+    pub fn next_count(&self) -> Option<Instant> {
+        #[cfg(target_os = "linux")]
+        return self.power.next_count();
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    /// Looks at counters that start over sooner than the longest time between two readings.
+    pub fn count(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.power.count();
+    }
+
+    /// Why the last reading does not have all containers.
+    pub fn containers_missing(&self) -> Option<&str> {
+        self.containers.missing()
     }
 
     fn cpu(&mut self) -> Cpu {
@@ -96,6 +126,10 @@ impl Collector {
                 .then(System::load_average)
                 .and_then(Result::ok)
                 .map(|load| [load.one, load.five, load.fifteen]),
+            #[cfg(target_os = "linux")]
+            watts: self.power.read(),
+            #[cfg(not(target_os = "linux"))]
+            watts: None,
         }
     }
 

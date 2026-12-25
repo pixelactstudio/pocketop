@@ -16,11 +16,17 @@ pub(crate) struct Containers {
     listed: Vec<Listed>,
     /// A question that was not answered in time. Another one waits until this one is, so an
     /// engine that hangs does not collect threads.
-    asked: Option<Receiver<Vec<Listed>>>,
+    asked: Option<Receiver<Answers>>,
+    /// Why `listed` does not have everything.
+    missing: Option<String>,
+    has_answered: bool,
     /// Nanoseconds of CPU time per container at the last reading.
     cpu_times: HashMap<String, u64>,
     read_at: Option<Instant>,
 }
+
+/// Of all engines, and why one of them gave none.
+type Answers = (Vec<Listed>, Option<String>);
 
 /// One entry of `GET /containers/json`. Podman answers in the same form.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -82,6 +88,12 @@ impl Containers {
         containers
     }
 
+    /// Why the last list does not have everything. An engine that has stopped since is no reason:
+    /// then its containers have stopped too.
+    pub(crate) fn missing(&self) -> Option<&str> {
+        self.missing.as_deref()
+    }
+
     /// Replaces the full IDs in `processes` by names.
     pub(crate) fn name(&mut self, groups: &HashMap<&str, &str>, processes: &mut [Process]) {
         self.names.retain(|id, _| groups.contains_key(id.as_str()));
@@ -124,13 +136,21 @@ impl Containers {
                 let sockets = sockets(processes);
                 if sockets.is_empty() {
                     self.listed.clear();
+                    let missing = || "neither Docker nor Podman runs here".to_owned();
+                    self.missing = (!self.has_answered).then(missing);
                     return;
                 }
                 let (send, answer) = channel();
                 let work = move || {
-                    let listed = sockets.iter().filter_map(|socket| list(socket).ok());
+                    let mut answers = (Vec::new(), None);
+                    for socket in sockets {
+                        match list(&socket) {
+                            Ok(listed) => answers.0.extend(listed),
+                            Err(error) => answers.1 = Some(format!("{socket}: {error}")),
+                        }
+                    }
                     // Nobody listens any more when the collector is gone.
-                    let _ = send.send(listed.flatten().collect());
+                    let _ = send.send(answers);
                 };
                 let thread = std::thread::Builder::new().name("containers".into());
                 if thread.spawn(work).is_err() {
@@ -140,9 +160,18 @@ impl Containers {
             }
         };
         match answer.recv_timeout(patience) {
-            Ok(listed) => self.listed = listed,
-            Err(RecvTimeoutError::Timeout) => self.asked = Some(answer),
-            Err(RecvTimeoutError::Disconnected) => self.listed.clear(),
+            Ok((listed, missing)) => {
+                self.has_answered |= missing.is_none();
+                (self.listed, self.missing) = (listed, missing);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                self.missing = Some("the engine does not answer".into());
+                self.asked = Some(answer);
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                self.listed.clear();
+                self.missing = Some("the engine cannot be asked".into());
+            }
         }
     }
 }

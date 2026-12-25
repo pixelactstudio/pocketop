@@ -49,6 +49,13 @@ The same goes for bytes read and written.
 **Load** is the average of 1, 5 and 15 minutes that Linux and macOS report. The history and the
 alerts use that of 1 minute.
 
+**Power**, only on Linux. The processor counts the energy that it uses, and only root and the agent may read
+that:
+
+```text
+watts = energy used / time between readings
+```
+
 ## Memory
 
 **The machine:**

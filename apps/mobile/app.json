@@ -12,22 +12,30 @@
     "android": {
       "package": "app.pocketop",
       "allowBackup": false,
-      "predictiveBackGestureEnabled": true,
+      "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
         "backgroundColor": "#191919",
         "foregroundImage": "./assets/icon-foreground.png",
-        "monochromeImage": "./assets/icon-foreground.png"
+        "monochromeImage": "./assets/icon-monochrome.png"
       },
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
-        "android.permission.VIBRATE"
+        "android.permission.VIBRATE",
+        "android.permission.FOREGROUND_SERVICE"
       ]
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store",
+      "./plugins/with-config-changes.js",
+      "./plugins/with-no-backup.js",
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
       [
         "expo-camera",
         {
@@ -37,9 +45,48 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/icon-foreground.png",
-          "imageWidth": 200,
-          "backgroundColor": "#191919"
+          "image": "./assets/splash-light.png",
+          "imageWidth": 160,
+          "backgroundColor": "#f2f2f2",
+          "dark": {
+            "image": "./assets/splash-dark.png",
+            "backgroundColor": "#141414"
+          }
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Geist",
+                "fontDefinitions": [
+                  {
+                    "path": "./assets/fonts/Geist-Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "./assets/fonts/Geist-Medium.ttf",
+                    "weight": 500
+                  },
+                  {
+                    "path": "./assets/fonts/Geist-SemiBold.ttf",
+                    "weight": 600
+                  }
+                ]
+              },
+              {
+                "fontFamily": "GeistMono",
+                "fontDefinitions": [
+                  {
+                    "path": "./assets/fonts/GeistMono-Regular.ttf",
+                    "weight": 400
+                  }
+                ]
+              }
+            ]
+          }
         }
       ]
     ],

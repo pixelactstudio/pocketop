@@ -2,19 +2,25 @@
 //! JSON text per line, calls on stdin and messages on stdout. It runs as long as stdin is open.
 //!
 //! The numbers come from the same place as those of the interface. What the agent does not do for
-//! local programs happens here, with the rights of the user: logs, a close look at a process, and
-//! ending or restarting something.
+//! local programs happens here, with the rights of the user: logs, a close look at a process, names
+//! of addresses, and ending or restarting something.
 
 use std::io::{self, BufRead, Write, stdin, stdout};
+use std::net::IpAddr;
 use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 use std::{mem, thread};
 
-use pocketop_core::protocol::{Call, Message, Reply, Request, Update};
+use pocketop_core::protocol::{Call, HostName, Message, Reply, Request, Update};
 use pocketop_core::{Needs, Snapshot, actions};
 
 use crate::app::Source;
 use crate::lookup::Ask;
 use crate::{Event, source};
+
+/// As many names at once as the agent looks up, and it takes as long.
+const MOST_NAMES: usize = 50;
+const NAMES_PATIENCE: Duration = Duration::from_secs(2);
 
 enum Input {
     Line(String),
@@ -116,18 +122,58 @@ fn work(request: Request) -> Reply {
         Request::Kill { pid, started } => actions::end_process(pid, started, false),
         Request::ForceKill { pid, started } => actions::end_process(pid, started, true),
         Request::RestartService { name } => actions::restart_service(&name),
-        Request::ProcessDetails { pid } => {
-            return pocketop_core::process_details(pid).map_or_else(
+        Request::ProcessDetails { pid, started } => {
+            return pocketop_core::process_details(pid, started).map_or_else(
                 || Reply::Failed("There is no such process.".into()),
-                Reply::ProcessDetails,
+                |details| Reply::ProcessDetails(Box::new(details)),
             );
         }
         Request::Logs { query } => {
             return pocketop_core::logs(&query).map_or_else(Reply::Failed, Reply::Logs);
         }
+        Request::LogActivity { range, service } => {
+            return pocketop_core::log_activity(range, service)
+                .map_or_else(Reply::Failed, Reply::LogActivity);
+        }
+        Request::Names { addresses } => {
+            return names(addresses, pocketop_core::host_name_of)
+                .map_or_else(Reply::Failed, Reply::Names);
+        }
         _ => Err("This is nothing to do here.".into()),
     };
     result.map_or_else(Reply::Failed, |()| Reply::Done)
+}
+
+/// The agent only knows names of addresses that came from it, and those of a close look do not. In
+/// the order of `addresses`. What is no address or is not known in time has no name.
+fn names(
+    addresses: Vec<String>,
+    name_of: fn(IpAddr) -> Option<String>,
+) -> Result<Vec<HostName>, String> {
+    if addresses.len() > MOST_NAMES {
+        return Err(format!("At most {MOST_NAMES} addresses at once"));
+    }
+    let (found, answers) = channel();
+    for (index, address) in addresses.iter().enumerate() {
+        if let Ok(address) = address.parse() {
+            let found = found.clone();
+            // One that nobody waits for any more ends with the resolver, or with the program.
+            thread::spawn(move || found.send((index, name_of(address))));
+        }
+    }
+    drop(found);
+    let nameless = |address| HostName {
+        address,
+        name: None,
+    };
+    let mut names: Vec<_> = addresses.into_iter().map(nameless).collect();
+    let deadline = Instant::now() + NAMES_PATIENCE;
+    while let Ok((index, name)) =
+        answers.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+    {
+        names[index].name = name;
+    }
+    Ok(names)
 }
 
 /// Decides what to say. Does nothing itself.
@@ -205,7 +251,9 @@ impl Bridge {
             | Request::ForceKill { .. }
             | Request::RestartService { .. }
             | Request::ProcessDetails { .. }
-            | Request::Logs { .. } => {
+            | Request::Logs { .. }
+            | Request::LogActivity { .. }
+            | Request::Names { .. } => {
                 self.working += 1;
                 self.jobs.push((id, request));
             }
@@ -314,6 +362,8 @@ mod tests {
         services: false,
         containers: false,
         ports: false,
+        fans: false,
+        busiest: false,
     };
 
     fn snapshot(pids: &[u32]) -> Event {
@@ -436,6 +486,54 @@ mod tests {
         let line = line(&message).unwrap();
         assert!(!line.trim_end().contains(['\n', '\u{2028}', '\u{2029}']));
         assert_eq!(serde_json::from_str::<Message>(&line).unwrap(), message);
+    }
+
+    #[test]
+    fn only_what_every_user_may_know_comes_from_the_agent() {
+        let mut bridge = Bridge::default();
+        bridge.on_event(Event::Source(Source::Agent { silent: false }));
+        let range = r#""range":{"from":0,"to":1}"#;
+        let here = [
+            r#"{"type":"logs","query":{"limit":5}}"#,
+            r#"{"type":"logs","query":{"limit":5,"severity":"warning","search":"a"}}"#,
+            &format!(r#"{{"type":"logActivity",{range}}}"#),
+            r#"{"type":"processDetails","pid":1}"#,
+            r#"{"type":"processDetails","pid":1,"started":5}"#,
+            r#"{"type":"names","addresses":["::1"]}"#,
+            r#"{"type":"kill","pid":1,"started":5}"#,
+            r#"{"type":"forceKill","pid":1,"started":5}"#,
+            r#"{"type":"restartService","name":"a"}"#,
+        ];
+        let agent = [
+            &format!(
+                r#"{{"type":"usageOver","query":{{{range},"by":"app","names":["a"],"points":5}}}}"#
+            ),
+            &format!(r#"{{"type":"runs",{range},"app":"a","limit":5}}"#),
+            r#"{"type":"recording"}"#,
+        ];
+        for request in here.iter().chain(&agent) {
+            bridge.on_line(&format!(r#"{{"id":1,"request":{request}}}"#));
+        }
+        assert_eq!(failures(&mut bridge), []);
+        assert_eq!(bridge.jobs.len(), here.len());
+        assert_eq!(bridge.asks.len(), agent.len());
+    }
+
+    #[test]
+    fn names_do_not_wait_for_a_slow_resolver() {
+        let name_of = |address: IpAddr| {
+            if !address.is_loopback() {
+                thread::sleep(NAMES_PATIENCE * 10);
+            }
+            Some("here".into())
+        };
+        let start = Instant::now();
+        let addresses = ["other", "10.0.0.1", "::1"].map(String::from);
+        let found = names(addresses.into(), name_of).unwrap();
+        assert!(start.elapsed() < NAMES_PATIENCE * 5);
+        let found: Vec<_> = found.iter().map(|one| one.name.as_deref()).collect();
+        assert_eq!(found, [None, None, Some("here")]);
+        assert!(names(vec![String::new(); MOST_NAMES + 1], name_of).is_err());
     }
 
     #[test]

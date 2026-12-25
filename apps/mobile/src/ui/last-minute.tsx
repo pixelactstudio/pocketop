@@ -1,0 +1,44 @@
+// The live graph of a page: the last minute, grey with clock times after a lost connection.
+import type { ComponentProps } from 'react';
+import { Pressable } from 'react-native';
+
+import type { State } from '../lib/connection.ts';
+import { clockExactly } from '../lib/format.ts';
+import { LiveGraph } from './graphs/live.tsx';
+
+export function LastMinute({
+  state,
+  what,
+  format,
+  onPress,
+  ...graph
+}: Omit<ComponentProps<typeof LiveGraph>, 'old' | 'times' | 'label'> & {
+  state: State;
+  /** For TalkBack, such as "CPU". */
+  what: string;
+  /** A value of the first line in words. */
+  format: (value: number) => string;
+  /** A second way to what the headline opens. */
+  onPress?: () => void;
+}) {
+  const old = state.status !== 'online';
+  const last = state.live.time;
+  const values = graph.samples.flatMap(({ values }) => (values[0] === null || graph.layers ? [] : [values[0]!]));
+  const label = values.length
+    ? `${what} over the last minute, between ${format(Math.min(...values))} and ${format(Math.max(...values))}`
+    : `${what} over the last minute`;
+  const drawn = (
+    <LiveGraph
+      {...graph}
+      old={old}
+      times={old ? [clockExactly(last - 60_000), clockExactly(last - 30_000), clockExactly(last)] : undefined}
+      label={label}
+    />
+  );
+  if (!onPress) return drawn;
+  return (
+    <Pressable accessible={false} onPress={onPress}>
+      {drawn}
+    </Pressable>
+  );
+}

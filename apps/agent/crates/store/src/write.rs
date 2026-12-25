@@ -30,6 +30,10 @@ const EXPIRE: usize = 2;
 /// Events that expire per flush. More than are ever recorded in the same time.
 const EXPIRE_EVENTS: usize = 20;
 
+/// What devices did stays at least this long, whatever the settings say. Otherwise one that may
+/// change them could hide what it did.
+const TRAIL: i64 = 30 * DAY;
+
 /// Enough for any use of the program, and small compared to the size limit.
 const EVENTS: i64 = 100_000;
 
@@ -280,13 +284,18 @@ impl State {
             }
         }
         // Few per flush, so that a clock that is far ahead for a moment cannot take everything.
-        for (alerts, age) in [("NOT IN", limits.events), ("IN", limits.alerts)] {
+        let events = limits.events.millis();
+        for (kinds, age) in [
+            ("0, 1, 2, 3", events),
+            ("4, 5", limits.alerts.millis()),
+            ("6, 7", events.max(TRAIL)),
+        ] {
             let removed = db
                 .prepare_cached(&format!(
                     "DELETE FROM event WHERE id IN (SELECT id FROM event
-                     WHERE time < ?1 AND kind {alerts} (4, 5) ORDER BY time LIMIT {EXPIRE_EVENTS})"
+                     WHERE time < ?1 AND kind IN ({kinds}) ORDER BY time LIMIT {EXPIRE_EVENTS})"
                 ))?
-                .execute([now.saturating_sub(age.millis())])?;
+                .execute([now.saturating_sub(age)])?;
             self.behind |= removed == EXPIRE_EVENTS;
         }
         db.prepare_cached("DELETE FROM event WHERE id <= (SELECT max(id) FROM event) - ?1")?
@@ -584,7 +593,8 @@ fn remove_sessions(db: &Connection) -> Result<(), Error> {
 
 pub fn insert_event(db: &Connection, event: &Event) -> Result<(), Error> {
     db.prepare_cached(
-        "INSERT INTO event (time, kind, severity, subject, message) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO event (time, kind, severity, subject, message, about)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?
     .execute(params![
         event.time,
@@ -592,6 +602,7 @@ pub fn insert_event(db: &Connection, event: &Event) -> Result<(), Error> {
         crate::severity_code(event.severity),
         event.subject,
         event.message,
+        event.about,
     ])?;
     Ok(())
 }

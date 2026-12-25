@@ -34,6 +34,7 @@ metrics! {
     /// Label: core number.
     CpuCoreUsed = "cpu.core_used_percent",
     CpuLoad = "cpu.load",
+    CpuPower = "cpu.watts",
     MemoryUsed = "memory.used_percent",
     MemoryBytes = "memory.used_bytes",
     SwapUsed = "swap.used_percent",
@@ -52,6 +53,8 @@ metrics! {
     GpuMemoryUsed = "gpu.memory_used_percent",
     GpuTemperature = "gpu.celsius",
     GpuPower = "gpu.watts",
+    /// Label: fan. Turns per minute.
+    FanSpeed = "fan.rpm",
     /// Label: battery number.
     BatteryCharge = "battery.percent",
     BatteryPower = "battery.watts",
@@ -107,6 +110,9 @@ impl Snapshot {
             if let Some([one, _, _]) = cpu.load {
                 add(Metric::CpuLoad, "", one);
             }
+            if let Some(watts) = cpu.watts {
+                add(Metric::CpuPower, "", watts.into());
+            }
         }
         if let Some(memory) = &self.memory {
             add(Metric::MemoryBytes, "", memory.used as f64);
@@ -137,6 +143,9 @@ impl Snapshot {
         }
         for sensor in &self.temperatures {
             add(Metric::Temperature, &sensor.label, sensor.celsius.into());
+        }
+        for fan in &self.fans {
+            add(Metric::FanSpeed, &fan.label, fan.rpm.into());
         }
         for gpu in self.gpus.iter().filter(|gpu| !gpu.asleep) {
             if let Some(usage) = gpu.usage {

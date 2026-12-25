@@ -1,16 +1,12 @@
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react';
-import { StyleSheet, ToastAndroid, View } from 'react-native';
-import type { Permissions } from '@pocketop/protocol';
+import { ToastAndroid, View } from 'react-native';
 
-import { allowCommand, asAdministrator } from '../lib/admin.ts';
-import { Disconnected, type Action, type State } from '../lib/connection.ts';
-import { ago } from '../lib/format.ts';
+import { Disconnected, type Action } from '../lib/connection.ts';
 import { readable } from '../lib/rules.ts';
 import { useMachines, type Entry } from '../machines.ts';
-import { Button, Icon, Notice, styles as shared, Text } from './kit.tsx';
-import { useNow } from './now.ts';
-import { useColors } from './theme.ts';
+import { TopBar } from './bars.tsx';
+import { useTheme } from './theme.ts';
 
 const MachineContext = createContext<Entry | null>(null);
 
@@ -22,8 +18,19 @@ export function MachineRoute({ children }: PropsWithChildren) {
   const [last, setLast] = useState(found);
   if (found && found !== last) setLast(found);
   const entry = found ?? last;
-  if (!entry) return <Notice icon="computer" title="This machine is not paired" />;
+  if (!entry) return <NotPaired />;
   return <MachineContext value={entry}>{children}</MachineContext>;
+}
+
+/** For a link to a machine that was removed. */
+function NotPaired() {
+  const router = useRouter();
+  const theme = useTheme();
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.stage }}>
+      <TopBar title="This machine is not paired" onBack={() => router.dismissTo('/')} />
+    </View>
+  );
 }
 
 export function useEntry(): Entry {
@@ -32,97 +39,25 @@ export function useEntry(): Entry {
   return entry;
 }
 
-/** Above data that may be old, or in place of data that never came. */
-export function ConnectionNote({ state, empty }: { state: State; empty: boolean }) {
-  const { machine, connection } = useEntry();
-  const colors = useColors();
-  const now = useNow();
-  const { status, problem } = state;
-  if (status === 'online') return empty ? <Notice busy title="Reading the machine…" /> : null;
-  if (status !== 'offline' && status !== 'refused') return <Notice busy title="Connecting…" />;
-
-  const title = status === 'refused' ? 'The machine refused this phone' : 'Offline';
-  const seen = machine.lastSeen === null ? '' : ` Last seen ${ago(machine.lastSeen, now)}.`;
-  const retry = <Button icon="refresh" label="Try again" onPress={() => connection.start()} />;
-  if (empty) {
-    return (
-      <Notice icon="cloud_off" title={title} text={`${problem ?? ''}${seen}`}>
-        {retry}
-      </Notice>
-    );
-  }
-  return (
-    <View style={[styles.banner, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-      <View style={shared.row}>
-        <Icon name="cloud_off" />
-        <Text strong>{title}. This is what it was before.</Text>
-      </View>
-      <Text size="small" color="muted">
-        {`${problem ?? ''}${seen}`}
-      </Text>
-      {retry}
-    </View>
-  );
-}
-
-const RIGHTS: Record<keyof Permissions, string> = {
-  kill: 'end processes',
-  services: 'restart services',
-  alerts: 'change alerts',
-};
-
-/** In place of a button that would not work. */
-export function PermitNote({ missing, state }: { missing: keyof Permissions; state: State }) {
-  const { machine, connection } = useEntry();
-  const { data: status, error } = useAnswer('status', state.status === 'online', () => connection.status());
-  if (!status && !error) return null;
-
-  const { where, command } = asAdministrator(
-    allowCommand(machine.device, state.permissions, missing),
-    status?.system ?? '',
-  );
-  return (
-    <Notice
-      icon="lock"
-      title={`This phone may not ${RIGHTS[missing]}`}
-      text={`Only an administrator can permit it. ${where}`}
-    >
-      <Text selectable strong style={shared.center}>
-        {command}
-      </Text>
-    </Notice>
-  );
-}
-
-/** In place of rules and receivers, which an older agent cannot show. */
-export function OldNote() {
-  const { machine } = useEntry();
-  return (
-    <Notice
-      icon="update"
-      title={`Update Pocketop on ${machine.name}`}
-      text="The version there is too old to show or change alert rules and receivers in this app. Everything else works as before."
-    />
-  );
-}
-
 /** Does things on the machine for a form, which stays as it is when that fails. */
 export function useAct() {
   const { connection } = useEntry();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const act = async (request: Action, done?: string): Promise<boolean> => {
+  /** `leave` goes away from the page. Until it is gone, nothing on it can be done a second time. */
+  const act = async (request: Action, done?: string, leave?: () => void): Promise<boolean> => {
     setBusy(true);
     setProblem(null);
     try {
       await connection.act(request);
       if (done) ToastAndroid.show(done, ToastAndroid.SHORT);
+      if (leave) leave();
+      else setBusy(false);
       return true;
     } catch (error) {
       setProblem(readable(error instanceof Error ? error.message : String(error)));
-      return false;
-    } finally {
       setBusy(false);
+      return false;
     }
   };
   return { busy, problem, setProblem, act };
@@ -168,7 +103,3 @@ export function useAnswer<T>(key: string | null, online: boolean, ask: () => Pro
     reload: () => setRound(round + 1),
   };
 }
-
-const styles = StyleSheet.create({
-  banner: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 8 },
-});

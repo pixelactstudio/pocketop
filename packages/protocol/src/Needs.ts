@@ -4,4 +4,8 @@
  * Which metrics to collect. Everything is off by default, so a caller pays only for what it
  * asks.
  */
-export type Needs = { cpu: boolean, memory: boolean, disks: boolean, networks: boolean, temperatures: boolean, batteries: boolean, gpus: boolean, processes: boolean, services: boolean, containers: boolean, ports: boolean, };
+export type Needs = { cpu: boolean, memory: boolean, disks: boolean, networks: boolean, temperatures: boolean, batteries: boolean, gpus: boolean, processes: boolean, services: boolean, containers: boolean, ports: boolean, fans: boolean, 
+/**
+ * Only the programs that use the most, for a screen that does not list all processes.
+ */
+busiest: boolean, };

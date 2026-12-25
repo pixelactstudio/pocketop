@@ -42,7 +42,7 @@ pub(crate) fn is_service_name(name: &str) -> bool {
     }
 }
 
-const ENDED: &str = "This process has already ended.";
+pub const ENDED: &str = "This process has already ended.";
 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 const NOT_PERMITTED: &str = "You do not have permission to end this process.";
 

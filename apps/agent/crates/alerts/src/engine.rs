@@ -1,6 +1,7 @@
 //! Follows the conditions over time and decides what is worth a message.
 
 use std::collections::{BTreeMap, HashSet};
+use std::iter::repeat;
 use std::mem;
 use std::path::Path;
 
@@ -28,7 +29,7 @@ pub struct Engine {
     rules: Vec<Active>,
     single: Single,
     /// When each part was last read, and how long a gap can be before it counts as a break.
-    clocks: [(Option<i64>, i64); 3],
+    clocks: [(Option<i64>, i64); 4],
     /// Goes out with the next evaluation.
     leftover: Vec<Event>,
     file: Option<Keep>,
@@ -88,7 +89,7 @@ impl Engine {
         let mut engine = Self {
             rules: Vec::new(),
             single: Single::new(),
-            clocks: [(None, 0); 3],
+            clocks: [(None, 0); 4],
             leftover: Vec::new(),
             file: None,
             minute: time::minute,
@@ -116,7 +117,8 @@ impl Engine {
             .collect();
         self.adopt(states);
         let sampling = &config.sampling;
-        let intervals = [sampling.system, sampling.processes, sampling.processes];
+        // Everything but the readings comes with the processes.
+        let intervals = std::iter::once(sampling.system).chain(repeat(sampling.processes));
         for ((_, longest), interval) in self.clocks.iter_mut().zip(intervals) {
             *longest = (interval.millis() * 3).max(MINUTE);
         }
@@ -154,6 +156,7 @@ impl Engine {
                     severity: Severity::Info,
                     subject: saved.rule,
                     message: format!("{} (the rule was changed or removed)", firing.message),
+                    about: about(&saved.subject),
                 });
             }
         }
@@ -173,6 +176,8 @@ impl Engine {
             all.gpus |= needs.gpus;
             all.processes |= needs.processes;
             all.services |= needs.services;
+            all.containers |= needs.containers;
+            all.fans |= needs.fans;
         }
         all
     }
@@ -182,8 +187,13 @@ impl Engine {
             self.single = view::single(readings);
         }
         let view = View::new(observation, &self.single);
-        let mut steps = [None; 3];
-        for part in [Part::Readings, Part::Processes, Part::Services] {
+        let mut steps = [None; 4];
+        for part in [
+            Part::Readings,
+            Part::Processes,
+            Part::Services,
+            Part::Containers,
+        ] {
             if view.has(part) {
                 let (last, longest) = &mut self.clocks[part as usize];
                 let passed = last.replace(now).map(|last| now - last);
@@ -244,6 +254,11 @@ impl Engine {
         alerts.sort_by_key(|alert| std::cmp::Reverse((alert.severity, alert.since)));
         alerts
     }
+}
+
+/// Nothing for an alert about the machine itself.
+fn about(subject: &str) -> Option<String> {
+    (!subject.is_empty()).then(|| subject.to_owned())
 }
 
 /// Names of the receivers that a rule goes to.
@@ -314,7 +329,7 @@ impl Active {
         // sensor that is missing might come back.
         let missing = match self.condition.part() {
             Part::Readings => Look::Unknown,
-            Part::Processes | Part::Services => Look::Clear,
+            Part::Processes | Part::Services | Part::Containers => Look::Clear,
         };
         for subject in self.states.keys() {
             if !looks.contains_key(subject) {
@@ -345,7 +360,9 @@ impl Active {
             let wait = if is_new { lasting.max(GRACE) } else { lasting };
             if state.firing.is_none() && held >= wait {
                 let message = self.message(view, subject);
-                changes.events.push(self.event(now, false, &message));
+                changes
+                    .events
+                    .push(self.event(now, false, subject, &message));
                 state.firing = Some(Firing {
                     since: now - held,
                     message,
@@ -367,7 +384,9 @@ impl Active {
                 state.held = None;
                 if let Some(firing) = state.firing.take() {
                     let message = self.recovery(view, subject);
-                    changes.events.push(self.event(now, true, &message));
+                    changes
+                        .events
+                        .push(self.event(now, true, subject, &message));
                     if state.told && self.rule.recovery != Some(Recovery::Send(false)) {
                         state.recovery = Some(Notification {
                             to: Vec::new(),
@@ -448,7 +467,7 @@ impl Active {
         }
     }
 
-    fn event(&self, time: i64, resolved: bool, message: &str) -> Event {
+    fn event(&self, time: i64, resolved: bool, subject: &str, message: &str) -> Event {
         Event {
             time,
             kind: if resolved {
@@ -459,6 +478,7 @@ impl Active {
             severity: self.severity,
             subject: self.rule.name.clone(),
             message: message.to_owned(),
+            about: about(subject),
         }
     }
 

@@ -8,11 +8,15 @@ mod collector;
 mod containers;
 mod details;
 mod disks;
+mod fans;
 mod gpu;
 mod history;
 mod logs;
 mod metric;
+mod names;
 mod ports;
+#[cfg(target_os = "linux")]
+mod power;
 mod processes;
 #[cfg(target_os = "linux")]
 mod procfs;
@@ -22,15 +26,46 @@ mod types;
 
 pub use battery::{Battery, BatteryState};
 pub use collector::Collector;
-pub use details::{Connection, ProcessDetails, process_details};
-pub use gpu::Gpu;
+pub use details::{Connection, ProcessDetails, process_details, process_details_as};
+pub use gpu::{Gpu, GpuProgram};
 pub use history::*;
-pub use logs::{LogLine, LogQuery, logs};
+pub use logs::{LogLine, LogQuery, Reader, log_activity, logs};
 pub use metric::{Metric, Reading};
+pub use names::host_name_of;
 pub use types::*;
 
 pub fn host_name() -> String {
     sysinfo::System::host_name().unwrap_or_else(|_| "this machine".into())
+}
+
+/// Version of the kernel, or of Windows, such as `25H2`.
+pub fn kernel() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+        use windows::core::w;
+
+        let mut text = [0_u16; 64];
+        let mut size = size_of_val(&text) as u32;
+        // SAFETY: the buffer is valid for the whole call and has this size.
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+                w!("DisplayVersion"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(text.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        let end = text.iter().position(|letter| *letter == 0)?;
+        result
+            .is_ok()
+            .then(|| String::from_utf16_lossy(&text[..end]))
+    }
+    #[cfg(not(windows))]
+    sysinfo::System::kernel_version().ok()
 }
 
 /// Writes a line to the log. A log that is full or gone is no reason to end, which is what

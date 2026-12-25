@@ -1,195 +1,335 @@
+// One receiver: test, replace or remove it. Without a name, a new one: first its kind, then its
+// settings. Addresses, tokens and passwords are only typed here, and nothing keeps them.
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StyleSheet, View } from 'react-native';
 import type { ReceiverInfo } from '@pocketop/protocol';
 
-import { kindLabel, KINDS, knownKind, nameProblem, receiverOf, RECEIVERS } from '@/lib/receivers';
-import { useMachineState } from '@/machines';
-import { Button, Card, Choice, Field, Notice, Problem, styles as shared, Text } from '@/ui/kit';
-import { ConnectionNote, MachineRoute, OldNote, PermitNote, useAct, useAnswer, useEntry } from '@/ui/machine';
+import { copy } from '@/copy';
+import { clean, cleanText } from '@/lib/check';
+import type { State } from '@/lib/connection';
+import { plural } from '@/lib/format';
+import { kindLabel, knownKind, nameProblem, receiverOf, RECEIVERS, type Kind } from '@/lib/receivers';
+import { Field, ReceiverRow, Result } from '@/ui/alerts';
+import { Button } from '@/ui/button';
+import { useAct, useAnswer, useEntry } from '@/ui/machine';
+import { NotAllowed } from '@/ui/notes';
+import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
+import { useOpenPage } from '@/ui/program-rows';
+import { ReceiverKinds } from '@/ui/receiver-kinds';
+import { FactRow, WaitingRow } from '@/ui/rows';
+import { Question, Sheet, SheetOverPage } from '@/ui/sheet';
+import { Text } from '@/ui/text';
+import { space } from '@/ui/theme';
+import { useFrame } from '@/ui/use-live';
+import { Says } from '@/ui/waiting';
 
-/** Without a name, for a new receiver. */
-export default function Route() {
-  const { name } = useLocalSearchParams<{ name?: string }>();
+type Params = { name?: string; kind?: string; replace?: string };
+
+export default function Receiver() {
+  const { name, kind, replace } = useLocalSearchParams<Params>();
+  const { connection } = useEntry();
+  const state = useFrame(connection);
+  const chosen = knownKind(kind ?? '');
+  const title =
+    name !== undefined
+      ? replace
+        ? `Replace ${clean(name)}`
+        : clean(name)
+      : chosen
+        ? RECEIVERS[chosen].label
+        : 'New receiver';
   return (
-    <MachineRoute>
-      <Receiver key={name} name={name ?? null} />
-    </MachineRoute>
+    <MachinePage title={title} state={state}>
+      {state.old ? (
+        <OldMachine says={OLD_RULES} state={state} />
+      ) : (
+        <>
+          <LostLine state={state} />
+          <Contents key={`${name} ${kind}`} name={name ?? null} kind={chosen} replacing={!!replace} state={state} />
+        </>
+      )}
+    </MachinePage>
   );
 }
 
-function Receiver({ name }: { name: string | null }) {
+function Contents({
+  name,
+  kind,
+  replacing,
+  state,
+}: {
+  name: string | null;
+  kind: Kind | null;
+  replacing: boolean;
+  state: State;
+}) {
   const { connection } = useEntry();
-  const state = useMachineState(connection);
-  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const online = state.status === 'online';
-  const key = state.old ? null : `receivers ${state.edits}`;
-  const receivers = useAnswer(key, online, () => connection.receivers());
+  const may = state.permissions.alerts;
+  const receivers = useAnswer(`receivers ${state.edits}`, online, () => connection.receivers());
 
-  // What was typed must not go away with the receiver, the connection or the permission.
+  // What was typed must not go away with the receiver, the connection or the right.
   const found = receivers.data?.find((receiver) => receiver.name === name);
   const [last, setLast] = useState(found);
   if (found && found !== last) setLast(found);
   const receiver = found ?? last;
-  const may = state.permissions.alerts;
   const [mayEver, setMayEver] = useState(may);
   if (may && !mayEver) setMayEver(true);
 
-  if (state.old) return <OldNote />;
-  // A new one needs them as well, to see whether its name is taken.
+  // A new one needs the others as well, to see whether its name is taken.
   if (!receivers.data || (name !== null && !receiver)) {
-    if (!online) return <ConnectionNote state={state} empty />;
-    if (receivers.error) return <Notice icon="error" title="The receivers did not arrive" text={receivers.error} />;
-    if (receivers.data && !receivers.loading) return <Notice icon="search" title="This receiver no longer exists" />;
-    return <Notice busy title="Reading the receivers…" />;
+    return (
+      <Sheet>
+        {receivers.error ? (
+          <Says text={cleanText(receivers.error, 300)} />
+        ) : receivers.data && !receivers.loading ? (
+          <Says text="This receiver no longer exists." />
+        ) : !online && state.status !== 'connecting' ? (
+          <Says text={state.problem ?? 'The machine cannot be reached.'} />
+        ) : (
+          <WaitingRow />
+        )}
+      </Sheet>
+    );
   }
+  const taken = receivers.data.map((one) => one.name);
 
-  return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[shared.content, { paddingBottom: insets.bottom + 16 }]}
-    >
-      {online ? null : <ConnectionNote state={state} empty={false} />}
-      {receiver ? (
-        <>
-          <Text size="headline" accessibilityRole="header">
-            {receiver.name}
-          </Text>
-          <Text color="muted">{kindLabel(receiver.kind)}</Text>
-          {may ? <Test name={receiver.name} /> : null}
-        </>
-      ) : null}
-      {receiver?.inFile ? (
-        <Text>
-          This receiver is in the config file of Pocketop on the machine, so it can only be changed there.
-          “pocketop config path” shows where the file is.
-        </Text>
-      ) : mayEver ? (
-        <Form receiver={receiver ?? null} taken={receivers.data.map(({ name }) => name)} may={may} />
-      ) : null}
-      {online && !may ? <PermitNote missing="alerts" state={state} /> : null}
-    </ScrollView>
-  );
+  if (name === null && kind === null) {
+    return (
+      <Sheet>
+        <View>
+          {may ? (
+            <ReceiverKinds
+              onChoose={(kind) => router.push({ pathname: '/machine/[id]/receiver', params: { id, kind } })}
+            />
+          ) : (
+            <MayNot missing="alerts" state={state} />
+          )}
+        </View>
+      </Sheet>
+    );
+  }
+  if (name === null || replacing) {
+    const editable = mayEver && !receiver?.inFile;
+    return (
+      <Sheet>
+        {editable ? <Form receiver={receiver ?? null} kind={kind} taken={taken} may={may} /> : null}
+        {may ? null : <MayNot missing="alerts" state={state} />}
+      </Sheet>
+    );
+  }
+  return <One receiver={receiver!} only={taken.length < 2} state={state} />;
 }
 
-function Test({ name }: { name: string }) {
-  const { busy, problem, act } = useAct();
+function One({ receiver, only, state }: { receiver: ReceiverInfo; only: boolean; state: State }) {
+  const { machine, connection } = useEntry();
+  const router = useRouter();
+  const open = useOpenPage();
+  const say = useSay();
+  const { name, kind, inFile, problem } = receiver;
+  const may = state.permissions.alerts;
+  const online = state.status === 'online';
+  const rules = useAnswer(`rules ${state.edits}`, online, () => connection.rules());
+  const test = useAct();
+  const removal = useAct();
   const [sent, setSent] = useState(false);
-  const test = async () => {
+  const [asking, setAsking] = useState(false);
+  const takes = rules.data?.filter(({ on, goesTo }) => on && goesTo.includes(name)).length;
+  const known = knownKind(kind);
+
+  const send = async () => {
     setSent(false);
-    setSent(await act({ type: 'testReceiver', name }));
+    setSent(await test.act({ type: 'testReceiver', name }));
   };
+  const remove = async () => {
+    await removal.act({ type: 'removeReceiver', name }, `${clean(name)} was removed`, () => router.back());
+  };
+
   return (
-    <Card>
-      <Button icon="send" label={busy ? 'Sending…' : 'Send a test message'} busy={busy} onPress={test} />
-      <View accessibilityLiveRegion="polite">
-        {sent ? <Text>The test message was sent. Look whether it has arrived.</Text> : null}
-      </View>
-      {problem ? <Problem text={`The test message was not sent: ${problem}`} /> : null}
-    </Card>
+    <>
+      <Sheet>
+        <View>
+          <ReceiverRow
+            name={kind}
+            title={clean(kindLabel(kind))}
+            second={inFile ? 'In the config file' : 'Your own receiver'}
+          />
+          {problem === null ? null : <Result kind="wrong" text={`Does not work: ${cleanText(problem, 300)}`} />}
+          {may ? (
+            <View style={styles.button}>
+              <Button
+                label={test.busy ? 'Sending the test' : 'Send a test message'}
+                working={test.busy}
+                onPress={send}
+              />
+            </View>
+          ) : null}
+          {sent ? <Result kind="good" text="The test message was sent. Look whether it has arrived." /> : null}
+          {test.problem ? <Result kind="wrong" text={`The test message was not sent: ${test.problem}`} /> : null}
+          <FactRow
+            name="Gets messages from"
+            value={takes === undefined ? '–' : plural(takes, 'rule')}
+            onPress={() => open('rules')}
+          />
+        </View>
+        {inFile ? (
+          <NotAllowed
+            title="In the config file"
+            text="This receiver can only be changed there. On the machine, this command shows where the file is:"
+            command="pocketop config path"
+            onCopy={() => copy('pocketop config path').then(() => say({ text: 'Copied' }))}
+          />
+        ) : may ? (
+          <View style={styles.buttons}>
+            {known ? (
+              <Button
+                kind="quiet"
+                icon="rename"
+                label={RECEIVERS[known].replace}
+                onPress={() => open('receiver', { name, replace: '1' })}
+              />
+            ) : null}
+            <Button kind="dangerQuiet" icon="remove" label="Remove receiver" onPress={() => setAsking(true)} />
+          </View>
+        ) : null}
+        {may ? null : <MayNot missing="alerts" state={state} />}
+      </Sheet>
+      <SheetOverPage visible={asking} title={`Remove ${clean(name)}?`} onClose={() => setAsking(false)}>
+        <Question
+          text={
+            removal.problem ??
+            `On ${machine.name}. ${
+              only
+                ? 'It is the only receiver, so nobody gets a message any more.'
+                : 'Rules that only went there go where the config file says.'
+            }`
+          }
+          action={{ label: 'Remove', kind: 'danger', working: removal.busy, onPress: remove }}
+          onCancel={() => setAsking(false)}
+        />
+      </SheetOverPage>
+    </>
   );
 }
 
 /** What is typed here stays in this component. Nothing of it is saved or logged. */
-function Form({ receiver, taken, may }: { receiver: ReceiverInfo | null; taken: string[]; may: boolean }) {
-  const { machine } = useEntry();
+function Form({
+  receiver,
+  kind: first,
+  taken,
+  may,
+}: {
+  /** The one that is typed again, or null for a new one. */
+  receiver: ReceiverInfo | null;
+  kind: Kind | null;
+  taken: string[];
+  may: boolean;
+}) {
   const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const { busy, problem, setProblem, act } = useAct();
   const [name, setName] = useState('');
-  const [kind, setKind] = useState(() => knownKind(receiver?.kind ?? '') ?? 'ntfy');
+  const [wrongName, setWrongName] = useState<string | null>(null);
+  const [kind, setKind] = useState<Kind>(() => first ?? knownKind(receiver?.kind ?? '') ?? 'ntfy');
   const [values, setValues] = useState<Record<string, string>>({});
+  const [choosing, setChoosing] = useState(false);
+  const { fields } = RECEIVERS[kind];
+  const isFilled = fields.every(({ key, optional }) => optional || values[key]?.trim());
 
   const save = async () => {
     const wrong = receiver ? null : nameProblem(name, taken);
-    if (wrong) return setProblem(wrong);
+    setWrongName(wrong);
+    if (wrong) return;
     const settings = receiverOf(kind, values);
     if (typeof settings === 'string') return setProblem(settings);
     const target = receiver?.name ?? name.trim();
-    const done = `${target} was ${receiver ? 'replaced' : 'added'}`;
+    const done = `${clean(target)} was ${receiver ? 'replaced' : 'added'}`;
     if (!(await act({ type: 'setReceiver', name: target, replace: receiver !== null, receiver: settings }, done))) return;
     setValues({});
-    // Where it can be tested.
-    if (!receiver) {
-      router.replace({ pathname: '/machine/[id]/receiver', params: { id: machine.fingerprint, name: target } });
-    }
+    if (receiver) return router.back();
+    // To where it can be tested, with the list below it.
+    router.dismissTo({ pathname: '/machine/[id]/receivers', params: { id } });
+    router.push({ pathname: '/machine/[id]/receiver', params: { id, name: target } });
   };
-  const remove = async (name: string) => {
-    if (await act({ type: 'removeReceiver', name }, `${name} was removed`)) router.back();
-  };
-  const askToRemove = (name: string) =>
-    Alert.alert(
-      `Remove ${name}?`,
-      `On ${machine.name}. ${
-        taken.length > 1
-          ? 'Rules that only went there go where the config file says.'
-          : 'It is the only receiver, so nobody gets a message any more.'
-      }`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => remove(name) },
-      ],
-    );
 
   return (
-    <>
+    <View>
       {receiver ? (
         <>
-          <Text strong accessibilityRole="header">
-            Replace
+          <Text kind="paragraph" color="textQuiet" style={styles.why}>
+            The machine never sends addresses, tokens or passwords back, so the fields are empty. To change something,
+            fill in all of them again.
           </Text>
-          <Text color="muted">
-            The machine never sends addresses, tokens or passwords back, so the fields are empty. To change
-            something, fill in all of them again.
-          </Text>
+          <FactRow name="Kind" value={RECEIVERS[kind].label} onPress={() => setChoosing(true)} />
         </>
       ) : (
-        <Field label="Name" value={name} onChangeText={setName} placeholder="phone" maxLength={60} />
+        <Field
+          label="Name"
+          value={name}
+          onChangeText={(text) => {
+            setName(text);
+            setWrongName(null);
+          }}
+          maxLength={60}
+          autoCapitalize="none"
+          wrong={wrongName ?? undefined}
+        />
       )}
-      <Text size="small" color="muted">
-        Type
-      </Text>
-      <Choice
-        label="Type"
-        options={KINDS.map((kind) => RECEIVERS[kind].label)}
-        value={RECEIVERS[kind].label}
-        onChange={(label) => {
-          setKind(KINDS.find((kind) => RECEIVERS[kind].label === label)!);
-          // A token for one service must not go to another.
-          setValues({});
-        }}
-      />
-      {RECEIVERS[kind].fields.map(({ key, label, placeholder, secret, input, lines }) => (
+      {fields.map(({ key, label, placeholder, secret, input, lines }) => (
         <Field
           // A field that turns into another one would keep how the keyboard was.
           key={`${kind} ${key}`}
           label={label}
           value={values[key] ?? ''}
-          onChangeText={(text) => setValues((values) => ({ ...values, [key]: text }))}
+          onChangeText={(text) => {
+            setValues((values) => ({ ...values, [key]: text }));
+            setProblem(null);
+          }}
           placeholder={placeholder}
           secureTextEntry={secret}
           multiline={lines}
-          inputMode={input}
+          // The agent keeps addresses secret. This keyboard neither suggests nor learns them.
+          inputMode={input === 'url' ? undefined : input}
+          keyboardType={input === 'url' ? 'visible-password' : undefined}
           autoCapitalize="none"
+          spellCheck={false}
           autoComplete="off"
+          textContentType="none"
           importantForAutofill="no"
         />
       ))}
-      {problem ? <Problem text={problem} /> : null}
+      {problem ? <Result kind="wrong" text={problem} /> : null}
       {may ? (
-        <>
-          <Button kind="filled" label={receiver ? 'Replace' : 'Add'} busy={busy} onPress={save} />
-          {receiver ? (
-            <Button
-              kind="danger"
-              icon="delete"
-              label="Remove receiver"
-              busy={busy}
-              onPress={() => askToRemove(receiver.name)}
-            />
-          ) : null}
-        </>
+        <View style={styles.button}>
+          <Button
+            label={receiver ? 'Replace' : 'Add'}
+            working={busy}
+            off={receiver !== null && !isFilled}
+            onPress={save}
+          />
+        </View>
       ) : null}
-    </>
+      <SheetOverPage visible={choosing} title="Kind" onClose={() => setChoosing(false)}>
+        <ReceiverKinds
+          onChoose={(next) => {
+            setChoosing(false);
+            if (next === kind) return;
+            setKind(next);
+            // A token for one service must not go to another.
+            setValues({});
+            setProblem(null);
+          }}
+        />
+      </SheetOverPage>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  button: { paddingHorizontal: space.margin, paddingTop: space.inner, paddingBottom: space.inner },
+  buttons: { paddingHorizontal: space.margin, gap: space.inner },
+  why: { paddingHorizontal: space.margin, paddingBottom: space.inner },
+});

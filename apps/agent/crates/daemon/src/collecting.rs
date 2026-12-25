@@ -7,18 +7,24 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pocketop_alerts::{Edits, Engine, Notifier, Observation};
+use pocketop_alerts::{Containers, Edits, Engine, Notifier, Observation};
 use pocketop_config::{Collectors, Commands, Config};
-use pocketop_core::protocol::{Alert, AlertRule, ReceiverInfo, Request};
-use pocketop_core::{Collector, Event, EventKind, Needs, Process, Severity, Snapshot, log, now};
+use pocketop_core::protocol::{
+    Alert, AlertRule, ReceiverInfo, Recording, RecordingValues, Request,
+};
+use pocketop_core::{
+    Busiest, Collector, Event, EventKind, Needs, Process, Severity, Snapshot, log, now,
+};
 use pocketop_traffic::Meter;
 use tokio::sync::{oneshot, watch};
 
+use crate::busiest::busiest;
 use crate::changes::event;
 use crate::history::History;
 use crate::own::Own;
 use crate::problems::Problems;
 use crate::recorder::Recorder;
+use crate::recording::Changes;
 use crate::schedule::{Due, Schedule, union};
 use crate::settings::{File, Look};
 
@@ -27,11 +33,15 @@ const SETTLE: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(60);
 /// The meter can fail because of something that ends, such as another program that measures.
 const RETRY_METER: Duration = Duration::from_secs(300);
+/// How often the processes are read for a screen that only shows the busiest programs. A little
+/// less than three seconds, because readings are never exactly on time.
+const BUSIEST: Duration = Duration::from_millis(2_900);
 
 pub enum Command {
     /// What all clients together want to see.
     Watch(Needs),
-    /// Changes an alert rule or a receiver. The event is recorded when that works.
+    /// Changes an alert rule, a receiver or what is recorded. The event is recorded when that
+    /// works.
     Edit(Box<Request>, Event, oneshot::Sender<Result<(), String>>),
     Stop(Sender<()>),
 }
@@ -106,12 +116,29 @@ pub struct Outputs {
     pub rules: watch::Sender<Vec<AlertRule>>,
     pub receivers: watch::Sender<Vec<ReceiverInfo>>,
     pub remote: watch::Sender<pocketop_config::Remote>,
+    pub recording: watch::Sender<Recording>,
+    /// How much of command lines and messages other devices may see.
+    pub commands: watch::Sender<Commands>,
+}
+
+pub struct Settings {
+    pub file: File,
+    /// The config file, or the last one that worked.
+    pub in_file: Box<Config>,
+    /// What clients changed about the recording.
+    pub changes: Changes,
+    /// `in_file` with `changes`, but without the edits.
+    pub used: Box<Config>,
+    /// What clients changed about the alerts.
+    pub edits: Edits,
 }
 
 pub struct Worker {
     file: File,
     look_again: Option<Instant>,
-    /// The config file, without the edits.
+    in_file: Box<Config>,
+    changes: Changes,
+    /// See [`Settings::used`].
     config: Box<Config>,
     edits: Edits,
     schedule: Schedule,
@@ -122,17 +149,20 @@ pub struct Worker {
     meter: Option<Meter>,
     /// The last attempt.
     meter_tried: Instant,
+    /// What the last screen with it got, and when it was read.
+    busiest: Option<(Instant, Busiest)>,
     outputs: Outputs,
 }
 
 impl Worker {
-    pub fn new(
-        file: File,
-        config: Box<Config>,
-        edits: Edits,
-        engine: Engine,
-        outputs: Outputs,
-    ) -> Self {
+    pub fn new(settings: Settings, engine: Engine, outputs: Outputs) -> Self {
+        let Settings {
+            file,
+            in_file,
+            changes,
+            used: config,
+            edits,
+        } = settings;
         let worker = Self {
             file,
             look_again: None,
@@ -142,6 +172,9 @@ impl Worker {
             engine,
             meter: None,
             meter_tried: Instant::now(),
+            busiest: None,
+            in_file,
+            changes,
             config,
             edits,
             outputs,
@@ -167,6 +200,13 @@ impl Worker {
             }
             let next = self.schedule.next();
             let next = self.look_again.map_or(next, |again| again.min(next));
+            if collector
+                .next_count()
+                .is_some_and(|at| at <= Instant::now())
+            {
+                collector.count();
+            }
+            let next = collector.next_count().map_or(next, |count| count.min(next));
             match commands.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(Command::Watch(needs)) => self.watch(needs),
                 Ok(Command::Edit(request, record, done)) => self.edit(*request, record, done),
@@ -209,14 +249,51 @@ impl Worker {
         }
     }
 
-    fn edit(&mut self, request: Request, record: Event, done: oneshot::Sender<Result<(), String>>) {
-        let result = self.edits.change(&self.config, request);
-        if result.is_ok() {
-            self.apply_alerts();
-            log(&record.message);
-            self.outputs.history.event(record);
-        }
+    pub fn edit(
+        &mut self,
+        request: Request,
+        record: Event,
+        done: oneshot::Sender<Result<(), String>>,
+    ) {
+        let result = match request {
+            Request::SetRecording { from, values } => self.change_recording(&from, &values, record),
+            request => self.edits.change(&self.config, request).map(|()| {
+                self.apply_alerts();
+                self.record_edit(record);
+            }),
+        };
         let _ = done.send(result);
+    }
+
+    fn record_edit(&self, record: Event) {
+        log(&record.message);
+        self.outputs.history.event(record);
+    }
+
+    fn change_recording(
+        &mut self,
+        from: &RecordingValues,
+        values: &RecordingValues,
+        mut record: Event,
+    ) -> Result<(), String> {
+        // The file can say something new about the history since the last look, and a shorter time
+        // deletes at once.
+        self.look_at_config();
+        if self.look_again.is_some() {
+            return Err("the config file is being changed right now. Try again in a moment".into());
+        }
+        if let Some(problem) = self.outputs.problems.get("config") {
+            return Err(problem);
+        }
+        let details = self.changes.change(&self.in_file, from, values)?;
+        self.outputs.problems.clear("recording");
+        if !details.is_empty() {
+            record.message = format!("{}: {details}", record.message);
+        }
+        // Before the new settings, which can turn the history off.
+        self.record_edit(record);
+        self.apply();
+        Ok(())
     }
 
     fn read(&mut self, due: Due, collector: &mut Collector) {
@@ -230,16 +307,26 @@ impl Worker {
                 needs = union(needs, part);
             }
         }
+        let at = Instant::now();
+        let is_fresh = |(read, _): &(Instant, Busiest)| at - *read < BUSIEST;
+        needs.processes |= needs.busiest && !self.busiest.as_ref().is_some_and(is_fresh);
         // The collector takes names from the processes. What they used since the last reading is
         // only told once, so it has to be added up here.
         needs.processes |= needs.ports || needs.containers || (cfg!(windows) && needs.services);
-        let at = Instant::now();
+        collector.gpu_programs = due.live && self.schedule.watched().gpus;
         let mut snapshot = collector.collect(needs);
         let traffic = match &mut self.meter {
             Some(meter) if needs.processes => Some(meter.read()),
             _ => None,
         };
         self.recorder.add(needs, &mut snapshot, traffic, at);
+        if needs.busiest {
+            if needs.processes {
+                self.busiest = Some((at, busiest(&snapshot.processes)));
+            }
+            let busiest = self.busiest.as_ref();
+            snapshot.busiest = busiest.map(|(_, busiest)| busiest.clone());
+        }
 
         let mut snapshot = Arc::new(snapshot);
         if due.live {
@@ -253,7 +340,8 @@ impl Worker {
                 let snapshot = Arc::make_mut(&mut snapshot);
                 self.recorder.complete_rates(&mut snapshot.processes);
             }
-            self.record(due, needs, &snapshot, at);
+            let missing = collector.containers_missing();
+            self.record(due, needs, &snapshot, missing, at);
             self.outputs.notifier.alive();
             let every = self.config.sampling.system.0;
             self.outputs.own.lock().unwrap().read(every);
@@ -263,7 +351,15 @@ impl Worker {
         }
     }
 
-    fn record(&mut self, due: Due, needs: Needs, snapshot: &Snapshot, at: Instant) {
+    /// `missing` is why the snapshot does not have all containers.
+    fn record(
+        &mut self,
+        due: Due,
+        needs: Needs,
+        snapshot: &Snapshot,
+        missing: Option<&str>,
+        at: Instant,
+    ) {
         let recorded = self.recorder.record(
             due,
             needs,
@@ -273,6 +369,22 @@ impl Worker {
             at,
         );
         let read = |needed: bool, count: usize| due.processes && needed && count > 0;
+        if due.processes && needs.containers {
+            match missing.filter(|_| self.engine.needs().containers) {
+                Some(why) => self.outputs.problems.set(
+                    "containers",
+                    format!(
+                        "Cannot read all containers ({why}), so an alert rule about one that is \
+                         not found has to wait. See Containers in docs/install.md"
+                    ),
+                ),
+                None => self.outputs.problems.clear("containers"),
+            }
+        }
+        // An empty list can be the truth.
+        let containers = due.processes
+            && needs.containers
+            && (missing.is_none() || !snapshot.containers.is_empty());
         let changes = self.engine.evaluate(
             snapshot.time,
             Observation {
@@ -281,6 +393,10 @@ impl Worker {
                     .then_some(&snapshot.processes[..]),
                 services: read(needs.services, snapshot.services.len())
                     .then_some(&snapshot.services[..]),
+                containers: containers.then_some(Containers {
+                    found: &snapshot.containers,
+                    are_all: missing.is_none(),
+                }),
             },
         );
         for event in recorded.events.into_iter().chain(changes.events) {
@@ -318,11 +434,21 @@ impl Worker {
         self.engine.set_config(&config);
         self.outputs.notifier.set_config(&config);
         self.needs = idle_needs(&config.collectors, self.engine.needs());
+        if !self.engine.needs().containers {
+            self.outputs.problems.clear("containers");
+        }
         self.publish_rules();
         self.publish_alerts();
     }
 
     fn look_at_config(&mut self) {
+        if self.changes.read_again() {
+            match self.changes.problem() {
+                Some(problem) => self.outputs.problems.set("recording", problem),
+                None => self.outputs.problems.clear("recording"),
+            }
+            self.apply();
+        }
         self.look_again = None;
         match self.file.look() {
             Look::Same => {}
@@ -330,14 +456,27 @@ impl Worker {
             Look::New(Ok(config)) => {
                 self.outputs.problems.clear("config");
                 log("The config file has changed and is in use");
-                self.apply(config);
+                self.in_file = config;
+                self.apply();
             }
-            Look::New(Err(problem)) => self.outputs.problems.set("config", problem),
+            Look::New(Err(problem)) => {
+                self.outputs.problems.set("config", problem);
+                // Nothing that a client changed may delete history from now on.
+                self.apply();
+            }
         }
     }
 
-    fn apply(&mut self, config: Box<Config>) {
+    /// After a change of the config file or of the recording.
+    fn apply(&mut self) {
+        let has_mistake = self.outputs.problems.get("config").is_some();
+        let config = Box::new(self.changes.apply(&self.in_file, has_mistake));
         let before = std::mem::replace(&mut self.config, config);
+        let recording = self.changes.recording(&self.in_file);
+        self.outputs.recording.send_replace(recording);
+        self.outputs
+            .commands
+            .send_replace(self.config.history.commands);
         self.apply_alerts();
         let config = &self.config;
         self.outputs.history.set_config(config);
@@ -403,6 +542,8 @@ fn idle_needs(collectors: &Collectors, rules: Needs) -> (Needs, Needs) {
             services: collectors.services,
             containers: collectors.containers,
             ports: collectors.ports,
+            fans: collectors.temperatures,
+            busiest: false,
         },
     );
     let system = Needs {

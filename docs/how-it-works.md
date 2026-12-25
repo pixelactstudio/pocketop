@@ -48,8 +48,11 @@ flowchart LR
   waits for the frontend and passes on how it ended.
 - Built-in interface and `pocketop api` share the code that finds the agent, collects without it, and
   switches over. So a frontend knows as much as the built-in interface, always.
-- What changes something, such as ending a process, happens in `pocketop api` with your rights. The agent
-  is not involved.
+- Ending a process, restarting a service, the log, a close look at a process and names of addresses are done
+  by the interface or `pocketop api` itself, with your rights. The agent is not involved, and refuses all of
+  them but names, because it may see more than you.
+- A paired phone has no other way than the agent. It gets these from there, as far as its
+  [rights](security.md) go, and the helper does what needs full rights.
 
 [The service](service.md) describes the agent from the outside, and [Build a frontend](build-a-frontend.md)
 the other side.
@@ -64,6 +67,10 @@ Each job has its own thread, so none of them can hold up another:
 | History | Owns the database. New records go before queries |
 | Notifier | Sends messages. Each one goes out on a thread of its own, one at a time per receiver |
 | Clients | Serves the interface and paired devices |
+
+For paired devices, the agent also reads the log, looks closely at one process and asks for names of
+addresses. That can take seconds. Each such answer gets a thread for as long as it takes, and is given up
+when the client leaves. A name cannot be given up, so each device gets only a few at a time.
 
 A disk or server that hangs would stop the collector, because asking for free space can take
 forever. So another thread asks, and gets two seconds. After that, the collector goes on with the
@@ -97,8 +104,11 @@ sequenceDiagram
 ```
 
 - A client says what its current screen shows, and only that is read more often. The process list is
-  the expensive part, so it is not read for the overview.
+  the expensive part. The overview only shows the busiest programs, so the processes are read every 3
+  seconds for it, and not with each reading.
 - Several clients share one reading.
+- The counter for the power of the processor starts over after a few minutes of heavy work. When
+  `system` is longer than a minute, the agent looks at this counter once a minute.
 - Readings that are due within 100 ms of each other become one. Two readings are never closer than
   200 ms, because CPU usage over less time is noise.
 - The history gets the same averages, whether somebody watches or not:
@@ -139,6 +149,9 @@ message is sent.
 | Containers | Docker or Podman socket, and control groups | Docker |
 | Open ports | `/proc/net` and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
+| Fans | `/sys/class/hwmon` | |
+| Power of the processor | Energy counters in `/sys/class/powercap` | |
+| Graphics memory per program | NVML, only for cards from NVIDIA | NVML, if the driver tells it |
 | Logs | The journal | The event log |
 
 Some work is left out on purpose:
@@ -147,6 +160,8 @@ Some work is left out on purpose:
   the process has not run, and none of its files are read.
 - A sleeping GPU is not asked, because that would wake it and drain the battery.
 - Details of a service are only read again when its state has changed.
+- Which program uses the memory of a graphics card is only read while a screen shows it. For AMD, that
+  is only in a file for every open file of every process, which would cost more than all the rest.
 
 ## Network use per process
 

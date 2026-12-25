@@ -20,6 +20,20 @@ pub(crate) fn parse(text: &str) -> Group {
     group
 }
 
+/// The group itself, or nothing for one that is in none. Older systems have several, and systemd
+/// keeps its own there.
+#[cfg(target_os = "linux")]
+pub(crate) fn path(text: &str) -> Option<String> {
+    let of = |start: &str| text.lines().find_map(|line| line.strip_prefix(start));
+    let is_group = |path: &&str| !path.is_empty() && *path != "/";
+    let unified = of("0::").filter(is_group);
+    let path = unified.or_else(|| {
+        let line = text.lines().find(|line| line.contains(":name=systemd:"))?;
+        line.splitn(3, ':').nth(2).filter(is_group)
+    });
+    path.map(str::to_owned)
+}
+
 /// Docker, Podman, containerd and Kubernetes all name the cgroup after the ID, with something
 /// different around it. The outermost one is the container that this machine knows about.
 fn container(path: &str) -> Option<ContainerGroup> {
@@ -285,6 +299,25 @@ mod tests {
         let unescape = |text| unescape(text, "\\x", 2, 16);
         assert_eq!(unescape(r"a\x2db\xzz\x"), r"a-b\xzz\x");
         assert_eq!(unescape("é\\xé"), "é\\xé");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn finds_the_path_of_the_group() {
+        for (text, expected) in [
+            (
+                "0::/system.slice/web.service\n",
+                Some("/system.slice/web.service"),
+            ),
+            (
+                "4:memory:/docker/1\n1:name=systemd:/system.slice/web.service\n0::/\n",
+                Some("/system.slice/web.service"),
+            ),
+            ("0::/\n", None),
+            ("", None),
+        ] {
+            assert_eq!(path(text).as_deref(), expected, "{text}");
+        }
     }
 
     #[cfg(target_os = "linux")]

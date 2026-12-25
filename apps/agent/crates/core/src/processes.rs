@@ -136,11 +136,20 @@ pub(crate) fn rate(amount: u64, elapsed: Option<f64>) -> f64 {
 
 /// The program without its directory, and its arguments.
 fn command(parts: &[&[u8]]) -> String {
+    join(parts, without_directory)
+}
+
+/// The program with its directory, and its arguments.
+pub(crate) fn whole_command(parts: &[&[u8]]) -> String {
+    join(parts, |program| program)
+}
+
+fn join(parts: &[&[u8]], program: fn(&str) -> &str) -> String {
     let mut command = String::new();
     for (index, part) in parts.iter().enumerate() {
         let part = String::from_utf8_lossy(part);
         if index == 0 {
-            command.push_str(without_directory(&part));
+            command.push_str(program(&part));
         } else if part.contains(char::is_whitespace) {
             // Otherwise nobody can tell where it ends, such as whoever hides a password.
             command.push_str(&format!(" \"{}\"", part.replace('"', "\\\"")));
@@ -200,6 +209,10 @@ mod tests {
         assert_eq!(
             command(&[b"x", b"--password", b"my \"big\" secret"]),
             r#"x --password "my \"big\" secret""#
+        );
+        assert_eq!(
+            whole_command(&[b"/bin/ls", b"/a b", b""]),
+            r#"/bin/ls "/a b""#
         );
     }
 }

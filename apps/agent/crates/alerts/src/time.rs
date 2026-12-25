@@ -75,6 +75,22 @@ pub fn minute(time: i64) -> u16 {
     )
 }
 
+/// Minutes that local time is ahead of UTC.
+pub fn utc_offset(time: i64) -> Option<i32> {
+    local(time).map(|local| ahead(local, time))
+}
+
+fn ahead(local: Local, time: i64) -> i32 {
+    // Days since 1970, after Howard Hinnant's `days_from_civil`. Years start in March there.
+    let year = i64::from(local.year) - i64::from(local.month < 3);
+    let month = (i64::from(local.month) + 9) % 12;
+    let of_year = (153 * month + 2) / 5 + i64::from(local.day) - 1;
+    let (era, of_era) = (year.div_euclid(400), year.rem_euclid(400));
+    let of_era = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    let minutes = (era * 146_097 + of_era - 719_468) * 24 * 60 + i64::from(local.minute);
+    (minutes - time.div_euclid(MINUTE)) as i32
+}
+
 /// `14:05`, or `2026-12-22 14:05` when that was not on the same day as `now`.
 pub fn clock(time: i64, now: i64) -> String {
     let Some(then) = local(time) else {
@@ -192,6 +208,29 @@ mod tests {
         assert_eq!(clock(time, time).len(), "14:05".len());
         assert!(clock(time - 3 * 24 * 60 * MINUTE, time).starts_with("2026-12-"));
         assert!(local(i64::MAX).is_none_or(|local| local.minute < 1440));
+    }
+
+    #[test]
+    fn the_offset_can_reach_into_another_day() {
+        // 2027-01-01 00:30 UTC.
+        let time = 1_798_763_400_000;
+        let at = |year, month, day, minute| Local {
+            year,
+            month,
+            day,
+            minute,
+        };
+        for (local, offset) in [
+            (at(2027, 1, 1, 30), 0),
+            (at(2027, 1, 1, 14 * 60 + 30), 14 * 60),
+            (at(2026, 12, 31, 14 * 60 + 30), -10 * 60),
+            (at(2027, 1, 1, 6 * 60), 330),
+        ] {
+            assert_eq!(ahead(local, time), offset, "{local:?}");
+        }
+        // 2028-02-29 23:30 UTC, a leap day.
+        assert_eq!(ahead(at(2028, 3, 1, 30), 1_835_479_800_000), 60);
+        assert!(utc_offset(time).is_some_and(|offset| offset.abs() <= 14 * 60));
     }
 
     #[test]

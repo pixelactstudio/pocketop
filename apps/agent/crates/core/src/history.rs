@@ -114,6 +114,47 @@ wire! {
         pub up_bytes: u64,
     }
 
+    /// What some programs, services or containers used over time.
+    pub struct UsageQuery {
+        pub range: TimeRange,
+        pub by: GroupBy,
+        /// Each gets its own series. At most ten.
+        pub names: Vec<String>,
+        /// Upper limit for the points per series.
+        pub points: u32,
+    }
+
+    pub struct UsageSeries {
+        pub name: String,
+        pub points: Vec<UsagePoint>,
+    }
+
+    /// Amounts within one interval, and memory as the average over it.
+    #[derive(Copy, Default)]
+    pub struct UsagePoint {
+        /// Start of the interval. Intervals without records are left out.
+        pub time: i64,
+        /// Length of the interval that was recorded, in milliseconds.
+        pub lasting: u64,
+        pub cpu_ms: u64,
+        pub memory: u64,
+        pub read_bytes: u64,
+        pub written_bytes: u64,
+        pub down_bytes: u64,
+        pub up_bytes: u64,
+    }
+
+    /// One process of a program, from its start to its end.
+    pub struct Run {
+        pub pid: u32,
+        /// Unix milliseconds.
+        pub started: i64,
+        /// Nothing while it still runs.
+        pub ended: Option<i64>,
+        pub cpu_ms: u64,
+        pub memory_peak: u64,
+    }
+
     /// Something that happened, as opposed to something that was measured.
     pub struct Event {
         pub time: i64,
@@ -122,6 +163,9 @@ wire! {
         /// The service, container, port, rule or device it is about.
         pub subject: String,
         pub message: String,
+        /// For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
+        /// for alerts that were recorded before this was kept.
+        pub about: Option<String>,
     }
 
     #[derive(Copy, Eq, Hash)]

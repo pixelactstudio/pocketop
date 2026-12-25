@@ -1,0 +1,222 @@
+// Heat: the sensor that came closest to its limit, all sensors and fans now, and one over time.
+import { useState } from 'react';
+import { View } from 'react-native';
+import type { Series } from '@pocketop/protocol';
+
+import { clean } from '@/lib/check';
+import { clock, count, degrees, heat } from '@/lib/format';
+import { samplesOf, together } from '@/lib/measures';
+import { nearestToLimit, summary } from '@/lib/range';
+import { useAlerts, useMachineState } from '@/machines';
+import { useSettings } from '@/settings';
+import { Chips } from '@/ui/button';
+import { KeyLine } from '@/ui/graphs/frame';
+import { LastMinute } from '@/ui/last-minute';
+import { useAnswer, useEntry } from '@/ui/machine';
+import { useNow } from '@/ui/now';
+import { MachinePage } from '@/ui/page';
+import { RecordedSection } from '@/ui/recorded-section';
+import { FactRow, SectionTitle } from '@/ui/rows';
+import { Sheet } from '@/ui/sheet';
+import { Groups, Headline, SmallFigure } from '@/ui/stage';
+import { useFrame, usePick, useWatch } from '@/ui/use-live';
+import { BarRow } from '@/ui/values';
+import { Says, Waiting } from '@/ui/waiting';
+
+const NEEDS = { temperatures: true, fans: true };
+const DAY = 86_400_000;
+/** More sensors stand behind "All 23". */
+const SHOWN = 8;
+
+export default function Heat() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
+  useWatch(connection, NEEDS);
+  const now = useNow();
+  // For the highest value of each sensor in the last day.
+  const { data: day } = useAnswer(`heat day ${Math.floor(now / 300_000)}`, frame.status === 'online', () => {
+    const range = { from: Date.now() - DAY, to: Date.now() };
+    return connection.history({ range, points: 500, metrics: ['temperature.celsius'] });
+  });
+  const measured = usePick(connection, ({ live }) => live.temperatures.length > 0 || live.fans.length > 0);
+  return (
+    <MachinePage title="Heat" state={frame} live>
+      {frame.live.time === 0 ? (
+        <Waiting state={frame} />
+      ) : !measured ? (
+        <Says text="This machine shows no temperatures." />
+      ) : (
+        <>
+          <Now day={day ?? []} />
+          <Sheet>
+            <Recorded day={day ?? []} />
+          </Sheet>
+        </>
+      )}
+    </MachinePage>
+  );
+}
+
+/** The scale of a graph around a limit, such as 30 to 100 °C. */
+function around(limit: number | null, values: number[]) {
+  const top = Math.ceil((Math.max(limit === null ? 0 : limit + 5, ...values) || 90) / 10) * 10;
+  const bottom = Math.floor(Math.min(30, ...values) / 10) * 10;
+  return { top, bottom };
+}
+
+function useScaleWords() {
+  const { scale } = useSettings();
+  return ({ top, bottom }: { top: number; bottom: number }) => ({
+    upper: heat(top, scale),
+    middle: heat((top + bottom) / 2, scale),
+    lower: heat(bottom, scale),
+  });
+}
+
+function Now({ day }: { day: Series[] }) {
+  const { connection } = useEntry();
+  const state = useMachineState(connection);
+  const alerts = useAlerts(connection);
+  const { scale } = useSettings();
+  const words = useScaleWords();
+  const [all, setAll] = useState(false);
+  const old = state.status !== 'online';
+  const ranked = nearestToLimit(state.live.temperatures, day);
+  const sensor = ranked[0];
+  const own = sensor
+    ? samplesOf(state.recent, 'temperatures', (live) => {
+        const found = live.temperatures.find(({ label }) => label === sensor.label);
+        return found ? [found.celsius] : null;
+      })
+    : [];
+  const limit = sensor?.critical ?? null;
+  const scaled = around(limit, own.map(({ values }) => values[0]!));
+  return (
+    <Groups>
+      {sensor ? (
+        <View>
+          <Headline
+            value={heat(sensor.celsius, scale)}
+            below={[
+              clean(sensor.label),
+              limit !== null && `${degrees(limit - sensor.celsius, scale)} below its limit`,
+            ]
+              .filter(Boolean)
+              .join(', ')}
+            old={old}
+          >
+            {sensor.left === null ? null : (
+              <SmallFigure
+                value={`${degrees(sensor.left, scale)} left`}
+                label={sensor.at === null ? 'closest, now' : `closest, ${clock(sensor.at)}`}
+              />
+            )}
+          </Headline>
+          <LastMinute
+            state={state}
+            what={clean(sensor.label)}
+            format={(value) => heat(value, scale)}
+            samples={own}
+            {...scaled}
+            scale={words(scaled)}
+            limit={limit === null ? undefined : { value: limit, label: `Limit, ${heat(limit, scale)}` }}
+          />
+        </View>
+      ) : null}
+      {ranked.length > 1 ? (
+        <View>
+          <SectionTitle
+            title="Nearest to their limit"
+            link={
+              ranked.length > SHOWN
+                ? { label: all ? 'Fewer' : `All ${ranked.length}`, onPress: () => setAll(!all) }
+                : undefined
+            }
+          />
+          <KeyLine entries={[{ color: 'limit', name: 'Highest of the last 24 hours' }]} />
+          {ranked.slice(0, all ? undefined : SHOWN).map((one, index) => {
+            const full = one.critical ?? 100;
+            const alert = alerts.find((alert) => alert.subject === one.label);
+            return (
+              <BarRow
+                key={`${one.label} ${index}`}
+                title={clean(one.label)}
+                beside={one.critical === null ? undefined : `limit ${heat(one.critical, scale)}`}
+                value={heat(one.celsius, scale)}
+                share={one.celsius / full}
+                mark={one.highest / full}
+                markSays={`highest ${heat(one.highest, scale)}`}
+                sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
+              />
+            );
+          })}
+        </View>
+      ) : null}
+      {state.live.fans.length > 0 ? (
+        <View>
+          <SectionTitle title="Fans" note="turns a minute" />
+          {state.live.fans.map((fan, index) => (
+            <FactRow key={`${fan.label} ${index}`} name={clean(fan.label)} value={count(fan.rpm)} />
+          ))}
+        </View>
+      ) : null}
+    </Groups>
+  );
+}
+
+function Recorded({ day }: { day: Series[] }) {
+  const { connection } = useEntry();
+  const { scale } = useSettings();
+  const words = useScaleWords();
+  // As one text, so that this only renders again when the sensors or their order change.
+  const ranked = usePick(connection, ({ live }) =>
+    nearestToLimit(live.temperatures, day)
+      .map(({ label }) => label)
+      .join('\n'),
+  );
+  const labels = [...new Set(ranked ? ranked.split('\n') : [])];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const label = chosen ?? labels[0];
+  if (label === undefined) return null;
+  const limit = connection.state.live.temperatures.find((sensor) => sensor.label === label)?.critical ?? null;
+  return (
+    <RecordedSection
+      id={`heat ${label}`}
+      by="cpu"
+      label={`${clean(label)} over time`}
+      load={async ({ range, points }) => {
+        const all = await connection.history({ range, points, metrics: ['temperature.celsius'] });
+        return { points: all.find((series) => series.label === label)?.points ?? [], limit };
+      }}
+      draw={(found) => {
+        const figures = summary(found.points);
+        const scaled = around(found.limit, found.points.map(({ average }) => average));
+        return {
+          samples: together([found.points]),
+          ...scaled,
+          scale: words(scaled),
+          limit:
+            found.limit === null ? undefined : { value: found.limit, label: `Limit, ${heat(found.limit, scale)}` },
+          value: ({ values }) => heat(values[0]!, scale),
+          figures: figures
+            ? [
+                { name: 'Average', value: heat(figures.average, scale) },
+                { name: 'Highest', value: heat(figures.peak, scale) },
+              ]
+            : undefined,
+        };
+      }}
+    >
+      {labels.length > 1 ? (
+        <Chips
+          label="Sensor"
+          options={labels.map(clean)}
+          value={clean(label)}
+          onChange={(name) => setChosen(labels.find((one) => clean(one) === name) ?? null)}
+          top={4}
+          bottom={8}
+        />
+      ) : null}
+    </RecordedSection>
+  );
+}

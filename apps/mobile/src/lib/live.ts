@@ -3,19 +3,22 @@ import type { Needs, Process, Snapshot, Update } from '@pocketop/protocol';
 
 import {
   isBattery,
+  isBusiest,
+  isContainer,
   isCpu,
   isDisk,
+  isFan,
   isGpu,
   isMemory,
   isNetwork,
+  isPort,
   isProcess,
   isService,
   isTemperature,
   list,
 } from './check.ts';
 
-/** What the app shows. Containers and ports are not among it. */
-export type Live = Omit<Snapshot, 'containers' | 'ports'>;
+export type Live = Snapshot;
 
 export const NOTHING: Live = {
   time: 0,
@@ -29,6 +32,10 @@ export const NOTHING: Live = {
   gpus: [],
   processes: [],
   services: [],
+  containers: [],
+  ports: [],
+  fans: [],
+  busiest: null,
 };
 
 export const NO_NEEDS: Needs = {
@@ -43,6 +50,8 @@ export const NO_NEEDS: Needs = {
   services: false,
   containers: false,
   ports: false,
+  fans: false,
+  busiest: false,
 };
 
 /** The same as `Update::apply` in the agent. Sections that did not change keep their identity. */
@@ -59,6 +68,10 @@ export function apply(live: Live, update: Update): Live {
     gpus: list(update.gpus, isGpu, 20) ?? live.gpus,
     processes: applyProcesses(live.processes, update.processes),
     services: list(update.services, isService, 5000) ?? live.services,
+    containers: list(update.containers, isContainer, 5000) ?? live.containers,
+    ports: list(update.ports, isPort, 70_000) ?? live.ports,
+    fans: list(update.fans, isFan, 200) ?? live.fans,
+    busiest: isBusiest(update.busiest) ? update.busiest : live.busiest,
   };
 }
 
@@ -79,6 +92,69 @@ export type Sample = { time: number } & Record<
 >;
 
 export const TREND_MS = 120_000;
+
+/**
+ * What was known at one moment of the last minute, and what of it was watched then. Moments share
+ * what did not change, so they cost little.
+ */
+export type Moment = {
+  live: Live;
+  /** With `busiest`, an older agent sends all processes instead: see `busiestPrograms`. */
+  watched: Needs;
+  /** What was counted since the reading before covers too little time to be told. */
+  short?: boolean;
+};
+
+/** What is counted since the reading before, and not read off as it is. */
+const COUNTED = { cpu: false, networks: false, disks: false, busiest: false, processes: false };
+
+/** What a graph can take from a moment. */
+export const told = ({ watched, short }: Moment): Needs => (short ? { ...watched, ...COUNTED } : watched);
+
+/** A little more than the minute that the graphs show, so that a line reaches their left edge. */
+export const RECENT_MS = 65_000;
+
+/** After this long without a reading, the graphs start empty again. */
+const PAUSE_MS = 5_000;
+/** What was counted over less time than this is noise. */
+const SHORTEST_MS = 500;
+
+/** Adds the latest moment, and drops those that no graph shows any more. */
+export function remember(recent: Moment[], live: Live, watched: Needs): Moment[] {
+  const oldest = live.time - RECENT_MS;
+  const kept = recent.filter(({ live: { time } }) => time > oldest && time < live.time);
+  const since = live.time - (kept.at(-1)?.live.time ?? -Infinity);
+  // The first reading after a pause covers an unknown time, often almost none.
+  if (since > PAUSE_MS) return [{ live, watched, short: true }];
+  return [...kept, { live, watched, short: since < SHORTEST_MS }];
+}
+
+export type Dot = { time: number; value: number };
+
+/**
+ * The live graph of anything: memory of one program, writes of one disk, one sensor. Moments in
+ * which `need` was not watched, or `value` finds nothing, are left out.
+ */
+export function curve(
+  recent: Moment[],
+  need: keyof Needs,
+  value: (live: Live) => number | null | undefined,
+): Dot[] {
+  const dots: Dot[] = [];
+  for (const moment of recent) {
+    const { live } = moment;
+    const found = told(moment)[need] ? value(live) : null;
+    if (typeof found === 'number') dots.push({ time: live.time, value: found });
+  }
+  return dots;
+}
+
+/** What is measured of the power: the processor and the graphics cards. Null when nothing is. */
+export function watts(live: Live): number | null {
+  const parts = [live.cpu?.watts, ...live.gpus.map((gpu) => gpu.watts)];
+  const measured = parts.filter((part) => typeof part === 'number');
+  return measured.length > 0 ? sum(measured, (part) => part) : null;
+}
 
 export function sample(live: Live, watched: Needs): Sample {
   const physical = watched.networks ? live.networks.filter((network) => network.physical) : null;

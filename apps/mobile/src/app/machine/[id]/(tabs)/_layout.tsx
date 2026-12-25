@@ -1,73 +1,49 @@
-import { Stack, useRouter } from 'expo-router';
-import { NativeTabs } from 'expo-router/native-tabs';
+// The four tabs of a machine. A tab changes at once, and back leaves the machine.
+import { Tabs as Router, type BottomTabBarProps } from 'expo-router/js-tabs';
+import { StyleSheet, View } from 'react-native';
 
-import { useAlerts } from '@/machines';
-import { IconButton } from '@/ui/kit';
-import { MachineRoute, useEntry } from '@/ui/machine';
-import { useColors } from '@/ui/theme';
+import { firingOn } from '@/lib/notifications';
+import { useNotifications } from '@/notifications';
+import { Tabs, type Tab } from '@/ui/bars';
+import { useEntry } from '@/ui/machine';
+import { useNow } from '@/ui/now';
+import { useTheme } from '@/ui/theme';
+
+const ROUTES: Record<Tab, string> = { overview: 'index', history: 'history', running: 'running', alerts: 'alerts' };
 
 export default function Layout() {
+  const theme = useTheme();
   return (
-    <MachineRoute>
-      <Tabs />
-    </MachineRoute>
+    <Router
+      backBehavior="none"
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.stage } }}
+      tabBar={(props) => <Bar {...props} />}
+    >
+      {Object.values(ROUTES).map((name) => (
+        <Router.Screen key={name} name={name} />
+      ))}
+    </Router>
   );
 }
 
-function Tabs() {
-  const { machine, connection } = useEntry();
-  const alerts = useAlerts(connection);
-  const router = useRouter();
-  const colors = useColors();
-  const label = { color: colors.muted, fontSize: 12 };
-
+function Bar({ state, navigateToTab }: BottomTabBarProps) {
+  const { machine } = useEntry();
+  const firing = firingOn(useNotifications(), machine.fingerprint, useNow());
+  const open = state.routes[state.index]!.name;
+  const value = (Object.keys(ROUTES) as Tab[]).find((tab) => ROUTES[tab] === open) ?? 'overview';
   return (
-    <>
-      <Stack.Screen
-        options={{
-          title: machine.name,
-          headerRight: () => (
-            <IconButton
-              name="edit"
-              label="Edit or remove this machine"
-              onPress={() => router.push({ pathname: '/machine/[id]/edit', params: { id: machine.fingerprint } })}
-            />
-          ),
+    // The pages scroll below it.
+    <View style={styles.over}>
+      <Tabs
+        value={value}
+        alerts={{ count: firing.length, critical: firing[0]?.severity === 'critical' }}
+        onChange={(tab) => {
+          const route = state.routes.find((one) => one.name === ROUTES[tab]);
+          if (route) navigateToTab(route.key);
         }}
       />
-      <NativeTabs
-        backgroundColor={colors.surface}
-        indicatorColor={colors.tint}
-        rippleColor={colors.ripple}
-        iconColor={{ default: colors.muted, selected: colors.accent }}
-        labelStyle={{ default: label, selected: { ...label, color: colors.ink } }}
-        labelVisibilityMode="labeled"
-        badgeBackgroundColor={colors.critical}
-        badgeTextColor="#ffffff"
-        backBehavior="none"
-      >
-        <NativeTabs.Trigger name="index">
-          <NativeTabs.Trigger.Icon md="monitoring" />
-          <NativeTabs.Trigger.Label>Overview</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="history">
-          <NativeTabs.Trigger.Icon md="history" />
-          <NativeTabs.Trigger.Label>History</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="processes">
-          <NativeTabs.Trigger.Icon md="memory" />
-          <NativeTabs.Trigger.Label>Processes</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="services">
-          <NativeTabs.Trigger.Icon md="manufacturing" />
-          <NativeTabs.Trigger.Label>Services</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="alerts">
-          <NativeTabs.Trigger.Icon md="notifications" />
-          <NativeTabs.Trigger.Label>Alerts</NativeTabs.Trigger.Label>
-          {alerts.length > 0 ? <NativeTabs.Trigger.Badge>{String(alerts.length)}</NativeTabs.Trigger.Badge> : null}
-        </NativeTabs.Trigger>
-      </NativeTabs>
-    </>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({ over: { position: 'absolute', left: 0, right: 0, bottom: 0 } });

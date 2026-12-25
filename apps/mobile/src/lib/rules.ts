@@ -1,5 +1,5 @@
 // What a form for an alert rule holds, and the rule that comes out of it.
-import type { AlertRule, RuleSettings } from '@pocketop/protocol';
+import type { RuleSettings } from '@pocketop/protocol';
 
 import { EMPTY, parse, problemOf, write, type Simple } from './condition.ts';
 
@@ -59,13 +59,16 @@ export function isChanged(form: RuleForm, before: RuleForm): boolean {
 
 const PERIOD = /^\d+(\.\d+)?\s*(ms|s|m|h|d|y)$/;
 
-/** A string says what is wrong. */
-export function settingsOf(form: RuleForm): RuleSettings | string {
+/**
+ * A string says what is wrong. A condition that is still `before` is sent exactly as it was, so that
+ * another change does not rewrite what was typed in the config file or the terminal.
+ */
+export function settingsOf(form: RuleForm, before?: string): RuleSettings | string {
   const name = form.name.trim();
-  const when = form.when.replace(/[\r\n]+/g, ' ').trim();
+  const when = form.when === before ? before : form.when.replace(/[\r\n]+/g, ' ').trim();
   const [lasting, cooldown] = [form.lasting.trim(), form.cooldown.trim()];
   if (!name) return 'The rule needs a name.';
-  const problem = form.simple ? problemOf(form.simple) : when ? null : 'The rule needs a condition.';
+  const problem = form.simple ? problemOf(form.simple) : when.trim() ? null : 'The rule needs a condition.';
   if (problem) return problem;
   for (const period of [lasting, cooldown]) {
     if (period && !PERIOD.test(period)) return `“${period}” is no time. Write it like 30s, 5m, 2h or 1d.`;
@@ -83,18 +86,6 @@ export function settingsOf(form: RuleForm): RuleSettings | string {
     notify: form.notify,
     message: form.message.trim() || null,
   };
-}
-
-const SOURCES: Record<string, string> = {
-  preset: 'From Pocketop',
-  changed: 'From Pocketop, changed',
-  own: 'Own rule',
-  file: 'In the config file',
-};
-
-export function describe({ on, source, goesTo }: AlertRule): string {
-  const to = goesTo.length > 0 ? `Goes to ${goesTo.join(', ')}` : 'Goes to nobody';
-  return [on ? 'On' : 'Off', SOURCES[source] ?? source, to].join(' · ');
 }
 
 /**

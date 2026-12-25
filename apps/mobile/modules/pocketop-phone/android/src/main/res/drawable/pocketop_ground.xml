@@ -1,0 +1,4 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="@color/pocketop_widget_sheet" />
+  <corners android:radius="@dimen/pocketop_corner" />
+</shape>

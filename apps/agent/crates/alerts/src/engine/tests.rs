@@ -1,7 +1,7 @@
-use pocketop_core::{Metric, Process, Reading, Service, ServiceState};
+use pocketop_core::{Container, Metric, Process, Reading, Service, ServiceState};
 
 use super::*;
-use crate::Edits;
+use crate::{Containers, Edits};
 
 const SECOND: i64 = 1000;
 const HOUR: i64 = 60 * MINUTE;
@@ -122,6 +122,25 @@ impl Simulation {
         );
     }
 
+    fn containers(&mut self, time: i64, containers: &[(&str, bool)], are_all: bool) {
+        let containers: Vec<_> = containers
+            .iter()
+            .map(|(name, running)| Container {
+                name: (*name).into(),
+                running: *running,
+                ..Container::default()
+            })
+            .collect();
+        let found = &containers[..];
+        self.run(
+            time,
+            Observation {
+                containers: Some(Containers { found, are_all }),
+                ..Observation::default()
+            },
+        );
+    }
+
     /// What was sent since the last call.
     fn sent(&mut self) -> Vec<(String, bool)> {
         let sent = mem::take(&mut self.sent);
@@ -186,6 +205,8 @@ fn fires_after_the_duration_and_says_when_it_is_over() {
             .iter()
             .all(|event| event.subject == "rule" && event.time > START)
     );
+    let about = run.events.iter().map(|event| event.about.as_deref());
+    assert!(about.eq([Some("/"); 2]));
 }
 
 #[test]
@@ -393,6 +414,36 @@ fn stopped_needs_to_have_run_or_to_be_missing_for_long() {
         run.sent().is_empty(),
         "no processes at all means they could not be read"
     );
+}
+
+#[test]
+fn a_container_that_stopped_or_is_gone_is_an_alert_but_one_that_cannot_be_read_is_not() {
+    let shop = rule("when = 'container[\"shop\"] stopped'");
+    let mut run = Simulation::new(&shop);
+    run.containers(MINUTE, &[("shop", true), ("shop-db", false)], true);
+    run.containers(MINUTE, &[("shop", false)], true);
+    assert!(run.sent().is_empty(), "a restart takes a moment");
+    run.containers(10 * SECOND, &[("shop", false)], true);
+    assert_eq!(run.sent(), [fired("Container shop: stopped")]);
+    assert_eq!(run.events[0].about.as_deref(), Some("shop"));
+    run.containers(2 * MINUTE, &[("shop", true)], true);
+    assert_eq!(run.sent(), [over("Container shop: running")]);
+
+    // It never existed, or was removed.
+    let mut run = Simulation::new(&shop);
+    run.containers(5 * MINUTE, &[], true);
+    assert!(run.sent().is_empty(), "it may still be starting");
+    run.containers(MINUTE, &[], true);
+    assert_eq!(run.sent(), [fired("Container shop: not found")]);
+
+    // One of two engines does not answer. What the other one says still counts.
+    let mut run = Simulation::new(&shop);
+    run.containers(MINUTE, &[("shop", true)], false);
+    run.containers(HOUR, &[("other", true)], false);
+    run.run(HOUR, Observation::default());
+    assert!(run.sent().is_empty());
+    run.containers(2 * MINUTE, &[("shop", false)], false);
+    assert_eq!(run.sent().len(), 1);
 }
 
 #[test]
@@ -717,6 +768,7 @@ fn presets_after_a_day(machine: &pocketop_core::Snapshot) -> Vec<String> {
             readings: Some(&readings),
             processes: Some(&machine.processes),
             services: Some(&machine.services),
+            containers: None,
         },
     );
     let mut rules: Vec<_> = run

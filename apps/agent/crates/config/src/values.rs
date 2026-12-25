@@ -81,19 +81,40 @@ impl<'de> Deserialize<'de> for Period {
     }
 }
 
+const SIZES: [(&str, f64); 5] = [
+    ("B", 1.0),
+    ("KB", 1024.0),
+    ("MB", 1_048_576.0),
+    ("GB", 1_073_741_824.0),
+    ("TB", 1_099_511_627_776.0),
+];
+
+impl FromStr for Size {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        number(text, &SIZES)
+            .map(|bytes| Self(bytes as u64))
+            .ok_or_else(|| format!("`{text}` is no size such as `500MB`"))
+    }
+}
+
+/// In the largest unit that gives a whole number, so it can be read back.
+impl fmt::Display for Size {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let fits = |(_, factor): &&(&str, f64)| {
+            let factor = *factor as u64;
+            self.0 >= factor && self.0.is_multiple_of(factor)
+        };
+        let (unit, factor) = SIZES.iter().rev().find(fits).unwrap_or(&SIZES[0]);
+        write!(f, "{}{unit}", self.0 / *factor as u64)
+    }
+}
+
 impl<'de> Deserialize<'de> for Size {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
         let text = String::deserialize(from)?;
-        let units = [
-            ("B", 1.0),
-            ("KB", 1024.0),
-            ("MB", 1_048_576.0),
-            ("GB", 1_073_741_824.0),
-            ("TB", 1_099_511_627_776.0),
-        ];
-        number(&text, &units)
-            .map(|bytes| Self(bytes as u64))
-            .ok_or_else(|| D::Error::custom(format!("`{text}` is no size such as `500MB`")))
+        text.parse().map_err(D::Error::custom)
     }
 }
 
@@ -166,6 +187,10 @@ mod tests {
         }
         let file = parse("size = \"500MB\"").unwrap();
         assert_eq!(file.size, Some(Size(500 * 1024 * 1024)));
+        for text in ["0B", "5B", "1500KB", "500MB", "2GB", "3TB"] {
+            assert_eq!(text.parse::<Size>().unwrap().to_string(), text);
+        }
+        assert_eq!("1.5GB".parse::<Size>().unwrap().to_string(), "1536MB");
     }
 
     #[test]

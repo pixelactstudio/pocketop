@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none" stroke-linecap="round" stroke-width="72">
-  <!-- Stays within the inner circle that every launcher shows. -->
-  <path stroke="#6aabf1" d="M332 640v-96M452 640v-216"/>
-  <path stroke="#efefef" d="M572 640v-288"/>
-  <path stroke="#6aabf1" d="M692 640v-152"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><path fill="#191919" d="M0 0H72V72H0Z"/><g transform="translate(13.66 13.83) scale(0.916667)"><path fill="#c4d9f9" d="M18.962 0.535L2.205 34.049A24 24 0 0 1 18.962 0.535Z"/><path fill="#6cadf7" d="M23.701 0.002A24 24 0 0 1 35.618 3L14.171 45.895A24 24 0 0 1 4.622 38.159Z"/><path fill="#3179db" d="M38.97 5.241A24 24 0 0 1 17.975 47.231Z"/></g></svg>

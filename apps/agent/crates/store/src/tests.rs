@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use pocketop_config::{Period, Size};
 use pocketop_core::{
-    GroupBy, HistoryQuery, Metric, ProcessUsage, Reading, RemoteUsage, Scan, TimeRange, UsageTotal,
+    GroupBy, HistoryQuery, Metric, ProcessUsage, Reading, RemoteUsage, Run, Scan, TimeRange,
+    UsageQuery, UsageTotal,
 };
 
 use super::*;
@@ -108,6 +109,7 @@ fn event(time: i64, kind: EventKind) -> Event {
         severity: Severity::Info,
         subject: "it".into(),
         message: time.to_string(),
+        about: None,
     }
 }
 
@@ -365,6 +367,72 @@ fn nothing_is_lost_or_counted_twice() {
         (START, START + 15 * MINUTE),
     ] {
         assert_eq!(amounts(&usage(from, to)), machine.total(from, to));
+    }
+
+    // The same in steps, whichever tier they come from.
+    let addresses = store.usage(ALL, GroupBy::Remote, None).unwrap();
+    let address = addresses.iter().find(|total| total.name != "other");
+    let address = &*address.unwrap().name;
+    for (from, to, points) in [
+        (START, end, 400),
+        (START, end, 1),
+        (START + 5 * MINUTE, end - 90 * SECOND, 37),
+        (end - 47 * MINUTE + 30 * SECOND, end - 90 * SECOND, 500),
+        (end - 5 * HOUR - 3 * MINUTE, end, 200),
+    ] {
+        let range = range(from, to);
+        for (by, name) in [
+            (GroupBy::App, "app-0"),
+            (GroupBy::App, "cc1plus"),
+            (GroupBy::User, "me"),
+            (GroupBy::Service, "unit-1.service"),
+            (GroupBy::Remote, address),
+        ] {
+            let query = UsageQuery {
+                range,
+                by,
+                names: vec!["other".into(), name.into(), name.into(), "nobody".into()],
+                points,
+            };
+            let series = store.usage_over(&query).unwrap();
+            let names: Vec<_> = series.iter().map(|series| &*series.name).collect();
+            assert_eq!(names, [name, "nobody"]);
+            let totals = store.usage(range, by, None).unwrap();
+            let total = totals.iter().find(|total| total.name == name);
+            let expected = total.map_or([0; 5], |total| amounts([total]));
+            let series_points = &series[0].points;
+            assert!((1..=points as usize).contains(&series_points.len()));
+            assert!(series_points.is_sorted_by(|a, b| a.time < b.time));
+            let sum = series_points.iter().fold([0; 5], |sum, point| {
+                let point = [
+                    point.cpu_ms,
+                    point.read_bytes,
+                    point.written_bytes,
+                    point.down_bytes,
+                    point.up_bytes,
+                ];
+                std::array::from_fn(|kind| sum[kind] + point[kind])
+            });
+            for (sum, expected) in sum.into_iter().zip(expected) {
+                // Fractions of the first and the last row are added up in another order.
+                assert!(
+                    sum.abs_diff(expected) <= 1,
+                    "{by:?} {name}: {sum} {expected}"
+                );
+            }
+            let lasting: u64 = series_points.iter().map(|point| point.lasting).sum();
+            assert!(lasting.abs_diff((to - from) as u64) < 500, "{lasting}");
+            let memory: f64 = series_points
+                .iter()
+                .map(|point| point.memory as f64 * point.lasting as f64)
+                .sum();
+            let average = total.map_or(0, |total| total.memory_average);
+            let found = (memory / lasting as f64) as u64;
+            assert!(
+                found.abs_diff(average) <= 1 + average / 1000,
+                "{found} {average}"
+            );
+        }
     }
 
     // Where only quarter hours are left, a part of one counts in proportion.
@@ -791,6 +859,161 @@ fn totals_of_one_program() {
 }
 
 #[test]
+fn runs_go_from_start_to_end() {
+    let directory = Directory::new("runs");
+    let mut store = directory.open(&short_limits(2));
+    let end = START + 40 * MINUTE;
+    // Whole pages, as the store counts them.
+    let memory = |scan: i64| 50 * MB + scan as u64 * 16 * 1024;
+    for start in (START..end).step_by(30_000) {
+        let mut processes = vec![process(1, "server"), process(9, "mail")];
+        // Moved to a service later, which is no new process.
+        if start >= START + 10 * MINUTE {
+            processes[0].service = Some("server.service".into());
+        }
+        if start < START + 5 * MINUTE {
+            processes.push(ProcessUsage {
+                started: START as u64 / 1000 - 500,
+                ..process(2, "server")
+            });
+        }
+        for process in &mut processes {
+            process.cpu_ms = 100;
+            process.memory = memory((start - START) / 30_000);
+        }
+        store.record(scan(start, start + 30_000, processes));
+        store.flush().unwrap();
+    }
+    let runs = store.runs(ALL, "server", 9).unwrap();
+    let first = Run {
+        pid: 1,
+        started: START - 1_000_000,
+        ended: None,
+        cpu_ms: 8_000,
+        memory_peak: memory(79),
+    };
+    let second = Run {
+        pid: 2,
+        started: START - 500_000,
+        ended: Some(START + 5 * MINUTE),
+        cpu_ms: 1_000,
+        memory_peak: memory(9),
+    };
+    assert_eq!(runs, [second.clone(), first.clone()]);
+    let later = range(START + 20 * MINUTE, end);
+    assert_eq!(store.runs(later, "server", 9).unwrap(), [first]);
+    assert_eq!(store.runs(ALL, "server", 1).unwrap(), [second]);
+    assert!(store.runs(ALL, "server", 0).unwrap().is_empty());
+    assert!(store.runs(ALL, "nothing", 9).unwrap().is_empty());
+}
+
+/// Records two processes that run all the time, with a clock that is wrong by some time for a while
+/// or from then on, and returns what is known about the first.
+fn runs_with(name: &str, steps: &[(i64, i64)]) -> Vec<Run> {
+    let directory = Directory::new(name);
+    let mut store = directory.open(&short_limits(2));
+    // Real time since the start, up to when the clock is ahead by how much.
+    let mut real = 0;
+    for (until, shift) in steps {
+        while real < *until {
+            let start = START + real + shift;
+            let mut one = process(1, "server");
+            one.started = ((START - HOUR + shift) / 1000) as u64;
+            one.cpu_ms = 100;
+            store.record(scan(
+                start,
+                start + 30 * SECOND,
+                vec![one, process(9, "mail")],
+            ));
+            store.flush().unwrap();
+            real += 30 * SECOND;
+        }
+    }
+    store.runs(ALL, "server", 9).unwrap()
+}
+
+#[test]
+fn a_run_stays_one_when_its_start_moves() {
+    let (first, second, third) = (10 * MINUTE, 20 * MINUTE, 30 * MINUTE);
+    for (index, shift) in [
+        SECOND,
+        -SECOND,
+        10 * SECOND,
+        -10 * SECOND,
+        3 * MINUTE,
+        -3 * MINUTE,
+        30 * MINUTE,
+        -30 * MINUTE,
+        -5 * HOUR,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let runs = runs_with(&format!("moved-{index}"), &[(first, 0), (second, shift)]);
+        assert_eq!(runs.len(), 1, "{shift}: {runs:?}");
+        assert_eq!(
+            (runs[0].started, runs[0].cpu_ms),
+            (START - HOUR + shift, 4_000)
+        );
+        assert_eq!(runs[0].ended, None);
+        // And back again.
+        let steps = [(first, 0), (second, shift), (third, 0)];
+        let runs = runs_with(&format!("back-{index}"), &steps);
+        assert_eq!(runs.len(), 1, "{shift}: {runs:?}");
+        assert_eq!((runs[0].started, runs[0].cpu_ms), (START - HOUR, 6_000));
+    }
+}
+
+#[test]
+fn another_process_with_the_same_pid_is_another_run() {
+    let directory = Directory::new("again");
+    let mut store = directory.open(&short_limits(2));
+    let mut record = |start: i64, started: i64| {
+        let server = ProcessUsage {
+            started: (started / 1000) as u64,
+            ..process(1, "server")
+        };
+        store.record(scan(start, start + 30 * SECOND, vec![server]));
+        store.flush().unwrap();
+        store.runs(ALL, "server", 9).unwrap().len()
+    };
+    // From before the first record.
+    assert_eq!(record(START, START - HOUR), 1);
+    assert_eq!(record(START + 30 * SECOND, START - HOUR), 1);
+    // Restarted right away.
+    assert_eq!(record(START + 60 * SECOND, START + 61 * SECOND), 2);
+    // After a restart of the machine, with the agent a little later.
+    let later = START + 10 * MINUTE;
+    assert_eq!(record(later, later - 20 * SECOND), 3);
+    // After one with a clock that goes back.
+    let earlier = START + 9 * MINUTE;
+    record(later + 30 * SECOND, later - 20 * SECOND);
+    assert_eq!(record(earlier, earlier - 5 * SECOND), 4);
+}
+
+#[test]
+fn many_runs_are_cut_to_the_newest() {
+    let directory = Directory::new("many");
+    let mut store = directory.open(&short_limits(2));
+    for scans in 0..100 {
+        let start = START + scans * 30 * SECOND;
+        let processes = (0..10).map(|number| ProcessUsage {
+            started: (start / 1000 + number) as u64,
+            // Not in the order of time.
+            ..process(((scans * 7_919 + number * 31) % 30_000) as u32 + 1, "tool")
+        });
+        store.record(scan(start, start + 30 * SECOND, processes.collect()));
+        store.flush().unwrap();
+    }
+    let runs = store.runs(ALL, "tool", 500).unwrap();
+    assert_eq!(runs.len(), 200);
+    let starts: Vec<_> = runs.iter().map(|run| run.started).collect();
+    assert!(starts.is_sorted_by(|a, b| a > b), "newest first");
+    assert_eq!(starts[199], START + 80 * 30 * SECOND);
+    assert_eq!(store.runs(ALL, "tool", 7).unwrap(), runs[..7]);
+}
+
+#[test]
 fn memory_has_a_real_average_and_peak() {
     let directory = Directory::new("memory");
     let mut store = directory.open(&short_limits(2));
@@ -1057,6 +1280,57 @@ fn events_have_their_own_ages() {
 }
 
 #[test]
+fn what_devices_did_stays_for_a_month() {
+    let directory = Directory::new("trail");
+    let limits = History {
+        events: Period::days(0),
+        ..History::default()
+    };
+    let mut store = directory.open(&limits);
+    for day in 0..50 {
+        let start = START + day * DAY;
+        for kind in [EventKind::Action, EventKind::Device, EventKind::Port] {
+            store.record_event(event(start, kind));
+        }
+        store.record(reading(start, start + SECOND, 1.0));
+        store.flush().unwrap();
+    }
+    let count = |kind| store.events(ALL, &[kind], 1000).unwrap().len();
+    for kind in [EventKind::Action, EventKind::Device] {
+        assert!((30..=32).contains(&count(kind)), "{}", count(kind));
+    }
+    assert!(count(EventKind::Port) <= 1);
+}
+
+#[test]
+fn an_older_file_keeps_its_events_and_gets_the_new_column() {
+    let directory = Directory::new("migration");
+    let db = Connection::open(directory.file()).unwrap();
+    db.execute_batch(MIGRATIONS[0]).unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    let old = event(START, EventKind::AlertFiring);
+    db.execute(
+        "INSERT INTO event (time, kind, severity, subject, message) VALUES (?1, 4, 0, ?2, ?3)",
+        rusqlite::params![old.time, old.subject, old.message],
+    )
+    .unwrap();
+    drop(db);
+
+    let mut store = directory.open(&History::default());
+    let new = Event {
+        about: Some("/home".into()),
+        ..event(START + 1, EventKind::AlertFiring)
+    };
+    store.record_event(new.clone());
+    let both = [new, old];
+    assert_eq!(store.events(ALL, &[], 9).unwrap(), both);
+    store.flush().unwrap();
+    drop(store);
+    let store = directory.open(&History::default());
+    assert_eq!(store.events(ALL, &[], 9).unwrap(), both);
+}
+
+#[test]
 fn event_numbers_match_their_kinds() {
     for (code, kind) in EVENT_KINDS.into_iter().enumerate() {
         assert_eq!(usize::from(kind_code(kind)), code);
@@ -1081,7 +1355,19 @@ fn strange_questions_get_an_answer() {
             };
             let series = store.history(&query).unwrap();
             assert!(series.iter().all(|series| series.points.len() <= 2000));
+            for by in [GroupBy::App, GroupBy::Remote] {
+                let query = UsageQuery {
+                    range: range(from, to),
+                    by,
+                    names: (0..50).map(|name| format!("app-{name}")).collect(),
+                    points,
+                };
+                let series = store.usage_over(&query).unwrap();
+                assert!(series.len() <= 10);
+                assert!(series.iter().all(|series| series.points.len() <= 2000));
+            }
         }
+        store.runs(range(from, to), "app-1", u32::MAX).unwrap();
         store.usage(range(from, to), GroupBy::Remote, None).unwrap();
         store.usage(range(from, to), GroupBy::User, None).unwrap();
         store.events(range(from, to), &[], u32::MAX).unwrap();
@@ -1141,6 +1427,18 @@ mod measurements {
         });
         time("usage by app", &|| {
             store.usage(span, GroupBy::App, None).unwrap();
+        });
+        time("ten apps with 500 points", &|| {
+            let query = UsageQuery {
+                range: span,
+                by: GroupBy::App,
+                names: (0..10).map(|name| format!("app-{name}")).collect(),
+                points: 500,
+            };
+            store.usage_over(&query).unwrap();
+        });
+        time("runs of an app", &|| {
+            store.runs(span, "app-1", 200).unwrap();
         });
         time("usage by address", &|| {
             store.usage(span, GroupBy::Remote, None).unwrap();

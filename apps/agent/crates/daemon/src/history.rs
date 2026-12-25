@@ -163,10 +163,12 @@ impl Keeper {
                     }
                 }
                 Job::Settings(settings) => {
+                    // What was recorded before, such as who changes the settings now, must not
+                    // depend on them.
+                    self.flush();
                     self.settings = settings;
                     self.opened_at = None;
                     if !self.settings.limits.enabled {
-                        self.flush();
                         self.store = None;
                     } else if let Some(store) = &mut self.store {
                         store.set_limits(&self.settings.limits);

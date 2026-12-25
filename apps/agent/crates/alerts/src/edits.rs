@@ -116,6 +116,8 @@ impl Edits {
                 in_file: file.receivers.contains_key(&name),
                 name,
                 kind: kind(&receiver.kind).into(),
+                // Only the notifier knows.
+                problem: None,
             })
             .collect()
     }

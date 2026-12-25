@@ -29,8 +29,11 @@ The device can then make this machine send messages to any address, also inside 
 sees parts of the answer when that fails. So give it only to your own devices. Changes are recorded
 in the history.
 
-Alerts are shown in the terminal interface and the app right away. To get a message as well, add a
-receiver. In the config file:
+Alerts are shown in the terminal interface and the app right away. To get a message as well, there are
+two ways.
+
+A **receiver** gets it at once, because the machine sends it. This is the one to rely on. In the
+config file:
 
 ```toml
 [receivers.phone]
@@ -39,6 +42,12 @@ url = "https://ntfy.sh/my-secret-topic"
 ```
 
 Then try it with `pocketop alerts test phone`.
+
+The **app** can tell you by itself, without a receiver. Turn it on in the app, under Settings,
+Notifications, and choose there what it tells. While it is closed, it asks each machine every 15
+minutes, so an alert arrives later, and only from a machine that the phone can reach at that moment.
+Android can delay it by hours while the phone lies still with its screen off. What you ignore in the
+app is only silent on this phone: rules still fire, and receivers still get their messages.
 
 ## Presets
 
@@ -108,16 +117,18 @@ process.memory_percent > 50
 service["nginx"] stopped
 service["nginx"] failed
 service failed                                any service
+container["shop"] stopped
+fan.rpm["nct6798 CPU Fan"] < 200
 ```
 
-Compare with `>`, `>=`, `<` or `<=`. Units are B, KB, MB, GB and TB. Put the condition in single
-quotes when it has a name in it.
+Compare with `>`, `>=`, `<` or `<=`. Units are B, KB, MB, GB and TB, and also %, °C, W and rpm. Put
+the condition in single quotes when it has a name in it.
 
-What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`,
+What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `cpu.watts`,
 `memory.used_percent`, `memory.used_bytes`, `swap.used_percent`, `disk.used_percent`,
 `disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `network.down_rate`, `network.up_rate`,
-`temperature.celsius`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`, `gpu.watts`,
-`battery.percent`, `battery.watts`, `battery.discharging`, `process.cpu_percent`,
+`temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`,
+`gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`, `process.cpu_percent`,
 `process.memory_bytes` and `process.memory_percent`.
 
 - A process is found by its name or by the program it runs. When several have the same name, each is
@@ -125,9 +136,13 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`,
 - `nginx` and `nginx.service` are the same service, and `code` and `code.exe` the same process. On
   Windows, capital letters make no difference.
 - `stopped` fires after one minute unless `for` says something else, so a restart is no alert. When
-  the process or service was not running when the agent started, it gets at least five minutes to
-  start. After that the alert fires, because you asked for it by name.
+  the process, service or container was not running when the agent started, it gets at least five
+  minutes to start. After that the alert fires, because you asked for it by name.
 - A service that failed also counts as stopped.
+- A container that does not exist counts as stopped, and so do all of them when Docker or Podman stops
+  while the agent runs. The agent needs [access to it](install.md#linux). Without that, such a rule
+  waits, and `pocketop status` says so. The rule works whatever is set under `[collectors]`.
+- `cpu.watts` and `fan.rpm` are only there on Linux, and only when the hardware tells them.
 - `battery.discharging` is 1 while the battery runs down, otherwise 0. Without it, a rule about
   `battery.percent` also fires while the battery is being charged.
 - When two sensors have the same name, the second one is `name #2`. A rule for `name` covers both.
@@ -154,6 +169,8 @@ quiet_hours = "22:00-07:00"
 In local time. Critical alerts are sent anyway. All others wait: at the end of the quiet hours you
 get a message for those that are still firing, with the value of that moment. Alerts that ended by
 themselves in the meantime are only in the history.
+
+The app can change them too, with the right `--alerts`, as long as the config file has none.
 
 ### Who gets what
 

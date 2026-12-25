@@ -277,15 +277,22 @@ service: Pocketop does what you say without asking again.
 | You want | Send |
 |---|---|
 | Other live numbers | [`watch`](api.md#watch) with other `needs` |
+| The busiest programs, without a list of all processes | [`watch`](api.md#watch) with `busiest` |
 | A graph of the last day or year | [`history`](api.md#history), with the width of the graph as `points` |
 | What caused a peak | [`processesAt`](api.md#processesat) with the time of the peak |
 | What used the most today | [`usage`](api.md#usage) by app, user, service or container |
+| A graph of what one program or service used | [`usageOver`](api.md#usageover) with its name |
+| When a program ran, and for how long | [`runs`](api.md#runs) |
 | Whom a program talks to | [`usage`](api.md#usage) by `remote`, with `app` |
+| Names instead of addresses | [`names`](api.md#names) |
 | A list of what happened | [`events`](api.md#events) |
 | Details of a process | [`processDetails`](api.md#processdetails) |
 | Logs of a service | [`logs`](api.md#logs) |
+| Errors in the log, or a search | [`logs`](api.md#logs) with `severity` or `search` |
+| A graph of when the log was busy | [`logActivity`](api.md#logactivity) |
 | To end or restart something | [`kill`](api.md#kill-and-forcekill), [`restartService`](api.md#restartservice) |
 | To change alerts | [Rules](api.md#rules) and [receivers](api.md#receivers) |
+| To change what is recorded | [`recording` and `setRecording`](api.md#what-is-recorded) |
 
 ### Several pages
 

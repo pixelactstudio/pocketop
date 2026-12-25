@@ -477,12 +477,16 @@ async function devices() {
 
   const change = { type: "switchRule", name: "disk full", on: true };
   check("it cannot change alerts", (await device.call(change)).type === "denied");
+  await closeLook(device);
   if (!foreground) {
     await actions(device);
     await allow(device, "--alerts");
     const changed = await device.call(change);
     check("it changes alerts once it may", changed.type === "done", JSON.stringify(changed));
+    // The quiet hours need the same right, which it must not have in the next part.
+    await allow(device);
   }
+  await logAndRecording(device);
   await onlyAdministrators(device);
 
   succeeds(pocketop("devices", "revoke", device.id));
@@ -491,10 +495,113 @@ async function devices() {
   check("a revoked device is refused", again.reason === "unknown", JSON.stringify(again));
 }
 
+/** What every device may see. */
+async function closeLook(device) {
+  const busy = await watch({ cpu: true, fans: true, busiest: true });
+  const { processes, programs } = busy.busiest;
+  check("the busiest programs", processes > programs.length && programs.length > 0);
+
+  const { processes: list } = await watch({ processes: true });
+  const own = list.changed.find(({ pid }) => pid === process.pid);
+  const look = { type: "processDetails", pid: own.pid, started: own.started };
+  const details = await device.call(look);
+  const isRight = details.type === "processDetails" && details.value.command.includes("e2e.mjs");
+  check("a close look at a process", isRight, JSON.stringify(details));
+  const other = await device.call({ ...look, started: own.started - 100 });
+  check("but not at one that is gone", other.type === "failed", JSON.stringify(other));
+
+  // The file with the names of this machine knows it, on most machines.
+  const names = await device.call({ type: "names", addresses: ["127.0.0.1", "other", "192.0.2.1"] });
+  const [first, ...strange] = names.value;
+  check("names of addresses", first?.address === "127.0.0.1", JSON.stringify(names));
+  check("but not of any", strange.length === 2 && strange.every(({ name }) => name === null));
+
+  const app = own.name;
+  await until("use over time", async () => {
+    const query = { range: recently(), by: "app", names: [app, "other"], points: 5000 };
+    const { value } = await device.call({ type: "usageOver", query });
+    const [series] = value;
+    return value.length === 1 && series.points.length > 1 && series.points.length <= 500;
+  });
+  await until("single runs", async () => {
+    const { value } = await device.call({ type: "runs", range: recently(), app, limit: 5000 });
+    return value.some(({ pid, ended }) => pid === own.pid && ended === null);
+  });
+  const { kernel, addresses } = await ask({ type: "status" });
+  check("kernel and addresses", kernel && !addresses.includes("127.0.0.1"), `${kernel} ${addresses}`);
+}
+
+async function logAndRecording(device) {
+  const search = { service: null, severity: null, search: null, after: null, before: null, limit: 5 };
+  const logs = { type: "logs", query: search };
+  const set = (from, values) => ({ type: "setRecording", from, values });
+  const { value: before } = await device.call({ type: "recording" });
+  check("the config file decides", before.inFile.includes("everySystem"), JSON.stringify(before));
+  const wanted = { ...before.values, keepRaw: "3d", ports: false };
+  const quiet = { ...before.values, quietHours: "22:00-07:00" };
+  for (const request of [logs, set(before.values, wanted), set(before.values, quiet)]) {
+    const answer = await device.call(request);
+    check(`no ${request.type} without the right`, answer.type === "denied", JSON.stringify(answer));
+  }
+  await permit(device, "logs", "settings");
+
+  const lines = await device.call(logs);
+  // Not every machine has a log that this user may read.
+  const isFine = foreground ? lines.type !== "denied" : lines.value?.length === 5;
+  check("the log", isFine, JSON.stringify(lines));
+  if (lines.type === "logs" && lines.value.length > 0) {
+    const query = { ...search, search: "--no-such-text-in-the-log" };
+    const after = Date.now() - 60_000;
+    const none = await device.call({ type: "logs", query: { ...query, after } });
+    check("a search is no option", none.value?.length === 0, JSON.stringify(none));
+    const range = { from: Date.now() - 3_600_000, to: Date.now() };
+    const activity = await device.call({ type: "logActivity", range, service: null });
+    check("lines per minute", activity.value?.length <= 61, JSON.stringify(activity));
+  }
+
+  const silent = await device.call(set(before.values, quiet));
+  check("quiet hours need another right", silent.type === "denied", JSON.stringify(silent));
+  const done = await device.call(set(before.values, wanted));
+  check("it changes what is recorded", done.type === "done", JSON.stringify(done));
+  const { value: after } = await device.call({ type: "recording" });
+  check("at once", after.values.keepRaw === "3d" && !after.values.ports, JSON.stringify(after));
+  const late = await device.call(set(before.values, { ...before.values, gpus: false }));
+  check("an old screen undoes nothing", /meanwhile/.test(late.value), JSON.stringify(late));
+  const refused = await device.call(set(wanted, { ...wanted, everySystem: "5s" }));
+  check("but nothing in the config file", refused.type === "failed", JSON.stringify(refused));
+  const mistake = await device.call(set(wanted, { ...wanted, keepRaw: "90d" }));
+  check("and no mistakes", /history.minute/.test(mistake.value), JSON.stringify(mistake));
+  const events = await ask({ type: "events", range: recently(), kinds: ["action"], limit: 50 });
+  const text = "history.raw from 2d to 3d";
+  check("it is recorded", events.some(({ message }) => message.includes(text)), JSON.stringify(events));
+  await ask(set(wanted, { ...wanted, quietHours: "22:00-07:00" }));
+  const { value: hours } = await device.call({ type: "recording" });
+  check("local programs may set quiet hours", hours.values.quietHours === "22:00-07:00");
+  await ask(set(hours.values, wanted));
+  const undone = await device.call(set(wanted, before.before));
+  check("and all of it can be undone", undone.type === "done", JSON.stringify(undone));
+}
+
+/** Only an administrator can give a right. Without one, this writes it where the agent keeps it. */
+async function permit(device, ...rights) {
+  if (!foreground) return allow(device, ...rights.map((right) => `--${right}`));
+  await stopAgent();
+  const file = join(paths.state, "devices.json");
+  const devices = JSON.parse(readFileSync(file, "utf8"));
+  for (const { permissions } of devices) for (const right of rights) permissions[right] = true;
+  writeFileSync(file, JSON.stringify(devices));
+  await startAgent();
+  await until("remote access is back", async () => (await ask({ type: "status" })).address);
+  await device.closed;
+  const { permissions } = await device.connect();
+  check(`permissions ${rights.join(" ")}`, rights.every((right) => permissions[right]));
+}
+
 /** Otherwise any program of the user could pair with itself, and use the rights of the helper. */
 async function onlyAdministrators(device) {
   await allow(device);
-  const give = ["devices", "allow", device.id, "--kill", "--services", "--alerts"];
+  const rights = ["--kill", "--services", "--alerts", "--logs", "--settings"];
+  const give = ["devices", "allow", device.id, ...rights];
   let answers;
   if (windows) {
     // The user of CI is an administrator. This runs the program with the rights of a normal one,
@@ -509,7 +616,8 @@ async function onlyAdministrators(device) {
     answers = [{ status: 1, text: readFileSync(output, "utf8") }];
   } else {
     if (process.getuid() === 0) return;
-    answers = [pocketop(...give), pocketop("pair", "--allow-kill"), pocketop("pair", "--allow-alerts")];
+    const pairs = rights.map((right) => pocketop("pair", right.replace("--", "--allow-")));
+    answers = [pocketop(...give), ...pairs];
   }
   for (const { status, text } of answers) {
     check("a normal user cannot give rights", status === 1 && text.includes("administrator"), text);
@@ -531,7 +639,7 @@ async function allow(device, ...permissions) {
   const { permissions: now } = await device.connect();
   const isRight = (name) => now[name] === permissions.includes(`--${name}`);
   check(`permissions${permissions.map((name) => ` ${name}`).join("") || " none"}`,
-    ["kill", "services", "alerts"].every(isRight), JSON.stringify(now));
+    ["kill", "services", "alerts", "logs", "settings"].every(isRight), JSON.stringify(now));
 }
 
 async function actions(device) {
@@ -638,18 +746,28 @@ async function useIt() {
   await part("A paired device", devices);
 }
 
+let agent;
+
+async function startAgent() {
+  agent = spawn(paths.program, ["agent"], { stdio: ["ignore", "inherit", "inherit"] });
+  agent.ended = new Promise((done) => agent.on("exit", done));
+  await until("the agent runs", () => ask({ type: "status" }));
+}
+
+async function stopAgent() {
+  agent.kill();
+  await agent.ended;
+}
+
 if (foreground) {
-  const agent = spawn(paths.program, ["agent"], { stdio: ["ignore", "inherit", "inherit"] });
-  const ended = new Promise((done) => agent.on("exit", done));
   try {
-    await until("the agent runs", () => ask({ type: "status" }));
+    await startAgent();
     if (!windows) {
       check("only this user can open the socket", (statSync(paths.socket).mode & 0o077) === 0);
     }
     await useIt();
   } finally {
-    agent.kill();
-    await ended;
+    await stopAgent();
     rmSync(temporary, { recursive: true, force: true });
   }
 } else {

@@ -192,7 +192,7 @@ fn read_input(events: &Sender<Event>) {
 
 fn work(job: Job) -> Done {
     match job {
-        Job::Look(pid) => Done::Look(pid, pocketop_core::process_details(pid).map(Box::new)),
+        Job::Look(pid) => Done::Look(pid, pocketop_core::process_details(pid, None).map(Box::new)),
         Job::Logs(query) => {
             let lines = pocketop_core::logs(&query);
             Done::Logs(query, lines)

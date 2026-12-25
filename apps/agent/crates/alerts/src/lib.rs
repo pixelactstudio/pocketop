@@ -15,13 +15,15 @@ mod test_server;
 
 use pocketop_config::{Collectors, Config, Recovery, Rule};
 use pocketop_core::protocol::Alert;
-use pocketop_core::{Event, Process, Reading, Service, Severity};
+use pocketop_core::{Container, Event, Process, Reading, Service, Severity};
 
 use condition::Condition;
 pub use edits::Edits;
 pub use engine::Engine;
+pub use keep::write;
 pub use notifier::Notifier;
 use time::QuietHours;
+pub use time::utc_offset;
 
 /// The rules that come with Pocketop.
 pub fn presets() -> Vec<Rule> {
@@ -142,6 +144,14 @@ pub struct Observation<'a> {
     pub readings: Option<&'a [Reading]>,
     pub processes: Option<&'a [Process]>,
     pub services: Option<&'a [Service]>,
+    pub containers: Option<Containers<'a>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Containers<'a> {
+    pub found: &'a [Container],
+    /// Otherwise an engine did not answer, and one that is not in the list may still run.
+    pub are_all: bool,
 }
 
 /// What came out of one evaluation.

@@ -1,0 +1,590 @@
+{
+ "theme": "system",
+ "machines": [
+  {
+   "id": "id-forge",
+   "name": "forge",
+   "link": "pocketop:///machine/id-forge",
+   "away": false,
+   "time": 1766477640000,
+   "seen": 1766477640000,
+   "alerts": [
+    {
+     "id": "[\"id-forge\",\"service failed\",\"nginx.service\"]",
+     "link": "pocketop:///machine/id-forge/alert?rule=service%20failed&subject=nginx.service&since=1766474040000",
+     "severity": "critical",
+     "message": "Service nginx: failed",
+     "isDisk": false
+    }
+   ],
+   "values": {
+    "cpu": {
+     "beside": "Peak 92%",
+     "percent": 3,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "3",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766474040000,
+        8
+       ],
+       [
+        1766474940000,
+        12
+       ],
+       [
+        1766475840000,
+        92
+       ],
+       [
+        1766476740000,
+        34
+       ]
+      ]
+     ]
+    },
+    "memory": {
+     "beside": "of 64 GB",
+     "percent": 60.9375,
+     "layers": [
+      [
+       30,
+       36
+      ],
+      [
+       18,
+       22
+      ],
+      [
+       12,
+       14
+      ],
+      [
+       9,
+       11
+      ],
+      [
+       8,
+       9
+      ]
+     ],
+     "top": 100,
+     "charging": false,
+     "number": "39.0",
+     "unit": "GB",
+     "curves": [
+      [
+       [
+        1766475840000,
+        50
+       ],
+       [
+        1766476740000,
+        61
+       ]
+      ]
+     ]
+    },
+    "disk": {
+     "beside": "/srv/media",
+     "percent": 91,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "91",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766475840000,
+        91
+       ],
+       [
+        1766476740000,
+        91
+       ]
+      ]
+     ]
+    },
+    "network": {
+     "beside": "1.9 up",
+     "percent": null,
+     "layers": [],
+     "top": null,
+     "charging": false,
+     "number": "8.4",
+     "unit": "MB/s down",
+     "curves": [
+      [
+       [
+        1766475840000,
+        5
+       ],
+       [
+        1766476740000,
+        8000000
+       ]
+      ],
+      [
+       [
+        1766475840000,
+        1
+       ],
+       [
+        1766476740000,
+        2000000
+       ]
+      ]
+     ]
+    },
+    "disks": {
+     "beside": "61 written",
+     "percent": null,
+     "layers": [],
+     "top": null,
+     "charging": false,
+     "number": "214",
+     "unit": "MB/s read",
+     "curves": [
+      [
+       [
+        1766475840000,
+        3
+       ],
+       [
+        1766476740000,
+        4
+       ]
+      ],
+      [
+       [
+        1766475840000,
+        1
+       ],
+       [
+        1766476740000,
+        2
+       ]
+      ]
+     ]
+    },
+    "battery": null
+   }
+  },
+  {
+   "id": "id-atlas",
+   "name": "atlas",
+   "link": "pocketop:///machine/id-atlas",
+   "away": false,
+   "time": 1766477640000,
+   "seen": 1766477640000,
+   "alerts": [
+    {
+     "id": "[\"id-atlas\",\"disk almost full\",\"/srv/media\"]",
+     "link": "pocketop:///machine/id-atlas/alert?rule=disk%20almost%20full&subject=%2Fsrv%2Fmedia&since=1766369640000",
+     "severity": "warning",
+     "message": "Disk /srv/media: 91% used",
+     "isDisk": true
+    }
+   ],
+   "values": {
+    "cpu": {
+     "beside": "Peak 92%",
+     "percent": 34.2,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "34",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766474040000,
+        8
+       ],
+       [
+        1766474940000,
+        12
+       ],
+       [
+        1766475840000,
+        92
+       ],
+       [
+        1766476740000,
+        34
+       ]
+      ]
+     ]
+    },
+    "memory": {
+     "beside": "of 64 GB",
+     "percent": 60.9375,
+     "layers": [
+      [
+       30,
+       36
+      ],
+      [
+       18,
+       22
+      ],
+      [
+       12,
+       14
+      ],
+      [
+       9,
+       11
+      ],
+      [
+       8,
+       9
+      ]
+     ],
+     "top": 100,
+     "charging": false,
+     "number": "39.0",
+     "unit": "GB",
+     "curves": [
+      [
+       [
+        1766475840000,
+        50
+       ],
+       [
+        1766476740000,
+        61
+       ]
+      ]
+     ]
+    },
+    "disk": {
+     "beside": "/srv/media",
+     "percent": 91,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "91",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766475840000,
+        91
+       ],
+       [
+        1766476740000,
+        91
+       ]
+      ]
+     ]
+    },
+    "network": {
+     "beside": "1.9 up",
+     "percent": null,
+     "layers": [],
+     "top": null,
+     "charging": false,
+     "number": "8.4",
+     "unit": "MB/s down",
+     "curves": [
+      [
+       [
+        1766475840000,
+        5
+       ],
+       [
+        1766476740000,
+        8000000
+       ]
+      ],
+      [
+       [
+        1766475840000,
+        1
+       ],
+       [
+        1766476740000,
+        2000000
+       ]
+      ]
+     ]
+    },
+    "disks": {
+     "beside": "61 written",
+     "percent": null,
+     "layers": [],
+     "top": null,
+     "charging": false,
+     "number": "214",
+     "unit": "MB/s read",
+     "curves": [
+      [
+       [
+        1766475840000,
+        3
+       ],
+       [
+        1766476740000,
+        4
+       ]
+      ],
+      [
+       [
+        1766475840000,
+        1
+       ],
+       [
+        1766476740000,
+        2
+       ]
+      ]
+     ]
+    },
+    "battery": {
+     "beside": "3 h 20 min left",
+     "percent": 64,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "64",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766475840000,
+        80
+       ],
+       [
+        1766476740000,
+        64
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "id-new",
+   "name": "new",
+   "link": "pocketop:///machine/id-new",
+   "away": false,
+   "time": null,
+   "seen": 1766477640000,
+   "alerts": [],
+   "values": {
+    "cpu": null,
+    "memory": null,
+    "disk": null,
+    "network": null,
+    "disks": null,
+    "battery": null
+   }
+  },
+  {
+   "id": "id-drift",
+   "name": "drift",
+   "link": "pocketop:///machine/id-drift",
+   "away": true,
+   "time": 1766470440000,
+   "seen": 1766470440000,
+   "alerts": [],
+   "values": {
+    "cpu": {
+     "beside": "Peak 92%",
+     "percent": 34.2,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "34",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766474040000,
+        8
+       ],
+       [
+        1766474940000,
+        12
+       ],
+       [
+        1766475840000,
+        92
+       ],
+       [
+        1766476740000,
+        34
+       ]
+      ]
+     ]
+    },
+    "memory": {
+     "beside": "of 64 GB",
+     "percent": 60.9375,
+     "layers": [
+      [
+       30,
+       36
+      ],
+      [
+       18,
+       22
+      ],
+      [
+       12,
+       14
+      ],
+      [
+       9,
+       11
+      ],
+      [
+       8,
+       9
+      ]
+     ],
+     "top": 100,
+     "charging": false,
+     "number": "39.0",
+     "unit": "GB",
+     "curves": [
+      [
+       [
+        1766475840000,
+        50
+       ],
+       [
+        1766476740000,
+        61
+       ]
+      ]
+     ]
+    },
+    "disk": {
+     "beside": "/srv/media",
+     "percent": 91,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "91",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766475840000,
+        91
+       ],
+       [
+        1766476740000,
+        91
+       ]
+      ]
+     ]
+    },
+    "network": {
+     "beside": "1.9 up",
+     "percent": null,
+     "layers": [],
+     "top": null,
+     "charging": false,
+     "number": "8.4",
+     "unit": "MB/s down",
+     "curves": [
+      [
+       [
+        1766475840000,
+        5
+       ],
+       [
+        1766476740000,
+        8000000
+       ]
+      ],
+      [
+       [
+        1766475840000,
+        1
+       ],
+       [
+        1766476740000,
+        2000000
+       ]
+      ]
+     ]
+    },
+    "disks": {
+     "beside": "61 written",
+     "percent": null,
+     "layers": [],
+     "top": null,
+     "charging": false,
+     "number": "214",
+     "unit": "MB/s read",
+     "curves": [
+      [
+       [
+        1766475840000,
+        3
+       ],
+       [
+        1766476740000,
+        4
+       ]
+      ],
+      [
+       [
+        1766475840000,
+        1
+       ],
+       [
+        1766476740000,
+        2
+       ]
+      ]
+     ]
+    },
+    "battery": {
+     "beside": "3 h 20 min left",
+     "percent": 64,
+     "layers": [],
+     "top": 100,
+     "charging": false,
+     "number": "64",
+     "unit": "%",
+     "curves": [
+      [
+       [
+        1766475840000,
+        80
+       ],
+       [
+        1766476740000,
+        64
+       ]
+      ]
+     ]
+    }
+   }
+  }
+ ],
+ "spans": [
+  {
+   "id": "[\"id-atlas\",\"disk almost full\",\"/srv/media\"]",
+   "from": 1766391240000,
+   "to": null,
+   "severity": "warning"
+  },
+  {
+   "id": "[\"id-forge\",\"service failed\",\"nginx.service\"]",
+   "from": 1766474040000,
+   "to": null,
+   "severity": "critical"
+  }
+ ]
+}

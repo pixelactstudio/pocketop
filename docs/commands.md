@@ -47,9 +47,10 @@ app](android.md) shows it step by step.
 |---|---|
 | `pocketop pair` | Shows a QR code that works once, for five minutes |
 | `pocketop pair --tailscale`, `--lan` | Only shows a code if the agent listens on that network. The config chooses it |
-| `pocketop pair --allow-kill`, `--allow-services`, `--allow-alerts` | The device may end processes, restart services, or change alert rules and receivers. Needs an administrator |
+| `pocketop pair --allow-kill`, `--allow-services` | The device may end processes or restart services. Needs an administrator |
+| `pocketop pair --allow-alerts`, `--allow-logs`, `--allow-settings` | The device may change alerts and quiet hours, read the log, or change what is recorded. Needs an administrator |
 | `pocketop devices list` | Lists the devices with their IDs. `--json` for programs |
-| `pocketop devices allow <id>` | Sets everything a device may do: `--kill`, `--services`, `--alerts`, or nothing to let it only look. Giving a right needs an administrator |
+| `pocketop devices allow <id>` | Sets everything a device may do: `--kill`, `--services`, `--alerts`, `--logs`, `--settings`, or nothing to let it only look. Giving a right needs an administrator |
 | `pocketop devices revoke <id>` | Forgets a device. It cannot connect any more |
 
 ## Completions

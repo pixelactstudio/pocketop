@@ -6,13 +6,22 @@ use std::collections::{HashMap, HashSet};
 
 use crate::types::wire;
 use crate::{
-    Battery, Container, Cpu, Disk, Event, EventKind, Gpu, GroupBy, HistoryQuery, LogLine, LogQuery,
-    Memory, Needs, Network, Port, Process, ProcessDetails, ProcessesAt, Series, Service, Severity,
-    Snapshot, Temperature, TimeRange, UsageTotal,
+    Battery, Busiest, Container, Cpu, Disk, Event, EventKind, Fan, Gpu, GroupBy, HistoryQuery,
+    LogLine, LogQuery, Memory, Needs, Network, Port, Process, ProcessDetails, ProcessesAt, Run,
+    Series, Service, Severity, Snapshot, Temperature, TimeRange, UsageQuery, UsageSeries,
+    UsageTotal,
 };
 
 /// Goes up when something that existed changes or goes away, not when something is added.
 pub const VERSION: u32 = 1;
+
+/// What this agent understands. An agent hangs up when it gets a request that it does not know, so
+/// `welcome` carries this number, and a client asks for nothing newer. It goes up when a request, a
+/// metric or a field of a request is added.
+///
+/// 1: everything before this number existed. 2: logs, details, recording, names, usage over time,
+/// runs, fans, watts of the processor and the busiest programs.
+pub const LEVEL: u32 = 2;
 
 wire! {
     /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.
@@ -28,8 +37,12 @@ wire! {
         pub kill: bool,
         /// Restart services.
         pub services: bool,
-        /// Change alert rules and receivers.
+        /// Change alert rules, receivers and the quiet hours.
         pub alerts: bool,
+        /// Read the log of the system. It can hold passwords.
+        pub logs: bool,
+        /// Change what is recorded and for how long.
+        pub settings: bool,
     }
 
     #[derive(Copy, Eq)]
@@ -43,6 +56,8 @@ wire! {
         pub host_name: String,
         /// Such as `Arch Linux` or `Windows 11 Pro`.
         pub system: String,
+        /// Version of the kernel, such as `6.12.63-amd64`, or of Windows, such as `25H2`.
+        pub kernel: Option<String>,
         /// Unix milliseconds.
         pub started: i64,
         /// Percent of one core over the last minutes.
@@ -54,8 +69,15 @@ wire! {
         pub clients: u32,
         /// Where paired devices connect, when remote access is on.
         pub address: Option<String>,
+        /// All addresses of the machine that a device could reach, without ports. Empty from an
+        /// older agent.
+        #[serde(default)]
+        pub addresses: Vec<String>,
         /// What is missing and why, such as network use per process without permission.
         pub problems: Vec<String>,
+        /// Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
+        /// follow it. Missing when the machine does not know, and from an older agent.
+        pub utc_offset: Option<i32>,
     }
 
     pub struct Alert {
@@ -112,6 +134,59 @@ wire! {
         pub kind: String,
         /// From the config file, and can only be changed there.
         pub in_file: bool,
+        /// Why the last message did not arrive. Never holds an address or a token.
+        pub problem: Option<String>,
+    }
+
+    /// What is recorded. Only what a device may see and change: remote access, secrets and how much
+    /// of a command line is kept can only be changed on the machine.
+    pub struct Recording {
+        pub values: RecordingValues,
+        /// What `values` would be without changes by a client.
+        pub before: RecordingValues,
+        /// Names of the fields that the config file sets to something else than the default. They
+        /// can only be changed there.
+        pub in_file: Vec<String>,
+    }
+
+    /// Times and sizes are texts such as `14d` and `500MB`, as in the config file.
+    pub struct RecordingValues {
+        pub history: bool,
+        pub temperatures: bool,
+        pub gpus: bool,
+        pub processes: bool,
+        pub traffic: bool,
+        pub services: bool,
+        pub ports: bool,
+        pub containers: bool,
+        /// How often CPU, memory, disks, network and sensors are read.
+        pub every_system: String,
+        /// How often processes, services and ports are read.
+        pub every_processes: String,
+        pub keep_raw: String,
+        pub keep_minute: String,
+        pub keep_quarter_hour: String,
+        pub keep_events: String,
+        pub keep_alerts: String,
+        pub max_size: String,
+        /// Such as `22:00-07:00`, in the time of the machine.
+        pub quiet_hours: Option<String>,
+    }
+
+    /// How many lines there are in one minute.
+    #[derive(Copy)]
+    pub struct LogMinute {
+        /// Start of the minute. Minutes without lines are left out.
+        pub time: i64,
+        pub lines: u32,
+        pub warnings: u32,
+        pub errors: u32,
+    }
+
+    /// The name that belongs to an address, as the machine finds it.
+    pub struct HostName {
+        pub address: String,
+        pub name: Option<String>,
     }
 
     pub struct Pairing {
@@ -147,6 +222,8 @@ wire! {
         pub services: Option<Vec<Service>>,
         pub containers: Option<Vec<Container>>,
         pub ports: Option<Vec<Port>>,
+        pub fans: Option<Vec<Fan>>,
+        pub busiest: Option<Busiest>,
     }
 
     #[derive(Default)]
@@ -189,9 +266,37 @@ pub enum Request {
         kinds: Vec<EventKind>,
         limit: u32,
     },
+    /// What programs, services or containers used, in steps.
+    UsageOver {
+        query: UsageQuery,
+    },
+    /// Every process of a program in a range. The one that started last comes first.
+    Runs {
+        range: TimeRange,
+        app: String,
+        limit: u32,
+    },
+    /// Lines of the log per minute, for the whole range. `pocketop api` answers this itself.
+    LogActivity {
+        range: TimeRange,
+        service: Option<String>,
+    },
+    /// Asks the resolver of the machine for the names of addresses. At most 50.
+    Names {
+        addresses: Vec<String>,
+    },
     Alerts,
     AlertRules,
     Receivers,
+    Recording,
+
+    /// Changes what is recorded. A shorter time or a smaller size deletes older history for good.
+    /// Fails when `from` is not what counts now, because then somebody else was faster.
+    SetRecording {
+        /// All values as the client got them.
+        from: Box<RecordingValues>,
+        values: Box<RecordingValues>,
+    },
 
     /// Makes a rule, or changes the one that was called `before`.
     SetRule {
@@ -229,11 +334,16 @@ pub enum Request {
         pid: u32,
         started: u64,
     },
-    /// Everything the current user may see of one process. Only in `pocketop api`.
+    /// Everything the current user may see of one process. `pocketop api` answers this itself. The
+    /// agent only answers devices.
     ProcessDetails {
         pid: u32,
+        /// Guards against a PID that was given to another process. Devices have to say it.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        started: Option<u64>,
     },
-    /// The journal or the event log, oldest first. Only in `pocketop api`.
+    /// The journal or the event log, oldest first. `pocketop api` answers this itself. The agent
+    /// only answers devices.
     Logs {
         query: LogQuery,
     },
@@ -304,7 +414,8 @@ pub enum ReceiverSettings {
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Reply {
     Done,
-    Status(Status),
+    // This one, `ProcessDetails` and `Recording` are much larger than the others.
+    Status(Box<Status>),
     History(Vec<Series>),
     ProcessesAt(ProcessesAt),
     Usage(Vec<UsageTotal>),
@@ -312,9 +423,14 @@ pub enum Reply {
     Alerts(Vec<Alert>),
     AlertRules(Vec<AlertRule>),
     Receivers(Vec<ReceiverInfo>),
+    UsageOver(Vec<UsageSeries>),
+    Runs(Vec<Run>),
+    LogActivity(Vec<LogMinute>),
+    Names(Vec<HostName>),
+    Recording(Box<Recording>),
     Pairing(Pairing),
     Devices(Vec<Device>),
-    ProcessDetails(ProcessDetails),
+    ProcessDetails(Box<ProcessDetails>),
     Logs(Vec<LogLine>),
     /// The client may not do this.
     Denied,
@@ -377,6 +493,10 @@ impl Access {
             | Request::ProcessesAt { .. }
             | Request::Usage { .. }
             | Request::Events { .. }
+            | Request::UsageOver { .. }
+            | Request::Runs { .. }
+            | Request::Names { .. }
+            | Request::Recording
             | Request::Alerts
             | Request::AlertRules
             | Request::Receivers => true,
@@ -389,6 +509,23 @@ impl Access {
                 Self::Local { .. } => true,
                 Self::Device { permissions, .. } => permissions.alerts,
             },
+            // The agent sees more than a local user. `pocketop api` answers these three itself, with
+            // the rights of the user.
+            Request::ProcessDetails { .. } => matches!(self, Self::Device { .. }),
+            Request::Logs { .. } | Request::LogActivity { .. } => {
+                matches!(self, Self::Device { permissions, .. } if permissions.logs)
+            }
+            // It can delete history. Quiet hours can only silence alerts, as those who may change
+            // the rules can. The agent refuses it when `from` is not true.
+            Request::SetRecording { from, values } => {
+                let (alerts, settings) = match self {
+                    Self::Local { admin } => (true, *admin),
+                    Self::Device { permissions, .. } => (permissions.alerts, permissions.settings),
+                };
+                let has_quiet_hours = from.quiet_hours != values.quiet_hours;
+                (alerts || !has_quiet_hours)
+                    && (settings || (has_quiet_hours && from.differs_only_in_quiet_hours(values)))
+            }
             // Local users act with their own privileges, never with those of the agent.
             Request::Kill { .. } => {
                 matches!(self, Self::Device { permissions, .. } if permissions.kill)
@@ -399,10 +536,8 @@ impl Access {
             Request::Devices | Request::Revoke { .. } => {
                 matches!(self, Self::Local { .. })
             }
-            // `pocketop api` answers these itself, with the rights of the user. The agent never does.
-            Request::ForceKill { .. } | Request::ProcessDetails { .. } | Request::Logs { .. } => {
-                false
-            }
+            // Only `pocketop api` does this, with the rights of the user. The agent never does.
+            Request::ForceKill { .. } => false,
             // Otherwise any program of the user could pair with itself, and end processes and
             // restart services with the rights of the helper.
             Request::Pair { permissions, .. } | Request::SetPermissions { permissions, .. } => {
@@ -410,6 +545,16 @@ impl Access {
                 matches!(self, Self::Local { admin } if *admin || !gives_rights)
             }
         }
+    }
+}
+
+impl RecordingValues {
+    pub fn differs_only_in_quiet_hours(&self, other: &Self) -> bool {
+        let same = Self {
+            quiet_hours: other.quiet_hours.clone(),
+            ..self.clone()
+        };
+        self != other && same == *other
     }
 }
 
@@ -438,6 +583,8 @@ impl Update {
             services: changed(needs.services, &before.services, &after.services),
             containers: changed(needs.containers, &before.containers, &after.containers),
             ports: changed(needs.ports, &before.ports, &after.ports),
+            fans: changed(needs.fans, &before.fans, &after.fans),
+            busiest: changed(needs.busiest, &before.busiest, &after.busiest).flatten(),
         }
     }
 
@@ -463,6 +610,10 @@ impl Update {
         set(&mut snapshot.services, self.services);
         set(&mut snapshot.containers, self.containers);
         set(&mut snapshot.ports, self.ports);
+        set(&mut snapshot.fans, self.fans);
+        if self.busiest.is_some() {
+            snapshot.busiest = self.busiest;
+        }
         if let Some(changes) = self.processes {
             changes.apply(&mut snapshot.processes);
         }
@@ -571,7 +722,7 @@ mod tests {
             with(Permissions {
                 kill,
                 services,
-                alerts: false,
+                ..Permissions::default()
             })
         };
         let kill = Request::Kill { pid: 1, started: 1 };
@@ -616,13 +767,113 @@ mod tests {
             assert!(editor.allows(request) && user.allows(request));
         }
         assert!(!editor.allows(&kill) && !editor.allows(&raise));
+
+        let query = LogQuery::default();
+        let range = TimeRange { from: 0, to: 1 };
+        let service = None;
+        let started = Some(1);
+        let details = Request::ProcessDetails { pid: 1, started };
+        let logs = [
+            Request::Logs { query },
+            Request::LogActivity { range, service },
+        ];
+        // The agent would show a local user more than the system does.
+        for request in logs.iter().chain([&details]) {
+            assert!(!user.allows(request) && !admin.allows(request));
+        }
+        assert!(viewer.allows(&details));
+        let reader = with(Permissions {
+            logs: true,
+            ..Permissions::default()
+        });
+        let keeper = with(Permissions {
+            settings: true,
+            ..Permissions::default()
+        });
+        let others = with(Permissions {
+            kill: true,
+            services: true,
+            alerts: true,
+            ..Permissions::default()
+        });
+        let change = |change: fn(&mut RecordingValues)| {
+            let from = Box::new(recording());
+            let mut values = from.clone();
+            change(&mut values);
+            Request::SetRecording { from, values }
+        };
+        let set = change(|values| values.gpus = false);
+        assert!(logs.iter().all(|request| reader.allows(request)));
+        assert!(!logs.iter().any(|request| keeper.allows(request)));
+        assert!(keeper.allows(&set) && admin.allows(&set) && !user.allows(&set));
+        for request in logs.iter().chain([&set]) {
+            assert!(!viewer.allows(request) && !others.allows(request));
+        }
+        assert!(!reader.allows(&set) && !keeper.allows(&kill) && !reader.allows(&raise));
+
+        // Quiet hours silence alerts, so they belong to those.
+        let quiet = change(|values| values.quiet_hours = Some("22:00-07:00".into()));
+        let both = change(|values| {
+            values.quiet_hours = Some("22:00-07:00".into());
+            values.gpus = false;
+        });
+        assert!(editor.allows(&quiet) && user.allows(&quiet) && admin.allows(&quiet));
+        assert!(!keeper.allows(&quiet) && !viewer.allows(&quiet) && !reader.allows(&quiet));
+        for one in [&editor, &keeper, &user] {
+            assert!(!one.allows(&both), "{one:?}");
+        }
+        let two = with(Permissions {
+            alerts: true,
+            settings: true,
+            ..Permissions::default()
+        });
+        assert!(two.allows(&both) && admin.allows(&both));
+        assert!(
+            !editor.allows(&change(|_| {})),
+            "no change needs what a change needs"
+        );
+
         assert!(user.allows(&pair) && user.allows(&revoke) && !user.allows(&raise));
+        let force = Request::ForceKill { pid: 1, started: 1 };
         for local in [user, admin] {
             assert!(!local.allows(&kill) && !local.allows(&restart));
-            assert!(!local.allows(&Request::ProcessDetails { pid: 1 }));
+            assert!(!local.allows(&force));
         }
-        let details = Request::ProcessDetails { pid: 1 };
-        assert!(!device(true, true).allows(&details));
+        assert!(!device(true, true).allows(&force) && !two.allows(&force));
+    }
+
+    fn recording() -> RecordingValues {
+        let text = String::new;
+        RecordingValues {
+            history: true,
+            temperatures: true,
+            gpus: true,
+            processes: true,
+            traffic: true,
+            services: true,
+            ports: true,
+            containers: true,
+            every_system: text(),
+            every_processes: text(),
+            keep_raw: text(),
+            keep_minute: text(),
+            keep_quarter_hour: text(),
+            keep_events: text(),
+            keep_alerts: text(),
+            max_size: text(),
+            quiet_hours: None,
+        }
+    }
+
+    #[test]
+    fn permissions_from_before_a_right_existed_are_without_it() {
+        let old = r#"{"kill":true,"services":false,"alerts":true}"#;
+        let expected = Permissions {
+            kill: true,
+            alerts: true,
+            ..Permissions::default()
+        };
+        assert_eq!(serde_json::from_str::<Permissions>(old).unwrap(), expected);
     }
 
     #[test]

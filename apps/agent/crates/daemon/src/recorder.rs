@@ -180,7 +180,7 @@ impl Recorder {
 /// Rules and screens can ask for more than what gets recorded.
 fn is_recorded(metric: Metric, collectors: &Collectors) -> bool {
     match metric {
-        Metric::Temperature => collectors.temperatures,
+        Metric::Temperature | Metric::FanSpeed => collectors.temperatures,
         Metric::GpuUsed | Metric::GpuMemoryUsed | Metric::GpuTemperature | Metric::GpuPower => {
             collectors.gpus
         }

@@ -1,0 +1,62 @@
+// A page of a machine before its first values arrived: rows that hold their places while it reads,
+// or why it cannot be reached.
+import { useRouter } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+
+import type { State } from '../lib/connection.ts';
+import { ago } from '../lib/format.ts';
+import { Button } from './button.tsx';
+import { useEntry } from './machine.tsx';
+import { useNow } from './now.ts';
+import { WaitingRow } from './rows.tsx';
+import { Sheet } from './sheet.tsx';
+import { Text } from './text.tsx';
+import { space } from './theme.ts';
+
+export function Waiting({ state }: { state: State }) {
+  const router = useRouter();
+  const { machine, connection } = useEntry();
+  const now = useNow();
+  const { status, problem } = state;
+  if (status !== 'offline' && status !== 'refused') {
+    return (
+      <Sheet style={styles.sheet}>
+        <View>
+          {[0, 1, 2, 3, 4].map((row) => (
+            <WaitingRow key={row} />
+          ))}
+        </View>
+      </Sheet>
+    );
+  }
+  const seen = machine.lastSeen === null ? '' : ` Last seen ${ago(machine.lastSeen, now)}.`;
+  return (
+    <Sheet style={styles.sheet}>
+      <View style={styles.why}>
+        <Text kind="section" accessibilityRole="header">
+          {status === 'refused' ? 'The machine refused this phone' : 'Offline'}
+        </Text>
+        <Text kind="paragraph" color="textQuiet" accessibilityLiveRegion="polite">
+          {`${problem ?? ''}${seen}`}
+        </Text>
+        {status === 'refused' ? <Button label="Pair again" onPress={() => router.push('/add')} /> : null}
+        <Button label="Try again" kind="quiet" onPress={() => connection.start()} />
+      </View>
+    </Sheet>
+  );
+}
+
+/** A sentence in place of a list or a graph, such as why it is empty. */
+export function Says({ text }: { text: string }) {
+  return (
+    <Text kind="paragraph" color="textQuiet" accessibilityLiveRegion="polite" style={styles.says}>
+      {text}
+    </Text>
+  );
+}
+
+const styles = StyleSheet.create({
+  says: { paddingHorizontal: space.margin },
+  sheet: { flexGrow: 1, marginTop: space.inner },
+  why: { paddingHorizontal: space.margin, gap: space.mark },
+});

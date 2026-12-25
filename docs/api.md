@@ -18,19 +18,24 @@ echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 
 | Request | Gives you | Needs the agent |
 |---|---|---|
-| [`watch`](#watch) | Live numbers about every second: processor, memory, disks, network, sensors, battery, graphics cards, processes, services, containers, ports | no |
-| [`status`](#status) | The agent and the machine: version, name, system, what is missing | yes |
+| [`watch`](#watch) | Live numbers about every second: processor, memory, disks, network, sensors, fans, battery, graphics cards, processes, the busiest programs, services, containers, ports | no |
+| [`status`](#status) | The agent and the machine: version, name, system, kernel, addresses, what is missing | yes |
 | [`history`](#history) | One or more metrics over any time of the last year | yes |
 | [`processesAt`](#processesat) | What ran at one moment in the past | yes |
 | [`usage`](#usage) | Who used what in a time: by app, user, service, container or remote address | yes |
+| [`usageOver`](#usageover) | The same for a few names in steps, ready for a graph | yes |
+| [`runs`](#runs) | Every start and end of a program | yes |
 | [`events`](#events) | What happened: services, containers, ports, alerts, devices | yes |
-| [`processDetails`](#processdetails) | Path, folder, files, ports and connections of one process | no |
+| [`processDetails`](#processdetails) | Path, folder, files, ports, connections and control group of one process | no |
 | [`logs`](#logs) | The journal or the event log | no |
+| [`logActivity`](#logactivity) | How many lines the log has in each minute, and how many are warnings and errors | no |
+| [`names`](#names) | The names that belong to addresses | no |
 | [`kill`, `forceKill`](#kill-and-forcekill) | Ends a process | no |
 | [`restartService`](#restartservice) | Restarts a service | no |
 | [`alerts`](#alerts) | What is firing now | yes |
 | [`alertRules`, `setRule`, `switchRule`, `removeRule`](#rules) | Lists and changes the alert rules | yes |
 | [`receivers`, `setReceiver`, `removeReceiver`, `testReceiver`](#receivers) | Lists and changes where alerts go | yes |
+| [`recording`, `setRecording`](#what-is-recorded) | Shows and changes what is recorded, and for how long | yes |
 | [`pair`, `devices`, `setPermissions`, `revoke`](#paired-devices) | Phones that may connect | yes |
 
 | Message | Tells you |
@@ -59,13 +64,14 @@ You send a `Call`: an `id` and a `request`. You get a `Message`.
 
 | What | Unit |
 |---|---|
-| Times | Unix milliseconds. Only `started` of a process is in Unix seconds |
+| Times | Unix milliseconds. Only `started` of a process is in Unix seconds, except in `runs` |
 | Sizes | Bytes. For people, divide by 1024 |
 | Rates, such as `downRate` | Bytes per second |
 | Percent of the machine, a disk or a card | 0 to 100 |
 | `cpu` of a process, service or container | Percent of one core, so three busy cores are 300 |
 | `cpuMs` | Milliseconds of processor time. One busy core uses 1000 per second |
 | Temperature | Degrees Celsius |
+| `watts`, `rpm` | Watts, turns per minute |
 
 What each number means exactly, and why it can differ from other tools, is in
 [Calculations](calculations.md).
@@ -80,7 +86,7 @@ special:
 | `done` | It worked, and there is nothing to tell. For `watch` and everything that changes something |
 | `pairing` | The answer to `pair` |
 | `failed` | It did not work. `value` is a sentence for the user, so show it |
-| `denied` | This needs an administrator. Only requests about paired devices get it |
+| `denied` | This needs an administrator. Only requests about paired devices and `setRecording` get it |
 
 A line that is no request is answered too, with its `id`, or with 0 if it has none. Unknown requests
 name all that exist:
@@ -102,10 +108,12 @@ or goes:
 
 `agent` is `false` when there is none. Then `pocketop api` reads the machine itself, with your rights:
 
-- `watch`, `processDetails`, `logs`, `kill`, `forceKill` and `restartService` work as always.
+- `watch`, `processDetails`, `logs`, `logActivity`, `names`, `kill`, `forceKill` and `restartService` work as
+  always.
 - All other requests fail and say how to install the agent. Do not count on them, and ask again when
   a `source` with `"agent": true` arrives.
-- `downRate` and `upRate` of processes are `null`, because only the agent can measure them.
+- `downRate` and `upRate` of processes are `null`, because only the agent can measure them. `busiest` is
+  `null` too, and mostly also `watts` of the processor.
 - Alerts from before no longer count.
 
 The live numbers go on when the agent comes or goes, so you do not have to send `watch` again.
@@ -125,17 +133,19 @@ Starts the live numbers. Name what is on the screen now, and nothing else:
 
 | In `needs` | Type | Good to know |
 |---|---|---|
-| `cpu` | [`Cpu`](#all-types) | Model, use of the machine and of each core, load |
+| `cpu` | [`Cpu`](#all-types) | Model, use of the machine and of each core, load. `watts` only on Linux, when the hardware tells it |
 | `memory` | `Memory` | Memory and swap |
 | `disks` | List of `Disk` | Size, use, and what is read and written |
 | `networks` | List of `Network` | Add up only those with `physical`, or VPNs and containers count twice |
 | `temperatures` | List of `Temperature` | Every sensor. `critical` when the hardware names a limit |
 | `batteries` | List of `Battery` | Charge, state, watts and seconds left |
-| `gpus` | List of `Gpu` | A card that is `asleep` has no values |
+| `gpus` | List of `Gpu` | A card that is `asleep` has no values. `programs` has the memory of the card that each program uses, when the driver tells it |
 | `processes` | `ProcessChanges` | The expensive one. Only changes arrive, see below |
 | `services` | List of `Service` | systemd units or Windows services |
 | `containers` | List of `Container` | Docker or Podman |
 | `ports` | List of `Port` | What listens on a port, and for whom |
+| `fans` | List of `Fan` | Only on Linux |
+| `busiest` | `Busiest` | The programs that use the most, for a screen that does not list all processes. Needs the agent |
 
 What is missing in `needs` counts as `false`. A new `watch` replaces the one before, and one with nothing
 in it stops the numbers.
@@ -145,10 +155,10 @@ Then `update` messages arrive, about one per second:
 ```json
 { "type": "update", "update": {
   "time": 1767225600000, "uptimeSecs": 515008,
-  "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2] },
+  "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2], "watts": 42.5 },
   "memory": { "total": 33554432000, "used": 12884901888, "swapTotal": 8589934592, "swapUsed": 0 },
   "disks": null, "networks": null, "temperatures": null, "batteries": null, "gpus": null,
-  "processes": null, "services": null, "containers": null, "ports": null
+  "processes": null, "services": null, "containers": null, "ports": null, "fans": null, "busiest": null
 } }
 ```
 
@@ -174,11 +184,32 @@ numbers, and `gone` has the PIDs that no longer exist. Keep them in a map by `pi
     }],
     "gone": [4711]
   },
-  "services": null, "containers": null, "ports": null
+  "services": null, "containers": null, "ports": null, "fans": null, "busiest": null
 } }
 ```
 
 After each new `watch`, everything starts from nothing, so empty the map.
+
+**The busiest programs** cost much less than all processes. `programs` has up to six for each of processor,
+memory, disk and network, and each program only once. Its processes are added up, and `processes` next to it
+says how many the machine has. Sort by what you show:
+
+```json
+{ "type": "update", "update": {
+  "time": 1767225602000, "uptimeSecs": 515010,
+  "cpu": null, "memory": null, "disks": null, "networks": null, "temperatures": null, "batteries": null,
+  "gpus": [{
+    "name": "NVIDIA GeForce RTX 4070", "asleep": false, "usage": 34, "memoryUsed": 3221225472, "memoryTotal": 12878610432,
+    "celsius": 51, "watts": 68.5, "programs": [{ "name": "blender", "memory": 2415919104 }]
+  }],
+  "processes": null, "services": null, "containers": null, "ports": null,
+  "fans": [{ "label": "nct6798 CPU Fan", "rpm": 940 }],
+  "busiest": { "processes": 217, "programs": [{
+    "name": "blender", "user": "anna", "service": null, "container": null, "processes": 3,
+    "cpu": 77.75, "memory": 786456576, "readRate": 4096, "writeRate": 966656, "downRate": 0, "upRate": 0
+  }] }
+} }
+```
 
 Three more things:
 
@@ -246,12 +277,14 @@ Values of one or more metrics over a time, ready for a graph:
 | `cpu.used_percent` | 0 to 100 | |
 | `cpu.core_used_percent` | 0 to 100 | Number of the core, from `0` |
 | `cpu.load` | Average of 1 minute. Not on Windows | |
+| `cpu.watts` | Watts. Only on Linux, when the hardware tells it | |
 | `memory.used_percent`, `memory.used_bytes` | 0 to 100, bytes | |
 | `swap.used_percent` | 0 to 100 | |
 | `disk.used_percent`, `disk.free_bytes` | 0 to 100, bytes | Where it is mounted |
 | `disk.read_rate`, `disk.write_rate` | Bytes per second | Where it is mounted |
 | `network.down_rate`, `network.up_rate` | Bytes per second | Interface, only physical ones |
 | `temperature.celsius` | °C | Sensor |
+| `fan.rpm` | Turns per minute. Only on Linux | Fan |
 | `gpu.used_percent`, `gpu.memory_used_percent` | 0 to 100 | Name of the card |
 | `gpu.celsius`, `gpu.watts` | °C, watts | Name of the card |
 | `battery.percent`, `battery.watts` | 0 to 100, watts | Number of the battery |
@@ -310,6 +343,54 @@ What was used in a time, added up:
 The order is not promised, so sort by what you show. An entry called `other` has what was too small to
 be listed, or belongs to no service or container.
 
+### usageOver
+
+What a few apps, services or others used, in steps. With `usage` you find out who used the most, and with this
+you draw when:
+
+```json
+{ "id": 8, "request": { "type": "usageOver", "query": {
+  "range": { "from": 1767182402831, "to": 1767182416241 }, "by": "app", "names": ["backup"], "points": 4
+} } }
+{ "type": "reply", "id": 8, "reply": { "type": "usageOver", "value": [{ "name": "backup", "points": [
+  { "time": 1767182402831, "lasting": 2569, "cpuMs": 46, "memory": 5619208, "readBytes": 0, "writtenBytes": 0, "downBytes": 0, "upBytes": 0 },
+  { "time": 1767182405400, "lasting": 4470, "cpuMs": 306, "memory": 3290285, "readBytes": 0, "writtenBytes": 0, "downBytes": 0, "upBytes": 0 },
+  { "time": 1767182409870, "lasting": 4470, "cpuMs": 0, "memory": 1883859, "readBytes": 0, "writtenBytes": 0, "downBytes": 0, "upBytes": 0 }
+] }] } }
+```
+
+| Field | |
+|---|---|
+| `by` | As in [`usage`](#usage) |
+| `names` | Up to 10, as `usage` gives them. `other` is no name here |
+| `points` | The most you want per series, up to 2000 |
+
+- These are amounts, only `memory` is an average. For percent of one core, divide `cpuMs` by `lasting`,
+  times 100. For a rate, divide the bytes by `lasting`, times 1000.
+- `lasting` is how much of the step was recorded, in milliseconds. Steps without records are left out, so
+  draw a gap there.
+
+### runs
+
+Every process of a program that ran in a time, the one that started last first. It answers "when did my
+backup run, and how long did it take?":
+
+```json
+{ "id": 16, "request": { "type": "runs", "range": { "from": 1767139200000, "to": 1767225600000 }, "app": "backup", "limit": 10 } }
+{ "type": "reply", "id": 16, "reply": { "type": "runs", "value": [
+  { "pid": 127423, "started": 1767182406000, "ended": 1767182410676, "cpuMs": 306, "memoryPeak": 5783552 },
+  { "pid": 127380, "started": 1767182402000, "ended": 1767182404677, "cpuMs": 92, "memoryPeak": 5783552 }
+] } }
+```
+
+| Field | |
+|---|---|
+| `app` | The program, as `usage` calls it |
+| `limit` | At most this many, up to 200 |
+
+`ended` is `null` while it still runs. Unlike in the list of processes, `started` is in milliseconds here. The
+last minute can be missing, because it is not written yet.
+
 ### events
 
 What happened, newest first:
@@ -317,8 +398,11 @@ What happened, newest first:
 ```json
 { "id": 6, "request": { "type": "events", "range": { "from": 1767139200000, "to": 1767225600000 }, "kinds": ["service", "alertFiring"], "limit": 50 } }
 { "type": "reply", "id": 6, "reply": { "type": "events", "value": [{
+  "time": 1767222000000, "kind": "alertFiring", "severity": "warning",
+  "subject": "disk almost full", "message": "/home is 93% full, 7.9 GB free", "about": "/home"
+}, {
   "time": 1767201000000, "kind": "service", "severity": "warning",
-  "subject": "nginx.service", "message": "nginx.service has failed"
+  "subject": "nginx.service", "message": "nginx.service has failed", "about": null
 }] } }
 ```
 
@@ -327,6 +411,8 @@ What happened, newest first:
 | `kinds` | `agent`, `service`, `container`, `port`, `alertFiring`, `alertResolved`, `device` and `action`. Empty means all |
 | `limit` | At most this many, up to 1000. For more, ask again with `to` set to the oldest `time` you have |
 
+For an alert, `subject` is the name of the rule, and `about` which disk, sensor, process or service it was.
+
 ### status
 
 The agent itself, and the machine it runs on:
@@ -334,15 +420,17 @@ The agent itself, and the machine it runs on:
 ```json
 { "id": 7, "request": { "type": "status" } }
 { "type": "reply", "id": 7, "reply": { "type": "status", "value": {
-  "version": "0.2.0", "hostName": "workstation", "system": "Arch Linux",
+  "version": "0.2.0", "hostName": "workstation", "system": "Arch Linux", "kernel": "6.18.2-arch1-1",
   "started": 1766710600000, "cpu": 0.2, "memory": 17825792, "databaseBytes": 88080384,
   "oldest": 1735689600000, "clients": 1, "address": null,
+  "addresses": ["192.168.1.20"], "utcOffset": 60,
   "problems": ["Network use per process needs more rights."]
 } } }
 ```
 
 `oldest` is where a view of the past can begin. `problems` lists what is missing and why, so show it
-somewhere. `address` is where paired devices connect, if that is on.
+somewhere. `address` is where paired devices connect, if that is on, and `addresses` are all that the machine has.
+`utcOffset` is how many minutes the clock on its wall is ahead of UTC now.
 
 ## Look closer
 
@@ -361,11 +449,21 @@ Everything about one process that would be too much for the list:
   "parents": [[1, "systemd"]],
   "files": ["/var/lib/postgres/data/postmaster.pid"],
   "ports": [{ "protocol": "tcp", "address": "127.0.0.1", "port": 5432, "pid": 4242, "process": "postgres" }],
-  "connections": [{ "protocol": "tcp", "local": "127.0.0.1:5432", "remote": "127.0.0.1:51514", "state": "ESTABLISHED" }]
+  "connections": [{ "protocol": "tcp", "local": "127.0.0.1:5432", "remote": "127.0.0.1:51514", "state": "ESTABLISHED" }],
+  "fileCount": 1, "connectionCount": 1, "group": "/system.slice/postgresql.service"
 } } }
 ```
 
-What you may not see is `null`. `parents` goes from the direct parent up to the first process.
+What you may not see is `null`. `parents` goes from the direct parent up to the first process, and `group`
+is the control group, only on Linux. `fileCount` and `connectionCount` say how many there are. Here the lists
+have all of them, but a paired phone gets at most 1000 of each.
+
+A PID can be given to another process at any time. Send `started` of the process as well, and the request
+fails when it is not the same one any more:
+
+```json
+{ "id": 17, "request": { "type": "processDetails", "pid": 4242, "started": 1766710593 } }
+```
 
 ### logs
 
@@ -383,11 +481,53 @@ The journal on Linux and the event log on Windows, oldest first:
 | `limit` | At most this many of the newest lines, up to 10,000 |
 | `service` | Only this service. Leave it out for everything |
 | `after`, `before` | Only lines after or before this time |
+| `severity` | Only lines that are at least this severe: `warning`, or `critical` for errors |
+| `search` | Only lines with this text in `message` or `source`. Upper and lower case are the same |
 
 A service that does not exist has no lines, and that is no mistake.
 
+All errors about a time-out:
+
+```json
+{ "id": 18, "request": { "type": "logs", "query": { "severity": "critical", "search": "timed out", "limit": 100 } } }
+```
+
+A search can take a while in a large log. After 60 seconds, you get the newest lines that were found until
+then, or `failed` when there are none.
+
 To follow the log, ask again every second or two with `after` set to the `time` of the last line. To
 scroll back, ask with `before` set to the `time` of the first one.
+
+### logActivity
+
+How many lines the log has in each minute. Drawn above the log, it shows where to look:
+
+```json
+{ "id": 14, "request": { "type": "logActivity", "range": { "from": 1767225420000, "to": 1767225600000 }, "service": "nginx.service" } }
+{ "type": "reply", "id": 14, "reply": { "type": "logActivity", "value": [
+  { "time": 1767225420000, "lines": 26, "warnings": 20, "errors": 0 },
+  { "time": 1767225540000, "lines": 35, "warnings": 20, "errors": 0 }
+] } }
+```
+
+`lines` counts all of them, with warnings and errors. Minutes without lines are left out. Leave `service` out for
+the whole log. It counts line by line, and fails when that takes longer than 60 seconds. Then ask for a
+shorter time.
+
+### names
+
+The names that belong to addresses, such as those of `connections` or of `usage` by `remote`:
+
+```json
+{ "id": 15, "request": { "type": "names", "addresses": ["1.1.1.1", "192.0.2.7"] } }
+{ "type": "reply", "id": 15, "reply": { "type": "names", "value": [
+  { "address": "1.1.1.1", "name": "one.one.one.one" },
+  { "address": "192.0.2.7", "name": null }
+] } }
+```
+
+Up to 50 at once, without ports. Your machine asks its resolver, as `ping` would. What has no name, or is
+not known within 2 seconds, is `null`. Whoever owns an address chooses its name, so it proves nothing.
 
 ## Actions
 
@@ -478,10 +618,10 @@ unknown `cpu`. Possible: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`
 
 ```json
 { "id": 25, "request": { "type": "receivers" } }
-{ "type": "reply", "id": 25, "reply": { "type": "receivers", "value": [{ "name": "phone", "kind": "ntfy", "inFile": false }] } }
+{ "type": "reply", "id": 25, "reply": { "type": "receivers", "value": [{ "name": "phone", "kind": "ntfy", "inFile": false, "problem": null }] } }
 ```
 
-Addresses and tokens are never shown, not even to you. Those with `inFile` can only be changed in the
+`problem` says why the last message did not arrive. Addresses and tokens are never shown, not even to you. Those with `inFile` can only be changed in the
 config file.
 
 ```json
@@ -494,6 +634,62 @@ config file.
 answers when it arrived or failed, after up to 30 seconds. The kinds are `ntfy`, `telegram`, `discord`, `slack`,
 `gotify`, `email` and `webhook`. `ReceiverSettings` below has the fields of each.
 
+## What is recorded
+
+These need the agent. [Configuration](configuration.md) explains the values, which are texts such as `14d` and
+`500MB`, as in the config file.
+
+`recording` shows what is recorded, how often, and for how long:
+
+```json
+{ "id": 34, "request": { "type": "recording" } }
+{ "type": "reply", "id": 34, "reply": { "type": "recording", "value": {
+  "values": {
+    "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
+    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
+  },
+  "before": {
+    "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
+    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
+  },
+  "inFile": []
+} } }
+```
+
+| Field | |
+|---|---|
+| `values` | What counts now |
+| `before` | What would count without the changes that were made here or in the app |
+| `inFile` | Names of the values that the config file sets to something else than the default. They can only be changed there |
+
+`setRecording` changes it. Send all values twice: `from` as you got them, and `values` as they should be. This
+one sets quiet hours:
+
+```json
+{ "id": 35, "request": { "type": "setRecording",
+  "from": {
+    "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
+    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
+  },
+  "values": {
+    "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
+    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": "22:00-07:00"
+  }
+} }
+{ "type": "reply", "id": 35, "reply": { "type": "done" } }
+```
+
+- **A shorter time or a smaller size deletes older history for good.** Nobody asks again, so ask in your
+  frontend.
+- It fails when `from` is not what counts now, because then somebody else was faster. Ask for `recording` again,
+  and show the new values first.
+- Quiet hours are open to everyone who may use the agent. All else needs an administrator, or the reply is
+  `denied`.
+
 ## Paired devices
 
 The same as the [commands](commands.md#paired-devices) of these names. They need the agent and
@@ -505,14 +701,15 @@ one, the reply is `denied`.
 { "type": "reply", "id": 30, "reply": { "type": "pairing", "value": { "link": "pocketop://pair?v=1&h=100.64.0.7:7677&f=…&c=…&n=workstation", "expires": 1767225900000 } } }
 { "id": 31, "request": { "type": "devices" } }
 { "type": "reply", "id": 31, "reply": { "type": "devices", "value": [{
-  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true },
+  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false },
   "paired": 1767000000000, "lastSeen": 1767225000000, "online": false
 }] } }
 { "id": 32, "request": { "type": "setPermissions", "device": "63f2f2255d2f", "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "id": 33, "request": { "type": "revoke", "device": "63f2f2255d2f" } }
 ```
 
-Show the `link` as a QR code. It works once and is as good as a password, so do not store it.
+Show the `link` as a QR code. It works once and is as good as a password, so do not store it. `logs` lets a phone
+read the log, and `settings` lets it change what is recorded.
 
 ## Versions
 
@@ -558,6 +755,13 @@ export type Battery = {
 
 export type BatteryState = "charging" | "discharging" | "full" | "idle";
 
+/** The programs that use the most of anything, each one once. */
+export type Busiest = {
+  /** All processes of the machine. */
+  processes: number;
+  programs: Array<Program>;
+};
+
 /** Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID. */
 export type Call = { id: number; request: Request };
 
@@ -590,6 +794,8 @@ export type Cpu = {
   cores: Array<number>;
   /** 1, 5 and 15 minute load averages. Windows has none. */
   load: [number, number, number] | null;
+  /** What the processor draws, where it says so. */
+  watts: number | null;
 };
 
 export type Device = {
@@ -619,6 +825,11 @@ export type Event = {
   /** The service, container, port, rule or device it is about. */
   subject: string;
   message: string;
+  /**
+   * For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
+   * for alerts that were recorded before this was kept.
+   */
+  about: string | null;
 };
 
 export type EventKind =
@@ -631,6 +842,12 @@ export type EventKind =
   | "device"
   | "action";
 
+export type Fan = {
+  label: string;
+  /** Turns per minute. */
+  rpm: number;
+};
+
 export type Gpu = {
   name: string;
   /** Powered down by the system. Reading it would wake it and drain the battery. */
@@ -641,7 +858,14 @@ export type Gpu = {
   memoryTotal: number | null;
   celsius: number | null;
   watts: number | null;
+  /**
+   * How much memory of the card each program uses, the most first. Nothing when the driver does
+   * not say.
+   */
+  programs: Array<GpuProgram> | null;
 };
+
+export type GpuProgram = { name: string; memory: number };
 
 export type GroupBy = "app" | "user" | "service" | "container" | "remote";
 
@@ -652,6 +876,9 @@ export type HistoryQuery = {
   metrics: Array<Metric>;
 };
 
+/** The name that belongs to an address, as the machine finds it. */
+export type HostName = { address: string; name: string | null };
+
 export type LogLine = {
   /** Unix milliseconds. */
   time: number;
@@ -659,6 +886,15 @@ export type LogLine = {
   /** The service or program that wrote it. */
   source: string;
   message: string;
+};
+
+/** How many lines there are in one minute. */
+export type LogMinute = {
+  /** Start of the minute. Minutes without lines are left out. */
+  time: number;
+  lines: number;
+  warnings: number;
+  errors: number;
 };
 
 export type LogQuery = {
@@ -670,6 +906,13 @@ export type LogQuery = {
   before: number | null;
   /** At most this many of the newest lines. */
   limit: number;
+  /** Only lines that are at least this severe. */
+  severity?: Severity | null;
+  /**
+   * Only lines with this text in the message or the source. Upper and lower case are the
+   * same.
+   */
+  search?: string | null;
 };
 
 /** Bytes. */
@@ -696,6 +939,7 @@ export type Metric =
   | "cpu.used_percent"
   | "cpu.core_used_percent"
   | "cpu.load"
+  | "cpu.watts"
   | "memory.used_percent"
   | "memory.used_bytes"
   | "swap.used_percent"
@@ -710,6 +954,7 @@ export type Metric =
   | "gpu.memory_used_percent"
   | "gpu.celsius"
   | "gpu.watts"
+  | "fan.rpm"
   | "battery.percent"
   | "battery.watts"
   | "battery.discharging";
@@ -730,6 +975,9 @@ export type Needs = {
   services: boolean;
   containers: boolean;
   ports: boolean;
+  fans: boolean;
+  /** Only the programs that use the most, for a screen that does not list all processes. */
+  busiest: boolean;
 };
 
 export type Network = {
@@ -759,8 +1007,12 @@ export type Permissions = {
   kill: boolean;
   /** Restart services. */
   services: boolean;
-  /** Change alert rules and receivers. */
+  /** Change alert rules, receivers and the quiet hours. */
   alerts: boolean;
+  /** Read the log of the system. It can hold passwords. */
+  logs: boolean;
+  /** Change what is recorded and for how long. */
+  settings: boolean;
 };
 
 export type Point = {
@@ -823,10 +1075,19 @@ export type ProcessDetails = {
   threads: number | null;
   /** PID and name, from the direct parent up to the first process. */
   parents: Array<[number, string]>;
-  /** Paths of open files, without sockets and pipes. */
+  /**
+   * Paths of open files, without sockets and pipes. A device gets at most 1000 of them, and
+   * also of the ports and of the connections.
+   */
   files: Array<string> | null;
   ports: Array<Port>;
   connections: Array<Connection>;
+  /** How many there are, which can be more than `files` has. */
+  fileCount: number | null;
+  /** How many there are, which can be more than `connections` has. */
+  connectionCount: number;
+  /** Path of its control group. Only on Linux. */
+  group: string | null;
 };
 
 /** What one process used during an interval. Amounts, not rates, so they can be added up. */
@@ -858,6 +1119,23 @@ export type ProcessesAt = {
   processes: Array<ProcessUsage>;
 };
 
+/** All processes with the same name, user, service and container, added up. */
+export type Program = {
+  name: string;
+  user: string;
+  service: string | null;
+  container: string | null;
+  processes: number;
+  /** Percent of one core. */
+  cpu: number;
+  memory: number;
+  /** Bytes per second. */
+  readRate: number;
+  writeRate: number;
+  downRate: number | null;
+  upRate: number | null;
+};
+
 export type Reading = {
   metric: Metric;
   /** Which disk, interface, sensor or core. Empty when there is only one. */
@@ -871,6 +1149,8 @@ export type ReceiverInfo = {
   kind: string;
   /** From the config file, and can only be changed there. */
   inFile: boolean;
+  /** Why the last message did not arrive. Never holds an address or a token. */
+  problem: string | null;
 };
 
 /**
@@ -900,6 +1180,45 @@ export type ReceiverSettings =
     }
   | { type: "webhook"; url: string; body: string | null };
 
+/**
+ * What is recorded. Only what a device may see and change: remote access, secrets and how much
+ * of a command line is kept can only be changed on the machine.
+ */
+export type Recording = {
+  values: RecordingValues;
+  /** What `values` would be without changes by a client. */
+  before: RecordingValues;
+  /**
+   * Names of the fields that the config file sets to something else than the default. They
+   * can only be changed there.
+   */
+  inFile: Array<string>;
+};
+
+/** Times and sizes are texts such as `14d` and `500MB`, as in the config file. */
+export type RecordingValues = {
+  history: boolean;
+  temperatures: boolean;
+  gpus: boolean;
+  processes: boolean;
+  traffic: boolean;
+  services: boolean;
+  ports: boolean;
+  containers: boolean;
+  /** How often CPU, memory, disks, network and sensors are read. */
+  everySystem: string;
+  /** How often processes, services and ports are read. */
+  everyProcesses: string;
+  keepRaw: string;
+  keepMinute: string;
+  keepQuarterHour: string;
+  keepEvents: string;
+  keepAlerts: string;
+  maxSize: string;
+  /** Such as `22:00-07:00`, in the time of the machine. */
+  quietHours: string | null;
+};
+
 export type RemoteUsage = {
   /** Name of the program. */
   name: string;
@@ -918,6 +1237,11 @@ export type Reply =
   | { type: "alerts"; value: Array<Alert> }
   | { type: "alertRules"; value: Array<AlertRule> }
   | { type: "receivers"; value: Array<ReceiverInfo> }
+  | { type: "usageOver"; value: Array<UsageSeries> }
+  | { type: "runs"; value: Array<Run> }
+  | { type: "logActivity"; value: Array<LogMinute> }
+  | { type: "names"; value: Array<HostName> }
+  | { type: "recording"; value: Recording }
   | { type: "pairing"; value: Pairing }
   | { type: "devices"; value: Array<Device> }
   | { type: "processDetails"; value: ProcessDetails }
@@ -938,9 +1262,20 @@ export type Request =
       app: string | null;
     }
   | { type: "events"; range: TimeRange; kinds: Array<EventKind>; limit: number }
+  | { type: "usageOver"; query: UsageQuery }
+  | { type: "runs"; range: TimeRange; app: string; limit: number }
+  | { type: "logActivity"; range: TimeRange; service: string | null }
+  | { type: "names"; addresses: Array<string> }
   | { type: "alerts" }
   | { type: "alertRules" }
   | { type: "receivers" }
+  | { type: "recording" }
+  | {
+      type: "setRecording";
+      /** All values as the client got them. */
+      from: RecordingValues;
+      values: RecordingValues;
+    }
   | { type: "setRule"; before: string | null; rule: RuleSettings }
   | { type: "removeRule"; name: string }
   | { type: "switchRule"; name: string; on: boolean }
@@ -954,7 +1289,12 @@ export type Request =
   | { type: "kill"; pid: number; started: number }
   | { type: "restartService"; name: string }
   | { type: "forceKill"; pid: number; started: number }
-  | { type: "processDetails"; pid: number }
+  | {
+      type: "processDetails";
+      pid: number;
+      /** Guards against a PID that was given to another process. Devices have to say it. */
+      started?: number | null;
+    }
   | { type: "logs"; query: LogQuery }
   | { type: "testReceiver"; name: string }
   | { type: "pair"; route: Route | null; permissions: Permissions }
@@ -983,6 +1323,17 @@ export type RuleSettings = {
 };
 
 export type RuleSource = "preset" | "changed" | "own" | "file";
+
+/** One process of a program, from its start to its end. */
+export type Run = {
+  pid: number;
+  /** Unix milliseconds. */
+  started: number;
+  /** Nothing while it still runs. */
+  ended: number | null;
+  cpuMs: number;
+  memoryPeak: number;
+};
 
 export type Series = { metric: Metric; label: string; points: Array<Point> };
 
@@ -1020,6 +1371,8 @@ export type Snapshot = {
   services: Array<Service>;
   containers: Array<Container>;
   ports: Array<Port>;
+  fans: Array<Fan>;
+  busiest: Busiest | null;
 };
 
 export type Status = {
@@ -1027,6 +1380,8 @@ export type Status = {
   hostName: string;
   /** Such as `Arch Linux` or `Windows 11 Pro`. */
   system: string;
+  /** Version of the kernel, such as `6.12.63-amd64`, or of Windows, such as `25H2`. */
+  kernel: string | null;
   /** Unix milliseconds. */
   started: number;
   /** Percent of one core over the last minutes. */
@@ -1038,8 +1393,18 @@ export type Status = {
   clients: number;
   /** Where paired devices connect, when remote access is on. */
   address: string | null;
+  /**
+   * All addresses of the machine that a device could reach, without ports. Empty from an
+   * older agent.
+   */
+  addresses: Array<string>;
   /** What is missing and why, such as network use per process without permission. */
   problems: Array<string>;
+  /**
+   * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
+   * follow it. Missing when the machine does not know, and from an older agent.
+   */
+  utcOffset: number | null;
 };
 
 export type Temperature = { label: string; celsius: number; critical: number | null };
@@ -1061,7 +1426,35 @@ export type Update = {
   services: Array<Service> | null;
   containers: Array<Container> | null;
   ports: Array<Port> | null;
+  fans: Array<Fan> | null;
+  busiest: Busiest | null;
 };
+
+/** Amounts within one interval, and memory as the average over it. */
+export type UsagePoint = {
+  /** Start of the interval. Intervals without records are left out. */
+  time: number;
+  /** Length of the interval that was recorded, in milliseconds. */
+  lasting: number;
+  cpuMs: number;
+  memory: number;
+  readBytes: number;
+  writtenBytes: number;
+  downBytes: number;
+  upBytes: number;
+};
+
+/** What some programs, services or containers used over time. */
+export type UsageQuery = {
+  range: TimeRange;
+  by: GroupBy;
+  /** Each gets its own series. At most ten. */
+  names: Array<string>;
+  /** Upper limit for the points per series. */
+  points: number;
+};
+
+export type UsageSeries = { name: string; points: Array<UsagePoint> };
 
 /** Everything one group used in a range, for questions such as "what used the network". */
 export type UsageTotal = {

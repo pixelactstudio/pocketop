@@ -10,6 +10,16 @@ export function asAdministrator(command: string, system: string): { where: strin
 /** The command sets all permissions, so it has to repeat those that are already there. */
 export function allowCommand(device: string, has: Permissions, missing: keyof Permissions): string {
   const permissions = { ...has, [missing]: true };
-  const names = (['kill', 'services', 'alerts'] as const).filter((name) => permissions[name]);
-  return `pocketop devices allow ${device} ${names.map((name) => `--${name}`).join(' ')}`;
+  return allow(device, RIGHTS.filter((name) => permissions[name]));
+}
+
+const RIGHTS = ['kill', 'services', 'alerts', 'logs', 'settings'] as const;
+
+/** With every right, to leave out some. An older agent does not know the last two. */
+export function allowAllCommand(device: string, level: number): string {
+  return allow(device, level >= 2 ? RIGHTS : RIGHTS.slice(0, 3));
+}
+
+function allow(device: string, rights: readonly string[]): string {
+  return `pocketop devices allow ${device} ${rights.map((name) => `--${name}`).join(' ')}`;
 }

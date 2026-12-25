@@ -23,7 +23,8 @@ All day, it does five things:
 | Writes the [history](history.md) to its database | Once a minute |
 | Answers whoever connects: interface, frontend, scripts, paired phones | At once, and every second while somebody watches |
 
-It only looks. It cannot end a process, change a file of yours or restart anything.
+It only looks, and changes no file of yours. Processes and services are out of its reach too, unless you
+install the [helper](security.md#the-helper) and let a paired phone end or restart them.
 
 Without the agent, `pocketop` still shows everything live. What is missing is the past, alerts, network use
 per process, and the phone.

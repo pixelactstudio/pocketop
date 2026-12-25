@@ -61,8 +61,8 @@ impl Logs {
         Some(LogQuery {
             service: self.service.clone(),
             after: self.lines.last().map(|line| line.time),
-            before: None,
             limit: LIMIT,
+            ..LogQuery::default()
         })
     }
 

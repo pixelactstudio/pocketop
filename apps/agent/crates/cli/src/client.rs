@@ -45,11 +45,11 @@ async fn call(agent: &mut Client, request: Request) -> Result<Reply> {
         .map_err(|_| format!("the agent does not answer. Its log: {}", install::log()))?;
     match reply? {
         Reply::Failed(reason) => Err(reason.into()),
-        // The only thing that not everyone with access to the agent may do.
+        // To give rights is the only thing here that not everyone with access to the agent may do.
         Reply::Denied => {
             let command: Vec<_> = std::env::args().skip(1).collect();
             Err(format!(
-                "only an administrator may let a device end processes or restart services. {}",
+                "only an administrator may give rights to a device. {}",
                 install::advice(&command.join(" "))
             )
             .into())
@@ -117,7 +117,12 @@ pub async fn status(json: bool) -> Result {
         ("agent", format!("running, version {}", status.version)),
         (
             "machine",
-            format!("{}, {}", clean(&status.host_name), clean(&status.system)),
+            [Some(status.host_name), Some(status.system), status.kernel]
+                .iter()
+                .flatten()
+                .map(|text| clean(text))
+                .collect::<Vec<_>>()
+                .join(", "),
         ),
         ("running for", duration(now() - status.started)),
         ("cpu", format!("{:.2}% of one core", status.cpu)),
@@ -321,6 +326,8 @@ pub fn allowed(permissions: Permissions) -> String {
         (permissions.kill, "end processes"),
         (permissions.services, "restart services"),
         (permissions.alerts, "change alerts"),
+        (permissions.logs, "read the log"),
+        (permissions.settings, "change what is recorded"),
     ];
     let rights = rights.iter().filter(|(may, _)| *may);
     rights.map(|(_, what)| *what).collect::<Vec<_>>().join(", ")
