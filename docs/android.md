@@ -68,19 +68,27 @@ sudo pocketop devices allow <id> --kill --services  # a phone that is already pa
 ## Alerts on the phone
 
 Turn on **Tell me on this phone** under **Settings**, **Notifications**. The app then reads your
-machines every 15 minutes, also when it is closed, and shows new alerts as notifications. **Ignore for
-a day** in a notification silences that alert on this phone only.
+machines every 15 minutes, also when it is closed, and shows new alerts as notifications. **Read in the
+background** changes how often, for notifications and widgets together. **Ignore for a day** in a
+notification silences that alert on this phone only.
 
-Such a notification comes late: up to 15 minutes, or hours while the phone lies still with its screen
-off, and only when the phone can reach the machine. For alerts that must arrive at once, add a
-[receiver](alerts.md#receivers) such as ntfy or Telegram.
+Such a notification comes late: up to the time you chose, or hours while the phone lies still with its
+screen off, and only when the phone can reach the machine. A machine that did not answer three times is
+asked once an hour, until the phone joins another network or you open the app. For alerts that must
+arrive at once, add a [receiver](alerts.md#receivers) such as ntfy or Telegram.
 
 ## Widgets and lock
 
 - **Widgets:** touch and hold the home screen, choose the widgets of Pocketop, and pick a machine. They
-  show the values of the last reading with its time.
-- **Lock with fingerprint** in the settings asks for your fingerprint or the lock of your phone.
+  show the values of the last reading with its time. Tap the time to read again.
+- **Lock** in the settings asks for your fingerprint or the lock of your phone, and you choose how soon
+  after you left the app. **Hide the app** there keeps it out of the recent apps and forbids screenshots.
   [Security](security.md#the-android-app) says what it protects.
+
+When widgets or notifications stop coming, look under **Settings**, **Notifications**: it says when the
+phone read the last time, and whether it holds Pocketop back. On a Samsung, open the settings of the
+app there, choose **Battery**, then **Unrestricted**. Also take Pocketop out of the sleeping apps under
+**Settings**, **Battery**, **Background usage limits**.
 
 ## Remove a phone or a machine
 

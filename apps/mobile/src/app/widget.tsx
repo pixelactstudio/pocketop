@@ -6,7 +6,9 @@ import { BackHandler, ScrollView, StyleSheet, useWindowDimensions, View } from '
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMachines } from '@/machines';
+import { everyWords } from '@/lib/settings';
 import { readForWidgets } from '@/phone';
+import { useSettings } from '@/settings';
 import { getReading, useReading } from '@/reading';
 import { clean } from '@/lib/check';
 import { valuesOf, type Shows } from '@/lib/widgets';
@@ -88,6 +90,7 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
   const router = useRouter();
   const machines = useMachines();
   const now = useNow();
+  const { every } = useSettings();
   const { width } = useWindowDimensions();
   const [graph, setGraph] = useState<Graph>(
     () => (Object.keys(GRAPHS) as Graph[]).find((name) => GRAPHS[name] === setup.shows) ?? 'CPU',
@@ -128,7 +131,9 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
         <Text kind="bar" accessibilityRole="header">
           What the widget shows
         </Text>
-        <Text color="textQuiet">The last 24 hours, read every 15 minutes</Text>
+        <Text color="textQuiet">
+          {every === 0 ? 'The last 24 hours, read when you open the app' : `The last 24 hours, read every ${everyWords(every).every}`}
+        </Text>
       </View>
       {kind === 'graph' ? (
         <Chips label="Value" options={Object.keys(GRAPHS) as Graph[]} value={graph} onChange={setGraph} top={0} bottom={8} />

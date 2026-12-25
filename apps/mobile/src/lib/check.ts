@@ -41,7 +41,7 @@ import type {
   UsageTotal,
 } from '@pocketop/protocol';
 
-import type { Curve, Reading } from './reading.ts';
+import type { Curve, Miss, Reading } from './reading.ts';
 
 export type Check<T> = (value: unknown) => value is T;
 
@@ -471,9 +471,12 @@ const curve: Check<Curve> = array(
   1000,
 );
 
+export const isMiss = object<Miss>({ count: number, last: number, networks: string });
+
 /** What this phone kept of a machine. */
 export const isReading = object<Reading>({
   time: number,
+  dayRead: optional(number),
   system: optional(string),
   kernel: optional(string),
   cpu: optional(number),

@@ -5,6 +5,7 @@
 
   <application>
     <receiver android:name=".IgnoreReceiver" android:exported="false" />
+    <receiver android:name=".ReadAgainReceiver" android:exported="false" />
 
     <receiver android:name=".widgets.AllMachinesWidget" android:exported="false" android:label="@string/pocketop_all_machines">
       <intent-filter>

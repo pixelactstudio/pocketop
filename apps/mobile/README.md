@@ -1,7 +1,7 @@
 # Pocketop for Android
 
 Shows the machines that run Pocketop, and connects to them directly. There is no server in between.
-While the app is closed, it reads them every 15 minutes for its notifications and widgets, when there
+While the app is closed, it reads them from time to time for its notifications and widgets, when there
 are any.
 
 ## Run a development build
@@ -45,12 +45,27 @@ The protocol is in [docs/protocol.md](../../docs/protocol.md).
 
 ## While the app is closed
 
-`ReadingWorker.kt` runs every 15 minutes, when the phone has a network and either notifications are on
-or a widget exists. It starts the task in `src/background.ts` in the JavaScript of the app, without a
-screen, and ends it after a minute at the latest. While the app is on the screen, it does nothing.
+`ReadingWorker.kt` runs as often as the settings say, 15 minutes at first, when the phone has a network
+and either notifications are on or a widget exists. It starts the task in `src/background.ts` in the
+JavaScript of the app, without a screen, and ends it after a minute at the latest. While the app is on
+the screen, it does nothing.
+
+Android can hold that work back, so there are more ways to a reading. Only one runs at a time, and none
+when the values are new enough:
+
+| | |
+|---|---|
+| The work that repeats | Its next turn is counted from the last reading, also from when the app left the screen |
+| The widgets | Android wakes them every half hour. When the values are due, they ask for a reading that also runs while the battery saver is on, since Android 12 |
+| A tap on the time of a widget | At once, whatever the settings say |
+
+`Held.kt` finds out what holds the app back, for the page of the notifications.
+
+To keep a reading small, it asks for the curves of a day only once an hour, a machine that did not
+answer three times gets longer pauses, and only widgets that show something else are drawn.
 
 To see it at once, use a release build, because a development build needs Metro and its launcher for
-the JavaScript. Close the app. WorkManager refuses to run before its 15 minutes are over, so on an
+the JavaScript. Close the app. WorkManager refuses to run before its time has come, so on an
 emulator put the clock forward first:
 
 ```sh

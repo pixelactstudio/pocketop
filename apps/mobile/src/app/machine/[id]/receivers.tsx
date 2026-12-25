@@ -7,6 +7,7 @@ import { clean, cleanText } from '@/lib/check';
 import type { State } from '@/lib/connection';
 import { plural } from '@/lib/format';
 import { tellsNow } from '@/lib/messages';
+import { everyWords } from '@/lib/settings';
 import { kindLabel } from '@/lib/receivers';
 import { useSettings } from '@/settings';
 import { ReceiverRow } from '@/ui/alerts';
@@ -43,10 +44,12 @@ type Item = { receiver: ReceiverInfo } | { end: true };
 function List({ state }: { state: State }) {
   const { connection } = useEntry();
   const open = useOpenPage();
-  const { tell } = useSettings();
+  const { tell, every } = useSettings();
   const [android, setAndroid] = useState(() => phone.messages());
   useBack(() => setAndroid(phone.messages()));
-  const tells = tellsNow(tell, android);
+  // While the app is closed, which it is when it matters.
+  const tells = every === 0 ? null : tellsNow(tell, android);
+  const late = every === 0 ? '' : `up to ${everyWords(every).upTo}`;
   const forbids = tell.on && !android.allowed;
   const online = state.status === 'online';
   const may = state.permissions.alerts;
@@ -81,7 +84,7 @@ function List({ state }: { state: State }) {
               Nobody gets a message
             </Text>
             <Text kind="paragraph" color="textQuiet">
-              {tells === 'critical alerts' ? 'This phone tells you about critical alerts, up to 15 minutes late. ' : ''}
+              {tells === 'critical alerts' ? `This phone tells you about critical alerts, ${late} late. ` : ''}
               {forbids ? 'This phone may not tell you either: that is turned off in the settings of Android. ' : ''}
               A receiver gets a message at once, and it reaches others too.
             </Text>
@@ -96,7 +99,7 @@ function List({ state }: { state: State }) {
       ) : (
         <Text kind="secondLine" color="textQuiet" style={styles.note}>
           The machine sends these messages itself, at once.
-          {tells ? ' This phone tells you on its own too, up to 15 minutes later.' : ''}
+          {tells ? ` This phone tells you on its own too, ${late} later.` : ''}
         </Text>
       )}
       {receivers.error && data ? <Says text={cleanText(receivers.error, 300)} /> : null}

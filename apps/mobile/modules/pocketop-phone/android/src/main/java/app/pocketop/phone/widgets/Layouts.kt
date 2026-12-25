@@ -72,7 +72,7 @@ internal sealed interface Draws {
   /** All below the dots, down to the foot. */
   data class Area(val parts: List<List<Dot>>) : Draws
 
-  /** Nothing to see: what a tap opens, and what TalkBack says. */
+  /** Nothing to see: what a tap opens or [Looks.READ_AGAIN], and what TalkBack says. */
   data class Tap(val link: String, val says: String) : Draws
 }
 
@@ -166,6 +166,13 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
   fun tap(box: Box, link: String, says: List<String?>) =
     add(box, Draws.Tap(link, says.filterNot { it.isNullOrEmpty() }.joinToString()))
 
+  /** A tap on the time, which is made larger than its letters. Returns where it begins. */
+  private fun again(left: Float, high: Float): Float {
+    val from = max(0f, min(left - 8, width - 56))
+    add(Box(from, 0f, width - from, high), Draws.Tap(Looks.READ_AGAIN, "Read again"), atEnd = true)
+    return from
+  }
+
   /** The time at the right, with the crossed sign when it is old. Returns where the room before it ends. */
   private fun time(middle: Float, age: Age, hasSign: Boolean): Float {
     if (age.time.isEmpty()) return width - pad
@@ -174,6 +181,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
       left -= 22
       sign(left, middle, 16f, Glyph.AWAY, Ink.QUIET, atEnd = true)
     }
+    againFrom = again(left, headEnds)
     return left - 6
   }
 
@@ -181,6 +189,9 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
   private val headHigh get() = max(lineOf(Style.SECTION), lineOf(Style.TEXT))
   val headMiddle get() = 19 + headHigh / 2
   val headEnds get() = 19 + headHigh
+
+  /** The tap on the time begins here. */
+  private var againFrom = width
 
   /**
    * The first line of a widget. `second` is cut when it has to be, or left out when `keepsWhole` and
@@ -405,6 +416,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     var right = width - pad
     if (!isNarrow && look.age.time.isNotEmpty()) {
       right = wordsEnding(right, middle, look.age.time, Style.TEXT, Ink.QUIET, width / 2) - 6
+      again(right + 6, min(height, middle + title / 2 + 4))
     }
     var x = pad
     if (width >= 150 || hasSecond) {
@@ -416,7 +428,10 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     if (hasSecond) {
       val second = top + title + row / 2 + if (hasStrip) 3 + max(0f, height - whole) / 2 else 0f
       var from = pad
-      if (isNarrow && look.age.time.isNotEmpty()) from += words(from, second, look.age.time, Style.TEXT, Ink.QUIET, width - 2 * pad) + 6
+      if (isNarrow && look.age.time.isNotEmpty()) {
+        from += words(from, second, look.age.time, Style.TEXT, Ink.QUIET, width - 2 * pad) + 6
+        tap(Box(0f, second - row / 2, from, row), Looks.READ_AGAIN, listOf("Read again"))
+      }
       words(from, second, look.second, Style.ROW, if (isOld) Ink.QUIET else Ink.TEXT, width - pad - from)
     }
     if (hasStrip) strip(look, Box(pad, height - 15, width - 2 * pad, 6f))
@@ -520,7 +535,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     val glyph = severitySign(look.severity) ?: if (isOld) null else Glyph.FINE
     val headline = if (isOld) Ink.QUIET else severityInk(look.severity)
     head(look.headline, headline, look.age, glyph = glyph)
-    tap(Box(0f, 0f, width - 100, headEnds), look.headlineLink, listOf(look.headline, look.second))
+    tap(Box(0f, 0f, min(width - 100, againFrom), headEnds), look.headlineLink, listOf(look.headline, look.second))
 
     val name = lineOf(Style.MEDIUM)
     val all = look.rows.size + if (look.more > 0) 1 else 0

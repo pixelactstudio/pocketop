@@ -21,9 +21,9 @@ internal class WidgetData(val theme: String, val machines: List<Machine>, val sp
     val values: Map<String, Value>,
   )
 
-  class Alert(val id: String, val link: String, val severity: String, val message: String, val isDisk: Boolean)
+  data class Alert(val id: String, val link: String, val severity: String, val message: String, val isDisk: Boolean)
 
-  class Value(
+  data class Value(
     val number: String,
     val unit: String,
     val beside: String,
@@ -35,9 +35,9 @@ internal class WidgetData(val theme: String, val machines: List<Machine>, val sp
     val layers: List<List<Float>> = emptyList(),
   )
 
-  class Point(val time: Long, val value: Float)
+  data class Point(val time: Long, val value: Float)
 
-  class Span(val id: String, val from: Long, val to: Long?, val severity: String)
+  data class Span(val id: String, val from: Long, val to: Long?, val severity: String)
 
   /** Without the alerts that were ignored on their message, before JavaScript has written that. */
   fun without(ignored: Set<String>): WidgetData = if (ignored.isEmpty()) this else WidgetData(

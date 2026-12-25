@@ -57,8 +57,10 @@ can only be changed in the config file.
 ## The Android app
 
 The app connects while it is open. It also connects when it is closed, if you turned on its
-notifications or have one of its widgets on the home screen: every 15 minutes, for at most half a
-minute, and only to your machines. It uses the same key and the same check of the certificate then.
+notifications or have one of its widgets on the home screen: every 15 minutes or as often as you
+choose, for at most half a minute, and only to your machines. With **Only when I open the app**, it
+connects only after a tap on the time of a widget. It uses the same key and the same check of the
+certificate then.
 
 It has no account and talks to no server. Google is not involved in its notifications, because the
 phone fetches them itself.
@@ -68,8 +70,9 @@ phone fetches them itself.
   remove a machine.
 - A phone that hides sensitive content on the lock screen only says that there is an alert. To ignore
   one from there, the phone has to be unlocked.
-- **Lock with fingerprint** asks when the app starts and after more than a minute away, and hides the
-  app in the list of recent apps. Before Android 13 that also forbids screenshots. The lock keeps out
+- **Lock with fingerprint** asks when the app starts and after a minute away, or as soon as you choose.
+  To turn it off or to make it later, it asks as well. It also hides the picture of the app in the list
+  of recent apps and forbids screenshots, which **Hide the app** can change. The lock keeps out
   somebody who holds your unlocked phone. It does not encrypt anything, and the widgets and
   notifications stay visible.
 

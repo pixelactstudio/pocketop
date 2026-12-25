@@ -36,12 +36,24 @@ class PocketopPhoneModule : Module() {
       if (current === this@PocketopPhoneModule) current = null
     }
 
-    Function("setReading") { tells: Boolean, hasMachines: Boolean ->
+    Function("setReading") { tells: Boolean, hasMachines: Boolean, minutes: Int ->
       val prefs = Prefs(context)
       prefs.tells = tells
       prefs.hasMachines = hasMachines
+      prefs.every = minutes * 60_000L
       Reading.follow(context)
     }
+
+    Function("appLeft") { isFresh: Boolean ->
+      if (isFresh) Prefs(context).read = System.currentTimeMillis()
+      Reading.follow(context)
+    }
+
+    Function("background") {
+      mapOf("held" to Held.by(context), "last" to Prefs(context).turn.takeIf { it > 0 }?.toDouble())
+    }
+
+    Function("openBackgroundSettings") { Held.openSettings(context) }
 
     Function("messages") {
       mapOf(
@@ -86,12 +98,12 @@ class PocketopPhoneModule : Module() {
 
     Function("canLock") { Lock.isPossible() }
 
-    Function("startLock") { on: Boolean -> Lock.start(on) }
+    Function("startLock") { on: Boolean, minutes: Int, hides: Boolean -> Lock.start(on, minutes * 60_000L, hides) }
 
     Function("isLocked") { Lock.isLocked }
 
-    AsyncFunction("setLock") { on: Boolean ->
-      Lock.set(on, appContext.currentActivity)
+    AsyncFunction("setLock") { on: Boolean, minutes: Int, hides: Boolean ->
+      Lock.set(on, minutes * 60_000L, hides, appContext.currentActivity)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("lockShown") {
@@ -123,6 +135,8 @@ class PocketopPhoneModule : Module() {
 
     AsyncFunction("setWidgets") { text: String ->
       Widgets.write(context, text)
+      // These are what somebody has tapped for.
+      Reading.isAsked = false
       Widgets.update(context)
     }
 

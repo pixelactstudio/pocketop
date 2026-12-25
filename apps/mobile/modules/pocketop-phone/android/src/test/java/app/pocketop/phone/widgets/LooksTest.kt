@@ -48,6 +48,30 @@ class LooksTest {
   }
 
   @Test
+  fun `is drawn again only when it shows something else`() {
+    fun sign(at: Long, from: WidgetData = data, isReading: Boolean = false) = Kind.entries.map {
+      Looks(from, at, isReading = isReading, to = 0).of(it, 7, WidgetSettings.One("id-atlas", "memory")).hashCode()
+    }
+    val before = sign(read + minute)
+    fun changed(now: List<Int>) = Kind.entries.filterIndexed { index, _ -> now[index] != before[index] }
+    assertEquals(emptyList<Kind>(), changed(sign(read + 30 * minute, WidgetData.parse(text))))
+    // One machine was never read, so the time of all is not old.
+    assertEquals(Kind.entries - Kind.ALERTS, changed(sign(read + 60 * minute)))
+    assertEquals(Kind.entries.toList(), changed(sign(read + minute, isReading = true)))
+    val memory = WidgetData.parse(text.replace("39.0", "39.1"))
+    assertEquals(listOf(Kind.MACHINE, Kind.GRAPH), changed(sign(read + minute, memory)))
+  }
+
+  @Test
+  fun `counts as old after three turns that did not happen`() {
+    assertEquals(45 * minute, Looks.oldAfter(15 * minute))
+    assertEquals(9 * 60 * minute, Looks.oldAfter(180 * minute))
+    assertEquals("only the open app reads", 24 * 60 * minute, Looks.oldAfter(0))
+    val late = Looks(data, read + 60 * minute, Looks.oldAfter(60 * minute)).of(Kind.MACHINE, 7, WidgetSettings.One("id-atlas", "cpu"))
+    assertFalse((late as OneMachine).age.isOld)
+  }
+
+  @Test
   fun `all machines`() {
     val all = look(Kind.ALL) as AllMachines
     assertEquals("4 machines, 2 alerts", all.title)

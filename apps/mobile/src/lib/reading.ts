@@ -17,6 +17,12 @@ const MOST_EVENTS = 1000;
 /** The layers of the memory, besides everything else. As many as on the page of the memory. */
 const MOST_PROGRAMS = 5;
 
+/**
+ * The curves of a day are nearly all that a machine sends, and they get one point more in a quarter of
+ * an hour. So a reading asks for them only when they are this old, and adds its own values until then.
+ */
+const DAY_AGAIN_MS = 55 * 60_000;
+
 /** Time and value, in an order that is short when saved. */
 export type Curve = [time: number, value: number][];
 
@@ -38,6 +44,8 @@ export type Reading = {
   /** Of all disks together, in bytes per second. */
   disks: { read: number; written: number } | null;
   battery: Battery | null;
+  /** When the machine gave the whole `day` the last time. Missing when an older version saved it. */
+  dayRead?: number | null;
   /** The last 24 hours. CPU, memory, disk and battery in percent. Empty when nothing is recorded. */
   day: Record<'cpu' | 'memory' | 'disk' | 'down' | 'up' | 'read' | 'written' | 'battery', Curve>;
   /**
@@ -63,6 +71,8 @@ export type Reader = {
   connection: Connection;
   /** Made for this, and ended afterwards. The others belong to the open app. */
   isOwn: boolean;
+  /** Also asks for the last 24 hours, for the widgets. Without one, only the alerts matter. */
+  wantsDay: boolean;
   /** Also asks which programs had the memory, for a widget that shows it. */
   wantsPrograms: boolean;
 };
@@ -128,7 +138,7 @@ export async function readAll(readers: Reader[], keeper: Keeper, patience = PATI
 type Found = { live: Live | null; series: Series[] | null; status: Status | null; programs: UsageSeries[] | null };
 
 async function readOne(
-  { machine, connection, isOwn, wantsPrograms }: Reader,
+  { machine, connection, isOwn, wantsDay, wantsPrograms }: Reader,
   keeper: Keeper,
   limit: Promise<void>,
 ): Promise<Result['machines'][number]> {
@@ -159,6 +169,8 @@ async function readOne(
     // With the same range and number of points, the agent answers with the same times.
     const steps = { range: { from: now - DAY, to: now }, points: DAY_POINTS };
     const hasPrograms = wantsPrograms && !connection.state.tooOldFor.includes('usageOver');
+    // The parts of the programs belong to its points, so both come together.
+    const asksForDay = hasPrograms || (wantsDay && !isRecent(keeper.last(machine)?.dayRead, DAY_AGAIN_MS, now));
     const values = async () => {
       const live = await firstReading(connection, settled.signal, hasPrograms ? { ...NEEDS, busiest: true } : NEEDS);
       found.live = live;
@@ -172,9 +184,7 @@ async function readOne(
     await Promise.allSettled([
       report(),
       values(),
-      connection
-        .history({ ...steps, metrics: METRICS })
-        .then((value) => (found.series = value)),
+      asksForDay && connection.history({ ...steps, metrics: METRICS }).then((value) => (found.series = value)),
       connection.status().then((value) => (found.status = value)),
     ]);
   };
@@ -185,7 +195,8 @@ async function readOne(
     isOver = true;
     const before = keeper.last(machine);
     if (!found.live) return { machine, isReached, reading: before };
-    const reading = readingOf(found.live, found, before, Date.now());
+    const known = readingOf(found.live, found, before, Date.now());
+    const reading = found.series ? { ...known, dayRead: now } : withPoint(known, found.live, before);
     if (keeper.knows(machine)) keeper.keep(machine, reading);
     return { machine, isReached, reading };
   } catch {
@@ -246,6 +257,33 @@ async function firstReading(connection: Connection, signal: AbortSignal, needs: 
   return live;
 }
 
+/** Also false for a time ahead, from before the clock of this phone was set back. */
+const isRecent = (time: number | null | undefined, within: number, now: number): boolean =>
+  typeof time === 'number' && time <= now && now - time < within;
+
+/** A machine that did not answer the last times, and in which networks the phone was then. */
+export type Miss = { count: number; last: number; networks: string };
+
+const MOST_MISSES = 3;
+const LONGEST_REST_MS = 60 * 60_000;
+
+/** One more attempt without an answer. */
+export function missed(before: Miss | undefined, networks: string, now: number): Miss {
+  return { count: before?.networks === networks ? before.count + 1 : 1, last: now, networks };
+}
+
+/**
+ * An attempt that fails keeps the phone awake for 25 seconds, ten times as long as one that works. So
+ * after three in a row, a machine gets the next one after half an hour, and then after one hour each.
+ * It gets one at once when the phone is in another network, or when the open app has seen it.
+ */
+export function rests(miss: Miss | undefined, lastSeen: number | null, networks: string, now: number): boolean {
+  if (!miss || miss.count < MOST_MISSES || miss.networks !== networks || (lastSeen ?? 0) > miss.last) return false;
+  // A little less, because the turns do not come to the second.
+  const rest = miss.count === MOST_MISSES ? LONGEST_REST_MS / 2 : LONGEST_REST_MS;
+  return isRecent(miss.last, rest * 0.9, now);
+}
+
 const isWhole = (moment: Moment, needs: Partial<Needs>): boolean =>
   moment.live.cpu !== null && Object.keys(needs).every((need) => told(moment)[need as keyof Needs]);
 
@@ -269,7 +307,11 @@ export function seenReading(
   // One from the future is from before the clock of this phone was set back.
   const isOlder = before !== null && before.time >= time && before.time <= now;
   if (latest < live.time || isOlder) return null;
-  const reading = readingOf(live, { live, series: null, status: null, programs: null }, before, time);
+  return withPoint(readingOf(live, { live, series: null, status: null, programs: null }, before, time), live, before);
+}
+
+/** With the live values at the end of the curves of before. */
+function withPoint(reading: Reading, live: Live, before: Reading | null): Reading {
   const { cpu, memory, disk, network, disks, battery, day, peak } = reading;
   const values: Record<keyof Reading['day'], number | null | undefined> = {
     cpu,
@@ -320,6 +362,7 @@ function readingOf(live: Live, { series, status, programs }: Found, before: Read
         ? { read: sum(live.disks, (one) => one.readRate), written: sum(live.disks, (one) => one.writeRate) }
         : null,
     battery: live.batteries[0] ?? null,
+    dayRead: before?.dayRead ?? null,
     day,
     // They belong to the points of the day, so they are old together with it.
     programs: series ? programs && memory && partsOf(programs, day.memory, memory.total) : (before?.programs ?? null),

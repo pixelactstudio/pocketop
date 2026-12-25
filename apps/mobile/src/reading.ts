@@ -1,9 +1,9 @@
 // The last values of every machine, read in the background for the widgets and the notifications.
 import phone from '../modules/pocketop-phone/index.ts';
-import { connectionFor, getMachines, wasSeen } from './machines.ts';
-import { isReading } from './lib/check.ts';
+import { connectionFor, getMachines, wasSeen, type Entry } from './machines.ts';
+import { isMiss, isReading } from './lib/check.ts';
 import type { Connection } from './lib/connection.ts';
-import { readAll, rowReading, seenReading, type Keeper, type Reading, type Result } from './lib/reading.ts';
+import { missed, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './lib/reading.ts';
 import { Kept } from './lib/storage.ts';
 import { eventsFrom, type Message } from './lib/notifications.ts';
 import { getNotifications, hear } from './notifications.ts';
@@ -71,7 +71,7 @@ export function askForWidgets(id: string, connection: Connection): void {
   if (now - (askedAll.get(connection) ?? 0) < 60_000) return;
   askedAll.set(connection, now);
   const wantsPrograms = phone.memoryWidgets().includes(id);
-  readAll([{ machine: id, connection, isOwn: false, wantsPrograms }], keeper(() => {})).catch(console.warn);
+  readAll([{ machine: id, connection, isOwn: false, wantsDay: true, wantsPrograms }], keeper(() => {})).catch(console.warn);
 }
 
 const askedAll = new WeakMap<Connection, number>();
@@ -92,32 +92,59 @@ const keeper = (tell: Keeper['tell']): Keeper => ({
   keep: (id, reading) => kept(id).set(reading),
 });
 
-let running: Promise<Result> | null = null;
+/** The machines that did not answer the last times. */
+const misses = new Kept(storage, 'misses', (value) => (isMisses(value) ? value : {}));
+
+function isMisses(value: unknown): value is Record<string, Miss> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(isMiss);
+}
+
+/** In which networks the phone is, and whether somebody has asked for it: then no machine rests. */
+export type About = { networks: string; asked: boolean };
+
+let running: Promise<string[]> | null = null;
 
 /**
- * For the task that Android starts every 15 minutes. Reads all machines, keeps what they say, and is
- * done after about 25 seconds. What `show` gets counts as told already.
+ * Reads all machines, keeps what they say, and is done after about 25 seconds. What `show` gets
+ * counts as told already. Gives back the machines without new values, also those that rest.
  */
-export function readMachines(show: (messages: Message[]) => void): Promise<Result> {
-  running ??= read(show).finally(() => (running = null));
+export function readMachines(show: (messages: Message[]) => void, about: About): Promise<string[]> {
+  running ??= read(show, about).finally(() => (running = null));
   return running;
 }
 
-async function read(show: (messages: Message[]) => void): Promise<Result> {
+async function read(show: (messages: Message[]) => void, about: About): Promise<string[]> {
+  const start = Date.now();
+  const before = misses.get();
   const withMemory = phone.memoryWidgets();
-  const readers = getMachines().map(({ machine, connection }) => {
+  const wantsDay = phone.hasWidgets();
+  const [awake, resting] = [[] as Entry[], [] as string[]];
+  for (const entry of getMachines()) {
+    const { fingerprint: id, lastSeen } = entry.machine;
+    if (!about.asked && rests(before[id], lastSeen, about.networks, start)) resting.push(id);
+    else awake.push(entry);
+  }
+  const readers = awake.map(({ machine, connection }) => {
     // The open app has a connection already.
     const isOwn = connection.state.status !== 'online';
     return {
       machine: machine.fingerprint,
       connection: isOwn ? connectionFor(machine, CONNECT_MS) : connection,
       isOwn,
+      wantsDay,
       wantsPrograms: withMemory.includes(machine.fingerprint),
     };
   });
   const result = await readAll(readers, keeper(show));
-  result.machines.forEach(({ machine, isReached }, index) => {
+  const after: Record<string, Miss> = {};
+  for (const id of resting) after[id] = before[id]!;
+  const away = [...resting];
+  result.machines.forEach(({ machine, isReached, reading }, index) => {
     if (isReached) wasSeen(machine, readers[index]!.connection.state.host);
+    if (reading !== null && reading.time >= start) return;
+    away.push(machine);
+    if (!isReached) after[machine] = missed(before[machine], about.networks, Date.now());
   });
-  return result;
+  if (Object.keys({ ...before, ...after }).length > 0) misses.set(after);
+  return away.filter(isPaired);
 }

@@ -1,5 +1,5 @@
 // What Android gets to know while the app is open and while it is not: the messages, the widgets,
-// and whether there is anything to read every 15 minutes.
+// and how often there is something to read.
 import { AppState } from 'react-native';
 
 import phone from '../modules/pocketop-phone/index.ts';
@@ -10,7 +10,7 @@ import { widgetData } from './lib/widgets.ts';
 import { NEEDS } from './lib/reading.ts';
 import { getMachines, subscribeToMachines, type Entry } from './machines.ts';
 import { changeNotifications, getNotifications, subscribeToNotifications } from './notifications.ts';
-import { askForWidgets, getReading, keepSeen, readMachines } from './reading.ts';
+import { askForWidgets, getReading, keepSeen, readMachines, type About } from './reading.ts';
 import { getSettings, subscribeToSettings } from './settings.ts';
 import { storage } from './storage.ts';
 
@@ -30,7 +30,7 @@ async function tellAndroid(): Promise<void> {
   clearTimeout(timer);
   timer = undefined;
   const [now, machines, state, settings] = [Date.now(), getMachines(), getNotifications(), getSettings()];
-  const wanted = [settings.tell.on, machines.length > 0] as const;
+  const wanted = [settings.tell.on, machines.length > 0, settings.every] as const;
   if (reads !== wanted.join()) phone.setReading(...wanted);
   reads = wanted.join();
   phone.keepMessages(messagesToKeep(state, now));
@@ -61,14 +61,16 @@ async function takeIgnored(): Promise<void> {
 }
 
 /** Reads all machines now. `show` gets what there is to tell of each one as soon as it has answered. */
-export async function readForWidgets(show: (messages: Message[]) => void = () => {}): Promise<void> {
-  const start = Date.now();
-  const { machines } = await readMachines(show);
-  const paired = new Set(getMachines().map(({ machine }) => machine.fingerprint));
-  const isOld = ({ reading }: (typeof machines)[number]) => reading === null || reading.time < start;
-  away.set(machines.filter((one) => isOld(one) && paired.has(one.machine)).map(({ machine }) => machine));
+export async function readForWidgets(
+  about: About = { networks: '', asked: true },
+  show: (messages: Message[]) => void = () => {},
+): Promise<void> {
+  away.set(await readMachines(show, about));
   await tellAndroid();
 }
+
+/** What the open app has seen this short ago needs no reading. */
+const FRESH_MS = 60_000;
 
 /**
  * The widgets get the values that the app has just shown when it leaves the screen. So while there is
@@ -94,7 +96,17 @@ export function feedWidgetsWhileOpen(): () => void {
     }
   };
   const leave = () => {
-    const seen = getMachines().filter(({ machine, connection }) => keepSeen(machine.fingerprint, connection));
+    const machines = getMachines();
+    const seen = machines.filter(({ machine, connection }) => keepSeen(machine.fingerprint, connection));
+    // The next turn is counted from now, or comes at once when something is old. Without a widget only
+    // the alerts matter, which every connection hears.
+    const now = Date.now();
+    const has = phone.hasWidgets();
+    const isFresh = ({ machine, connection: { state } }: Entry) => {
+      const time = has ? (getReading(machine.fingerprint)?.time ?? 0) : state.live.time - (state.ahead ?? Infinity);
+      return Math.abs(now - time) < FRESH_MS;
+    };
+    phone.appLeft(machines.every(isFresh));
     if (seen.length === 0) return;
     away.set(away.get().filter((id) => !seen.some(({ machine }) => machine.fingerprint === id)));
     tellAndroid().catch(console.warn);
@@ -112,19 +124,19 @@ export function feedWidgetsWhileOpen(): () => void {
   };
 }
 
-/** The task that Android starts every 15 minutes, also after the app was swiped away. */
-export async function readInBackground(): Promise<void> {
+/** The task that Android starts from time to time, also after the app was swiped away. */
+export async function readInBackground(about: About): Promise<void> {
   // The open app is connected and hears everything itself.
   if (AppState.currentState === 'active') return;
   try {
-    await readForWidgets((messages) => {
+    await readForWidgets(about, (messages) => {
       // It was opened meanwhile. Then the bell says it.
       if (AppState.currentState === 'active') return;
       const names = new Map(getMachines().map(({ machine }) => [machine.fingerprint, machine.name]));
-      const now = Date.now();
+      const [now, secret] = [Date.now(), !getSettings().onLockScreen];
       for (const one of messages) {
         try {
-          phone.showMessages([androidMessage(one, names.get(one.note.machine) ?? '', now)]);
+          phone.showMessages([androidMessage(one, names.get(one.note.machine) ?? '', now, secret)]);
         } catch (error) {
           // The others are shown all the same.
           console.warn(error);
@@ -132,7 +144,7 @@ export async function readInBackground(): Promise<void> {
       }
     });
   } catch (error) {
-    // Such as a full disk. The next one is in 15 minutes.
+    // Such as a full disk. The next turn comes all the same.
     console.warn(error);
   }
 }

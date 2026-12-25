@@ -115,8 +115,29 @@ class LayoutsTest {
   @Test
   fun `seven machines in the size of 4 by 3 are four and a line that says so`() {
     val rows = pieces(of(Kind.ALL, from = long), 380f, 292f, Fake(1f))
-    val shown = rows.count { it.draws is Draws.Tap }
+    val shown = rows.count { (it.draws as? Draws.Tap)?.link?.startsWith("pocketop:") == true }
     assertTrue("${7 - shown} more" in words(rows))
+  }
+
+  @Test
+  fun `a tap on the time of every widget reads again, and lies on no row`() {
+    for ((kind, looks) in looks(data, read + minute)) for (look in looks.filter { it !is Missing }) for (large in listOf(1f, 2f)) {
+      val (width, height) = smallest.getValue(kind)
+      val pieces = pieces(look, width.toFloat(), height.toFloat(), Fake(large))
+      val age = when (look) {
+        is AllMachines -> look.age
+        is OneMachine -> look.age
+        is OneGraph -> look.age
+        is BatteryLook -> look.age
+        is AlertsLook -> look.age
+        is Missing -> continue
+      }
+      val time = words(pieces)[age.time] ?: continue
+      val tap = pieces.last { (it.draws as? Draws.Tap)?.link == Looks.READ_AGAIN }
+      assertTrue("$kind at $large", tap.box.x <= time.x && tap.box.right >= time.right && tap.box.bottom >= time.bottom - 1)
+      val above = pieces.drop(pieces.indexOf(tap) + 1).filter { it.draws is Draws.Tap }
+      assertTrue("$kind at $large", above.none { overlap(it.box, time) })
+    }
   }
 
   @Test

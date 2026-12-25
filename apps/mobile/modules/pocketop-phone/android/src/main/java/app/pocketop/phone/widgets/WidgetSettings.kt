@@ -20,5 +20,19 @@ internal class WidgetSettings(context: Context) {
   operator fun set(id: Int, one: One) =
     prefs.edit { putString("$id", JSONObject().put("machine", one.machine).put("shows", one.shows).toString()) }
 
-  fun remove(ids: IntArray) = prefs.edit { ids.forEach { remove("$it") } }
+  fun remove(ids: IntArray) = prefs.edit {
+    ids.forEach {
+      remove("$it")
+      remove("$DRAWN$it")
+    }
+  }
+
+  /** A number that stands for everything the widget showed when it was drawn the last time. */
+  fun drawn(id: Int): Int = prefs.getInt("$DRAWN$id", 0)
+
+  fun setDrawn(id: Int, sign: Int) = prefs.edit { putInt("$DRAWN$id", sign) }
+
+  private companion object {
+    const val DRAWN = "drawn "
+  }
 }

@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.provider.Settings
 import android.util.AtomicFile
 import android.util.Log
 import app.pocketop.phone.Prefs
@@ -24,9 +25,14 @@ internal enum class Kind(val key: String, val provider: Class<out Widget>) {
 
 /** Android calls these, also while nothing else of the app runs. They never need JavaScript. */
 abstract class Widget : AppWidgetProvider() {
-  /** Also every half hour, so that values get grey when the phone cannot read any more. */
-  override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+  /**
+   * Also every half hour. Then values get grey when the phone cannot read any more, and it is another
+   * way to a reading, for a phone that holds back the work.
+   */
+  override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+    Reading.ifDue(context)
     Widgets.updateAfter(context, goAsync())
+  }
 
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
     Widgets.updateAfter(context, goAsync())
@@ -99,6 +105,24 @@ internal object Widgets {
     }
   }
 
+  /**
+   * What else decides how a widget looks. Android forgets the pictures when the phone or the app is
+   * new, which the count of the starts and the time of the update say. A few times a day all are drawn
+   * again, should they ever be lost in another way.
+   */
+  private fun phone(context: Context, now: Long): List<Any> {
+    val configuration = context.resources.configuration
+    return listOf(
+      configuration.uiMode, configuration.densityDpi, configuration.fontScale,
+      Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0),
+      context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime,
+      now / DRAWN_FOR_MS,
+    )
+  }
+
+  private const val DRAWN_FOR_MS = 6 * 3_600_000L
+
+  /** Draws the widgets that show something else than before. */
   @Synchronized
   fun update(context: Context) {
     val widgets = Kind.entries.flatMap { kind -> idsOf(context, kind).map { it to kind } }
@@ -106,11 +130,19 @@ internal object Widgets {
     val manager = AppWidgetManager.getInstance(context)
     val settings = WidgetSettings(context)
     val data = read(context)
-    val looks = Looks(data, System.currentTimeMillis())
+    val now = System.currentTimeMillis()
+    val oldAfter = Looks.oldAfter(Prefs(context).every)
+    val looks = Looks(data, now, oldAfter, Reading.isAsked)
+    // Without the time of the drawing, which alone is no reason to draw again.
+    val signs = Looks(data, now, oldAfter, Reading.isAsked, to = 0)
+    val phone = phone(context, now)
     for ((id, kind) in widgets) {
       try {
         val options = manager.getAppWidgetOptions(id)
+        val sign = listOf(signs.of(kind, id, settings[id]), sizes(options), data.theme, phone).hashCode()
+        if (sign == settings.drawn(id)) continue
         manager.updateAppWidget(id, draw(context, looks.of(kind, id, settings[id]), options, data.theme))
+        settings.setDrawn(id, sign)
       } catch (error: RuntimeException) {
         // Such as a launcher that takes no more pictures. The other widgets go on.
         Log.w("Pocketop", "widget $id", error)

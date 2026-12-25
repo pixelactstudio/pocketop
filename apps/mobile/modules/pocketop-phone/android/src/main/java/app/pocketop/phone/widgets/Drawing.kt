@@ -1,7 +1,9 @@
 package app.pocketop.phone.widgets
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +11,7 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import app.pocketop.phone.Links
 import app.pocketop.phone.R
+import app.pocketop.phone.ReadAgainReceiver
 import kotlin.math.roundToInt
 
 // How the widgets look: this file, Layouts.kt, Pictures.kt and res. As in the design (page The app,
@@ -22,7 +25,7 @@ import kotlin.math.roundToInt
 // - Since Android 12 a widget is drawn once for each size that the launcher names.
 
 /** Upright and sideways, in dp. A launcher that says nothing gets the smallest one. */
-private fun sizes(options: Bundle): List<SizeF> {
+internal fun sizes(options: Bundle): List<SizeF> {
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     @Suppress("DEPRECATION")
     val named = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
@@ -127,7 +130,7 @@ private class Painter(private val context: Context, private val theme: String) {
     when (draws) {
       is Draws.Tap -> {
         view.setViewPadding(R.id.piece, 0, 0, px(box.w) - 1, px(box.h) - 1)
-        view.setOnClickPendingIntent(R.id.piece, Links.open(context, draws.link))
+        view.setOnClickPendingIntent(R.id.piece, if (draws.link == Looks.READ_AGAIN) readAgain() else Links.open(context, draws.link))
         view.setContentDescription(R.id.piece, draws.says)
       }
       is Draws.Words -> {
@@ -138,6 +141,13 @@ private class Painter(private val context: Context, private val theme: String) {
     }
     return view
   }
+
+  private fun readAgain() = PendingIntent.getBroadcast(
+    context,
+    0,
+    Intent(context, ReadAgainReceiver::class.java),
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+  )
 
   /** What TalkBack reads for the whole widget. */
   private fun says(look: Look): String {
@@ -154,7 +164,9 @@ private class Painter(private val context: Context, private val theme: String) {
       is AlertsLook -> listOf(look.title, look.second) to look.age
       is Missing -> listOf("Pocketop", look.text) to null
     }
-    val time = age?.time?.takeIf { it.isNotEmpty() }?.let { if (age.isOld) "old, read $it" else "read $it" }
+    val time = age?.time?.takeIf { it.isNotEmpty() }?.let {
+      if (it == Looks.READING) it else if (age.isOld) "old, read $it" else "read $it"
+    }
     return (words + time).filterNot { it.isNullOrEmpty() }.joinToString()
   }
 }

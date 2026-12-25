@@ -5,8 +5,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
- * The few things that Kotlin has to know while JavaScript does not run. JavaScript says the first
- * three again at every start, so that they cannot differ from its own files for long.
+ * The few things that Kotlin has to know while JavaScript does not run. JavaScript says its settings
+ * again at every start, so that they cannot differ from its own files for long.
  */
 internal class Prefs(context: Context) {
   private val prefs: SharedPreferences = context.getSharedPreferences("pocketop.phone", Context.MODE_PRIVATE)
@@ -20,10 +20,35 @@ internal class Prefs(context: Context) {
     get() = prefs.getBoolean("machines", false)
     set(value) = prefs.edit { putBoolean("machines", value) }
 
+  /** How often to read in the background, in milliseconds. Zero for only while the app is open. */
+  var every: Long
+    get() = prefs.getLong("every", 15 * 60_000L)
+    set(value) = prefs.edit { putLong("every", value) }
+
+  /** When all machines were read the last time, by the open app or in the background. */
+  var read: Long
+    get() = prefs.getLong("read", 0)
+    set(value) = prefs.edit { putLong("read", value) }
+
+  /** The same, only in the background. */
+  var turn: Long
+    get() = prefs.getLong("turn", 0)
+    set(value) = prefs.edit { putLong("turn", value) }
+
   /** Written at once: the app can be ended right after the switch was turned. */
   var locks: Boolean
     get() = prefs.getBoolean("locks", false)
     set(value) = prefs.edit(commit = true) { putBoolean("locks", value) }
+
+  /** How long the app may be away before it is locked, in milliseconds. */
+  var lockAfter: Long
+    get() = prefs.getLong("lock after", 60_000L)
+    set(value) = prefs.edit(commit = true) { putLong("lock after", value) }
+
+  /** No picture in the recent apps, and no screenshots. */
+  var hides: Boolean
+    get() = prefs.getBoolean("hides", locks)
+    set(value) = prefs.edit(commit = true) { putBoolean("hides", value) }
 
   /** Android was asked for the permission to show messages. That happens once. */
   var asked: Boolean

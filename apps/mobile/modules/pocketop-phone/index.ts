@@ -11,6 +11,16 @@ export type Allowed = {
   blocked: Channel[];
 };
 
+export type Background = {
+  /**
+   * What holds the app back: it was forbidden to use the battery in the background, the battery saver
+   * is on, or the phone put it to sleep in the last two days because it was hardly used.
+   */
+  held: 'restricted' | 'saver' | 'asleep' | null;
+  /** The last reading in the background. */
+  last: number | null;
+};
+
 export type WidgetSetup = {
   /** The ones that need a machine. Only `graph` shows one of several values. */
   kind: 'machine' | 'graph' | 'battery' | 'all' | 'alerts';
@@ -29,10 +39,16 @@ type Events = {
 /** Everything here also works without a screen, except for what needs the person. */
 declare class PocketopPhone extends NativeModule<Events> {
   /**
-   * Whether this phone wants messages, and has machines at all. With one of these and a widget,
-   * Android starts the task `PocketopReading` every 15 minutes while the app is not on the screen.
+   * Whether this phone wants messages, and has machines at all. With machines, and messages or a
+   * widget, Android starts the task `PocketopReading` every so many minutes while the app is not on
+   * the screen. With zero, it only does so after a tap on the time of a widget.
    */
-  setReading(tells: boolean, hasMachines: boolean): void;
+  setReading(tells: boolean, hasMachines: boolean, minutes: number): void;
+  /** The app has left the screen. `isFresh` when all machines were just seen: then a turn begins. */
+  appLeft(isFresh: boolean): void;
+  background(): Background;
+  /** Opens the page of the phone that can change what `background` says. */
+  openBackgroundSettings(): void;
 
   messages(): Allowed;
   /** Asks, unless it was asked before. Says whether messages are allowed then. */
@@ -49,9 +65,10 @@ declare class PocketopPhone extends NativeModule<Events> {
   /** The phone has a screen lock. Without one, there is nothing to ask for. */
   canLock(): boolean;
   /** For the start, with what the settings say. The same answer as `isLocked`. */
-  startLock(on: boolean): boolean;
+  startLock(on: boolean, minutes: number, hides: boolean): boolean;
   isLocked(): boolean;
-  setLock(on: boolean): Promise<void>;
+  /** `minutes` is how long the app may be away. `hides` is for recent apps and screenshots. */
+  setLock(on: boolean, minutes: number, hides: boolean): Promise<void>;
   /** The page of the lock is on the screen, so the cover of Android can go. */
   lockShown(): Promise<void>;
   /** Asks for the fingerprint, the face or the lock of the phone. */
@@ -61,7 +78,7 @@ declare class PocketopPhone extends NativeModule<Events> {
   /** A short vibration that says yes. Follows the settings of the phone. */
   tick(): Promise<void>;
 
-  /** A `WidgetData` as text. Draws all widgets again. */
+  /** A `WidgetData` as text. Draws the widgets that show something else then. */
   setWidgets(text: string): Promise<void>;
   /** Null when no widget of this app has that number. */
   widget(id: number): WidgetSetup | null;

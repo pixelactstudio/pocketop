@@ -28,9 +28,11 @@ export type AndroidMessage = {
   /** Android writes how long ago that was. */
   time: number;
   link: string;
+  /** Not on the lock screen at all. */
+  secret: boolean;
 };
 
-export function androidMessage({ id, kind, note }: Message, machine: string, now: number): AndroidMessage {
+export function androidMessage({ id, kind, note }: Message, machine: string, now: number, secret = false): AndroidMessage {
   const isOver = kind === 'ended' && note.ended !== null;
   const state = isOver ? `ended after ${span(note.ended! - note.since)}` : since(note.since, now);
   return {
@@ -41,6 +43,7 @@ export function androidMessage({ id, kind, note }: Message, machine: string, now
     text: `${cleanText(machine, 100)}, ${state}`,
     time: isOver ? note.ended! : note.since,
     link: alertLink(note),
+    secret,
   };
 }
 

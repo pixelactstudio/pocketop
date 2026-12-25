@@ -4,7 +4,7 @@ import { beforeEach, mock, test } from 'node:test';
 import { isReading } from './check.ts';
 import { Connection } from './connection.ts';
 import { EMPTY_NOTIFICATIONS, follow, type Report } from './notifications.ts';
-import { readAll, rowReading, seenReading, type Keeper, type Reading } from './reading.ts';
+import { missed, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
 import { DEFAULTS } from './settings.ts';
 import type { Listener } from './transport.ts';
 
@@ -61,6 +61,7 @@ const reader = (host: string) => ({
   machine: host,
   connection: new Connection(transport, { hosts: [host], fingerprint: 'f', key: 'k', device: 'd' }),
   isOwn: true,
+  wantsDay: true,
   wantsPrograms: false,
 });
 /** Lets all answers arrive that do not wait for a timer. */
@@ -271,6 +272,46 @@ test('without the programs in time, there is the whole alone', async () => {
   mock.timers.tick(25_000);
   const { machines } = await result;
   assert.deepEqual([machines[0]!.reading!.programs, machines[0]!.reading!.day.memory.length], [null, 3]);
+});
+
+test('asks for the whole day only once an hour, and adds its own values until then', async () => {
+  const minute = 60_000;
+  mock.timers.setTime(100 * minute);
+  answers = { 'a:1': good() };
+  const read = async (parts = {}) => {
+    const { machines } = await readAll([{ ...reader('a:1'), ...parts }], keeper);
+    return { asks: asked['a:1']!.includes('history'), reading: machines[0]!.reading! };
+  };
+  assert.ok((await read()).asks, 'the first time');
+  kept.set('a:1', { ...kept.get('a:1')!, day: { ...kept.get('a:1')!.day, cpu: [[1, 20]] } });
+  mock.timers.setTime(130 * minute);
+  const { asks, reading } = await read();
+  assert.deepEqual([asks, reading.cpu, reading.dayRead], [false, 34, 100 * minute]);
+  assert.deepEqual(reading.day.cpu, [[1, 20], [1005, 34]]);
+  mock.timers.setTime(160 * minute);
+  assert.ok((await read()).asks, 'an hour later');
+  mock.timers.setTime(10 * minute);
+  assert.ok((await read()).asks, 'the clock was set back');
+  kept.clear();
+  assert.equal((await read({ wantsDay: false })).asks, false, 'without a widget');
+});
+
+test('a machine that is away rests longer and longer, but not in another network', () => {
+  const minute = 60_000;
+  let miss: Miss | undefined;
+  const attempts: number[] = [];
+  for (let time = 0; time <= 240 * minute; time += 15 * minute) {
+    if (rests(miss, null, 'home', time)) continue;
+    miss = missed(miss, 'home', time);
+    attempts.push(time / minute);
+  }
+  assert.deepEqual(attempts, [0, 15, 30, 60, 120, 180, 240]);
+  const now = 245 * minute;
+  assert.ok(rests(miss, null, 'home', now));
+  assert.ok(!rests(miss, null, 'mobile', now), 'another network');
+  assert.ok(!rests(miss, 242 * minute, 'home', now), 'the open app has seen it');
+  assert.ok(!rests(miss, null, 'home', 10 * minute), 'the clock was set back');
+  assert.equal(missed(miss, 'mobile', now).count, 1);
 });
 
 test('the open app leaves its newest values to the widgets', async () => {

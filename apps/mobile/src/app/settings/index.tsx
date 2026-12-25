@@ -6,10 +6,11 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { energy, midnight, money } from '@/lib/format';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
 import { inSteps } from '@/lib/fired';
-import { CURRENCIES, priceOf, tellsWhat } from '@/lib/settings';
+import { CURRENCIES, lockTitle, priceOf, tellsWhat } from '@/lib/settings';
 import { getMachines } from '@/machines';
 import { changeSettings, useSettings } from '@/settings';
 import { Field, OptionRow } from '@/ui/alerts';
+import { EveryRow } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
 import { Button, Chips } from '@/ui/button';
 import { Page } from '@/ui/page';
@@ -29,7 +30,7 @@ type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
 export default function Settings() {
   const router = useRouter();
   const settings = useSettings();
-  const { theme, scale, cost, lock } = settings;
+  const { theme, scale, cost, lock, lockAfter } = settings;
   const [open, setOpen] = useState<Open>(null);
   const [android, setAndroid] = useState(lookAtAndroid);
   useBack(() => setAndroid(lookAtAndroid()));
@@ -48,13 +49,6 @@ export default function Settings() {
         ? `${cost.price} ${cost.currency}`
         : money(cost.price, cost.currency);
 
-  /** Turning it on asks once, so that it surely can be opened again. */
-  const changeLock = async (on: boolean) => {
-    if (on && !(await phone.unlock('Lock with fingerprint'))) return;
-    changeSettings({ lock: on });
-    await phone.setLock(on);
-  };
-
   return (
     <Page top={<TopBar title="Settings" onBack={() => router.back()} />}>
       <Sheet>
@@ -65,6 +59,7 @@ export default function Settings() {
             second={tellsWhat({ ...settings.tell, on: settings.tell.on && android.allowed })}
             onPress={() => router.push('/settings/notifications')}
           />
+          <EveryRow />
           <ListRow icon="theme" title="Theme" value={THEMES[theme]} onPress={() => setOpen('theme')} />
           <ListRow icon="heat" title="Temperature" value={`°${scale}`} onPress={() => setOpen('scale')} />
           <ListRow
@@ -79,11 +74,9 @@ export default function Settings() {
           />
           <ListRow
             icon="lock"
-            title="Lock with fingerprint"
-            second={
-              android.canLock ? 'At the start. Widgets stay visible.' : 'This phone has no screen lock'
-            }
-            toggle={{ on: lock && android.canLock, onChange: changeLock, disabled: !android.canLock }}
+            title="Lock"
+            value={lock && android.canLock ? lockTitle(lockAfter) : 'Off'}
+            onPress={() => router.push('/settings/lock')}
           />
         </View>
         <View>
