@@ -102,7 +102,7 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
   const shows = kind === 'graph' ? GRAPHS[graph] : kind === 'battery' ? 'battery' : 'cpu';
   const reading = useReading(machine.fingerprint);
 
-  // Without messages and widgets, nothing was read in the background so far.
+  // Without a widget, no values were read in the background so far.
   useEffect(() => {
     readForWidgets().catch(console.warn);
   }, []);

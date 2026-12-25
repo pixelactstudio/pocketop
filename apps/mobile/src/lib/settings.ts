@@ -1,4 +1,4 @@
-import type { Scale } from './format.ts';
+import { when, type Scale } from './format.ts';
 
 export type Settings = {
   theme: 'system' | 'light' | 'dark';
@@ -14,12 +14,10 @@ export type Settings = {
   lock: boolean;
   /** And again after so many minutes away. */
   lockAfter: LockAfter;
-  /** No picture in the recent apps and no screenshots. Null until it is chosen: then as the lock. */
-  hide: boolean | null;
-  /** Whether messages stand on the lock screen of the phone. How much of them, the phone decides. */
-  onLockScreen: boolean;
+  /** No picture in the recent apps. Only counts while the lock is on. */
+  hide: boolean;
   tell: Tell;
-  /** How often to read in the background, in minutes, for the messages and the widgets. */
+  /** How often to read the values of the widgets in the background, in minutes. Not the alerts. */
   every: Every;
   /** The first pages were seen. */
   welcomed: boolean;
@@ -39,7 +37,7 @@ export type Tell = {
 export const LOCK_AFTER = [0, 1, 5, 15, 60] as const;
 export type LockAfter = (typeof LOCK_AFTER)[number];
 
-/** Android allows no more than every 15 minutes. Zero is only while the app is open. */
+/** Android allows no more than every 15 minutes. Zero is only when the app is opened. */
 export const EVERY = [15, 30, 60, 180, 0] as const;
 export type Every = (typeof EVERY)[number];
 
@@ -51,8 +49,7 @@ export const DEFAULTS: Settings = {
   cost: { on: false, price: null, currency: '€' },
   lock: false,
   lockAfter: 1,
-  hide: null,
-  onLockScreen: true,
+  hide: true,
   every: 15,
   tell: { on: true, critical: true, warnings: false, services: false, ended: false },
   welcomed: false,
@@ -76,8 +73,7 @@ export function checkSettings(value: unknown): Settings {
     },
     lock: flag(saved.lock, DEFAULTS.lock),
     lockAfter: one(LOCK_AFTER, saved.lockAfter, DEFAULTS.lockAfter),
-    hide: typeof saved.hide === 'boolean' ? saved.hide : null,
-    onLockScreen: flag(saved.onLockScreen, DEFAULTS.onLockScreen),
+    hide: flag(saved.hide, DEFAULTS.hide),
     every: one(EVERY, saved.every, DEFAULTS.every),
     tell: {
       on: flag(tell.on, DEFAULTS.tell.on),
@@ -94,14 +90,9 @@ function fields(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-/** Whether the app hides from the recent apps and from screenshots. */
-export const hides = ({ lock, hide }: Settings): boolean => hide ?? lock;
-
-/** For the choice: `Every 15 min`. */
-export function everyTitle(every: Every): string {
-  if (every === 0) return 'Only when I open the app';
-  return every < 60 ? `Every ${every} min` : every === 60 ? 'Every hour' : `Every ${every / 60} hours`;
-}
+/** For the choice: `Every 15 minutes`. */
+export const everyTitle = (every: Every): string =>
+  every === 0 ? 'Only when I open the app' : `Every ${everyWords(every).every}`;
 
 /** In a sentence: `15 minutes`, or `hour` after "every" and "an hour" after "up to". */
 export function everyWords(every: Exclude<Every, 0>): { every: string; upTo: string } {
@@ -110,9 +101,29 @@ export function everyWords(every: Exclude<Every, 0>): { every: string; upTo: str
   return { every: words, upTo: words };
 }
 
-/** When the app is locked again: `After 5 min`. */
+/**
+ * The line below "Widgets" in the settings: `Read every 15 minutes`. `held` and `last` are from
+ * `background()` of the phone. With `held`, it is a warning: `Last read 05:10, later than chosen`.
+ */
+export function widgetsRead(every: Every, held: 'restricted' | 'late' | null, last: number | null, now: number): string {
+  if (held !== null && every !== 0) {
+    // The open app reads as well, and then the last time says nothing about the background.
+    if (last !== null && now - last > every * 60_000) return `Last read ${when(last, now)}, later than chosen`;
+    return held === 'late' ? 'Read later than chosen' : 'The phone does not let it read';
+  }
+  const title = everyTitle(every);
+  return `Read ${title[0]!.toLowerCase()}${title.slice(1)}`;
+}
+
+/** When the app is locked again: `After 5 minutes`. */
 export function lockTitle(after: LockAfter): string {
-  return after === 0 ? 'At once' : after === 60 ? 'After 1 hour' : `After ${after} min`;
+  if (after === 0) return 'At once';
+  return after === 60 ? 'After 1 hour' : `After ${after} minute${after === 1 ? '' : 's'}`;
+}
+
+/** The line below "Lock" in the settings. */
+export function locksWhen({ lock, lockAfter }: Settings, canLock: boolean): string {
+  return !canLock ? 'This phone has no screen lock' : lock ? lockTitle(lockAfter) : 'Off';
 }
 
 /** A price as typed, also with a comma. Null when it is none. */

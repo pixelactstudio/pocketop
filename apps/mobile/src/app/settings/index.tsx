@@ -6,7 +6,7 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { energy, midnight, money } from '@/lib/format';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
 import { inSteps } from '@/lib/fired';
-import { CURRENCIES, lockTitle, priceOf, tellsWhat } from '@/lib/settings';
+import { CURRENCIES, locksWhen, priceOf, tellsWhat } from '@/lib/settings';
 import { getMachines } from '@/machines';
 import { changeSettings, useSettings } from '@/settings';
 import { Field, OptionRow } from '@/ui/alerts';
@@ -30,7 +30,7 @@ type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
 export default function Settings() {
   const router = useRouter();
   const settings = useSettings();
-  const { theme, scale, cost, lock, lockAfter } = settings;
+  const { theme, scale, cost } = settings;
   const [open, setOpen] = useState<Open>(null);
   const [android, setAndroid] = useState(lookAtAndroid);
   useBack(() => setAndroid(lookAtAndroid()));
@@ -75,7 +75,7 @@ export default function Settings() {
           <ListRow
             icon="lock"
             title="Lock"
-            value={lock && android.canLock ? lockTitle(lockAfter) : 'Off'}
+            second={locksWhen(settings, android.canLock)}
             onPress={() => router.push('/settings/lock')}
           />
         </View>
@@ -84,6 +84,11 @@ export default function Settings() {
           <FactRow name="Version" value={Constants.expoConfig?.version ?? '–'} />
           <FactRow name="Source code" value="GitHub" onPress={() => Linking.openURL(REPOSITORY)} />
           <FactRow name="Licence" value="GPL-3.0" onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/LICENSE`)} />
+          <FactRow
+            name="Logos and icons"
+            value="Simple Icons, Lucide"
+            onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/apps/mobile/src/ui/logos.ts`)}
+          />
           <Text kind="secondLine" color="textQuiet" style={styles.note}>
             No account and no server. This app talks only to your machines.
           </Text>

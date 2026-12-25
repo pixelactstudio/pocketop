@@ -28,7 +28,6 @@ test('writes a message as in the design', () => {
     title: 'Service nginx: failed',
     text: 'forge, since 06:52',
     time: SINCE,
-    secret: false,
   });
   assert.equal(id, idOf({ machine: 'f', ...alert }));
   assert.equal(link, `pocketop:///machine/f/alert?rule=service%20failed&subject=nginx.service&since=${SINCE}`);

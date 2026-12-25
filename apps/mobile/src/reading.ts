@@ -71,7 +71,7 @@ export function askForWidgets(id: string, connection: Connection): void {
   if (now - (askedAll.get(connection) ?? 0) < 60_000) return;
   askedAll.set(connection, now);
   const wantsPrograms = phone.memoryWidgets().includes(id);
-  readAll([{ machine: id, connection, isOwn: false, wantsDay: true, wantsPrograms }], keeper(() => {})).catch(console.warn);
+  readAll([{ machine: id, connection, isOwn: false, wantsValues: true, wantsDay: true, wantsPrograms }], keeper(() => {})).catch(console.warn);
 }
 
 const askedAll = new WeakMap<Connection, number>();
@@ -99,14 +99,21 @@ function isMisses(value: unknown): value is Record<string, Miss> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(isMiss);
 }
 
-/** In which networks the phone is, and whether somebody has asked for it: then no machine rests. */
-export type About = { networks: string; asked: boolean };
+export type About = {
+  /** In which networks the phone is. */
+  networks: string;
+  /** Somebody has asked for it. Then no machine rests. */
+  asked: boolean;
+  /** Also what the widgets show, and not only the alerts. */
+  values: boolean;
+};
 
 let running: Promise<string[]> | null = null;
 
 /**
  * Reads all machines, keeps what they say, and is done after about 25 seconds. What `show` gets
- * counts as told already. Gives back the machines without new values, also those that rest.
+ * counts as told already. Gives back the machines that were not reached, or gave no new values when
+ * those were wanted. Also those that rest.
  */
 export function readMachines(show: (messages: Message[]) => void, about: About): Promise<string[]> {
   running ??= read(show, about).finally(() => (running = null));
@@ -117,7 +124,7 @@ async function read(show: (messages: Message[]) => void, about: About): Promise<
   const start = Date.now();
   const before = misses.get();
   const withMemory = phone.memoryWidgets();
-  const wantsDay = phone.hasWidgets();
+  const wantsDay = about.values && phone.hasWidgets();
   const [awake, resting] = [[] as Entry[], [] as string[]];
   for (const entry of getMachines()) {
     const { fingerprint: id, lastSeen } = entry.machine;
@@ -131,6 +138,7 @@ async function read(show: (messages: Message[]) => void, about: About): Promise<
       machine: machine.fingerprint,
       connection: isOwn ? connectionFor(machine, CONNECT_MS) : connection,
       isOwn,
+      wantsValues: about.values,
       wantsDay,
       wantsPrograms: withMemory.includes(machine.fingerprint),
     };
@@ -141,7 +149,7 @@ async function read(show: (messages: Message[]) => void, about: About): Promise<
   const away = [...resting];
   result.machines.forEach(({ machine, isReached, reading }, index) => {
     if (isReached) wasSeen(machine, readers[index]!.connection.state.host);
-    if (reading !== null && reading.time >= start) return;
+    if (about.values ? reading !== null && reading.time >= start : isReached) return;
     away.push(machine);
     if (!isReached) after[machine] = missed(before[machine], about.networks, Date.now());
   });

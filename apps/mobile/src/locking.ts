@@ -2,13 +2,12 @@
 import { useSyncExternalStore } from 'react';
 
 import phone from '../modules/pocketop-phone/index.ts';
-import { hides } from './lib/settings.ts';
 import { getSettings } from './settings.ts';
 
 // Before anything is drawn. The settings are read at once, so there is no moment without an answer.
 {
-  const settings = getSettings();
-  phone.startLock(settings.lock, settings.lockAfter, hides(settings));
+  const { lock, lockAfter, hide } = getSettings();
+  phone.startLock(lock, lockAfter, hide);
 }
 
 export const isLocked = (): boolean => phone.isLocked();

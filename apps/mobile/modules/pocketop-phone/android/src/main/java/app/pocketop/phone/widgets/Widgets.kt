@@ -131,17 +131,18 @@ internal object Widgets {
     val settings = WidgetSettings(context)
     val data = read(context)
     val now = System.currentTimeMillis()
-    val oldAfter = Looks.oldAfter(Prefs(context).every)
-    val looks = Looks(data, now, oldAfter, Reading.isAsked)
+    val prefs = Prefs(context)
+    val state = Phone(prefs.every, prefs.touched(now), prefs.isOffline)
+    val looks = Looks(data, now, state)
     // Without the time of the drawing, which alone is no reason to draw again.
-    val signs = Looks(data, now, oldAfter, Reading.isAsked, to = 0)
+    val signs = Looks(data, now, state, to = 0)
     val phone = phone(context, now)
     for ((id, kind) in widgets) {
       try {
         val options = manager.getAppWidgetOptions(id)
         val sign = listOf(signs.of(kind, id, settings[id]), sizes(options), data.theme, phone).hashCode()
         if (sign == settings.drawn(id)) continue
-        manager.updateAppWidget(id, draw(context, looks.of(kind, id, settings[id]), options, data.theme))
+        manager.updateAppWidget(id, draw(context, id, looks.of(kind, id, settings[id]), options, data.theme))
         settings.setDrawn(id, sign)
       } catch (error: RuntimeException) {
         // Such as a launcher that takes no more pictures. The other widgets go on.

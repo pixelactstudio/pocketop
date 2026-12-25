@@ -57,10 +57,10 @@ can only be changed in the config file.
 ## The Android app
 
 The app connects while it is open. It also connects when it is closed, if you turned on its
-notifications or have one of its widgets on the home screen: every 15 minutes or as often as you
-choose, for at most half a minute, and only to your machines. With **Only when I open the app**, it
-connects only after a tap on the time of a widget. It uses the same key and the same check of the
-certificate then.
+notifications or have one of its widgets on the home screen, for at most half a minute, and only to
+your machines. For notifications, it asks for alerts every 15 minutes. For widgets, it reads the values
+as often as you choose. With **Only when I open the app** and without notifications, it connects only
+after a tap on the time of a widget. It uses the same key and the same check of the certificate then.
 
 It has no account and talks to no server. Google is not involved in its notifications, because the
 phone fetches them itself.
@@ -68,13 +68,15 @@ phone fetches them itself.
 - What the app keeps of your machines, such as the last values and alerts, is in its private folder
   on the phone. It is not part of backups, and does not move to a new phone. It is gone when you
   remove a machine.
-- A phone that hides sensitive content on the lock screen only says that there is an alert. To ignore
-  one from there, the phone has to be unlocked.
+- A phone that hides sensitive content on the lock screen only says that there is an alert. The settings
+  of Android decide that, and can also keep notifications off the lock screen. To ignore an alert from
+  there, the phone has to be unlocked.
 - **Lock with fingerprint** asks when the app starts and after a minute away, or as soon as you choose.
-  To turn it off or to make it later, it asks as well. It also hides the picture of the app in the list
-  of recent apps and forbids screenshots, which **Hide the app** can change. The lock keeps out
-  somebody who holds your unlocked phone. It does not encrypt anything, and the widgets and
-  notifications stay visible.
+  To turn it off or to make it later, it asks as well. With it, the list of recent apps shows no picture
+  of the app, which **Hide in recent apps** can change. On Android 12 and older, that also forbids
+  screenshots, and newer versions still allow them. The lock keeps out somebody
+  who holds your unlocked phone. It does not encrypt anything, and the widgets and notifications stay
+  visible.
 
 ## The helper
 

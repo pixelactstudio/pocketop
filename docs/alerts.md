@@ -45,8 +45,7 @@ Then try it with `pocketop alerts test phone`.
 
 The **app** can tell you by itself, without a receiver. Turn it on in the app, under Settings,
 Notifications, and choose there what it tells. While it is closed, it asks each machine every 15
-minutes, or as often as you choose there, so an alert arrives later, and only from a machine that the
-phone can reach at that moment.
+minutes, so an alert arrives later, and only from a machine that the phone can reach at that moment.
 Android can delay it by hours while the phone lies still with its screen off. What you ignore in the
 app is only silent on this phone: rules still fire, and receivers still get their messages.
 

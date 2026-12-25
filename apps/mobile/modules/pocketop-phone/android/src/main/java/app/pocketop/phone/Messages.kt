@@ -31,8 +31,6 @@ internal class Message : Record {
   @Field val text: String = ""
   @Field val time: Double = 0.0
   @Field val link: String = ""
-  /** Not on the lock screen at all. */
-  @Field val secret: Boolean = false
 }
 
 internal object Messages {
@@ -105,7 +103,7 @@ internal object Messages {
       .setContentIntent(Links.open(context, message.link))
       .setAutoCancel(true)
       // On the lock screen of a phone that hides sensitive content, the other one stands there.
-      .setVisibility(if (message.secret) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(
         base().setContentTitle(if (message.kind == FIRING) "An alert" else "An alert has ended").build()
       )

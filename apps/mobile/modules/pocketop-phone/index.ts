@@ -12,12 +12,16 @@ export type Allowed = {
 };
 
 export type Background = {
+  /** The battery saver is on and counts for this app. Then readings come late or not at all. */
+  saver: boolean;
   /**
-   * What holds the app back: it was forbidden to use the battery in the background, the battery saver
-   * is on, or the phone put it to sleep in the last two days because it was hardly used.
+   * What else holds the readings back. `restricted`: the person has forbidden it in Android, which
+   * also stops the notifications. `late`: three readings for the widgets in a row came more than
+   * twice as late as chosen, by day and without the battery saver. Never `late` without a widget,
+   * with zero minutes, or while the battery saver is on.
    */
-  held: 'restricted' | 'saver' | 'asleep' | null;
-  /** The last reading in the background. */
+  held: 'restricted' | 'late' | null;
+  /** When all values were read the last time, by the open app or in the background. */
   last: number | null;
 };
 
@@ -39,16 +43,21 @@ type Events = {
 /** Everything here also works without a screen, except for what needs the person. */
 declare class PocketopPhone extends NativeModule<Events> {
   /**
-   * Whether this phone wants messages, and has machines at all. With machines, and messages or a
-   * widget, Android starts the task `PocketopReading` every so many minutes while the app is not on
-   * the screen. With zero, it only does so after a tap on the time of a widget.
+   * Whether this phone wants messages, and has machines at all. Then Android starts the task
+   * `PocketopReading` while the app is not on the screen: for the alerts every 15 minutes, and for
+   * the values of the widgets every so many `minutes`, in the same turn when both are due. With zero,
+   * the values are only read after a tap on the time of a widget.
    */
   setReading(tells: boolean, hasMachines: boolean, minutes: number): void;
-  /** The app has left the screen. `isFresh` when all machines were just seen: then a turn begins. */
-  appLeft(isFresh: boolean): void;
+  /**
+   * The app has left the screen. What was just seen of all machines, the values of the widgets or
+   * only the alerts, is not read again before its next turn.
+   */
+  appLeft(hasValues: boolean, hasAlerts: boolean): void;
+  /** Can change while the app is not on the screen. */
   background(): Background;
-  /** Opens the page of the phone that can change what `background` says. */
-  openBackgroundSettings(): void;
+  /** The page of this app in the settings of Android, where its battery is. For `held`. */
+  openAppSettings(): void;
 
   messages(): Allowed;
   /** Asks, unless it was asked before. Says whether messages are allowed then. */
@@ -64,11 +73,18 @@ declare class PocketopPhone extends NativeModule<Events> {
 
   /** The phone has a screen lock. Without one, there is nothing to ask for. */
   canLock(): boolean;
+  /** Where the person can set one up. */
+  openSecuritySettings(): void;
   /** For the start, with what the settings say. The same answer as `isLocked`. */
   startLock(on: boolean, minutes: number, hides: boolean): boolean;
   isLocked(): boolean;
-  /** `minutes` is how long the app may be away. `hides` is for recent apps and screenshots. */
+  /**
+   * `minutes` is how long the app may be away. When it was closed, it is always locked. `hides` takes
+   * its picture out of the recent apps, and only counts while the lock is on.
+   */
   setLock(on: boolean, minutes: number, hides: boolean): Promise<void>;
+  /** On Android 12 and older, `hides` also forbids screenshots. The same all the time. */
+  hidingForbidsScreenshots(): boolean;
   /** The page of the lock is on the screen, so the cover of Android can go. */
   lockShown(): Promise<void>;
   /** Asks for the fingerprint, the face or the lock of the phone. */

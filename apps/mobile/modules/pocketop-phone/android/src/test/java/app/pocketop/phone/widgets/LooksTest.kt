@@ -49,26 +49,70 @@ class LooksTest {
 
   @Test
   fun `is drawn again only when it shows something else`() {
-    fun sign(at: Long, from: WidgetData = data, isReading: Boolean = false) = Kind.entries.map {
-      Looks(from, at, isReading = isReading, to = 0).of(it, 7, WidgetSettings.One("id-atlas", "memory")).hashCode()
+    fun sign(at: Long, from: WidgetData = data, phone: Phone = Phone()) = Kind.entries.map {
+      Looks(from, at, phone, to = 0).of(it, 7, WidgetSettings.One("id-atlas", "memory")).hashCode()
     }
     val before = sign(read + minute)
     fun changed(now: List<Int>) = Kind.entries.filterIndexed { index, _ -> now[index] != before[index] }
     assertEquals(emptyList<Kind>(), changed(sign(read + 30 * minute, WidgetData.parse(text))))
     // One machine was never read, so the time of all is not old.
     assertEquals(Kind.entries - Kind.ALERTS, changed(sign(read + 60 * minute)))
-    assertEquals(Kind.entries.toList(), changed(sign(read + minute, isReading = true)))
+    assertEquals(Kind.entries.toList(), changed(sign(read + minute, phone = Phone(touched = setOf(7)))))
+    assertEquals(emptyList<Kind>(), changed(sign(read + minute, phone = Phone(touched = setOf(8)))))
     val memory = WidgetData.parse(text.replace("39.0", "39.1"))
     assertEquals(listOf(Kind.MACHINE, Kind.GRAPH), changed(sign(read + minute, memory)))
   }
 
   @Test
-  fun `counts as old after three turns that did not happen`() {
-    assertEquals(45 * minute, Looks.oldAfter(15 * minute))
-    assertEquals(9 * 60 * minute, Looks.oldAfter(180 * minute))
-    assertEquals("only the open app reads", 24 * 60 * minute, Looks.oldAfter(0))
-    val late = Looks(data, read + 60 * minute, Looks.oldAfter(60 * minute)).of(Kind.MACHINE, 7, WidgetSettings.One("id-atlas", "cpu"))
-    assertFalse((late as OneMachine).age.isOld)
+  fun `counts as old after two readings that did not come, and 15 minutes`() {
+    assertEquals(listOf(45L, 75L, 135L, 375L), listOf(15L, 30L, 60L, 180L).map { Looks.oldAfter(it * minute) / minute })
+    fun isOld(after: Long, every: Long) = one(read + after * minute, Phone(every * minute)).age.isOld
+    assertFalse(isOld(45, every = 15))
+    assertTrue(isOld(46, every = 15))
+    assertFalse(isOld(46, every = 30))
+    assertFalse("only the open app reads", isOld(30 * 24 * 60, every = 0))
+  }
+
+  private fun one(at: Long, phone: Phone) =
+    Looks(data, at, phone).of(Kind.MACHINE, 7, WidgetSettings.One("id-atlas", "cpu")) as OneMachine
+
+  @Test
+  fun `the graphs end now, or with the reading when only the open app reads`() {
+    val later = read + 600 * minute
+    fun ends(phone: Phone) = Kind.entries.map {
+      when (val look = Looks(data, later, phone).of(it, 7, WidgetSettings.One("id-atlas", "cpu"))) {
+        is AllMachines -> look.to
+        is OneMachine -> look.to
+        is OneGraph -> look.to
+        is BatteryLook -> look.to
+        is AlertsLook -> look.to
+        is Missing -> 0L
+      }
+    }
+    assertEquals(List(5) { later }, ends(Phone()))
+    val time = data.machines[1].time!!
+    val last = data.machines.mapNotNull { it.time }.max()
+    val told = maxOf(last, data.spans.flatMap { listOfNotNull(it.from, it.to) }.max())
+    assertEquals(listOf(last, time, time, time, told), ends(Phone(every = 0)))
+  }
+
+  @Test
+  fun `says that it reads only on the widget that was tapped`() {
+    val age = one(read + minute, Phone(touched = setOf(7))).age
+    assertEquals(listOf("Reading", "08:14", "Reading"), listOf(age.text, age.time, age.says))
+    val other = one(read + minute, Phone(touched = setOf(8))).age
+    assertEquals(listOf("08:14", "Read at 08:14. Read again"), listOf(other.text, other.says))
+    val old = one(read + 60 * minute, Phone(touched = setOf(7))).age
+    assertTrue("the values keep their colour, only the sign goes", old.isOld && !old.hasSign)
+    assertEquals("nothing was ever read", "", Age("", isOld = false, isReading = true).text)
+  }
+
+  @Test
+  fun `without a network everything is grey and keeps its time`() {
+    val age = one(read + minute, Phone(isOffline = true)).age
+    assertEquals("08:14" to true, age.text to age.hasSign)
+    val all = Looks(data, read + minute, Phone(isOffline = true)).of(Kind.ALL, 7, null) as AllMachines
+    assertTrue(all.age.isOld && all.rows.all { it.isOld })
   }
 
   @Test
@@ -93,10 +137,10 @@ class LooksTest {
 
   @Test
   fun `when nothing was read any more all have their last values in grey`() {
-    val later = look(Kind.ALL, at = read + Looks.OLD_MS + minute) as AllMachines
+    val later = look(Kind.ALL, at = read + 46 * minute) as AllMachines
     assertEquals("4 machines, 2 alerts", later.title)
     val three = WidgetData(data.theme, data.machines.filter { it.time != null }, data.spans)
-    val all = look(Kind.ALL, at = read + Looks.OLD_MS + minute, from = three) as AllMachines
+    val all = look(Kind.ALL, at = read + 46 * minute, from = three) as AllMachines
     assertEquals("Not reachable", all.title)
     assertEquals("08:14" to true, all.age.time to all.age.isOld)
     assertTrue(all.rows.all { it.cpu != null && it.note.isEmpty() && it.isOld })

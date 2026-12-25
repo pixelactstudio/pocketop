@@ -61,6 +61,7 @@ const reader = (host: string) => ({
   machine: host,
   connection: new Connection(transport, { hosts: [host], fingerprint: 'f', key: 'k', device: 'd' }),
   isOwn: true,
+  wantsValues: true,
   wantsDay: true,
   wantsPrograms: false,
 });
@@ -169,6 +170,15 @@ test('ends on time without timers, as long as anything arrives', async () => {
   await settle();
   stop();
   assert.ok(isDone);
+});
+
+test('asks only for the alerts when no values are wanted', async () => {
+  answers = { 'a:1': good() };
+  const { machines } = await readAll([{ ...reader('a:1'), wantsValues: false }], keeper);
+  assert.deepEqual(machines, [{ machine: 'a:1', isReached: true, reading: null }]);
+  assert.equal(heard[0]!.alerts.length, 1);
+  assert.deepEqual(asked['a:1']!.filter((type) => ['history', 'status', 'usageOver'].includes(type)), []);
+  assert.deepEqual([kept.size, closed], [0, ['a:1']]);
 });
 
 test('leaves the connection of the open app alone', async () => {

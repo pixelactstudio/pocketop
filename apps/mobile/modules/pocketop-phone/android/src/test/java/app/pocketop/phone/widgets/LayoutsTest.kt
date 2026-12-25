@@ -132,12 +132,21 @@ class LayoutsTest {
         is AlertsLook -> look.age
         is Missing -> continue
       }
-      val time = words(pieces)[age.time] ?: continue
+      val time = words(pieces)[age.text] ?: continue
       val tap = pieces.last { (it.draws as? Draws.Tap)?.link == Looks.READ_AGAIN }
       assertTrue("$kind at $large", tap.box.x <= time.x && tap.box.right >= time.right && tap.box.bottom >= time.bottom - 1)
       val above = pieces.drop(pieces.indexOf(tap) + 1).filter { it.draws is Draws.Tap }
       assertTrue("$kind at $large", above.none { overlap(it.box, time) })
     }
+  }
+
+  @Test
+  fun `while it reads, that takes the place of the time and the crossed sign`() {
+    val look = of(Kind.GRAPH, "id-drift") as OneGraph
+    fun signs(age: Age) = pieces(look.copy(age = age), 380f, 192f, Fake(1f)).count { (it.draws as? Draws.Sign)?.glyph == Glyph.AWAY }
+    assertEquals(1, signs(look.age))
+    assertEquals(0, signs(look.age.copy(isReading = true)))
+    assertTrue("Reading" in words(pieces(look.copy(age = look.age.copy(isReading = true)), 380f, 192f, Fake(1f))))
   }
 
   @Test

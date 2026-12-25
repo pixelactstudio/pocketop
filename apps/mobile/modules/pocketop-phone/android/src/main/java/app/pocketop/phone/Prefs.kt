@@ -20,20 +20,52 @@ internal class Prefs(context: Context) {
     get() = prefs.getBoolean("machines", false)
     set(value) = prefs.edit { putBoolean("machines", value) }
 
-  /** How often to read in the background, in milliseconds. Zero for only while the app is open. */
+  /** How often the widgets get new values, in milliseconds. Zero for only when the app is opened. */
   var every: Long
     get() = prefs.getLong("every", 15 * 60_000L)
     set(value) = prefs.edit { putLong("every", value) }
 
-  /** When all machines were read the last time, by the open app or in the background. */
+  /** When all values were read the last time, by the open app or in the background. Also in vain. */
   var read: Long
     get() = prefs.getLong("read", 0)
     set(value) = prefs.edit { putLong("read", value) }
 
-  /** The same, only in the background. */
-  var turn: Long
-    get() = prefs.getLong("turn", 0)
-    set(value) = prefs.edit { putLong("turn", value) }
+  /** The same for the alerts, which every reading asks for. */
+  var heard: Long
+    get() = prefs.getLong("heard", 0)
+    set(value) = prefs.edit { putLong("heard", value) }
+
+  /** When the next values can be expected. */
+  var awaited: Long
+    get() = prefs.getLong("awaited", 0)
+    set(value) = prefs.edit { putLong("awaited", value) }
+
+  /** How many of them in a row came much too late: see [Turns.late]. */
+  var late: Int
+    get() = prefs.getInt("late", 0)
+    set(value) = prefs.edit { putInt("late", value) }
+
+  /** When the battery saver was seen the last time. */
+  var savedAt: Long
+    get() = prefs.getLong("saved", 0)
+    set(value) = prefs.edit { putLong("saved", value) }
+
+  /** Somebody asked for new values, and the phone could not even try to reach the machines. */
+  var isOffline: Boolean
+    get() = prefs.getBoolean("offline", false)
+    set(value) = prefs.edit { putBoolean("offline", value) }
+
+  /**
+   * The widgets that say "Reading", because somebody has tapped their time. Kept, because Android can
+   * end the process meanwhile. Older than [TOUCH_MS] it counts for nothing, so none can get stuck.
+   */
+  fun touched(now: Long): Set<Int> = numbers(TOUCHED).filterValues { now - it in 0..TOUCH_MS }.keys.mapNotNull { it.toIntOrNull() }.toSet()
+
+  val hasTouches: Boolean get() = numbers(TOUCHED).isNotEmpty()
+
+  fun touch(id: Int, time: Long) = prefs.edit(commit = true) { putLong("$TOUCHED$id", time) }
+
+  fun forgetTouches() = prefs.edit(commit = true) { numbers(TOUCHED).keys.forEach { remove(TOUCHED + it) } }
 
   /** Written at once: the app can be ended right after the switch was turned. */
   var locks: Boolean
@@ -45,9 +77,9 @@ internal class Prefs(context: Context) {
     get() = prefs.getLong("lock after", 60_000L)
     set(value) = prefs.edit(commit = true) { putLong("lock after", value) }
 
-  /** No picture in the recent apps, and no screenshots. */
+  /** While the app locks: no picture of it in the recent apps. */
   var hides: Boolean
-    get() = prefs.getBoolean("hides", locks)
+    get() = prefs.getBoolean("hides", true)
     set(value) = prefs.edit(commit = true) { putBoolean("hides", value) }
 
   /** Android was asked for the permission to show messages. That happens once. */
@@ -56,16 +88,21 @@ internal class Prefs(context: Context) {
     set(value) = prefs.edit { putBoolean("asked", value) }
 
   /** The alerts whose message was answered with "Ignore for a day", until JavaScript has saved them. */
-  val ignored: Map<String, Long>
-    get() = prefs.all.mapNotNull { (key, time) ->
-      if (key.startsWith(IGNORED) && time is Long) key.removePrefix(IGNORED) to time else null
-    }.toMap()
+  val ignored: Map<String, Long> get() = numbers(IGNORED)
+
+  /** All whose name begins like this, by the rest of their name. */
+  private fun numbers(beginning: String): Map<String, Long> = prefs.all.mapNotNull { (key, time) ->
+    if (key.startsWith(beginning) && time is Long) key.removePrefix(beginning) to time else null
+  }.toMap()
 
   fun ignore(id: String, time: Long) = prefs.edit(commit = true) { putLong(IGNORED + id, time) }
 
   fun forgetIgnored(ids: List<String>) = prefs.edit { ids.forEach { remove(IGNORED + it) } }
 
-  private companion object {
-    const val IGNORED = "ignored "
+  companion object {
+    /** A reading takes a minute at most, and some time until it begins. */
+    const val TOUCH_MS = 75_000L
+    private const val IGNORED = "ignored "
+    private const val TOUCHED = "touched "
   }
 }

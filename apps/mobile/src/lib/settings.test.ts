@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkSettings, costOf, DEFAULTS, EVERY, everyTitle, everyWords, hides, LOCK_AFTER, lockTitle, priceOf, tellsWhat } from './settings.ts';
+import { checkSettings, costOf, DEFAULTS, EVERY, everyTitle, everyWords, LOCK_AFTER, locksWhen, lockTitle, priceOf, tellsWhat, widgetsRead } from './settings.ts';
 import { inMemory, load } from './storage.ts';
 
 test('settings survive, and what is wrong becomes the default', () => {
@@ -20,20 +20,34 @@ test('settings survive, and what is wrong becomes the default', () => {
 });
 
 test('settings from before keep their meaning', () => {
-  const old = checkSettings({ lock: true, tell: { on: true, critical: true } });
-  assert.deepEqual([old.lock, old.lockAfter, old.every, old.onLockScreen, hides(old)], [true, 1, 15, true, true]);
-  assert.equal(hides(checkSettings({})), false);
-  assert.equal(hides(checkSettings({ lock: true, hide: false })), false);
-  assert.equal(hides(checkSettings({ hide: true })), true);
+  const old = checkSettings({ lock: true, hide: null, onLockScreen: false, tell: { on: true, critical: true } });
+  assert.deepEqual([old.lock, old.lockAfter, old.every, old.hide], [true, 1, 15, true]);
+  assert.ok(!('onLockScreen' in old), 'Android decides that now');
+  assert.equal(checkSettings({ lock: true, hide: false }).hide, false);
   const wrong = checkSettings({ lockAfter: 2, every: 5, hide: 'yes' });
-  assert.deepEqual([wrong.lockAfter, wrong.every, wrong.hide], [1, 15, null]);
+  assert.deepEqual([wrong.lockAfter, wrong.every, wrong.hide], [1, 15, true]);
   assert.deepEqual([checkSettings({ lockAfter: 0 }).lockAfter, checkSettings({ every: 0 }).every], [0, 0]);
 });
 
 test('says how often it reads and when it locks', () => {
-  assert.deepEqual(EVERY.map(everyTitle), ['Every 15 min', 'Every 30 min', 'Every hour', 'Every 3 hours', 'Only when I open the app']);
+  assert.deepEqual(EVERY.map(everyTitle), ['Every 15 minutes', 'Every 30 minutes', 'Every hour', 'Every 3 hours', 'Only when I open the app']);
   assert.deepEqual([everyWords(30), everyWords(60), everyWords(180)].map(({ upTo }) => upTo), ['30 minutes', 'an hour', '3 hours']);
-  assert.deepEqual(LOCK_AFTER.map(lockTitle), ['At once', 'After 1 min', 'After 5 min', 'After 15 min', 'After 1 hour']);
+  assert.deepEqual(LOCK_AFTER.map(lockTitle), ['At once', 'After 1 minute', 'After 5 minutes', 'After 15 minutes', 'After 1 hour']);
+  assert.equal(locksWhen(DEFAULTS, true), 'Off');
+  assert.equal(locksWhen({ ...DEFAULTS, lock: true }, true), 'After 1 minute');
+  assert.equal(locksWhen({ ...DEFAULTS, lock: true }, false), 'This phone has no screen lock');
+});
+
+test('says how the widgets are read, and when that is later than chosen', () => {
+  const now = new Date(2025, 11, 23, 8, 14).getTime();
+  const last = new Date(2025, 11, 23, 5, 10).getTime();
+  assert.equal(widgetsRead(15, null, last, now), 'Read every 15 minutes');
+  assert.equal(widgetsRead(60, null, null, now), 'Read every hour');
+  assert.equal(widgetsRead(0, 'restricted', last, now), 'Read only when I open the app');
+  assert.equal(widgetsRead(15, 'late', last, now), 'Last read 05:10, later than chosen');
+  assert.equal(widgetsRead(15, 'restricted', last, now), 'Last read 05:10, later than chosen');
+  assert.equal(widgetsRead(15, 'late', now - 60_000, now), 'Read later than chosen', 'the app was just open');
+  assert.equal(widgetsRead(15, 'restricted', null, now), 'The phone does not let it read');
 });
 
 test('without a price there is no money', () => {

@@ -71,7 +71,9 @@ export type Reader = {
   connection: Connection;
   /** Made for this, and ended afterwards. The others belong to the open app. */
   isOwn: boolean;
-  /** Also asks for the last 24 hours, for the widgets. Without one, only the alerts matter. */
+  /** Also reads what the machine measures. Otherwise only its alerts. */
+  wantsValues: boolean;
+  /** Together with the last 24 hours, for the widgets. */
   wantsDay: boolean;
   /** Also asks which programs had the memory, for a widget that shows it. */
   wantsPrograms: boolean;
@@ -138,7 +140,7 @@ export async function readAll(readers: Reader[], keeper: Keeper, patience = PATI
 type Found = { live: Live | null; series: Series[] | null; status: Status | null; programs: UsageSeries[] | null };
 
 async function readOne(
-  { machine, connection, isOwn, wantsDay, wantsPrograms }: Reader,
+  { machine, connection, isOwn, wantsValues, wantsDay, wantsPrograms }: Reader,
   keeper: Keeper,
   limit: Promise<void>,
 ): Promise<Result['machines'][number]> {
@@ -166,6 +168,7 @@ async function readOne(
   };
   const read = async () => {
     if (!(await comesOnline(connection, settled.signal))) return;
+    if (!wantsValues) return report();
     // With the same range and number of points, the agent answers with the same times.
     const steps = { range: { from: now - DAY, to: now }, points: DAY_POINTS };
     const hasPrograms = wantsPrograms && !connection.state.tooOldFor.includes('usageOver');

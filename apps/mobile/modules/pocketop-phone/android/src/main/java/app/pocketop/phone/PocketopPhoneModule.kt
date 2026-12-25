@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PersistableBundle
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import app.pocketop.phone.widgets.WidgetSettings
 import app.pocketop.phone.widgets.Widgets
@@ -38,22 +39,37 @@ class PocketopPhoneModule : Module() {
 
     Function("setReading") { tells: Boolean, hasMachines: Boolean, minutes: Int ->
       val prefs = Prefs(context)
+      val every = minutes * 60_000L
+      val isNew = prefs.tells != tells || prefs.hasMachines != hasMachines || prefs.every != every
+      if (prefs.every != every) prefs.late = 0
       prefs.tells = tells
       prefs.hasMachines = hasMachines
-      prefs.every = minutes * 60_000L
-      Reading.follow(context)
+      prefs.every = every
+      // The JavaScript that a turn has just started says the same as before. The turn goes on.
+      if (isNew || !Reading.turn.isLocked) Reading.follow(context)
     }
 
-    Function("appLeft") { isFresh: Boolean ->
-      if (isFresh) Prefs(context).read = System.currentTimeMillis()
+    Function("appLeft") { hasValues: Boolean, hasAlerts: Boolean ->
+      val prefs = Prefs(context)
+      val now = System.currentTimeMillis()
+      if (hasValues) prefs.read = now
+      if (hasValues || hasAlerts) {
+        prefs.heard = now
+        prefs.isOffline = false
+      }
       Reading.follow(context)
     }
 
     Function("background") {
-      mapOf("held" to Held.by(context), "last" to Prefs(context).turn.takeIf { it > 0 }?.toDouble())
+      val read = Prefs(context).read
+      mapOf("saver" to Held.isSaving(context), "held" to Held.by(context), "last" to if (read > 0) read.toDouble() else null)
     }
 
-    Function("openBackgroundSettings") { Held.openSettings(context) }
+    Function("openAppSettings") { Held.openAppSettings(context) }
+
+    Function("openSecuritySettings") {
+      context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
     Function("messages") {
       mapOf(
@@ -102,6 +118,8 @@ class PocketopPhoneModule : Module() {
 
     Function("isLocked") { Lock.isLocked }
 
+    Function("hidingForbidsScreenshots") { Lock.HIDING_FORBIDS_SCREENSHOTS }
+
     AsyncFunction("setLock") { on: Boolean, minutes: Int, hides: Boolean ->
       Lock.set(on, minutes * 60_000L, hides, appContext.currentActivity)
     }.runOnQueue(Queues.MAIN)
@@ -135,8 +153,7 @@ class PocketopPhoneModule : Module() {
 
     AsyncFunction("setWidgets") { text: String ->
       Widgets.write(context, text)
-      // These are what somebody has tapped for.
-      Reading.isAsked = false
+      Prefs(context).isOffline = false
       Widgets.update(context)
     }
 

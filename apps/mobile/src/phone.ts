@@ -62,7 +62,7 @@ async function takeIgnored(): Promise<void> {
 
 /** Reads all machines now. `show` gets what there is to tell of each one as soon as it has answered. */
 export async function readForWidgets(
-  about: About = { networks: '', asked: true },
+  about: About = { networks: '', asked: true, values: true },
   show: (messages: Message[]) => void = () => {},
 ): Promise<void> {
   away.set(await readMachines(show, about));
@@ -98,15 +98,14 @@ export function feedWidgetsWhileOpen(): () => void {
   const leave = () => {
     const machines = getMachines();
     const seen = machines.filter(({ machine, connection }) => keepSeen(machine.fingerprint, connection));
-    // The next turn is counted from now, or comes at once when something is old. Without a widget only
-    // the alerts matter, which every connection hears.
+    // The next turn is counted from now, or comes at once when something is old. Every connection
+    // hears the alerts, whatever else it was asked for.
     const now = Date.now();
-    const has = phone.hasWidgets();
-    const isFresh = ({ machine, connection: { state } }: Entry) => {
-      const time = has ? (getReading(machine.fingerprint)?.time ?? 0) : state.live.time - (state.ahead ?? Infinity);
-      return Math.abs(now - time) < FRESH_MS;
-    };
-    phone.appLeft(machines.every(isFresh));
+    const isFresh = (time: number) => Math.abs(now - time) < FRESH_MS;
+    phone.appLeft(
+      machines.every(({ machine }) => isFresh(getReading(machine.fingerprint)?.time ?? 0)),
+      machines.every(({ connection: { state } }) => isFresh(state.live.time - (state.ahead ?? Infinity))),
+    );
     if (seen.length === 0) return;
     away.set(away.get().filter((id) => !seen.some(({ machine }) => machine.fingerprint === id)));
     tellAndroid().catch(console.warn);
@@ -133,10 +132,10 @@ export async function readInBackground(about: About): Promise<void> {
       // It was opened meanwhile. Then the bell says it.
       if (AppState.currentState === 'active') return;
       const names = new Map(getMachines().map(({ machine }) => [machine.fingerprint, machine.name]));
-      const [now, secret] = [Date.now(), !getSettings().onLockScreen];
+      const now = Date.now();
       for (const one of messages) {
         try {
-          phone.showMessages([androidMessage(one, names.get(one.note.machine) ?? '', now, secret)]);
+          phone.showMessages([androidMessage(one, names.get(one.note.machine) ?? '', now)]);
         } catch (error) {
           // The others are shown all the same.
           console.warn(error);

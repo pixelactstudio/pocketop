@@ -45,8 +45,9 @@ The protocol is in [docs/protocol.md](../../docs/protocol.md).
 
 ## While the app is closed
 
-`ReadingWorker.kt` runs as often as the settings say, 15 minutes at first, when the phone has a network
-and either notifications are on or a widget exists. It starts the task in `src/background.ts` in the
+With notifications on, `ReadingWorker.kt` asks for the alerts every 15 minutes, which is short. With a
+widget, it reads all values as often as the settings say. When both are due, one turn does both
+(`Turns.kt`). It only runs when the phone has a network. It starts the task in `src/background.ts` in the
 JavaScript of the app, without a screen, and ends it after a minute at the latest. While the app is on
 the screen, it does nothing.
 
@@ -57,9 +58,24 @@ when the values are new enough:
 |---|---|
 | The work that repeats | Its next turn is counted from the last reading, also from when the app left the screen |
 | The widgets | Android wakes them every half hour. When the values are due, they ask for a reading that also runs while the battery saver is on, since Android 12 |
-| A tap on the time of a widget | At once, whatever the settings say |
+| A tap on the time of a widget | At once, whatever the settings say. Only that widget says "Reading" until it is over. When nothing comes of it, that ends after a little more than a minute |
 
-`Held.kt` finds out what holds the app back, for the page of the notifications.
+So many turns a day are the most that the phone wakes up for:
+
+| Widgets are read | With notifications | Without |
+|---|---|---|
+| Every 15 minutes | 96, all with the values | 96 |
+| Every 30 minutes | 96, 48 of them with the values | 48 |
+| Every hour | 96, 24 of them with the values | 24 |
+| Every 3 hours | 96, 8 of them with the values | 8 |
+| Only when the app is opened, or without a widget | 96, only for the alerts | 0 |
+
+Taps come on top, and so do the 48 times a day that Android wakes the widgets. Those use no network
+unless something is due.
+
+`Held.kt` finds out what holds the app back, as far as an app can know it. That a reading comes later
+than chosen is a guess: three in a row that took more than twice as long, by day and without the
+battery saver.
 
 To keep a reading small, it asks for the curves of a day only once an hour, a machine that did not
 answer three times gets longer pauses, and only widgets that show something else are drawn.

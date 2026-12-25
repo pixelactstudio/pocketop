@@ -1,16 +1,14 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
-import { hides, LOCK_AFTER, lockTitle, type LockAfter, type Settings } from '@/lib/settings';
+import { LOCK_AFTER, lockTitle, type LockAfter, type Settings } from '@/lib/settings';
 import { changeSettings, getSettings, useSettings } from '@/settings';
 import { OptionRow } from '@/ui/alerts';
 import { TopBar } from '@/ui/bars';
 import { Page } from '@/ui/page';
 import { ListRow } from '@/ui/rows';
 import { Sheet, SheetOverPage } from '@/ui/sheet';
-import { Text } from '@/ui/text';
-import { space } from '@/ui/theme';
 import { useBack } from '@/ui/use-back';
 
 import phone from '../../../modules/pocketop-phone';
@@ -26,7 +24,7 @@ export default function LockSettings() {
   const change = (parts: Partial<Settings>) => {
     changeSettings(parts);
     const now = getSettings();
-    phone.setLock(now.lock, now.lockAfter, hides(now)).catch(console.warn);
+    phone.setLock(now.lock, now.lockAfter, now.hide).catch(console.warn);
   };
   /** Asks first, also when it is turned on: so it surely can be opened again. */
   const ask = async (title: string, parts: Partial<Settings>) => {
@@ -49,7 +47,10 @@ export default function LockSettings() {
             second={canLock ? 'Or the way you unlock your phone. Widgets stay visible.' : 'This phone has no screen lock'}
             toggle={{
               on,
-              onChange: (lock) => void ask(lock ? 'Lock with fingerprint' : 'Turn off the lock', { lock }).catch(console.warn),
+              onChange: (lock) =>
+                void (lock ? ask('Lock with fingerprint', { lock, hide: true }) : ask('Turn off the lock', { lock })).catch(
+                  console.warn,
+                ),
               disabled: !canLock,
             }}
           />
@@ -63,22 +64,22 @@ export default function LockSettings() {
             />
           ) : null}
         </View>
-        <View>
-          <ListRow
-            icon="app"
-            title="Hide the app"
-            second="No picture in the recent apps, and no screenshots"
-            toggle={{ on: hides(settings), onChange: (hide) => change({ hide }) }}
-          />
-          <ListRow
-            icon="bell"
-            title="Notifications on the lock screen"
-            toggle={{ on: settings.onLockScreen, onChange: (onLockScreen) => changeSettings({ onLockScreen }) }}
-          />
-          <Text kind="secondLine" color="textQuiet" style={styles.note}>
-            A phone that hides sensitive notifications only says that there is an alert.
-          </Text>
-        </View>
+        {on ? (
+          <View>
+            <ListRow
+              icon="app"
+              title="Hide in recent apps"
+              second={phone.hidingForbidsScreenshots() ? 'Also forbids screenshots' : undefined}
+              toggle={{ on: settings.hide, onChange: (hide) => change({ hide }) }}
+            />
+            <ListRow
+              icon="bell"
+              title="Notifications on the lock screen"
+              second="Set in Android"
+              onPress={() => phone.openMessageSettings(null)}
+            />
+          </View>
+        ) : null}
       </Sheet>
       <SheetOverPage visible={choosing} title="Lock again" onClose={() => setChoosing(false)}>
         {LOCK_AFTER.map((value) => (
@@ -88,5 +89,3 @@ export default function LockSettings() {
     </Page>
   );
 }
-
-const styles = StyleSheet.create({ note: { paddingHorizontal: space.margin, paddingTop: 8 } });

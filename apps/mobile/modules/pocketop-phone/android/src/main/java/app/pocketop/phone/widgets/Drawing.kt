@@ -1,9 +1,7 @@
 package app.pocketop.phone.widgets
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
-import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -38,8 +36,8 @@ internal fun sizes(options: Bundle): List<SizeF> {
   return listOf(upright, sideways).distinct()
 }
 
-internal fun draw(context: Context, look: Look, options: Bundle, theme: String): RemoteViews {
-  val painter = Painter(context, theme)
+internal fun draw(context: Context, id: Int, look: Look, options: Bundle, theme: String): RemoteViews {
+  val painter = Painter(context, id, theme)
   val sizes = sizes(options)
   return when {
     sizes.size == 1 -> painter.views(look, sizes[0])
@@ -49,7 +47,7 @@ internal fun draw(context: Context, look: Look, options: Bundle, theme: String):
 }
 
 /** Turns pieces into views, in the theme of the app, which can differ from that of the phone. */
-private class Painter(private val context: Context, private val theme: String) {
+private class Painter(private val context: Context, private val id: Int, private val theme: String) {
   private val pictures = Pictures(context)
   private val density = context.resources.displayMetrics.density
   private val corner = context.resources.getDimension(R.dimen.pocketop_corner) / density
@@ -130,7 +128,7 @@ private class Painter(private val context: Context, private val theme: String) {
     when (draws) {
       is Draws.Tap -> {
         view.setViewPadding(R.id.piece, 0, 0, px(box.w) - 1, px(box.h) - 1)
-        view.setOnClickPendingIntent(R.id.piece, if (draws.link == Looks.READ_AGAIN) readAgain() else Links.open(context, draws.link))
+        view.setOnClickPendingIntent(R.id.piece, if (draws.link == Looks.READ_AGAIN) ReadAgainReceiver.tap(context, id) else Links.open(context, draws.link))
         view.setContentDescription(R.id.piece, draws.says)
       }
       is Draws.Words -> {
@@ -141,13 +139,6 @@ private class Painter(private val context: Context, private val theme: String) {
     }
     return view
   }
-
-  private fun readAgain() = PendingIntent.getBroadcast(
-    context,
-    0,
-    Intent(context, ReadAgainReceiver::class.java),
-    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-  )
 
   /** What TalkBack reads for the whole widget. */
   private fun says(look: Look): String {
@@ -164,9 +155,9 @@ private class Painter(private val context: Context, private val theme: String) {
       is AlertsLook -> listOf(look.title, look.second) to look.age
       is Missing -> listOf("Pocketop", look.text) to null
     }
-    val time = age?.time?.takeIf { it.isNotEmpty() }?.let {
-      if (it == Looks.READING) it else if (age.isOld) "old, read $it" else "read $it"
+    val read = age?.takeIf { it.time.isNotEmpty() }?.run {
+      if (isReading) text else if (isOld) "old, read at $time" else "read at $time"
     }
-    return (words + time).filterNot { it.isNullOrEmpty() }.joinToString()
+    return (words + read).filterNot { it.isNullOrEmpty() }.joinToString()
   }
 }

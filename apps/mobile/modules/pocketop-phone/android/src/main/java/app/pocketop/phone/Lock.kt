@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -221,6 +222,16 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
     cover = null
   }
 
-  /** No picture in the recent apps, and no screenshots. The windows of React Native follow this one. */
-  private fun hide(activity: Activity) = activity.window.setFlags(if (prefs.hides) FLAG_SECURE else 0, FLAG_SECURE)
+  /** Android 12 and older has only one flag for both. */
+  val HIDING_FORBIDS_SCREENSHOTS = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+
+  /** No picture in the recent apps. */
+  private fun hide(activity: Activity) {
+    val hides = prefs.locks && prefs.hides
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      activity.setRecentsScreenshotEnabled(!hides)
+    } else {
+      activity.window.setFlags(if (hides) FLAG_SECURE else 0, FLAG_SECURE)
+    }
+  }
 }

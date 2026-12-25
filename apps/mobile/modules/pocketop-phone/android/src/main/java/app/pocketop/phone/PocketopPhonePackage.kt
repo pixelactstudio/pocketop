@@ -32,6 +32,8 @@ class PocketopPhonePackage : Package {
         if (intent != null) (activityContext as? Activity)?.intent = intent
         return false
       }
+
+      override fun onResume(activity: Activity?) = Reading.opened(activityContext.applicationContext)
     }
   )
 }
