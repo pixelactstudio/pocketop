@@ -34,8 +34,9 @@ explains a command.
 | `pocketop pair` | Shows a QR code that works once, for five minutes |
 | `pocketop pair --tailscale`, `--lan` | Chooses the network for this code |
 | `pocketop pair --allow-kill`, `--allow-services` | The device may end processes or restart services. Needs an administrator |
+| `pocketop pair --allow-alerts`, `--allow-logs`, `--allow-settings` | The device may change alerts and quiet hours, read the log, or change what is recorded. Needs an administrator |
 | `pocketop devices list` | Lists the devices with their IDs. `--json` for programs |
-| `pocketop devices allow <id>` | Sets what a device may do: `--kill`, `--services`, or nothing to let it only look |
+| `pocketop devices allow <id>` | Sets what a device may do: `--kill`, `--services`, `--alerts`, `--logs`, `--settings`, or nothing to let it only look |
 | `pocketop devices revoke <id>` | Forgets a device. It cannot connect any more |
 
 ## Completions

@@ -12,13 +12,21 @@ pub struct Gpu {
     pub memory_total: Option<u64>,
     pub celsius: Option<f32>,
     pub watts: Option<f32>,
+    /// How much memory of the card each program uses, the most first. Nothing when the driver does
+    /// not say.
+    pub programs: Option<Vec<GpuProgram>>,
+}
+
+pub struct GpuProgram {
+    pub name: String,
+    pub memory: u64,
 }
 }
 
 #[cfg(any(target_os = "linux", windows))]
 use std::time::Instant;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use std::collections::HashMap;
 
 #[cfg(any(target_os = "linux", windows))]
@@ -34,7 +42,7 @@ struct Nvidia {
 
 #[cfg(any(target_os = "linux", windows))]
 impl Nvidia {
-    fn read(&mut self, pci_address: &str) -> Option<Gpu> {
+    fn read(&mut self, pci_address: &str, with_programs: bool) -> Option<Gpu> {
         // It fails for as long as the driver is not ready, such as during an update.
         if self.library.is_none()
             && self
@@ -44,8 +52,8 @@ impl Nvidia {
             self.library = start_nvml();
             self.tried_at = Some(Instant::now());
         }
-        let device = self.library.as_ref()?;
-        let device = device.device_by_pci_bus_id(pci_address).ok()?;
+        let library = self.library.as_ref()?;
+        let device = library.device_by_pci_bus_id(pci_address).ok()?;
         let memory = device.memory_info().ok();
         Some(Gpu {
             name: device.name().ok()?,
@@ -64,8 +72,65 @@ impl Nvidia {
                 .power_usage()
                 .ok()
                 .map(|milliwatts| milliwatts as f32 / 1000.0),
+            programs: with_programs.then(|| programs(library, &device)).flatten(),
         })
     }
+}
+
+/// Nothing when the driver does not say it, which is so for most cards on Windows.
+#[cfg(any(target_os = "linux", windows))]
+fn programs(library: &Nvml, device: &nvml_wrapper::Device) -> Option<Vec<GpuProgram>> {
+    use nvml_wrapper::enums::device::UsedGpuMemory;
+
+    let lists = [
+        device.running_compute_processes(),
+        device.running_graphics_processes(),
+    ];
+    if lists.iter().all(Result::is_err) {
+        return None;
+    }
+    let mut by_pid = HashMap::new();
+    let mut is_silent = false;
+    for process in lists.into_iter().flatten().flatten() {
+        match process.used_gpu_memory {
+            // One that does both is in both lists.
+            UsedGpuMemory::Used(memory) => {
+                by_pid.insert(process.pid, memory);
+            }
+            UsedGpuMemory::Unavailable => is_silent = true,
+        }
+    }
+    if by_pid.is_empty() && is_silent {
+        return None;
+    }
+    let named = by_pid.into_iter().map(|(pid, memory)| {
+        #[cfg(target_os = "linux")]
+        let _ = library;
+        #[cfg(target_os = "linux")]
+        let name = crate::procfs::stat(pid, &mut [0; 4096])
+            .map(|process| crate::processes::name_of(pid, &process.name));
+        #[cfg(windows)]
+        let name = library.sys_process_name(pid, 256).ok().map(|path| {
+            let name = path.rsplit(['/', '\\']).next();
+            name.unwrap_or_default().to_owned()
+        });
+        (name.unwrap_or_else(|| format!("process {pid}")), memory)
+    });
+    Some(by_name(named))
+}
+
+#[cfg(any(target_os = "linux", windows, test))]
+fn by_name(list: impl Iterator<Item = (String, u64)>) -> Vec<GpuProgram> {
+    let mut sums = std::collections::BTreeMap::new();
+    for (name, memory) in list {
+        *sums.entry(name).or_insert(0) += memory;
+    }
+    let mut programs: Vec<_> = sums
+        .into_iter()
+        .map(|(name, memory)| GpuProgram { name, memory })
+        .collect();
+    programs.sort_by_key(|program| std::cmp::Reverse(program.memory));
+    programs
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -132,7 +197,8 @@ pub(crate) struct Gpus {
 
 #[cfg(target_os = "linux")]
 impl Gpus {
-    pub(crate) fn read(&mut self) -> Vec<Gpu> {
+    /// With what each program uses, or without.
+    pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
         let drivers = std::path::Path::new("/sys/bus/pci/drivers");
         let mut gpus = Vec::new();
         for device in pci_devices(&drivers.join("nvidia")) {
@@ -149,7 +215,10 @@ impl Gpus {
             } else {
                 Gpu {
                     name: name.clone(),
-                    ..self.nvidia.read(&address).unwrap_or_default()
+                    ..self
+                        .nvidia
+                        .read(&address, with_programs)
+                        .unwrap_or_default()
                 }
             });
         }
@@ -205,7 +274,7 @@ fn pci_devices(driver: &std::path::Path) -> Vec<std::path::PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn is_asleep(device: &std::path::Path) -> bool {
+pub(crate) fn is_asleep(device: &std::path::Path) -> bool {
     std::fs::read_to_string(device.join("power/runtime_status"))
         .is_ok_and(|status| status.trim() == "suspended")
 }
@@ -239,6 +308,9 @@ fn read_amd(device: &std::path::Path) -> Gpu {
         watts: sensor("power1_average")
             .or_else(|| sensor("power1_input"))
             .map(|microwatts| microwatts as f32 / 1e6),
+        // shortcut: only /proc/<pid>/fdinfo of every open file has it, which costs more than the
+        // whole process list. Add it when the driver sums it up somewhere.
+        programs: None,
     }
 }
 
@@ -253,7 +325,8 @@ pub(crate) struct Gpus {
 
 #[cfg(not(target_os = "linux"))]
 impl Gpus {
-    pub(crate) fn read(&mut self) -> Vec<Gpu> {
+    #[cfg_attr(not(windows), expect(unused_variables))]
+    pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
         if self.system.is_none() {
             self.system = sysinfo::Gpus::new().ok();
         }
@@ -268,7 +341,7 @@ impl Gpus {
             .map(|gpu| {
                 #[cfg(windows)]
                 if gpu.vendor().is_some_and(|vendor| vendor.contains("NVIDIA"))
-                    && let Some(gpu) = self.nvidia.read(&gpu.pci().to_string())
+                    && let Some(gpu) = self.nvidia.read(&gpu.pci().to_string(), with_programs)
                 {
                     return gpu;
                 }
@@ -301,6 +374,17 @@ mod tests {
         number(&mut gpus);
         let names = gpus.map(|gpu| gpu.name);
         assert_eq!(names, ["AMD GPU", "GeForce", "AMD GPU 2", "AMD GPU 3"]);
+    }
+
+    #[test]
+    fn programs_are_added_up_by_name() {
+        let list = [("code", 5), ("game", 9), ("code", 6)];
+        let programs = by_name(list.into_iter().map(|(name, memory)| (name.into(), memory)));
+        let program = |name: &str, memory| GpuProgram {
+            name: name.into(),
+            memory,
+        };
+        assert_eq!(programs, [program("code", 11), program("game", 9)]);
     }
 
     #[cfg(target_os = "linux")]
@@ -354,6 +438,7 @@ mod tests {
                 memory_total: Some(4000),
                 celsius: Some(56.0),
                 watts: Some(36.0),
+                programs: None,
             }
         );
     }

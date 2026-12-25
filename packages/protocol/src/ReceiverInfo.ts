@@ -8,4 +8,8 @@ kind: string,
 /**
  * From the config file, and can only be changed there.
  */
-inFile: boolean, };
+inFile: boolean, 
+/**
+ * Why the last message did not arrive. Never holds an address or a token.
+ */
+problem: string | null, };

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
-use pocketop_core::{Metric, Process, Reading, Service, ServiceState};
+use pocketop_core::{Container, Metric, Process, Reading, Service, ServiceState};
 
 use crate::Observation;
 use crate::condition::{Condition, Part, Quantity, Test, What};
@@ -77,6 +77,7 @@ impl<'a> View<'a> {
             Part::Readings => self.observation.readings.is_some(),
             Part::Processes => self.observation.processes.is_some(),
             Part::Services => self.observation.services.is_some(),
+            Part::Containers => self.observation.containers.is_some(),
         }
     }
 
@@ -103,6 +104,14 @@ impl<'a> View<'a> {
                 let runs = |service: &Service| service.state == ServiceState::Running;
                 let runs = self.services(label).any(runs);
                 add("", if runs { Look::Clear } else { Look::Holds });
+            }
+            What::ContainerStopped => {
+                let look = match (self.container(label), self.observation.containers) {
+                    (Some(container), _) if container.running => Look::Clear,
+                    (None, Some(containers)) if !containers.are_all => Look::Unknown,
+                    _ => Look::Holds,
+                };
+                add("", look);
             }
             What::ServiceFailed => {
                 for service in self.services(label) {
@@ -198,6 +207,11 @@ impl<'a> View<'a> {
         services.filter(move |service| wanted.is_none_or(|wanted| same(&service.name, wanted)))
     }
 
+    fn container(&self, wanted: Option<&str>) -> Option<&'a Container> {
+        let mut containers = self.observation.containers?.found.iter();
+        containers.find(|container| Some(container.name.as_str()) == wanted)
+    }
+
     /// What there is to say about a subject, such as `93% used, 4.2 GB free`.
     pub fn describe(&self, condition: &Condition, subject: &str) -> String {
         let state = || match self.services(Some(subject)).next().map(|one| one.state) {
@@ -213,6 +227,14 @@ impl<'a> View<'a> {
             }
             What::ProcessStopped => return "not running".into(),
             What::ServiceStopped | What::ServiceFailed => return state().into(),
+            What::ContainerStopped => {
+                return match self.container(Some(subject)) {
+                    Some(container) if container.running => "running",
+                    Some(_) => "stopped",
+                    None => "not found",
+                }
+                .into();
+            }
             What::Values(tests) => tests,
         };
         // Of several with the same name, the one that the alert is about.

@@ -3,13 +3,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 use pocketop_alerts::Notifier;
+use pocketop_config::Commands;
 use pocketop_core::protocol::{
-    Access, Alert, AlertRule, Permissions, ReceiverInfo, Reply, Request, Status,
+    Access, Alert, AlertRule, Permissions, ReceiverInfo, Recording, Reply, Request, Status,
 };
-use pocketop_core::{EventKind, HistoryQuery, Severity, TimeRange, log, now};
+use pocketop_core::{EventKind, GroupBy, HistoryQuery, Severity, TimeRange, UsageQuery, log, now};
 use pocketop_remote::Remote;
 use pocketop_remote::helper::{self, Action};
 use tokio::sync::{Semaphore, oneshot, watch};
@@ -18,6 +18,8 @@ use crate::changes::{Limits, event};
 use crate::clients::Watched;
 use crate::collecting::{Command, Live};
 use crate::history::{History, Turn};
+use crate::names::Names;
+use crate::outside::aside;
 use crate::own::{Own, process_name};
 use crate::problems::Problems;
 
@@ -25,6 +27,8 @@ use crate::problems::Problems;
 const MAX_POINTS: u32 = 2_000;
 const MAX_DEVICE_POINTS: u32 = 500;
 const MAX_EVENTS: u32 = 1_000;
+const MAX_NAMES: usize = 10;
+const MAX_RUNS: u32 = 200;
 
 pub struct Agent {
     pub history: History,
@@ -35,6 +39,9 @@ pub struct Agent {
     pub alerts: watch::Receiver<Vec<Alert>>,
     pub rules: watch::Receiver<Vec<AlertRule>>,
     pub receivers: watch::Receiver<Vec<ReceiverInfo>>,
+    pub recording: watch::Receiver<Recording>,
+    /// How much of command lines and messages devices may see.
+    pub shown_commands: watch::Receiver<Commands>,
     /// For the collecting thread, which has the rules.
     pub commands: Sender<Command>,
     pub watched: Watched,
@@ -43,10 +50,21 @@ pub struct Agent {
     /// A device can ask for what it may not do as often as it likes.
     pub denied: Mutex<Limits>,
     /// By device, see [`Agent::turns`].
-    pub turns: Mutex<HashMap<String, Arc<Semaphore>>>,
+    pub turns: Mutex<HashMap<String, Turns>>,
+    pub names: Names,
     pub host_name: String,
     pub system: String,
+    pub kernel: Option<String>,
     pub started: i64,
+}
+
+/// One at a time of each kind, and a few names.
+#[derive(Clone)]
+pub struct Turns {
+    pub history: Arc<Semaphore>,
+    pub log: Arc<Semaphore>,
+    pub details: Arc<Semaphore>,
+    pub names: Arc<Semaphore>,
 }
 
 impl Agent {
@@ -77,16 +95,22 @@ impl Agent {
         }
     }
 
-    /// One query at a time: for a local client, or for a device with all its connections. The
-    /// database works on one at a time anyway, and this way nobody has more than one in front of
-    /// the others.
-    pub fn turns(&self, access: &Access) -> Arc<Semaphore> {
-        let new = || Arc::new(Semaphore::new(1));
+    /// One query at a time, one look at the log and one at a process: for a local client, or for a
+    /// device with all its connections. The database works on one at a time anyway, and this way
+    /// nobody has more than one in front of the others.
+    pub fn turns(&self, access: &Access) -> Turns {
+        let new = |names| Turns {
+            history: Arc::new(Semaphore::new(1)),
+            log: Arc::new(Semaphore::new(1)),
+            details: Arc::new(Semaphore::new(1)),
+            names,
+        };
         match access {
-            Access::Local { .. } => new(),
+            Access::Local { .. } => new(self.names.local.clone()),
             Access::Device { id, .. } => {
                 let mut turns = self.turns.lock().unwrap();
-                turns.entry(id.clone()).or_insert_with(new).clone()
+                let turns = turns.entry(id.clone());
+                turns.or_insert_with(|| new(Names::turns())).clone()
             }
         }
     }
@@ -117,10 +141,14 @@ impl Agent {
             Request::Watch { .. }
             | Request::Kill { .. }
             | Request::RestartService { .. }
-            | Request::TestReceiver { .. } => {
-                return Err("This is no question".into());
+            | Request::TestReceiver { .. }
+            | Request::Details { .. }
+            | Request::Logs { .. }
+            | Request::LogActivity { .. }
+            | Request::Names { .. } => {
+                return Err("This is no question for the history".into());
             }
-            Request::Status => Reply::Status(self.status(turn).await),
+            Request::Status => Reply::Status(Box::new(self.status(turn).await)),
             Request::History { query } => {
                 let query = limited(query, access)?;
                 let series = self.history.ask(turn, move |store| store.history(&query));
@@ -138,7 +166,27 @@ impl Agent {
                 let usage = self
                     .history
                     .ask(turn, move |store| store.usage(range, by, app.as_deref()));
-                Reply::Usage(usage.await?)
+                let usage = usage.await?;
+                if by == GroupBy::Remote {
+                    let names = usage.iter().map(|total| total.name.parse());
+                    self.names.give(names.flatten());
+                }
+                Reply::Usage(usage)
+            }
+            Request::UsageOver { query } => {
+                let query = limited_usage(query, access)?;
+                let series = self
+                    .history
+                    .ask(turn, move |store| store.usage_over(&query));
+                Reply::UsageOver(series.await?)
+            }
+            Request::Runs { range, app, limit } => {
+                let range = sane(range)?;
+                let limit = limit.min(MAX_RUNS);
+                let runs = self
+                    .history
+                    .ask(turn, move |store| store.runs(range, &app, limit));
+                Reply::Runs(runs.await?)
             }
             Request::Events {
                 range,
@@ -155,13 +203,28 @@ impl Agent {
             }
             Request::Alerts => Reply::Alerts(self.alerts.borrow().clone()),
             Request::AlertRules => Reply::AlertRules(self.rules.borrow().clone()),
-            Request::Receivers => Reply::Receivers(self.receivers.borrow().clone()),
+            Request::Receivers => {
+                let mut problems = self.notifier.problems();
+                let mut receivers = self.receivers.borrow().clone();
+                for receiver in &mut receivers {
+                    receiver.problem = problems.remove(&receiver.name);
+                }
+                Reply::Receivers(receivers)
+            }
+            Request::Recording => {
+                // Without the file, nobody knows what can be changed.
+                if let Some(problem) = self.problems.get("config") {
+                    return Err(problem);
+                }
+                Reply::Recording(Box::new(self.recording.borrow().clone()))
+            }
 
             Request::SetRule { .. }
             | Request::RemoveRule { .. }
             | Request::SwitchRule { .. }
             | Request::SetReceiver { .. }
-            | Request::RemoveReceiver { .. } => {
+            | Request::RemoveReceiver { .. }
+            | Request::SetRecording { .. } => {
                 let who = who(access);
                 // Recorded over there, because the client can be gone before it is done.
                 let record = event(
@@ -216,19 +279,10 @@ impl Agent {
     /// Takes up to 30 seconds.
     pub async fn test_receiver(&self, name: String) -> Reply {
         let notifier = self.notifier.clone();
-        let (done, result) = oneshot::channel();
-        // It waits for the network. Not on a thread of the runtime, which ends the program when
-        // the system has none left.
-        let thread = thread::Builder::new()
-            .name("test".into())
-            .spawn(move || done.send(notifier.test(&name)));
-        if let Err(error) = thread {
-            return Reply::Failed(error.to_string());
-        }
-        match result.await {
+        // It waits for the network.
+        match aside("test", move |_| notifier.test(&name)).await {
             Ok(Ok(())) => Reply::Done,
-            Ok(Err(error)) => Reply::Failed(error),
-            Err(error) => Reply::Failed(error.to_string()),
+            Ok(Err(error)) | Err(error) => Reply::Failed(error),
         }
     }
 
@@ -292,13 +346,16 @@ impl Agent {
         ));
     }
 
-    fn record_device(&self, name: &str, text: &str) {
+    /// Also in the log of the system, because the history can be off.
+    pub fn record_device(&self, name: &str, text: &str) {
+        let message = format!("{name} {text}");
+        log(&message);
         self.history.event(event(
             now(),
             EventKind::Device,
             Severity::Info,
             name.to_owned(),
-            format!("{name} {text}"),
+            message,
         ));
     }
 
@@ -320,12 +377,14 @@ impl Agent {
                 silence.as_secs().div_ceil(60)
             )
         }));
-        problems.extend(self.notifier.problems());
+        let receivers = self.notifier.problems().into_iter();
+        problems.extend(receivers.map(|(name, problem)| format!("receiver `{name}`: {problem}")));
         problems.extend(self.remote().and_then(|remote| remote.problem()));
         Status {
             version: env!("CARGO_PKG_VERSION").into(),
             host_name: self.host_name.clone(),
             system: self.system.clone(),
+            kernel: self.kernel.clone(),
             started: self.started,
             cpu,
             memory,
@@ -333,7 +392,9 @@ impl Agent {
             oldest,
             clients: self.watched.count() as u32,
             address: self.remote().map(|remote| remote.address()),
+            addresses: pocketop_remote::addresses(),
             problems,
+            utc_offset: pocketop_alerts::utc_offset(now()),
         }
     }
 }
@@ -359,11 +420,21 @@ fn describe(request: &Request) -> String {
         Request::Devices => "list the devices".into(),
         Request::SetPermissions { .. } => "change permissions".into(),
         Request::Revoke { .. } => "remove a device".into(),
+        Request::SetRecording { from, values } if from.differs_only_in_quiet_hours(values) => {
+            "change the quiet hours".into()
+        }
+        Request::SetRecording { .. } => "change what is recorded".into(),
+        Request::Details { pid, .. } => format!("look at the process {pid}"),
+        Request::Logs { .. } | Request::LogActivity { .. } => "read the log".into(),
+        Request::Names { .. } => "look up names of addresses".into(),
         Request::Watch { .. }
         | Request::Status
         | Request::History { .. }
         | Request::ProcessesAt { .. }
         | Request::Usage { .. }
+        | Request::UsageOver { .. }
+        | Request::Runs { .. }
+        | Request::Recording
         | Request::Events { .. }
         | Request::Alerts
         | Request::AlertRules
@@ -393,6 +464,8 @@ fn may(permissions: Permissions) -> String {
         (permissions.kill, "end processes"),
         (permissions.services, "restart services"),
         (permissions.alerts, "change alerts"),
+        (permissions.logs, "read the log"),
+        (permissions.settings, "change what is recorded"),
     ];
     let rights = rights.iter().filter(|(may, _)| *may);
     let rights: Vec<_> = rights.map(|(_, what)| *what).collect();
@@ -403,7 +476,7 @@ fn may(permissions: Permissions) -> String {
 }
 
 /// Times that no clock on this machine has shown would only cause overflows.
-fn sane(range: TimeRange) -> Result<TimeRange, String> {
+pub fn sane(range: TimeRange) -> Result<TimeRange, String> {
     if range.from >= range.to {
         return Err("The time range is empty".into());
     }
@@ -416,13 +489,25 @@ fn sane(range: TimeRange) -> Result<TimeRange, String> {
 
 fn limited(mut query: HistoryQuery, access: &Access) -> Result<HistoryQuery, String> {
     query.range = sane(query.range)?;
-    let most = match access {
-        Access::Local { .. } => MAX_POINTS,
-        Access::Device { .. } => MAX_DEVICE_POINTS,
-    };
-    query.points = query.points.clamp(1, most);
+    query.points = query.points.clamp(1, most_points(access));
     without_repeats(&mut query.metrics);
     Ok(query)
+}
+
+fn limited_usage(mut query: UsageQuery, access: &Access) -> Result<UsageQuery, String> {
+    query.range = sane(query.range)?;
+    query.points = query.points.clamp(1, most_points(access));
+    if query.names.len() > MAX_NAMES {
+        return Err(format!("At most {MAX_NAMES} names at once"));
+    }
+    Ok(query)
+}
+
+fn most_points(access: &Access) -> u32 {
+    match access {
+        Access::Local { .. } => MAX_POINTS,
+        Access::Device { .. } => MAX_DEVICE_POINTS,
+    }
 }
 
 fn without_repeats<T: Copy + Eq + std::hash::Hash>(list: &mut Vec<T>) {

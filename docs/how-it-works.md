@@ -39,6 +39,10 @@ Each job has its own thread, so none of them can hold up another:
 | Notifier | Sends messages. Each one goes out on a thread of its own, one at a time per receiver |
 | Clients | Serves the interface and paired devices |
 
+The log, a close look at one process and names of addresses can take seconds. Each such answer gets
+a thread for as long as it takes, and is given up when the client leaves. A name cannot be given up, so
+each device gets only a few at a time.
+
 A disk or server that hangs would stop the collector, because asking for free space can take
 forever. So another thread asks, and gets two seconds. After that, the collector goes on with the
 last size it knows.
@@ -71,8 +75,11 @@ sequenceDiagram
 ```
 
 - A client says what its current screen shows, and only that is read more often. The process list is
-  the expensive part, so it is not read for the overview.
+  the expensive part. The overview only shows the busiest programs, so the processes are read every 3
+  seconds for it, and not with each reading.
 - Several clients share one reading.
+- The counter for the power of the processor starts over after a few minutes of heavy work. When
+  `system` is longer than a minute, the agent looks at this counter once a minute.
 - Readings that are due within 100 ms of each other become one. Two readings are never closer than
   200 ms, because CPU usage over less time is noise.
 - The history gets the same averages, whether somebody watches or not:
@@ -113,6 +120,9 @@ message is sent.
 | Containers | Docker or Podman socket, and control groups | Docker or Podman |
 | Open ports | `/proc/net` and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
+| Fans | `/sys/class/hwmon` | |
+| Power of the processor | Energy counters in `/sys/class/powercap` | |
+| Graphics memory per program | NVML, only for cards from NVIDIA | NVML, if the driver tells it |
 | Logs | The journal | The event log |
 
 Some work is left out on purpose:
@@ -121,6 +131,8 @@ Some work is left out on purpose:
   the process has not run, and none of its files are read.
 - A sleeping GPU is not asked, because that would wake it and drain the battery.
 - Details of a service are only read again when its state has changed.
+- Which program uses the memory of a graphics card is only read while a screen shows it. For AMD, that
+  is only in a file for every open file of every process, which would cost more than all the rest.
 
 ## Network use per process
 

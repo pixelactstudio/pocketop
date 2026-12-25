@@ -6,13 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pocketop_core::protocol::{Access, Call, Message, Reply, Request, Update};
-use pocketop_core::{EventKind, Needs, Severity, Snapshot, log, now};
+use pocketop_core::{Needs, Snapshot, log, now};
 use pocketop_ipc::Session;
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::agent::Agent;
-use crate::changes::event;
 use crate::collecting::{Command, ForDevices, Live};
 use crate::schedule::{covers, union};
 
@@ -155,16 +154,45 @@ pub async fn serve(agent: Arc<Agent>, mut session: Session) {
                             let _ = messages.send(Message::Reply { id, reply }).await;
                         });
                     }
+                    // The same for names, which are few.
+                    Request::Names { addresses } => {
+                        let turns = turns.names.clone();
+                        requests.spawn(async move {
+                            let reply = agent.names(addresses, &turns).await;
+                            let _ = messages.send(Message::Reply { id, reply }).await;
+                        });
+                    }
+                    // Takes seconds, so it only needs the place at the end. Until then, its turn
+                    // makes sure that there is no second answer in memory.
+                    Request::Logs { .. } | Request::LogActivity { .. } => {
+                        let (place, turns) = (reply_place.clone(), turns.log.clone());
+                        requests.spawn(async move {
+                            let Ok(turn) = turns.acquire_owned().await else { return };
+                            let turn = Arc::new(turn);
+                            let reply = agent.log(request, turn.clone()).await;
+                            let _place = place.acquire_owned().await;
+                            hand_over(&messages, id, reply).await;
+                            drop(turn);
+                        });
+                    }
+                    Request::Details { pid, started } => {
+                        let (place, turns) = (reply_place.clone(), turns.details.clone());
+                        requests.spawn(async move {
+                            let Ok(turn) = turns.acquire_owned().await else { return };
+                            let turn = Arc::new(turn);
+                            let reply = agent.details(pid, started, turn.clone()).await;
+                            let _place = place.acquire_owned().await;
+                            hand_over(&messages, id, reply).await;
+                            drop(turn);
+                        });
+                    }
                     request => {
-                        let (place, turns) = (reply_place.clone(), turns.clone());
+                        let (place, turns) = (reply_place.clone(), turns.history.clone());
                         requests.spawn(async move {
                             let _place = place.acquire_owned().await;
                             let Ok(turn) = turns.acquire_owned().await else { return };
                             let reply = agent.answer(&access, request, turn).await;
-                            let reply = messages.send(Message::Reply { id, reply });
-                            if reply.await.is_ok() {
-                                let _ = messages.reserve_many(messages.max_capacity()).await;
-                            }
+                            hand_over(&messages, id, reply).await;
                         });
                     }
                 }
@@ -193,6 +221,13 @@ pub async fn serve(agent: Arc<Agent>, mut session: Session) {
     }
 }
 
+/// Sends a reply, and waits until the connection has taken it.
+async fn hand_over(messages: &mpsc::Sender<Message>, id: u32, reply: Reply) {
+    if messages.send(Message::Reply { id, reply }).await.is_ok() {
+        let _ = messages.reserve_many(messages.max_capacity()).await;
+    }
+}
+
 /// Records devices that are here for the first time.
 fn greet(agent: &Agent, access: &Access) {
     let Access::Device { id, name, .. } = access else {
@@ -203,13 +238,7 @@ fn greet(agent: &Agent, access: &Access) {
         device.id == *id && now() - device.paired < JUST_PAIRED && agent.is_first_visit(id)
     });
     if is_new {
-        agent.history.event(event(
-            now(),
-            EventKind::Device,
-            Severity::Info,
-            name.clone(),
-            format!("{name} was paired with this machine"),
-        ));
+        agent.record_device(name, "was paired with this machine");
     }
 }
 

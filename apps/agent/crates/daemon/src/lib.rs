@@ -4,13 +4,17 @@
 //! serves the clients. Alone, the agent wakes up only for the first two.
 
 mod agent;
+mod busiest;
 mod changes;
 mod clients;
 mod collecting;
 mod history;
+mod names;
+mod outside;
 mod own;
 mod problems;
 mod recorder;
+mod recording;
 mod schedule;
 mod settings;
 #[cfg(test)]
@@ -31,7 +35,7 @@ use tokio::task::JoinSet;
 
 use agent::Agent;
 use clients::Watched;
-use collecting::{Command, Outputs, Worker};
+use collecting::{Command, Outputs, Settings, Worker};
 use history::History;
 use own::Own;
 use pocketop_core::log;
@@ -55,10 +59,16 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     if let Err(error) = private_directory(&state) {
         problems.set("state", format!("Cannot use {}: {error}", state.display()));
     }
-    let (file, config, problem) = settings::File::open(pocketop_config::path(), &state);
+    let (file, in_file, problem) = settings::File::open(pocketop_config::path(), &state);
+    let has_mistake = problem.is_some();
     if let Some(problem) = problem {
         problems.set("config", problem);
     }
+    let changes = recording::Changes::open(&state);
+    if let Some(problem) = changes.problem() {
+        problems.set("recording", problem);
+    }
+    let config = Box::new(changes.apply(&in_file, has_mistake));
     let (edits, problem) = Edits::open(&state);
     if let Some(problem) = problem {
         problems.set("edits", problem);
@@ -80,6 +90,8 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     let (rules, rule_updates) = watch::channel(Vec::new());
     let (receivers, receiver_updates) = watch::channel(Vec::new());
     let (remote, remote_updates) = watch::channel(config.remote.clone());
+    let (recording, recording_updates) = watch::channel(changes.recording(&in_file));
+    let (seen_commands, commands_updates) = watch::channel(config.history.commands);
     let outputs = Outputs {
         history: history.clone(),
         notifier: notifier.clone(),
@@ -90,10 +102,19 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         rules,
         receivers,
         remote,
+        recording,
+        commands: seen_commands,
     };
     let (commands, inbox) = channel();
     let engine = pocketop_alerts::Engine::open(&with_edits, &state);
-    let worker = Worker::new(file, config, edits, engine, outputs);
+    let settings = Settings {
+        file,
+        in_file,
+        changes,
+        used: config,
+        edits,
+    };
+    let worker = Worker::new(settings, engine, outputs);
     thread::Builder::new()
         .name("collector".into())
         .spawn(move || worker.run(&inbox))?;
@@ -107,14 +128,18 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         alerts: alert_updates,
         rules: rule_updates,
         receivers: receiver_updates,
+        recording: recording_updates,
+        shown_commands: commands_updates,
         commands: commands.clone(),
         watched: Watched::new(commands.clone()),
         remote: Mutex::default(),
         visitors: Mutex::default(),
         denied: Mutex::default(),
         turns: Mutex::default(),
+        names: names::Names::default(),
         host_name,
         system: own::system_name(),
+        kernel: pocketop_core::kernel(),
         started: pocketop_core::now(),
     });
     let (sessions, mut arrivals) = mpsc::channel(8);

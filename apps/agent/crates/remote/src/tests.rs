@@ -60,11 +60,15 @@ const VIEW: Permissions = Permissions {
     kill: false,
     services: false,
     alerts: false,
+    logs: false,
+    settings: false,
 };
 const KILL: Permissions = Permissions {
     kill: true,
     services: false,
     alerts: false,
+    logs: false,
+    settings: false,
 };
 /// So long that a busy machine does not matter.
 const LONG: Duration = Duration::from_secs(120);
@@ -372,6 +376,14 @@ async fn a_device_pairs_talks_and_comes_back() {
     let Machine { remote, dir, .. } = machine;
     drop(remote);
     assert!(line.is_closed().await);
+    // As an agent wrote it that did not have all rights yet.
+    let file = dir.0.join(gate::FILE);
+    let mut devices: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let permissions = devices[0]["permissions"].as_object_mut().unwrap();
+    for right in ["logs", "settings"] {
+        permissions.remove(right).unwrap();
+    }
+    fs::write(&file, devices.to_string()).unwrap();
     let mut machine = Machine::with(PATIENT, dir);
     assert_eq!(machine.fingerprint(), fingerprint);
     let (welcome, ..) = machine.hello(&phone).await;
@@ -380,8 +392,15 @@ async fn a_device_pairs_talks_and_comes_back() {
         json!({
             "type": "welcome",
             "device": phone.id,
-            "permissions": { "kill": true, "services": false, "alerts": false },
-            "hostName": HOST_NAME
+            "permissions": {
+                "kill": true,
+                "services": false,
+                "alerts": false,
+                "logs": false,
+                "settings": false
+            },
+            "hostName": HOST_NAME,
+            "level": pocketop_core::protocol::LEVEL
         })
     );
 }
@@ -578,7 +597,9 @@ async fn permissions_change_at_once() {
     let (welcome, _line, session) = machine.hello(&phone).await;
     assert_eq!(
         welcome["permissions"],
-        json!({ "kill": false, "services": false, "alerts": false })
+        json!({
+            "kill": false, "services": false, "alerts": false, "logs": false, "settings": false,
+        })
     );
     assert!(matches!(session.access, Access::Device { permissions, .. } if permissions == VIEW));
     assert!(machine.remote.set_permissions("nobody", VIEW).is_err());

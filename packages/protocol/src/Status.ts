@@ -6,6 +6,10 @@ export type Status = { version: string, hostName: string,
  */
 system: string, 
 /**
+ * Version of the kernel, such as `6.12.63-amd64`, or of Windows, such as `25H2`.
+ */
+kernel: string | null, 
+/**
  * Unix milliseconds.
  */
 started: number, 
@@ -22,6 +26,15 @@ oldest: number | null, clients: number,
  */
 address: string | null, 
 /**
+ * All addresses of the machine that a device could reach, without ports.
+ */
+addresses: Array<string>, 
+/**
  * What is missing and why, such as network use per process without permission.
  */
-problems: Array<string>, };
+problems: Array<string>, 
+/**
+ * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
+ * follow it. Missing when the machine does not know, and from an older agent.
+ */
+utcOffset: number | null, };

@@ -25,6 +25,51 @@ pub fn find(wanted: &str) -> Result<Interface, String> {
     choose(wanted, all, &defaults)
 }
 
+/// Where devices could reach this machine, those of the local network first. Without the machine
+/// itself, addresses that only work on one cable, and networks that only exist inside.
+pub fn addresses() -> Vec<String> {
+    let all = all().unwrap_or_default();
+    let mut found = reachable(&all, is_inside);
+    found.sort_by_key(|address| (address.is_ipv6(), !is_private(*address)));
+    found.iter().map(IpAddr::to_string).collect()
+}
+
+fn reachable(all: &[Interface], is_inside: impl Fn(&Interface) -> bool) -> Vec<IpAddr> {
+    let outside = all.iter().filter(|interface| !is_inside(interface));
+    let addresses = outside.flat_map(|interface| interface.addresses.iter().copied());
+    let can_be_reached = |address: &IpAddr| {
+        let is_link_local = match address {
+            IpAddr::V4(address) => address.is_link_local(),
+            IpAddr::V6(address) => address.is_unicast_link_local(),
+        };
+        !address.is_loopback() && !address.is_unspecified() && !is_link_local
+    };
+    addresses.filter(can_be_reached).collect()
+}
+
+/// A bridge that connects containers or virtual machines, and no real cable.
+#[cfg(target_os = "linux")]
+fn is_inside(interface: &Interface) -> bool {
+    let network = std::path::Path::new("/sys/class/net");
+    let bridge = network.join(&interface.name);
+    let ports = std::fs::read_dir(bridge.join("brif"));
+    bridge.join("bridge").exists()
+        && !ports
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|port| network.join(port.file_name()).join("device").exists())
+}
+
+/// By the names that Docker Desktop and Windows itself give them.
+#[cfg(not(target_os = "linux"))]
+fn is_inside(interface: &Interface) -> bool {
+    let name = interface.name.to_lowercase();
+    ["wsl", "default switch", "docker", "(nat)", "bridge"]
+        .iter()
+        .any(|part| name.contains(part))
+}
+
 fn all() -> std::io::Result<Vec<Interface>> {
     let mut all: Vec<Interface> = Vec::new();
     for found in if_addrs::get_if_addrs()? {
@@ -212,7 +257,7 @@ mod tests {
             interface(
                 "enp2s0",
                 true,
-                &["fe80::2", "192.168.31.5", "fd7a:115c:a1e0:1::9"],
+                &["fe80::2", "192.168.1.5", "fd7a:115c:a1e0:1::9"],
             ),
             interface("eth9", true, &["203.0.113.9", "2001:db8::1", "fe80::3"]),
             interface(
@@ -239,10 +284,31 @@ mod tests {
         );
         assert_eq!(
             addresses("lan", &["vpn0", "enp2s0", "docker0"]).unwrap(),
-            "enp2s0 192.168.31.5"
+            "enp2s0 192.168.1.5"
         );
         assert_eq!(addresses("wg0", &[]).unwrap(), "wg0 fd00::5");
         assert_eq!(addresses("vpn0", &[]).unwrap(), "vpn0 10.8.0.2");
+    }
+
+    #[test]
+    fn lists_only_addresses_that_devices_could_reach() {
+        let found = reachable(&machine(), |interface| interface.name == "docker0");
+        let found: Vec<_> = found.iter().map(IpAddr::to_string).collect();
+        assert_eq!(
+            found,
+            [
+                "100.80.1.1",
+                "10.8.0.2",
+                "192.168.1.5",
+                "fd7a:115c:a1e0:1::9",
+                "203.0.113.9",
+                "2001:db8::1",
+                "fd7a:115c:a1e0::7",
+                "100.64.0.7",
+                "fd00::5"
+            ]
+        );
+        println!("{:?}", super::addresses());
     }
 
     #[test]

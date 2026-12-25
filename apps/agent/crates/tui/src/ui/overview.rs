@@ -138,8 +138,12 @@ fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
         return;
     };
     block = block.title(Line::from(format!(" {} ", cpu.model)).fg(theme::DIM));
-    if let Some([one, five, fifteen]) = cpu.load {
-        let load = format!(" load {one:.2} {five:.2} {fifteen:.2} ");
+    let watts = cpu.watts.map(|watts| format!(" {watts:.0} W "));
+    let load = cpu
+        .load
+        .map(|[one, five, fifteen]| format!(" load {one:.2} {five:.2} {fifteen:.2} "));
+    if load.is_some() || watts.is_some() {
+        let load = watts.unwrap_or_default() + &load.unwrap_or_default();
         block = block.title(Line::from(load).fg(theme::DIM).right_aligned());
     }
     let inner = draw_panel(frame, area, block);

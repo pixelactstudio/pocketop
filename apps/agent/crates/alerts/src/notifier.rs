@@ -176,12 +176,8 @@ impl Notifier {
     }
 
     /// Receivers that do not work right now, and why.
-    pub fn problems(&self) -> Vec<String> {
-        let shared = lock(&self.shared);
-        let problems = shared.problems.iter();
-        problems
-            .map(|(name, problem)| format!("receiver `{name}`: {problem}"))
-            .collect()
+    pub fn problems(&self) -> BTreeMap<String, String> {
+        lock(&self.shared).problems.clone()
     }
 }
 

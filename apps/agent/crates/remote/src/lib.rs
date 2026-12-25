@@ -32,6 +32,7 @@ use connection::{TIMES, Times};
 use gate::Gate;
 use identity::Identity;
 use interface::Interface;
+pub use interface::addresses;
 
 /// How often to look whether the interface has another address, such as in another network.
 const RECHECK: Duration = Duration::from_secs(15);

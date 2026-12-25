@@ -1,87 +1,382 @@
 //! The log of the system: the journal on Linux, the event log on Windows.
 
-use crate::Severity;
+use std::collections::BTreeMap;
+use std::time::Duration;
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct LogLine {
-    /// Unix milliseconds.
-    pub time: i64,
-    pub severity: Severity,
-    /// The service or program that wrote it.
-    pub source: String,
-    pub message: String,
-}
+use crate::protocol::LogMinute;
+use crate::types::wire;
+use crate::{Severity, TimeRange};
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct LogQuery {
-    /// Only this service.
-    pub service: Option<String>,
-    /// Only lines after this time, in Unix milliseconds.
-    pub after: Option<i64>,
-    /// At most this many of the newest lines.
-    pub limit: usize,
+wire! {
+    pub struct LogLine {
+        /// Unix milliseconds.
+        pub time: i64,
+        pub severity: Severity,
+        /// The service or program that wrote it.
+        pub source: String,
+        pub message: String,
+    }
+
+    #[derive(Default)]
+    pub struct LogQuery {
+        /// Only this service.
+        pub service: Option<String>,
+        /// At least this severe.
+        pub severity: Option<Severity>,
+        /// Only lines with this text in the message or the source. Upper and lower case are the
+        /// same.
+        pub search: Option<String>,
+        /// Only lines after this time, in Unix milliseconds.
+        pub after: Option<i64>,
+        /// Only lines before this time.
+        pub before: Option<i64>,
+        /// At most this many of the newest lines.
+        pub limit: u32,
+    }
 }
 
 /// More lines than anyone reads, and few enough to keep in memory.
 const MOST_LINES: usize = 10_000;
+/// How often to look whether somebody still waits for the answer.
+#[cfg(target_os = "linux")]
+const LOOK: Duration = Duration::from_millis(50);
+const TOO_LONG: &str = "This takes too long. Choose a shorter time.";
+/// What was found so far is an answer, but nothing at all could be mistaken for "there is nothing".
+#[cfg(any(target_os = "linux", windows, test))]
+const NOT_FOUND_YET: &str = "Nothing found in the newest lines, and the log is too long to search \
+     all of it. Choose a service or a level.";
 
 /// Oldest first. Slow, so call it from a thread that may wait.
 pub fn logs(query: &LogQuery) -> Result<Vec<LogLine>, String> {
-    if let Some(service) = &query.service
-        && !crate::actions::is_service_name(service)
-    {
+    let everything = Reader {
+        show: &str::to_owned,
+        is_wanted: &|| true,
+        patience: Duration::from_secs(60),
+        longest_message: usize::MAX,
+        most_bytes: usize::MAX,
+        advice: None,
+    };
+    everything.logs(query)
+}
+
+/// Reads the log for someone who may not have all of it.
+pub struct Reader<'a> {
+    /// What may be seen of a message. Also the search only sees that: otherwise it could find out
+    /// the rest letter by letter.
+    pub show: &'a (dyn Fn(&str) -> String + Sync),
+    /// Whether somebody still waits for the answer.
+    pub is_wanted: &'a (dyn Fn() -> bool + Sync),
+    pub patience: Duration,
+    /// In bytes. What is longer gets cut.
+    pub longest_message: usize,
+    /// Of the whole answer as JSON.
+    pub most_bytes: usize,
+    /// What to do when this program may only read a part of the log. Without it, that part is
+    /// enough, as long as there is something in it.
+    pub advice: Option<&'a str>,
+}
+
+impl Reader<'_> {
+    /// Oldest first. When there is no time to look at everything, the newest lines are there.
+    pub fn logs(&self, query: &LogQuery) -> Result<Vec<LogLine>, String> {
+        check_service(query.service.as_deref())?;
+        let limit = (query.limit as usize).min(MOST_LINES);
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut lines = read(self, query, limit)?;
+        lines.sort_by_key(|line| line.time);
+        Ok(lines)
+    }
+
+    /// Lines per minute in a range. Counts them one by one, however many there are.
+    pub fn activity(
+        &self,
+        range: TimeRange,
+        service: Option<String>,
+    ) -> Result<Vec<LogMinute>, String> {
+        check_service(service.as_deref())?;
+        let query = LogQuery {
+            service,
+            after: Some(range.from.saturating_sub(1)),
+            before: Some(range.to),
+            ..LogQuery::default()
+        };
+        let mut minutes = BTreeMap::new();
+        let mut count = |time: i64, severity| {
+            if !is_between(&query, time) {
+                return;
+            }
+            let minute = time.div_euclid(MINUTE) * MINUTE;
+            let minute = minutes.entry(minute).or_insert(LogMinute {
+                time: minute,
+                lines: 0,
+                warnings: 0,
+                errors: 0,
+            });
+            minute.lines += 1;
+            match severity {
+                Severity::Info => {}
+                Severity::Warning => minute.warnings += 1,
+                Severity::Critical => minute.errors += 1,
+            }
+        };
+        // A part of it would look as if there had been nothing before.
+        if count_lines(self, &query, &mut count)? {
+            Ok(minutes.into_values().collect())
+        } else {
+            Err(TOO_LONG.into())
+        }
+    }
+}
+
+const MINUTE: i64 = 60_000;
+
+fn check_service(service: Option<&str>) -> Result<(), String> {
+    if service.is_some_and(|service| !crate::actions::is_service_name(service)) {
         return Err("This is not the name of a service.".into());
     }
-    let limit = query.limit.min(MOST_LINES);
-    if limit == 0 {
-        return Ok(Vec::new());
+    Ok(())
+}
+
+fn is_between(query: &LogQuery, time: i64) -> bool {
+    query.after.is_none_or(|after| time > after) && query.before.is_none_or(|before| time < before)
+}
+
+/// Takes the lines that a query asks for, the newest first.
+#[cfg(any(target_os = "linux", windows, test))]
+struct Collected<'a> {
+    reader: &'a Reader<'a>,
+    query: &'a LogQuery,
+    /// In small letters.
+    search: Option<String>,
+    limit: usize,
+    lines: Vec<LogLine>,
+    bytes: usize,
+}
+
+#[cfg(any(target_os = "linux", windows, test))]
+impl<'a> Collected<'a> {
+    fn new(reader: &'a Reader, query: &'a LogQuery, limit: usize) -> Self {
+        let search = query.search.as_ref().filter(|search| !search.is_empty());
+        Self {
+            reader,
+            query,
+            search: search.map(|search| search.to_lowercase()),
+            limit,
+            lines: Vec::new(),
+            bytes: 0,
+        }
     }
-    read(query, limit)
+
+    /// Whether there is room for more.
+    fn add(&mut self, mut line: LogLine) -> bool {
+        if !is_between(self.query, line.time) {
+            return true;
+        }
+        line.message = (self.reader.show)(&line.message);
+        let has = |text: &str, search: &String| text.to_lowercase().contains(search);
+        if let Some(search) = &self.search
+            && !has(&line.message, search)
+            && !has(&line.source, search)
+        {
+            return true;
+        }
+        if line.message.len() > self.reader.longest_message {
+            let end = line
+                .message
+                .floor_char_boundary(self.reader.longest_message);
+            line.message.truncate(end);
+            line.message.push('…');
+        }
+        if self.reader.most_bytes < usize::MAX {
+            self.bytes += serde_json::to_string(&line).map_or(0, |text| text.len() + 1);
+            if self.bytes > self.reader.most_bytes {
+                return false;
+            }
+        }
+        self.lines.push(line);
+        self.lines.len() < self.limit
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn finish(mut self, in_time: bool) -> Result<Vec<LogLine>, String> {
+        if self.lines.is_empty() && !in_time {
+            return Err(NOT_FOUND_YET.into());
+        }
+        // Lines of the same moment stay in their order when they are sorted.
+        self.lines.reverse();
+        Ok(self.lines)
+    }
 }
 
 #[cfg(target_os = "linux")]
-fn read(query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
-    let mut command = std::process::Command::new("journalctl");
-    command
-        .args(["--output=json", "--no-pager"])
-        .arg("--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_COMM")
-        .arg(format!("--lines={limit}"))
-        .env("LC_ALL", "C")
-        .stdin(std::process::Stdio::null());
-    if let Some(service) = &query.service {
-        command.arg(format!("--unit={service}"));
-    }
-    if let Some(after) = query.after {
-        let after = after.max(0);
-        command.arg(format!("--since=@{}.{:03}", after / 1000, after % 1000));
-    }
-    let output = command
-        .output()
-        .map_err(|_| "This system has no journal to read, because journalctl is missing.")?;
-    let errors = String::from_utf8_lossy(&output.stderr);
-    if !output.status.success() {
-        let reason = errors.lines().next().unwrap_or("journalctl gave no reason");
-        return Err(format!("The journal could not be read: {reason}"));
-    }
-    let mut lines: Vec<_> = output
-        .stdout
-        .split(|byte| *byte == b'\n')
-        .filter_map(parse_line)
-        // The option includes the time itself.
-        .filter(|line| query.after.is_none_or(|after| line.time > after))
-        .collect();
-    if lines.is_empty()
-        && query.after.is_none()
-        && errors.contains("not seeing messages from other")
-    {
+fn read(reader: &Reader, query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
+    let fields = "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_COMM";
+    let mut collected = Collected::new(reader, query, limit);
+    let end = lines_of(journal(query, fields), reader, |line| {
+        parse_line(line).is_none_or(|line| collected.add(line))
+    })?;
+    // Someone who follows the log gets nothing new most of the time.
+    if collected.lines.is_empty() && query.after.is_none() && end.is_partial {
         return Err(
             "You may only read your own log. To see the rest, run `sudo usermod -aG \
              systemd-journal $USER` and log in again."
                 .into(),
         );
     }
-    lines.sort_by_key(|line| line.time);
-    Ok(lines)
+    collected.finish(end.in_time)
+}
+
+/// Whether there was time for all of them.
+#[cfg(target_os = "linux")]
+fn count_lines(
+    reader: &Reader,
+    query: &LogQuery,
+    count: &mut (dyn FnMut(i64, Severity) + Send),
+) -> Result<bool, String> {
+    let end = lines_of(journal(query, "PRIORITY"), reader, |line| {
+        if let Some((time, severity)) = parse_time(line) {
+            count(time, severity);
+        }
+        true
+    })?;
+    Ok(end.in_time)
+}
+
+#[cfg(target_os = "linux")]
+struct End {
+    in_time: bool,
+    /// The lines of others are missing, because this user may not read them.
+    is_partial: bool,
+}
+
+/// Shows the newest lines first. The search is not part of it, because journalctl only knows
+/// patterns, and cannot look at what may be shown.
+#[cfg(target_os = "linux")]
+fn journal(query: &LogQuery, fields: &str) -> std::process::Command {
+    // One argument each, and every value behind the name of its option, so none of them can be
+    // taken for something else.
+    let mut command = std::process::Command::new("journalctl");
+    command
+        .args(["--output=json", "--no-pager", "--reverse"])
+        .arg(format!("--output-fields={fields}"));
+    if let Some(service) = &query.service {
+        command.arg(format!("--unit={service}"));
+    }
+    match query.severity {
+        Some(Severity::Critical) => _ = command.arg("--priority=err"),
+        Some(Severity::Warning) => _ = command.arg("--priority=warning"),
+        Some(Severity::Info) | None => {}
+    }
+    for (option, time) in [("since", query.after), ("until", query.before)] {
+        if let Some(time) = time.map(|time| time.max(0)) {
+            command.arg(format!("--{option}=@{}.{:03}", time / 1000, time % 1000));
+        }
+    }
+    command
+}
+
+/// Passes on every line that a program prints, until `each` has enough.
+#[cfg(target_os = "linux")]
+fn lines_of(
+    mut command: std::process::Command,
+    reader: &Reader,
+    mut each: impl FnMut(&[u8]) -> bool + Send,
+) -> Result<End, String> {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::Stdio;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::thread;
+    use std::time::Instant;
+
+    let mut child = command
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "This system has no journal to read, because journalctl is missing.")?;
+    let (output, errors) = (child.stdout.take(), child.stderr.take());
+
+    let deadline = Instant::now() + reader.patience;
+    let (done, wait) = channel();
+    // The end of the lines comes through the channel, or nothing when `each` has enough.
+    let read = move || {
+        let mut lines = BufReader::new(output.into_iter().next()?);
+        let mut line = Vec::new();
+        while lines.read_until(b'\n', &mut line).ok()? > 0 {
+            if !each(&line) {
+                return None;
+            }
+            line.clear();
+        }
+        done.send(()).ok()
+    };
+    let result = thread::scope(|scope| {
+        let thread = thread::Builder::new().name("journal".into());
+        if let Err(error) = thread.spawn_scoped(scope, read) {
+            let _ = child.kill();
+            return Err(error.to_string());
+        }
+        let result = loop {
+            match wait.recv_timeout(LOOK) {
+                Err(RecvTimeoutError::Timeout)
+                    if Instant::now() < deadline && (reader.is_wanted)() => {}
+                result => break result,
+            }
+        };
+        if result.is_err() {
+            // It also ends the thread, which waits for more lines.
+            let _ = child.kill();
+        }
+        Ok(result)
+    });
+    let mut text = String::new();
+    // Never much, and it ends with the program.
+    let _ = errors.map(|mut errors| errors.read_to_string(&mut text));
+    let status = child.wait().map_err(|error| error.to_string())?;
+    let result = result?;
+
+    let is_partial = ["not seeing messages from other", "insufficient permissions"]
+        .iter()
+        .any(|reason| text.contains(reason));
+    if let Some(advice) = reader.advice.filter(|_| is_partial) {
+        return Err(advice.into());
+    }
+    if result.is_ok() && !status.success() && !is_partial {
+        let reason = text.lines().next().unwrap_or("journalctl gave no reason");
+        return Err(format!("The journal could not be read: {reason}"));
+    }
+    Ok(End {
+        in_time: result != Err(RecvTimeoutError::Timeout),
+        is_partial,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn severity(priority: Option<&str>) -> Severity {
+    match priority {
+        Some("0" | "1" | "2" | "3") => Severity::Critical,
+        Some("4") => Severity::Warning,
+        _ => Severity::Info,
+    }
+}
+
+/// Time and severity of a line that is only counted.
+#[cfg(target_os = "linux")]
+fn parse_time(line: &[u8]) -> Option<(i64, Severity)> {
+    #[derive(serde::Deserialize)]
+    struct Fields {
+        #[serde(rename = "__REALTIME_TIMESTAMP")]
+        time: String,
+        #[serde(rename = "PRIORITY")]
+        priority: Option<serde_json::Value>,
+    }
+    let fields: Fields = serde_json::from_slice(line).ok()?;
+    let priority = fields.priority.as_ref().and_then(field_text);
+    let microseconds: i64 = fields.time.parse().ok()?;
+    Some((microseconds / 1000, severity(priority.as_deref())))
 }
 
 /// Every line of the journal is one JSON object, with all values as text.
@@ -97,11 +392,7 @@ fn parse_line(line: &[u8]) -> Option<LogLine> {
         .filter(|unit| unit.ends_with(".service") && !unit.starts_with("user@"));
     Some(LogLine {
         time: microseconds / 1000,
-        severity: match text("PRIORITY").as_deref() {
-            Some("0" | "1" | "2" | "3") => Severity::Critical,
-            Some("4") => Severity::Warning,
-            _ => Severity::Info,
-        },
+        severity: severity(text("PRIORITY").as_deref()),
         source: service
             .or_else(|| text("SYSLOG_IDENTIFIER"))
             .or_else(|| text("_COMM"))
@@ -150,28 +441,106 @@ fn plain(message: &str) -> String {
     text
 }
 
+/// Passes on what comes in batches, until `each` has enough. `next` waits for a moment and can come
+/// back with nothing, which is not the end. That is `None`. False when there was no time for all.
+#[cfg(any(windows, test))]
+fn drain<T, E>(
+    mut next: impl FnMut() -> Result<Option<Vec<T>>, E>,
+    mut each: impl FnMut(&T) -> bool,
+    has_time: impl Fn() -> bool,
+) -> Result<bool, E> {
+    while let Some(batch) = next()? {
+        for one in &batch {
+            if !each(one) {
+                return Ok(true);
+            }
+            if !has_time() {
+                return Ok(false);
+            }
+        }
+        if batch.is_empty() && !has_time() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 #[cfg(windows)]
-fn read(query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
-    let filter = match &query.service {
-        Some(name) => event_log::filter(name),
-        None => "*".to_owned(),
-    };
+fn read(reader: &Reader, query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
+    let filter = event_log::filter(query, crate::now());
     let mut lines = Vec::new();
+    // Where a channel was cut off because there was no time for the rest.
+    let mut from = i64::MIN;
     // One after the other, because together they do not come in the order of time.
-    for channel in ["System", "Application"] {
-        lines.extend(
-            event_log::read(channel, &filter, query.after, limit)
-                .map_err(|error| format!("The event log could not be read: {}", error.message()))?,
-        );
+    for channel in event_log::CHANNELS {
+        let mut collected = Collected::new(reader, query, limit);
+        let mut oldest = i64::MAX;
+        let in_time = event_log::read(channel, &filter, reader, |event, publishers| {
+            let Some(event) = event_log::line(event, publishers) else {
+                return true;
+            };
+            oldest = event.time;
+            collected.add(event)
+        });
+        let in_time = in_time.map_err(|error| cannot_read(reader, &error))?;
+        if !in_time {
+            from = from.max(oldest);
+        }
+        lines.extend(collected.lines);
+    }
+    lines.retain(|line| line.time >= from);
+    if lines.is_empty() && from > i64::MIN {
+        return Err(NOT_FOUND_YET.into());
     }
     lines.sort_by_key(|line| line.time);
     lines.drain(..lines.len().saturating_sub(limit));
+    // Each channel can have as much as both may have.
+    let mut bytes = 0;
+    let fits = lines.iter().rev().take_while(|line| {
+        bytes += serde_json::to_string(line).map_or(0, |text| text.len() + 1);
+        bytes <= reader.most_bytes
+    });
+    let fits = fits.count();
+    lines.drain(..lines.len() - fits);
     Ok(lines)
+}
+
+#[cfg(windows)]
+fn count_lines(
+    reader: &Reader,
+    query: &LogQuery,
+    count: &mut (dyn FnMut(i64, Severity) + Send),
+) -> Result<bool, String> {
+    let filter = event_log::filter(query, crate::now());
+    for channel in event_log::CHANNELS {
+        let in_time = event_log::read(channel, &filter, reader, |event, _| {
+            if let Some(event) = event_log::fields(event) {
+                count(event.time, event.severity);
+            }
+            true
+        });
+        if !in_time.map_err(|error| cannot_read(reader, &error))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn cannot_read(reader: &Reader, error: &windows::core::Error) -> String {
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
+
+    let is_denied = error.code() == ERROR_ACCESS_DENIED.to_hresult();
+    match reader.advice.filter(|_| is_denied) {
+        Some(advice) => advice.into(),
+        None => format!("The event log could not be read: {}", error.message()),
+    }
 }
 
 #[cfg(windows)]
 mod event_log {
     use std::collections::HashMap;
+    use std::time::Instant;
 
     use windows::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_TIMEOUT};
     use windows::Win32::System::EventLog::{
@@ -184,10 +553,28 @@ mod event_log {
     };
     use windows::core::{HSTRING, PCWSTR, Result};
 
-    use super::{LogLine, plain};
+    use super::{LogLine, LogQuery, Reader, drain, plain};
     use crate::Severity;
 
-    struct Handle(EVT_HANDLE);
+    pub(super) const CHANNELS: [&str; 2] = ["System", "Application"];
+
+    pub(super) struct Handle(EVT_HANDLE);
+
+    /// An event, and what it takes to read its values.
+    pub(super) struct Event<'a> {
+        handle: Handle,
+        context: &'a Handle,
+    }
+
+    /// The programs that wrote events, with their texts.
+    pub(super) type Publishers = HashMap<String, Option<Handle>>;
+
+    pub(super) struct Fields {
+        provider: String,
+        id: u16,
+        pub(super) severity: Severity,
+        pub(super) time: i64,
+    }
 
     impl Drop for Handle {
         fn drop(&mut self) {
@@ -196,26 +583,58 @@ mod event_log {
         }
     }
 
-    /// Events that a service wrote, and those that name it, such as when it was started. The
-    /// caller has made sure that the name has no quotes.
-    pub(super) fn filter(service: &str) -> String {
-        // Most events have the name that people see.
-        let shown = crate::services::shown_name(service)
-            .filter(|name| !name.contains('\''))
-            .unwrap_or_else(|| service.to_owned());
-        format!(
-            "*[System[Provider[@Name='{service}' or @Name='{shown}']] or \
-             EventData[Data='{service}' or Data='{shown}']]"
-        )
+    /// The conditions of a query, as the event log understands them. Times are only roughly right.
+    pub(super) fn filter(query: &LogQuery, now: i64) -> String {
+        let mut conditions = Vec::new();
+        // Events that a service wrote, and those that name it, such as when it was started. The
+        // caller has made sure that the name has no quotes.
+        if let Some(service) = &query.service {
+            // Most events have the name that people see.
+            let shown = crate::services::shown_name(service)
+                .filter(|name| !name.contains('\''))
+                .unwrap_or_else(|| service.to_owned());
+            conditions.push(format!(
+                "(System[Provider[@Name='{service}' or @Name='{shown}']] or \
+                 EventData[Data='{service}' or Data='{shown}'])"
+            ));
+        }
+        match query.severity {
+            Some(Severity::Critical) => {
+                conditions.push("System[(Level=1 or Level=2)]".into());
+            }
+            Some(Severity::Warning) => {
+                conditions.push("System[(Level=1 or Level=2 or Level=3)]".into());
+            }
+            Some(Severity::Info) | None => {}
+        }
+        // Milliseconds from the event until now, with a second to spare.
+        for (compare, age) in [
+            ("<=", query.after.map(|after| now - after + 1_000)),
+            (">=", query.before.map(|before| now - before - 1_000)),
+        ] {
+            if let Some(age) = age.filter(|age| *age > 0) {
+                conditions.push(format!(
+                    "System[TimeCreated[timediff(@SystemTime) {compare} {age}]]"
+                ));
+            }
+        }
+        if conditions.is_empty() {
+            "*".into()
+        } else {
+            format!("*[{}]", conditions.join(" and "))
+        }
     }
 
-    /// The newest events of a channel, newest first.
+    /// Passes on the events of a channel, the newest first, until `each` has enough. False when
+    /// there was no time for all of them.
     pub(super) fn read(
         channel: &str,
         filter: &str,
-        after: Option<i64>,
-        limit: usize,
-    ) -> Result<Vec<LogLine>> {
+        reader: &Reader,
+        mut each: impl FnMut(&Event, &mut Publishers) -> bool,
+    ) -> Result<bool> {
+        // Both channels together have to be done in time.
+        let deadline = Instant::now() + reader.patience / CHANNELS.len() as u32;
         let flags = EvtQueryChannelPath.0 | EvtQueryReverseDirection.0;
         // SAFETY: the texts live during the calls, and nothing else owns the new handles.
         let (events, context) = unsafe {
@@ -225,45 +644,33 @@ mod event_log {
                 EvtCreateRenderContext(None, EvtRenderContextSystem.0).map(Handle)?,
             )
         };
-        let mut publishers = HashMap::new();
-        let mut lines = Vec::new();
-        while lines.len() < limit {
+        let next = || {
             let mut batch = [0_isize; 64];
             let mut count = 0;
             // SAFETY: the handle is open and the pointers are valid for the whole call.
             match unsafe { EvtNext(events.0, &mut batch, 1000, 0, &mut count) } {
                 Ok(()) => {}
-                Err(error)
-                    if [ERROR_NO_MORE_ITEMS.to_hresult(), ERROR_TIMEOUT.to_hresult()]
-                        .contains(&error.code()) =>
-                {
-                    break;
-                }
+                Err(error) if error.code() == ERROR_NO_MORE_ITEMS.to_hresult() => return Ok(None),
+                // Such as with a filter that fits few events.
+                Err(error) if error.code() == ERROR_TIMEOUT.to_hresult() => count = 0,
                 Err(error) => return Err(error),
             }
             // All of them first, so that every handle gets closed.
-            let batch: Vec<_> = batch[..count as usize]
-                .iter()
-                .map(|event| Handle(EVT_HANDLE(*event)))
-                .collect();
-            for event in &batch {
-                let Some(line) = line(event, &context, &mut publishers) else {
-                    continue;
-                };
-                if lines.len() == limit || after.is_some_and(|after| line.time <= after) {
-                    return Ok(lines);
-                }
-                lines.push(line);
-            }
-        }
-        Ok(lines)
+            let batch = batch[..count as usize].iter().map(|event| Event {
+                handle: Handle(EVT_HANDLE(*event)),
+                context: &context,
+            });
+            Ok(Some(batch.collect()))
+        };
+        let mut publishers = Publishers::new();
+        drain(
+            next,
+            |event| each(event, &mut publishers),
+            || Instant::now() <= deadline && (reader.is_wanted)(),
+        )
     }
 
-    fn line(
-        event: &Handle,
-        context: &Handle,
-        publishers: &mut HashMap<String, Option<Handle>>,
-    ) -> Option<LogLine> {
+    pub(super) fn fields(event: &Event) -> Option<Fields> {
         /// Milliseconds from 1601, where Windows starts to count, to 1970.
         const UNIX_EPOCH: i64 = 11_644_473_600_000;
 
@@ -273,8 +680,8 @@ mod event_log {
         // SAFETY: the handles are open, and the size is that of the buffer.
         unsafe {
             EvtRender(
-                Some(context.0),
-                event.0,
+                Some(event.context.0),
+                event.handle.0,
                 EvtRenderEventValues.0,
                 size_of_val(&values[..]) as u32,
                 Some(values.as_mut_ptr().cast()),
@@ -302,6 +709,25 @@ mod event_log {
                 value(EvtSystemTimeCreated.0, EvtVarTypeFileTime.0)?.FileTimeVal,
             )
         };
+        Some(Fields {
+            provider,
+            id,
+            severity: match level {
+                1 | 2 => Severity::Critical,
+                3 => Severity::Warning,
+                _ => Severity::Info,
+            },
+            time: (time / 10_000) as i64 - UNIX_EPOCH,
+        })
+    }
+
+    pub(super) fn line(event: &Event, publishers: &mut Publishers) -> Option<LogLine> {
+        let Fields {
+            provider,
+            id,
+            severity,
+            time,
+        } = fields(event)?;
         let publisher = publishers.entry(provider.clone()).or_insert_with(|| {
             // SAFETY: the text lives during the call, and nothing else owns the new handle.
             unsafe {
@@ -312,16 +738,12 @@ mod event_log {
         });
         let message = publisher
             .as_ref()
-            .and_then(|publisher| message(publisher, event))
+            .and_then(|publisher| message(publisher, &event.handle))
             // The program that wrote it did not install its texts, or is gone.
             .unwrap_or_else(|| format!("Event {id}, without a description"));
         Some(LogLine {
-            time: (time / 10_000) as i64 - UNIX_EPOCH,
-            severity: match level {
-                1 | 2 => Severity::Critical,
-                3 => Severity::Warning,
-                _ => Severity::Info,
-            },
+            time,
+            severity,
             source: provider,
             message,
         })
@@ -355,7 +777,16 @@ mod event_log {
 }
 
 #[cfg(target_os = "macos")]
-fn read(_: &LogQuery, _: usize) -> Result<Vec<LogLine>, String> {
+fn read(_: &Reader, _: &LogQuery, _: usize) -> Result<Vec<LogLine>, String> {
+    Err("Reading the log does not work on macOS yet.".into())
+}
+
+#[cfg(target_os = "macos")]
+fn count_lines(
+    _: &Reader,
+    _: &LogQuery,
+    _: &mut (dyn FnMut(i64, Severity) + Send),
+) -> Result<bool, String> {
     Err("Reading the log does not work on macOS yet.".into())
 }
 
@@ -375,6 +806,37 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_is_not_the_end_of_the_log() {
+        use std::cell::Cell;
+
+        let read = |batches: &[&[u32]], looks: u32, most: usize| {
+            let mut batches = batches.iter();
+            let (mut seen, looks) = (Vec::new(), Cell::new(looks));
+            let in_time = drain(
+                || Ok::<_, ()>(batches.next().map(|batch| batch.to_vec())),
+                |one| {
+                    seen.push(*one);
+                    seen.len() < most
+                },
+                || looks.replace(looks.get().saturating_sub(1)) > 0,
+            );
+            (seen, in_time.unwrap())
+        };
+        assert_eq!(
+            read(&[&[1, 2], &[], &[], &[3]], 99, 99),
+            (vec![1, 2, 3], true)
+        );
+        assert_eq!(read(&[&[1], &[], &[], &[3]], 2, 99), (vec![1], false));
+        assert_eq!(read(&[&[1, 2, 3]], 1, 99), (vec![1, 2], false));
+        assert_eq!(
+            read(&[&[1, 2, 3], &[4]], 99, 2),
+            (vec![1, 2], true),
+            "enough"
+        );
+        assert_eq!(read(&[], 0, 99), (vec![], true));
+    }
+
+    #[test]
     fn hostile_queries_are_refused() {
         let query = |service: &str, limit| LogQuery {
             service: Some(service.into()),
@@ -384,6 +846,157 @@ mod tests {
         assert!(logs(&query("a' or '1'='1", 10)).is_err());
         assert!(logs(&query("", 10)).is_err());
         assert_eq!(logs(&LogQuery::default()), Ok(Vec::new()), "limit 0");
+    }
+
+    fn reader<'a>(is_wanted: &'a (dyn Fn() -> bool + Sync)) -> Reader<'a> {
+        Reader {
+            show: &|message| message.replace("hunter2", "***"),
+            is_wanted,
+            patience: Duration::from_secs(20),
+            longest_message: 20,
+            most_bytes: 400,
+            advice: Some("Ask an administrator."),
+        }
+    }
+
+    #[test]
+    fn a_search_finds_only_what_is_shown() {
+        let reader = reader(&|| true);
+        let line = |time, message: &str| LogLine {
+            time,
+            severity: Severity::Info,
+            source: "Web.service".into(),
+            message: message.into(),
+        };
+        let found = |search: &str, limit, messages: &[&str]| {
+            let query = LogQuery {
+                search: Some(search.into()),
+                before: Some(9),
+                ..LogQuery::default()
+            };
+            let mut collected = Collected::new(&reader, &query, limit);
+            let mut messages = messages.iter().rev().zip(0..);
+            let has_room = messages.all(|(message, age)| collected.add(line(9 - age, message)));
+            let lines = collected.finish(true).unwrap().into_iter();
+            let messages: Vec<_> = lines.map(|line| line.message).collect();
+            (messages, has_room)
+        };
+        let all = ["Login hunter2", "a.b", "ÄRGER", "aXb", "too new"];
+        assert_eq!(found("hunter", 9, &all).0, [""; 0]);
+        assert_eq!(found("LOGIN", 9, &all).0, ["Login ***"]);
+        assert_eq!(found("a.b", 9, &all).0, ["a.b"], "no pattern");
+        assert_eq!(found("ärger", 9, &all).0, ["ÄRGER"]);
+        assert_eq!(found("web", 9, &all).0.len(), 4, "the source");
+        assert_eq!(
+            found("", 2, &all),
+            (vec!["ÄRGER".into(), "aXb".into()], false)
+        );
+
+        let long = "é".repeat(50);
+        assert_eq!(
+            found("", 9, &[&long, ""]).0,
+            [format!("{}…", "é".repeat(10))]
+        );
+        let (many, has_room) = found("", 9_000, &[&*long; 50]);
+        assert!((3..8).contains(&many.len()) && !has_room, "{}", many.len());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn values_cannot_become_options() {
+        let query = LogQuery {
+            service: Some("a.service".into()),
+            severity: Some(Severity::Warning),
+            search: Some("--rotate".into()),
+            after: Some(-5),
+            before: Some(1_500),
+            limit: 5,
+        };
+        let command = journal(&query, "PRIORITY");
+        let arguments: Vec<_> = command.get_args().skip(4).collect();
+        assert_eq!(
+            arguments,
+            [
+                "--unit=a.service",
+                "--priority=warning",
+                "--since=@0.000",
+                "--until=@1.500"
+            ]
+        );
+        for service in ["--rotate", "--rotate.service", "a*.service", "a b.service"] {
+            let service = Some(service.to_owned());
+            let query = LogQuery {
+                service: service.clone(),
+                limit: 5,
+                ..LogQuery::default()
+            };
+            assert!(logs(&query).is_err(), "{service:?}");
+            let range = TimeRange { from: 0, to: 1 };
+            assert!(reader(&|| true).activity(range, service).is_err());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_that_goes_on_is_ended() {
+        use std::process::Command;
+        use std::time::Instant;
+
+        let shell = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            command
+        };
+        let start = Instant::now();
+        let hangs = || shell("echo $$; echo b; exec sleep 60");
+        let waits = |reader: &Reader, most| {
+            let mut lines = Vec::new();
+            let end = lines_of(hangs(), reader, |line| {
+                lines.push(String::from_utf8_lossy(line).trim().to_owned());
+                lines.len() < most
+            });
+            let pid = lines[0].parse().unwrap();
+            assert_eq!(crate::procfs::cpu_time(pid), None, "it still runs");
+            (lines.len(), end.unwrap().in_time)
+        };
+        let nobody = |since: Instant| since.elapsed() < Duration::from_secs(2);
+        assert_eq!(waits(&reader(&|| nobody(start)), 9), (2, false));
+        assert_eq!(waits(&reader(&|| true), 1), (1, true), "it has enough");
+        let hasty = Reader {
+            patience: Duration::from_secs(2),
+            ..reader(&|| true)
+        };
+        assert_eq!(waits(&hasty, 9), (2, false));
+        assert!(start.elapsed() < Duration::from_secs(20));
+
+        // The two ways in which journalctl says that it may not read everything.
+        for hint in [
+            "echo {}; echo 'Hint: You are currently not seeing messages from other users' >&2",
+            "echo 'No journal files were opened due to insufficient permissions.' >&2; exit 1",
+        ] {
+            let error = lines_of(shell(hint), &reader(&|| true), |_| true).err();
+            assert_eq!(error.as_deref(), Some("Ask an administrator."));
+        }
+        let error = lines_of(shell("echo Oops >&2; exit 1"), &reader(&|| true), |_| true);
+        assert!(error.err().unwrap().ends_with("Oops"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn counts_need_only_two_fields() {
+        let parse = |line: &str| parse_time(line.as_bytes());
+        assert_eq!(
+            parse(r#"{"__CURSOR":"s","__REALTIME_TIMESTAMP":"61000000","PRIORITY":"3"}"#),
+            Some((61_000, Severity::Critical))
+        );
+        assert_eq!(
+            parse(r#"{"__REALTIME_TIMESTAMP":"1000","PRIORITY":["4","6"]}"#),
+            Some((1, Severity::Warning))
+        );
+        assert_eq!(
+            parse(r#"{"__REALTIME_TIMESTAMP":"1000"}"#),
+            Some((1, Severity::Info))
+        );
     }
 
     #[cfg(target_os = "linux")]

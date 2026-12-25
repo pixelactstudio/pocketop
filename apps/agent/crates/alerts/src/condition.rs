@@ -20,6 +20,7 @@ pub enum What {
     ProcessStopped,
     ServiceStopped,
     ServiceFailed,
+    ContainerStopped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,6 +69,8 @@ pub enum Unit {
     Rate,
     Celsius,
     Watts,
+    /// Turns per minute.
+    Rpm,
     None,
 }
 
@@ -77,6 +80,7 @@ pub enum Part {
     Readings,
     Processes,
     Services,
+    Containers,
 }
 
 impl Quantity {
@@ -110,6 +114,7 @@ impl Quantity {
             ("rate", Unit::Rate),
             ("celsius", Unit::Celsius),
             ("watts", Unit::Watts),
+            ("rpm", Unit::Rpm),
         ];
         units
             .into_iter()
@@ -123,6 +128,7 @@ impl Quantity {
             Self::Metric(
                 Metric::CpuUsed
                 | Metric::CpuLoad
+                | Metric::CpuPower
                 | Metric::MemoryUsed
                 | Metric::MemoryBytes
                 | Metric::SwapUsed,
@@ -149,6 +155,7 @@ impl Condition {
             What::Values(tests) => tests.iter().find_map(|test| test.quantity.group()),
             What::ProcessStopped => Some("process"),
             What::ServiceStopped | What::ServiceFailed => Some("service"),
+            What::ContainerStopped => Some("container"),
         }
     }
 
@@ -156,18 +163,23 @@ impl Condition {
         match self.group() {
             Some("process") => Part::Processes,
             Some("service") => Part::Services,
+            Some("container") => Part::Containers,
             _ => Part::Readings,
         }
     }
 
     pub fn is_stopped(&self) -> bool {
-        matches!(self.what, What::ProcessStopped | What::ServiceStopped)
+        matches!(
+            self.what,
+            What::ProcessStopped | What::ServiceStopped | What::ContainerStopped
+        )
     }
 
     pub fn needs(&self) -> Needs {
         let mut needs = Needs {
             processes: self.part() == Part::Processes,
             services: self.part() == Part::Services,
+            containers: self.part() == Part::Containers,
             ..Needs::default()
         };
         if let What::Values(tests) = &self.what {
@@ -179,6 +191,7 @@ impl Condition {
                     "network" => needs.networks = true,
                     "temperature" => needs.temperatures = true,
                     "gpu" => needs.gpus = true,
+                    "fan" => needs.fans = true,
                     "battery" => needs.batteries = true,
                     _ => {}
                 }
@@ -218,7 +231,7 @@ impl<'a> Parser<'a> {
                 }
                 label = Some(own_label);
             }
-            if name == "process" || name == "service" {
+            if ["process", "service", "container"].contains(&&*name) {
                 let what = self.state(&name, start, label.is_some())?;
                 self.skip_spaces();
                 if !tests.is_empty() || !self.rest().is_empty() {
@@ -300,6 +313,7 @@ impl<'a> Parser<'a> {
         let what = match (name, self.take(|c| c.is_ascii_alphabetic())) {
             ("process", "stopped") => What::ProcessStopped,
             ("service", "stopped") => What::ServiceStopped,
+            ("container", "stopped") => What::ContainerStopped,
             ("service", "failed") => return Ok(What::ServiceFailed),
             _ => {
                 self.at = self.at.max(word_start);
@@ -344,7 +358,7 @@ impl<'a> Parser<'a> {
         }
         let factor = match (quantity.unit(), unit) {
             (_, "") | (Unit::Percent, "%") => 1.0,
-            (Unit::Celsius, "C" | "°C") | (Unit::Watts, "W") => 1.0,
+            (Unit::Celsius, "C" | "°C") | (Unit::Watts, "W") | (Unit::Rpm, "rpm") => 1.0,
             (Unit::Bytes, unit) => self.bytes(start, unit)?,
             (Unit::Rate, unit) => self.bytes(start, unit.trim_end_matches("/s"))?,
             _ => {
@@ -410,6 +424,7 @@ fn possible(wanted: &str) -> String {
         "process[\"name\"] stopped",
         "service[\"name\"] stopped",
         "service failed",
+        "container[\"name\"] stopped",
     ];
     let all: Vec<_> = Quantity::all().map(Quantity::name).chain(states).collect();
     let of_area = |name: &&str| area(name).starts_with(wanted) && !wanted.is_empty();
@@ -470,6 +485,12 @@ mod tests {
                 2.0 * GB,
             ),
             ("process.cpu_percent > 300", None, 300.0),
+            (
+                "fan[\"nct6798 CPU Fan\"].rpm < 200 rpm",
+                Some("nct6798 CPU Fan"),
+                200.0,
+            ),
+            ("cpu.watts > 150W", None, 150.0),
         ] {
             let (found, test) = one(text);
             assert_eq!((found.as_deref(), test.limit), (label, limit), "{text}");
@@ -502,6 +523,11 @@ mod tests {
                 What::ServiceFailed,
             ),
             ("service failed", None, What::ServiceFailed),
+            (
+                "container[\"shop\"] stopped",
+                Some("shop"),
+                What::ContainerStopped,
+            ),
         ] {
             let condition = parse(text);
             assert_eq!(condition.label.as_deref(), label, "{text}");
@@ -540,6 +566,12 @@ mod tests {
                 "service stopped",
                 "service[\"nginx\"] stopped",
             ),
+            (
+                "container[\"a\"] failed",
+                "failed",
+                "container[\"name\"] stopped",
+            ),
+            ("container stopped", "container stopped", "say which one"),
             ("service[\"é\"] missing", "missing", "service failed"),
             ("process > 5", ">", "`process.cpu_percent`"),
             (
@@ -583,6 +615,8 @@ mod tests {
         let needs = parse("process.memory_percent > 50").needs();
         assert!(needs.processes && needs.memory && !needs.services && !needs.cpu);
         assert!(parse("service failed").needs().services);
+        assert!(parse("container['a'] stopped").needs().containers);
+        assert!(parse("fan.rpm < 200").needs().fans && parse("cpu.watts > 5").needs().cpu);
         assert!(parse("temperature.celsius > 90").needs().temperatures);
         let both = parse("process.cpu_percent > 5 and cpu.used_percent > 90");
         assert!(both.needs().cpu && both.needs().processes);

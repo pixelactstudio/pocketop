@@ -216,6 +216,7 @@ pub fn event(
         severity,
         subject,
         message,
+        about: None,
     }
 }
 

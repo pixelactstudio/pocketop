@@ -10,6 +10,14 @@ kill: boolean,
  */
 services: boolean, 
 /**
- * Change alert rules and receivers.
+ * Change alert rules, receivers and the quiet hours.
  */
-alerts: boolean, };
+alerts: boolean, 
+/**
+ * Read the log of the system. It can hold passwords.
+ */
+logs: boolean, 
+/**
+ * Change what is recorded and for how long.
+ */
+settings: boolean, };

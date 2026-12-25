@@ -590,8 +590,10 @@ impl App {
                 || searching
                 || writing,
             services: screen == Screen::Services || searching || writing,
-            containers: screen == Screen::Containers,
+            containers: screen == Screen::Containers || writing,
             ports: screen == Screen::Ports,
+            fans: writing,
+            busiest: false,
         }
     }
 
@@ -608,7 +610,7 @@ impl App {
                 }
             )*};
         }
-        keep!(disks temperatures batteries gpus processes services containers ports);
+        keep!(disks temperatures batteries gpus processes services containers ports fans);
         self.snapshot = snapshot;
         self.on_data(collected);
     }
@@ -783,13 +785,22 @@ impl App {
             }
             Reply::Status(status) => {
                 self.host.clone_from(&status.host_name);
-                self.status.settle(id, Ok(status));
+                self.status.settle(id, Ok(*status));
             }
             Reply::Failed(problem) => self.on_problem(id, &problem),
             Reply::Denied => self.on_problem(id, "The agent does not permit this"),
             Reply::Alerts(alerts) => self.on_alerts(alerts),
             Reply::Done => _ = self.on_change(id, Ok(())),
-            Reply::Pairing(_) | Reply::Devices(_) => {}
+            // Nothing here asks for these.
+            Reply::Pairing(_)
+            | Reply::Devices(_)
+            | Reply::UsageOver(_)
+            | Reply::Runs(_)
+            | Reply::Details(_)
+            | Reply::Logs(_)
+            | Reply::LogActivity(_)
+            | Reply::Names(_)
+            | Reply::Recording(_) => {}
         }
         self.update_rows();
     }

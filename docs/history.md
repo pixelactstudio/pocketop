@@ -8,7 +8,8 @@ The history is a SQLite database on the machine and nowhere else: `/var/lib/pock
 
 ## What is recorded
 
-- CPU, memory, disks, network, GPU, temperatures and battery, every 10 seconds
+- CPU, memory, disks, network, GPU, temperatures, fans, battery and the power of the processor, every
+  10 seconds
 - Every process, every 30 seconds: name, command line, user, service, container, and how much CPU,
   memory, disk and network it used
 - The remote addresses that programs exchange data with, and how much
@@ -32,6 +33,9 @@ Minutes still know each process. Quarter hours add processes up by app, which is
 service and container. So for a moment last week you see single processes, and for one last spring
 you see apps.
 
+The app shows single runs of a program, from start to end. What they used is known as far back as there
+are minutes. A run that began before that shows less than it really used.
+
 ## How it stays small
 
 - One row holds everything of one interval. Numbers have variable lengths, and lists only store the
@@ -50,7 +54,7 @@ can be missing, but the file is intact.
 ## When it is removed
 
 **By age.** What is older than its level allows is removed a little at a time, with each write. If the
-clock is wrong for a moment, only little is lost.
+clock is wrong for a moment, only little is lost. What paired devices did stays for at least 30 days.
 
 **By size.** The files never grow beyond `max_size`. When they get close to it, room is made in this
 order, the oldest first:

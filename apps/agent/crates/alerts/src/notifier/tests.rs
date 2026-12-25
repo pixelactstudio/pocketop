@@ -168,7 +168,7 @@ fn sends_and_keeps_what_does_not_arrive_over_a_restart() {
         assert!(start.elapsed() < PATIENCE);
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(notifier.problems()[0].starts_with("receiver `phone`: the server answered 503"));
+    assert!(notifier.problems()["phone"].starts_with("the server answered 503"));
     drop(notifier);
     let queue = directory.queue();
     assert!(

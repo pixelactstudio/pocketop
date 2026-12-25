@@ -232,11 +232,12 @@ fn lists(details: &Details, width: u16) -> Vec<Line<'static>> {
         return vec![Line::from(text).fg(theme::DIM)];
     };
     let mut lines = Vec::new();
-    let mut section = |name: &str, entries: Option<Vec<Line<'static>>>| {
+    // `more` is how many there are that are not in the list.
+    let mut section = |name: &str, entries: Option<Vec<Line<'static>>>, more: usize| {
         if !lines.is_empty() {
             lines.push(Line::default());
         }
-        let count = entries.as_ref().map_or(0, Vec::len);
+        let count = entries.as_ref().map_or(0, Vec::len) + more;
         lines.push(Line::from(vec![
             Span::from(name.to_owned()).fg(theme::ACCENT).bold(),
             format!(" {count}").fg(theme::DIM),
@@ -244,7 +245,12 @@ fn lists(details: &Details, width: u16) -> Vec<Line<'static>> {
         match entries {
             None => lines.push(Line::from("not permitted for this user").fg(theme::WARN)),
             Some(entries) if entries.is_empty() => lines.push(Line::from("none").fg(theme::DIM)),
-            Some(entries) => lines.extend(entries),
+            Some(entries) => {
+                lines.extend(entries);
+                if more > 0 {
+                    lines.push(Line::from(format!("and {more} more")).fg(theme::DIM));
+                }
+            }
         }
     };
     let protocol =
@@ -256,7 +262,7 @@ fn lists(details: &Details, width: u16) -> Vec<Line<'static>> {
             format!("on {}", port.address).fg(theme::DIM),
         ])
     });
-    section("Listening ports", Some(ports.collect()));
+    section("Listening ports", Some(ports.collect()), 0);
     let connections = more.connections.iter().map(|connection| {
         Line::from(vec![
             protocol(connection.protocol),
@@ -264,11 +270,14 @@ fn lists(details: &Details, width: u16) -> Vec<Line<'static>> {
             connection.state.to_lowercase().fg(theme::DIM),
         ])
     });
-    section("Connections", Some(connections.collect()));
+    let hidden = (more.connection_count as usize).saturating_sub(more.connections.len());
+    section("Connections", Some(connections.collect()), hidden);
     let files = more.files.as_ref().map(|files| {
         let files = files.iter().flat_map(|file| wrap(file, width.into()));
         files.map(|file| Line::from(file).fg(theme::TEXT)).collect()
     });
-    section("Open files", files);
+    let shown = more.files.as_ref().map_or(0, Vec::len);
+    let hidden = more.file_count.unwrap_or(0) as usize;
+    section("Open files", files, hidden.saturating_sub(shown));
     lines
 }

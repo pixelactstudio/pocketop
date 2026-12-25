@@ -30,6 +30,9 @@ wire! {
         pub services: bool,
         pub containers: bool,
         pub ports: bool,
+        pub fans: bool,
+        /// Only the programs that use the most, for a screen that does not list all processes.
+        pub busiest: bool,
     }
 
     /// One reading of the machine. Metrics that were not in [`Needs`] stay empty.
@@ -49,6 +52,41 @@ wire! {
         pub services: Vec<Service>,
         pub containers: Vec<Container>,
         pub ports: Vec<Port>,
+        pub fans: Vec<Fan>,
+        pub busiest: Option<Busiest>,
+    }
+
+    /// The programs that use the most of anything, each one once.
+    #[derive(Default)]
+    pub struct Busiest {
+        /// All processes of the machine.
+        pub processes: u32,
+        pub programs: Vec<Program>,
+    }
+
+    /// All processes with the same name, user, service and container, added up.
+    #[derive(Default)]
+    pub struct Program {
+        pub name: String,
+        pub user: String,
+        pub service: Option<String>,
+        pub container: Option<String>,
+        pub processes: u32,
+        /// Percent of one core.
+        pub cpu: f32,
+        pub memory: u64,
+        /// Bytes per second.
+        pub read_rate: f64,
+        pub write_rate: f64,
+        pub down_rate: Option<f64>,
+        pub up_rate: Option<f64>,
+    }
+
+    #[derive(Default)]
+    pub struct Fan {
+        pub label: String,
+        /// Turns per minute.
+        pub rpm: u32,
     }
 
     #[derive(Default)]
@@ -60,6 +98,8 @@ wire! {
         pub cores: Vec<f32>,
         /// 1, 5 and 15 minute load averages. Windows has none.
         pub load: Option<[f64; 3]>,
+        /// What the processor draws, where it says so.
+        pub watts: Option<f32>,
     }
 
     /// Bytes.

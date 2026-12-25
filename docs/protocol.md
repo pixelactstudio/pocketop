@@ -81,8 +81,15 @@ exported. The agent sends nothing about the machine until the device has signed 
    {
      "type": "welcome",
      "device": "…",
-     "permissions": { "kill": false, "services": false, "alerts": false },
-     "hostName": "workstation"
+     "permissions": {
+       "kill": false,
+       "services": false,
+       "alerts": false,
+       "logs": false,
+       "settings": false
+     },
+     "hostName": "workstation",
+     "level": 2
    }
    ```
 
@@ -101,6 +108,21 @@ key.
 bytes they are for, and a link with its parts. The tests of the agent check against it, and those
 of the app should too.
 
+## Levels
+
+The agent hangs up when it gets a request that it does not know. So `welcome` says with `level` what
+it understands, and the device asks for nothing newer. An agent without `level` has level 1. A right
+that is missing in `permissions` is one that this agent does not know, and counts as `false`.
+
+| Level | Adds |
+|---|---|
+| 1 | Everything that is not listed below |
+| 2 | The requests `usageOver`, `runs`, `details`, `logs`, `logActivity`, `names`, `recording` and `setRecording`. `fans` and `busiest` in `watch`. The metrics `cpu.watts` and `fan.rpm` |
+
+A field that is missing in an answer is one that this agent does not know. So an agent without
+`utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when
+its quiet hours are on another clock.
+
 ## Limits
 
 - Messages before `welcome` are at most 4 KB, after that 64 KB from the device. The agent closes
@@ -116,13 +138,54 @@ of the app should too.
 - The agent sends a ping every 20 seconds, and gives up on a device that is silent for 60. It also
   gives up on a device that takes more than 30 seconds to receive a message.
 
+- `history` and `usageOver` have at most 500 points per series, and `usageOver` at most 10 names.
+  `other` is no name there. `runs` has at most 200 entries.
+- `logs` has at most 1000 lines and about 1 MB, and cuts a message after 2000 bytes. It gets 8
+  seconds. When that is not enough, the answer has the newest lines that were found until then, or
+  it fails when there were none. `logActivity` covers at most 24 hours, and fails when it takes
+  longer than 8 seconds. A device has one of the two at a time, and the next one waits.
+- `details` lists at most 1000 files, 1000 ports and 1000 connections, and cuts the command line after
+  64 KB. `fileCount` and `connectionCount` say how many there are. A device has one at a time, and the
+  next one waits.
+- `names` takes at most 50 addresses and 2 seconds. An address that got no answer until then has no
+  name, but asking again later can bring it. The agent remembers an answer for 10 minutes, also that
+  there is no name. It looks up at most 8 addresses at a time for one device.
+- `names` only answers for addresses that the agent has given out before, in `details` or in `usage` by
+  remote address. All others have no name, and so has text that is no address, such as `other`.
+
+## Changing what is recorded
+
+`setRecording` carries all values twice: `from` as the device got them with `recording`, and `values`
+as they should be. When `from` is not what counts now, somebody else was faster, and the request fails
+without a change. Then ask for `recording` again, and show the new values before anything is sent.
+Otherwise an old screen could undo a longer time, which deletes history.
+
 ## Live data
 
 `watch` says what the current screen shows. The agent then sends `update` messages with only what
 changed. The first one after each `watch` has everything the screen needs. `watch` with nothing
 in it stops them.
 
+`busiest` is for a screen that does not list all processes: the six programs that use the most CPU,
+memory, disk and network, each of them once. While nobody watches `processes`, it is read at most
+every 3 seconds.
+
 Permissions apply per device. A new device may only look, unless an administrator of the machine
 chose more when pairing. A request that is not permitted gets `denied`, and is recorded.
+
+| Right | Needed for |
+|---|---|
+| `kill` | `kill` |
+| `services` | `restartService` |
+| `alerts` | `setRule`, `removeRule`, `switchRule`, `setReceiver`, `removeReceiver`, `testReceiver`, and `setRecording` when it changes `quietHours` |
+| `logs` | `logs`, `logActivity` |
+| `settings` | `setRecording` when it changes anything else |
+
+A `setRecording` that changes both needs both rights.
+
+`details` and `names` need no right. The first shows what belongs to a process that the device sees
+anyway, and the second only names addresses that it could already see. Programs on the machine cannot send `details`, `logs` and `logActivity`:
+the agent sees more than its user may.
+
 When someone changes the permissions of a device on the machine, the agent closes its connections.
 The app connects again and gets the new permissions with `welcome`.

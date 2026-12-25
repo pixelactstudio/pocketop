@@ -26,6 +26,7 @@ const OFFERS: &[(&str, &str)] = &[
     ("Service: is not running", "service[\"\"] stopped"),
     ("Service: any of them failed", "service failed"),
     ("Process: is not running", "process[\"\"] stopped"),
+    ("Container: is not running", "container[\"\"] stopped"),
     ("Process: processor use", "process.cpu_percent > 100"),
     (
         "Process: memory use in percent",
@@ -38,10 +39,12 @@ const OFFERS: &[(&str, &str)] = &[
         "cpu.core_used_percent > 95",
     ),
     ("Processor: load", "cpu.load > 8"),
+    ("Processor: power", "cpu.watts > 150"),
     ("Memory: use in percent", "memory.used_percent > 90"),
     ("Memory: use in bytes", "memory.used_bytes > 8GB"),
     ("Swap: how full", "swap.used_percent > 80"),
     ("Temperature of a sensor", "temperature.celsius > 90"),
+    ("Fan: turns per minute", "fan.rpm < 200"),
     ("Network: download", "network.down_rate > 50MB"),
     ("Network: upload", "network.up_rate > 50MB"),
     ("Disk: reading", "disk.read_rate > 100MB"),
@@ -212,6 +215,10 @@ fn names(term: &str, now: &Snapshot) -> Vec<String> {
     let mut names: Vec<String> = match quantity.split('.').next() {
         Some("process") => now.processes.iter().map(|item| item.name.clone()).collect(),
         Some("service") => now.services.iter().map(|item| item.name.clone()).collect(),
+        Some("container") => {
+            let containers = now.containers.iter();
+            containers.map(|item| item.name.clone()).collect()
+        }
         None | Some("") => Vec::new(),
         Some(_) => {
             let readings = now.readings().into_iter();

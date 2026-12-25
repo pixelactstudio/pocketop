@@ -9,4 +9,9 @@ export type Event = { time: number, kind: EventKind, severity: Severity,
 /**
  * The service, container, port, rule or device it is about.
  */
-subject: string, message: string, };
+subject: string, message: string, 
+/**
+ * For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
+ * for alerts that were recorded before this was kept.
+ */
+about: string | null, };

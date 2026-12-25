@@ -25,6 +25,36 @@ keeps the old settings, and `pocketop status` says what is wrong. If it starts w
 it uses the last settings that worked, from a copy in its state directory. `sudo pocketop config
 check` finds mistakes before that.
 
+## From the app
+
+A paired device with the right `--settings` can change what is recorded: `[collectors]`, the times
+under `[history]` with `enabled` and `max_size`, and `system` and `processes` under `[sampling]`. For
+`quiet_hours` it needs `--alerts` instead. Nothing else is within its reach. To allow it:
+
+```sh
+sudo pocketop devices allow <id> --settings
+```
+
+The agent cannot write the config file. It keeps these changes in its state directory, in
+`recording-edits.json`.
+
+- A setting that has its default in the config file counts as not set there. Otherwise nothing could
+  be changed, because `pocketop install` writes a file with all defaults. The change from the app
+  applies.
+- Any other value in the config file wins, and the app cannot change it.
+- When a level of the history would end before a finer one, because the config file has changed since,
+  what is not in the config file gives way.
+- While the config file has a mistake, the app can change nothing, and earlier changes from it delete
+  no history.
+- When `recording-edits.json` is damaged, nobody knows what was set there. Then everything in the
+  history stays, and `pocketop status` says so. The app shows 100 years and 1024 TB in this case, until
+  somebody sets other values there.
+- When two people change something at the same time, the second one gets an error and sees the new
+  values, instead of undoing the first.
+
+A shorter time or a smaller size deletes older history for good, with the next writing. Every change
+is recorded with the old and the new value.
+
 ## Values
 
 | Kind | Examples | |
@@ -57,7 +87,7 @@ it needs, whatever is set here.
 
 | Setting | Default | Records |
 |---|---|---|
-| `temperatures` | `true` | All temperature sensors |
+| `temperatures` | `true` | All temperature sensors and fans |
 | `gpus` | `true` | Use, memory, temperature and power of graphics cards |
 | `processes` | `true` | Every process and what it used |
 | `traffic` | `true` | Network use per process and remote address |
@@ -65,7 +95,7 @@ it needs, whatever is set here.
 | `ports` | `true` | Ports that open or close |
 | `containers` | `false` | Containers that start or stop. Needs access to the Docker or Podman socket, which amounts to full control of the machine |
 
-CPU, memory, disks, network and batteries are always recorded while the history is on.
+CPU with its power, memory, disks, network and batteries are always recorded while the history is on.
 
 ## `[history]`
 
@@ -78,11 +108,12 @@ What is kept, and for how long. [History](history.md) explains the three levels.
 | `minute` | `"14d"` | not shorter than `raw` | 1-minute averages |
 | `quarter_hour` | `"1y"` | not shorter than `minute`, up to 100y | 15-minute averages |
 | `max_size` | `"500MB"` | at least 10MB | The database never grows beyond this |
-| `events` | `"90d"` | up to 100y | Changes of services, containers and ports, and what paired devices did |
+| `events` | `"90d"` | up to 100y | Changes of services, containers and ports, and what paired devices did. The last part stays for at least 30 days |
 | `alerts` | `"1y"` | up to 100y | Alerts that fired and ended |
 | `commands` | `"redacted"` | `full`, `redacted`, `name` | How much of each command line is kept: everything, without values that look like a password, or only the name of the program |
 
-`commands` also decides what paired devices see.
+`commands` also decides what paired devices see of command lines. In messages of the log, both
+`redacted` and `name` hide what looks like a password.
 
 ## `[remote]`
 

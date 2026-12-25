@@ -29,6 +29,7 @@ fn snapshot(cores: usize) -> Snapshot {
             model: "Test CPU".into(),
             usage: 42.0,
             cores: (0..cores).map(|core| (core % 101) as f32).collect(),
+            watts: None,
             load: Some([1.0, 2.0, 3.0]),
         }),
         memory: Some(Memory {

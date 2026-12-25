@@ -97,6 +97,7 @@ pub fn amount(quantity: Quantity, value: f64) -> String {
         Unit::Rate => format!("{}/s", bytes(value)),
         Unit::Celsius => format!("{value:.0} °C"),
         Unit::Watts => format!("{value:.0} W"),
+        Unit::Rpm => format!("{value:.0} rpm"),
         Unit::None => format!("{value:.1}"),
     };
     let meaning = match quantity {
@@ -112,6 +113,8 @@ pub fn amount(quantity: Quantity, value: f64) -> String {
             Metric::Temperature
             | Metric::GpuTemperature
             | Metric::GpuPower
+            | Metric::CpuPower
+            | Metric::FanSpeed
             | Metric::BatteryPower => "",
             _ => " used",
         },

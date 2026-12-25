@@ -159,13 +159,12 @@ pub(crate) fn sort(ports: &mut Vec<Port>) {
 
 /// File descriptors of a process. Nothing when this user may not see them.
 #[cfg(target_os = "linux")]
-pub(crate) fn open_files(pid: u32) -> Option<Vec<u32>> {
+pub(crate) fn open_files(pid: u32) -> Option<impl Iterator<Item = u32>> {
     let entries = std::fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
     Some(
         entries
             .flatten()
-            .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
-            .collect(),
+            .filter_map(|entry| entry.file_name().to_str()?.parse().ok()),
     )
 }
 
@@ -214,17 +213,23 @@ fn listening() -> Vec<Socket> {
     sockets
 }
 
-/// All sockets of the network that a process is in, which can be that of a container.
+/// Passes on all sockets of the network that a process is in, which can be that of a container,
+/// until `each` has enough.
 #[cfg(target_os = "linux")]
-pub(crate) fn sockets_around(pid: u32) -> Vec<Socket> {
-    let read = |(name, protocol)| {
-        let table = std::fs::read_to_string(format!("/proc/{pid}/net/{name}")).unwrap_or_default();
-        let lines = table.lines().skip(1);
-        lines
-            .filter_map(|line| parse_line(line, protocol))
-            .collect::<Vec<_>>()
-    };
-    TABLES.into_iter().flat_map(read).collect()
+pub(crate) fn sockets_around(pid: u32, mut each: impl FnMut(Socket) -> bool) {
+    use std::io::{BufRead, BufReader};
+
+    for (name, protocol) in TABLES {
+        let Ok(table) = std::fs::File::open(format!("/proc/{pid}/net/{name}")) else {
+            continue;
+        };
+        let lines = BufReader::new(table).lines().map_while(Result::ok).skip(1);
+        for socket in lines.filter_map(|line| parse_line(&line, protocol)) {
+            if !each(socket) {
+                return;
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]

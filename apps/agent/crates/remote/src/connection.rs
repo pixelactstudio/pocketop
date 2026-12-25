@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use pocketop_core::protocol::{Access, Permissions, VERSION};
+use pocketop_core::protocol::{Access, LEVEL, Permissions, VERSION};
 use pocketop_ipc::Session;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -60,6 +60,8 @@ enum Greeting<'a> {
         device: &'a str,
         permissions: Permissions,
         host_name: &'a str,
+        /// See [`LEVEL`].
+        level: u32,
     },
     Denied {
         reason: Denied,
@@ -139,6 +141,7 @@ async fn talk(
         device: &device.id,
         permissions: device.permissions,
         host_name: &shared.host_name,
+        level: LEVEL,
     };
     timeout(times.send, to.send(text(&welcome)?)).await??;
 

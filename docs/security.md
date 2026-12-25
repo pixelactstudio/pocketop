@@ -32,8 +32,46 @@ all of them, and never on a public address.
 3. From then on, it proves this with every connection, before the agent sends anything.
 
 A new device may only look. To let it do more takes an administrator, because otherwise any program
-you run could give itself these rights. Everything a device does or tries is recorded in the history.
+you run could give itself these rights.
+
+Everything a device does or tries is recorded in the history, and in the log of the system. In the
+history it stays for at least 30 days, whatever `events` says, so a device cannot hide what it did
+with a shorter time. When a device turns the history off, that is the last thing in it. From then on,
+what devices do is only in the log of the system.
+
+| Right | The device can |
+|---|---|
+| none | See what the machine does and did, with the open files and connections of each process |
+| `--kill`, `--services` | End processes and restart services, through the [helper](#the-helper) |
+| `--alerts` | Change alert rules, receivers and the quiet hours. So it can silence alerts, and make the machine send messages to any address |
+| `--logs` | Read the log of the whole system |
+| `--settings` | Change what is recorded and for how long, and so delete history. Not the quiet hours |
+
+Logs can hold passwords. The agent hides them the same way as in
+[command lines](history.md#passwords-in-command-lines), and a search only finds what is shown. That
+is still a guess, so give this right only to your own devices. Remote access, `commands` and secrets
+can only be changed in the config file.
+
 [Device protocol](protocol.md) has all details.
+
+## The Android app
+
+The app connects while it is open. It also connects when it is closed, if you turned on its
+notifications or have one of its widgets on the home screen: every 15 minutes, for at most half a
+minute, and only to your machines. It uses the same key and the same check of the certificate then.
+
+It has no account and talks to no server. Google is not involved in its notifications, because the
+phone fetches them itself.
+
+- What the app keeps of your machines, such as the last values and alerts, is in its private folder
+  on the phone. It is not part of backups, and does not move to a new phone. It is gone when you
+  remove a machine.
+- A phone that hides sensitive content on the lock screen only says that there is an alert. To ignore
+  one from there, the phone has to be unlocked.
+- **Lock with fingerprint** asks when the app starts and after more than a minute away, and hides the
+  app in the list of recent apps. Before Android 13 that also forbids screenshots. The lock keeps out
+  somebody who holds your unlocked phone. It does not encrypt anything, and the widgets and
+  notifications stay visible.
 
 ## The helper
 
@@ -51,5 +89,11 @@ On Linux it cannot reach the network, and starts only when it is asked.
 ## What leaves the machine
 
 Nothing, until you add a receiver, a heartbeat or a paired device. Then only messages go to that
-receiver, requests to that address, and live data to that device. Pocketop does not look for updates
-and reports nothing to its authors.
+receiver, requests to that address, and data to that device. A phone also asks for data
+[while its app is closed](#the-android-app). Pocketop does not look for updates and
+reports nothing to its authors.
+
+One thing can go further: when somebody opens a list of remote addresses on a device, the agent asks
+the resolver of the machine for the names of these addresses. It does so only for addresses that this
+machine has talked to, so a device cannot explore your private network with it. The resolver may pass that on to the
+DNS server of your network, as with every name that a program on the machine looks up.

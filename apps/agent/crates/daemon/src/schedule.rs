@@ -146,6 +146,8 @@ pub fn union(a: Needs, b: Needs) -> Needs {
         services: a.services || b.services,
         containers: a.containers || b.containers,
         ports: a.ports || b.ports,
+        fans: a.fans || b.fans,
+        busiest: a.busiest || b.busiest,
     }
 }
 
