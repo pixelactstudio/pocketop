@@ -21,6 +21,7 @@ import type {
   Request,
   Run,
   Series,
+  Service,
   Status as AgentStatus,
   TimeRange,
   Update,
@@ -108,6 +109,8 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
 const NEEDS_SINCE: Partial<Record<keyof Needs, number>> = { fans: 2, busiest: 2 };
 /** The agent asks its resolver for no more at once. */
 const MOST_NAMES = 50;
+/** The agent refuses a `watch` that names more services. */
+const MOST_SERVICES = 50;
 
 /**
  * A request as text. All numbers that the agent takes are whole, and it hangs up when it gets
@@ -165,6 +168,9 @@ export type Action = Extract<
       | 'setRecording';
   }
 >;
+
+/** What a screen or a widget needs. With `only`, no other services than these. */
+export type Watching = Partial<Needs> & { only?: string[] };
 
 export type Status = 'off' | 'connecting' | 'online' | 'offline' | 'refused';
 
@@ -310,7 +316,7 @@ export class Connection {
   readonly #address: Address;
   readonly #patience: number;
   readonly #listeners = new Set<() => void>();
-  readonly #watchers = new Set<Partial<Needs>>();
+  readonly #watchers = new Set<Watching>();
   readonly #pending = new Map<number, Pending>();
   #socket: Socket | null = null;
   #retry: Timer | undefined;
@@ -324,6 +330,15 @@ export class Connection {
   /** A reason that says more than "no answer", from any address of this round. */
   #reason: string | null = null;
   #watched = NO_NEEDS;
+  /** The only services that the last `watch` with services named. Empty when it asked for all. */
+  #named: string[] = [];
+  /**
+   * The answer to those names. Apart from `state.live`, where screens would take it for the whole
+   * list, so only the moments in `state.recent` have it.
+   */
+  #some: Service[] = NOTHING.services;
+  /** The `watch` that changed the names, while it has no reply. Until then, updates are older. */
+  #renamed = 0;
 
   /** `patience` is how long one address gets to answer, in milliseconds. */
   constructor(transport: Transport, address: Address, patience = HANDSHAKE_MS) {
@@ -356,7 +371,7 @@ export class Connection {
   }
 
   /** Streams these metrics until the returned function is called. */
-  watch(needs: Partial<Needs>): () => void {
+  watch(needs: Watching): () => void {
     this.#watchers.add(needs);
     this.#scheduleWatch();
     return () => {
@@ -579,6 +594,8 @@ export class Connection {
   #welcome({ permissions, hostName, level }: Welcome, host: string): void {
     this.#since = Date.now();
     this.#watched = NO_NEEDS;
+    this.#named = [];
+    this.#renamed = 0;
     const { kill, services, alerts, logs, settings } = permissions;
     const old = alerts === null;
     this.#set({
@@ -620,12 +637,24 @@ export class Connection {
   #message(text: string): void {
     const message = parse(text);
     if (message?.type === 'update' && typeof message.update === 'object' && message.update) {
-      const live = apply(this.state.live, message.update as Update);
+      let update = message.update as Update;
+      let watched = this.#watched;
+      // Its services are not those that were asked for last.
+      if (this.#renamed) {
+        update = { ...update, services: null };
+        watched = { ...watched, services: false };
+      }
+      const isNamed = this.#named.length > 0;
+      const before = this.state.live;
+      const live = apply(isNamed ? { ...before, services: this.#some } : before, update);
+      if (isNamed) this.#some = live.services;
+      // Without names, an empty list is one that could not be read, as before the first one.
+      else if (live.services.length === 0) live.services = NOTHING.services;
       const oldest = live.time - TREND_MS;
       const trend = this.state.trend.filter((point) => point.time > oldest && point.time < live.time);
-      const recent = remember(this.state.recent, live, this.#watched);
+      const recent = remember(this.state.recent, live, watched);
       this.#set({
-        live,
+        live: isNamed ? { ...live, services: before.services } : live,
         // Without what this reading cannot tell, as in the other graphs.
         trend: [...trend, sample(live, told(recent.at(-1)!))],
         ahead: live.time - Date.now(),
@@ -634,6 +663,7 @@ export class Connection {
     } else if (message?.type === 'alerts') {
       this.#alerts(message.alerts);
     } else if (message?.type === 'reply') {
+      if (message.id === this.#renamed) this.#renamed = 0;
       const pending = this.#pending.get(message.id as number);
       if (!pending) return;
       this.#pending.delete(message.id as number);
@@ -694,19 +724,44 @@ export class Connection {
     if (this.state.status !== 'online') return;
     const { level } = this.state;
     const needs = { ...NO_NEEDS };
+    const only = new Set<string>();
+    let wantsAll = false;
     for (const watcher of this.#watchers) {
       for (const key in needs) needs[key as keyof Needs] ||= watcher[key as keyof Needs] ?? false;
+      if (!watcher.services) continue;
+      if (watcher.only) for (const name of watcher.only) only.add(name);
+      else wantsAll = true;
     }
     // The same can be added up from all processes, only with more to send.
     if (needs.busiest && level < NEEDS_SINCE.busiest!) needs.processes = true;
     const before = this.#watched;
-    if (JSON.stringify(needs) === JSON.stringify(before)) return;
+    // Without services, the names stay as they were, for the moments that still have the answer.
+    let names = this.#named;
+    if (needs.services) names = wantsAll || only.size > MOST_SERVICES ? [] : [...only].sort();
+    const isRenamed = JSON.stringify(names) !== JSON.stringify(this.#named);
+    if (JSON.stringify(needs) === JSON.stringify(before) && !isRenamed) return;
     this.#watched = needs;
+    // Also the same names after a pause: what is left of the answer is old.
+    if (isRenamed || (needs.services && !before.services && names.length > 0)) {
+      // Moments with only some services must not be counted or drawn as all of them.
+      if (this.#named.length > 0) {
+        const recent = this.state.recent.map((one) => ({ ...one, watched: { ...one.watched, services: false } }));
+        this.#set({ recent });
+      }
+      this.#named = names;
+      this.#some = NOTHING.services;
+      this.#renamed = this.#lastId + 1;
+    }
     // The next update has all processes, but does not name those that ended meanwhile.
     if (needs.processes && !before.processes) this.#set({ live: { ...this.state.live, processes: [] } });
     // An older agent does not even know the names of the others.
     const known = Object.entries(needs).filter(([key]) => (NEEDS_SINCE[key as keyof Needs] ?? 1) <= level);
-    const request = { type: 'watch', needs: Object.fromEntries(known) as Needs } as const;
+    // An older agent ignores the names, and sends all services.
+    const request: Request = {
+      type: 'watch',
+      needs: Object.fromEntries(known) as Needs,
+      ...(needs.services && names.length > 0 && { services: names }),
+    };
     this.#ask(request, 'done').catch(() => {});
   }
 }

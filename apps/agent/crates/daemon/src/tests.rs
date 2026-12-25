@@ -7,8 +7,8 @@ use pocketop_core::protocol::{
     Access, Call, Message, Permissions, Recording, RecordingValues, Reply, Request, Update,
 };
 use pocketop_core::{
-    Event, EventKind, GroupBy, HistoryQuery, LogQuery, Memory, Metric, Needs, Process, Snapshot,
-    TimeRange, UsageQuery,
+    Event, EventKind, GroupBy, HistoryQuery, LogQuery, Memory, Metric, Needs, Process, Service,
+    Snapshot, TimeRange, UsageQuery,
 };
 use pocketop_ipc::Session;
 
@@ -319,7 +319,10 @@ async fn screens_get_everything_once_and_then_only_changes() {
         _ => None,
     };
 
-    let watch = |needs| Request::Watch { needs };
+    let watch = |needs| Request::Watch {
+        needs,
+        services: Vec::new(),
+    };
     assert_eq!(client.call(watch(memory)).await, Reply::Done);
     publish(memory, 1, &[]);
     let first = client.update().await;
@@ -354,6 +357,72 @@ async fn screens_get_everything_once_and_then_only_changes() {
 }
 
 #[tokio::test]
+async fn a_screen_gets_only_the_services_that_it_names() {
+    let fixture = fixture("named");
+    let mut client = Client::connect(&fixture, LOCAL);
+    let needs = Needs {
+        services: true,
+        ..Needs::default()
+    };
+    let watch = |names: &[&str]| Request::Watch {
+        needs,
+        services: names.iter().map(|name| name.to_string()).collect(),
+    };
+    let publish = |time, services: &[(&str, u64)]| {
+        let services = services.iter().map(|(name, memory)| Service {
+            name: name.to_string(),
+            memory: Some(*memory),
+            ..Service::default()
+        });
+        let snapshot = Snapshot {
+            time,
+            services: services.collect(),
+            ..Snapshot::default()
+        };
+        let live = Live::new(needs, Arc::new(snapshot), Commands::Full);
+        fixture.live.send_replace(Some(live));
+    };
+    let got = async |client: &mut Client| {
+        let services = client.update().await.services?;
+        let named = services.into_iter().map(|one| (one.name, one.memory));
+        Some(named.collect::<Vec<_>>())
+    };
+    let has = |services: &[(&str, u64)]| {
+        let named = services
+            .iter()
+            .map(|(name, memory)| (name.to_string(), Some(*memory)));
+        Some(named.collect::<Vec<_>>())
+    };
+    let (nginx, cron, ssh) = ("nginx.service", "cron.service", "ssh.service");
+
+    assert_eq!(client.call(watch(&[nginx, cron])).await, Reply::Done);
+    publish(1, &[(cron, 1), (nginx, 1), (ssh, 1)]);
+    assert_eq!(got(&mut client).await, has(&[(cron, 1), (nginx, 1)]));
+    publish(2, &[(cron, 1), (nginx, 1), (ssh, 2)]);
+    assert_eq!(got(&mut client).await, None, "only another one changed");
+    publish(3, &[(cron, 1), (nginx, 2), (ssh, 2)]);
+    assert_eq!(got(&mut client).await, has(&[(cron, 1), (nginx, 2)]));
+    publish(4, &[(nginx, 2), (ssh, 2)]);
+    assert_eq!(got(&mut client).await, has(&[(nginx, 2)]), "cron is gone");
+    publish(5, &[]);
+    assert_eq!(got(&mut client).await, None, "they cannot be read");
+    publish(6, &[(ssh, 3)]);
+    assert_eq!(got(&mut client).await, has(&[]));
+
+    // Without names, all of them again.
+    assert_eq!(client.call(watch(&[])).await, Reply::Done);
+    assert_eq!(got(&mut client).await, has(&[(ssh, 3)]));
+
+    // None of the named ones from the start is an answer too.
+    assert_eq!(client.call(watch(&[cron])).await, Reply::Done);
+    assert_eq!(got(&mut client).await, has(&[]));
+
+    let many = vec![nginx; 51];
+    let reply = client.call(watch(&many)).await;
+    assert!(matches!(reply, Reply::Failed(_)), "{reply:?}");
+}
+
+#[tokio::test]
 async fn a_slow_client_gets_fewer_updates_and_misses_nothing() {
     let fixture = fixture("slow");
     let mut client = Client::connect(&fixture, LOCAL);
@@ -361,7 +430,11 @@ async fn a_slow_client_gets_fewer_updates_and_misses_nothing() {
         processes: true,
         ..Needs::default()
     };
-    assert_eq!(client.call(Request::Watch { needs }).await, Reply::Done);
+    let watch = Request::Watch {
+        needs,
+        services: Vec::new(),
+    };
+    assert_eq!(client.call(watch).await, Reply::Done);
     for pid in 0..100 {
         let snapshot = Snapshot {
             time: pid.into(),

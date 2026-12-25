@@ -12,7 +12,11 @@ import type { RuleSettings } from "./RuleSettings";
 import type { TimeRange } from "./TimeRange";
 import type { UsageQuery } from "./UsageQuery";
 
-export type Request = { "type": "watch", needs: Needs, } | { "type": "status" } | { "type": "history", query: HistoryQuery, } | { "type": "processesAt", time: number, } | { "type": "usage", range: TimeRange, by: GroupBy, 
+export type Request = { "type": "watch", needs: Needs, 
+/**
+ * The only services that are wanted, by name, at most 50. All of them when left out.
+ */
+services?: Array<string>, } | { "type": "status" } | { "type": "history", query: HistoryQuery, } | { "type": "processesAt", time: number, } | { "type": "usage", range: TimeRange, by: GroupBy, 
 /**
  * Only this program, such as to see which addresses it talked to.
  */

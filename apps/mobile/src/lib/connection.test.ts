@@ -222,6 +222,69 @@ test('watches what the visible screens need together', async () => {
   assert.deepEqual(watched().slice(-2), ['disks', 'disks']);
 });
 
+test('names the services only when every watcher of them does', async () => {
+  const connection = connect();
+  connection.start();
+  machine.welcome();
+  const asked = async () => {
+    await settle();
+    return (machine.requests('watch').at(-1) as { services?: string[] }).services;
+  };
+  connection.watch({ cpu: true });
+  connection.watch({ services: true, only: ['nginx.service', 'cron.service'] });
+  assert.deepEqual(await asked(), ['cron.service', 'nginx.service']);
+  // Only the names change.
+  connection.watch({ services: true, only: ['ssh.service', 'cron.service'] });
+  assert.deepEqual(await asked(), ['cron.service', 'nginx.service', 'ssh.service']);
+  // Such as the page with the services.
+  const page = connection.watch({ services: true });
+  assert.equal(await asked(), undefined);
+  page();
+  assert.equal((await asked())!.length, 3);
+  connection.watch({ services: true, only: Array.from({ length: 50 }, (_, index) => `${index}.service`) });
+  assert.equal(await asked(), undefined, 'more than the agent takes');
+});
+
+test('never takes the named services for all of them', async () => {
+  const connection = connect();
+  connection.start();
+  machine.welcome();
+  const service = (name: string) => ({
+    name,
+    description: '',
+    state: 'running',
+    pid: null,
+    enabled: null,
+    memory: null,
+    restarts: null,
+    since: null,
+  });
+  const names = (services: { name: string }[]) => services.map(({ name }) => name);
+  const moment = () => connection.state.recent.at(-1)!;
+  const say = async (time: number, ...services: string[]) => {
+    machine.say(update({ time, services: services.map(service) }));
+    await settle();
+  };
+  const named = connection.watch({ services: true, only: ['nginx.service'] });
+  await settle();
+  // Sent before the agent had the names.
+  await say(1, 'cron.service');
+  assert.deepEqual([moment().watched.services, names(moment().live.services)], [false, []]);
+  machine.reply('watch', { type: 'done' });
+  await say(2, 'nginx.service');
+  assert.deepEqual([moment().watched.services, names(moment().live.services)], [true, ['nginx.service']]);
+  assert.deepEqual(connection.state.live.services, [], 'no screen sees them');
+
+  // A page opens: all of them, and nothing of before counts.
+  named();
+  connection.watch({ services: true });
+  await settle();
+  assert.deepEqual(connection.state.recent.map(({ watched }) => watched.services), [false, false]);
+  machine.reply('watch', { type: 'done' });
+  await say(3, 'cron.service', 'nginx.service');
+  assert.deepEqual(names(connection.state.live.services), ['cron.service', 'nginx.service']);
+});
+
 test('a list of processes starts empty', async () => {
   const process = {
     pid: 1,

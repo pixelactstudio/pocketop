@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pocketop_core::protocol::{Access, Call, Message, Reply, Request, Update};
-use pocketop_core::{Needs, Snapshot, log, now};
+use pocketop_core::{Needs, Service, Snapshot, log, now};
 use pocketop_ipc::Session;
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
@@ -17,6 +17,8 @@ use crate::schedule::{covers, union};
 
 /// Requests of one client that are worked on at the same time.
 const AT_ONCE: usize = 4;
+/// Services that `watch` can name. As many as there can be in `names`.
+const MOST_SERVICES: usize = 50;
 /// A device that pairs is there within minutes. Later it is an old friend.
 const JUST_PAIRED: i64 = 10 * 60_000;
 
@@ -120,12 +122,20 @@ pub async fn serve(agent: Arc<Agent>, mut session: Session) {
                 }
                 let (agent, messages) = (agent.clone(), messages.clone());
                 match request {
-                    Request::Watch { needs } => {
-                        let reply = Message::Reply { id, reply: Reply::Done };
-                        if messages.send(reply).await.is_err() {
+                    Request::Watch { needs, services } => {
+                        let is_too_many = services.len() > MOST_SERVICES;
+                        let reply = if is_too_many {
+                            Reply::Failed(format!("At most {MOST_SERVICES} services at once"))
+                        } else {
+                            Reply::Done
+                        };
+                        if messages.send(Message::Reply { id, reply }).await.is_err() {
                             break false;
                         }
-                        screen.change(needs);
+                        if is_too_many {
+                            continue;
+                        }
+                        screen.change(needs, services);
                         place.watch(needs);
                         // There may already be a reading for somebody else.
                         if !screen.show(&live.borrow_and_update(), &messages) {
@@ -245,6 +255,8 @@ fn greet(agent: &Agent, access: &Access) {
 /// What the client sees.
 struct Screen {
     needs: Needs,
+    /// The only services the client wants. All of them when empty.
+    services: Vec<String>,
     /// What the client has, or nothing after a change of the screen.
     sent: Option<Arc<Snapshot>>,
     is_device: bool,
@@ -256,14 +268,16 @@ impl Screen {
     fn new(access: &Access) -> Self {
         Self {
             needs: Needs::default(),
+            services: Vec::new(),
             sent: None,
             is_device: matches!(access, Access::Device { .. }),
             seen: None,
         }
     }
 
-    fn change(&mut self, needs: Needs) {
+    fn change(&mut self, needs: Needs, services: Vec<String>) {
         self.needs = needs;
+        self.services = services;
         self.sent = None;
         if !needs.processes {
             self.seen = None;
@@ -288,17 +302,41 @@ impl Screen {
         } else {
             live.snapshot.clone()
         };
+        let mut needs = self.needs;
+        // Named services are compared on their own, so that another one does not send them.
+        needs.services &= self.services.is_empty();
         let update = match &self.sent {
-            Some(sent) => Update::between(sent, &snapshot, self.needs),
-            None => Update::between(&Snapshot::default(), &snapshot, self.needs),
+            Some(sent) => Update::between(sent, &snapshot, needs),
+            None => Update::between(&Snapshot::default(), &snapshot, needs),
         };
-        let update = Box::new(update);
+        let mut update = Box::new(update);
+        if self.needs.services && !self.services.is_empty() {
+            update.services = self.named_services(&snapshot);
+        }
         match messages.try_send(Message::Update { update }) {
             Ok(()) => self.sent = Some(snapshot),
             Err(mpsc::error::TrySendError::Full(_)) => {}
             Err(mpsc::error::TrySendError::Closed(_)) => return false,
         }
         true
+    }
+
+    /// The named services, when the client does not have them like this. An empty list is sent too,
+    /// because it says that they are gone. Without any service at all, they could not be read.
+    fn named_services(&self, snapshot: &Snapshot) -> Option<Vec<Service>> {
+        let named = |all: &[Service]| -> Vec<Service> {
+            let wanted = all.iter().filter(|one| self.services.contains(&one.name));
+            wanted.cloned().collect()
+        };
+        if snapshot.services.is_empty() {
+            return None;
+        }
+        let now = named(&snapshot.services);
+        let is_known = self
+            .sent
+            .as_ref()
+            .is_some_and(|sent| !sent.services.is_empty() && named(&sent.services) == now);
+        (!is_known).then_some(now)
     }
 }
 

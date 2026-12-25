@@ -8,13 +8,14 @@ import { feed, missed, needsFor, NOTHING_MORE, pickOf, readAll, rests, rowReadin
 import { DEFAULTS } from './settings.ts';
 import type { Listener } from './transport.ts';
 
-type Asked = { type: string; needs?: Record<string, boolean>; query?: { metrics?: string[]; names?: string[]; range: object; points: number } };
+type Asked = { type: string; needs?: Record<string, boolean>; services?: string[]; query?: { metrics?: string[]; names?: string[]; range: object; points: number } };
 
 /** Machines that answer as `answers` says, by address. What is missing there gets no answer. */
 let answers: Record<string, { level?: number; replies: Record<string, unknown>; update?: object }>;
 let asked: Record<string, string[]>;
 let queries: Record<string, Asked['query']>;
 let watched: string[][];
+let named: (string[] | undefined)[];
 let closed: string[];
 let heard: Report[];
 let told: { machine: string; count: number }[];
@@ -31,7 +32,10 @@ const transport = ({ host }: { host: string }, listener: Listener) => {
       const { id, request } = JSON.parse(text) as { id: number; request: Asked };
       asked[host]!.push(request.type);
       if (request.query) queries[request.type] = request.query;
-      if (request.needs) watched.push(Object.keys(request.needs).filter((need) => request.needs![need]));
+      if (request.needs) {
+        watched.push(Object.keys(request.needs).filter((need) => request.needs![need]));
+        named.push(request.services);
+      }
       const value = machine!.replies[request.type];
       if (value !== undefined) say({ type: 'reply', id, reply: { type: request.type, value } });
       if (request.type === 'watch' && machine!.update) {
@@ -100,7 +104,7 @@ const good = () => ({
 beforeEach(() => {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  [answers, asked, queries, watched, closed, heard, told, kept] = [{}, {}, {}, [], [], [], [], new Map()];
+  [answers, asked, queries, watched, named, closed, heard, told, kept] = [{}, {}, {}, [], [], [], [], [], new Map()];
 });
 
 test('reads the values, the day and the alerts of a machine', async () => {
@@ -321,6 +325,7 @@ test('reads the hottest sensor, the watts, and what was picked', async () => {
   assert.ok(['temperature.celsius', 'cpu.watts', 'gpu.watts'].every((metric) => queries.history!.metrics!.includes(metric)));
 });
 
+// The machine here sends all services, whatever is named, as an older agent does.
 test('lets the long list of services come only once', async () => {
   answers = { 'a:1': withMore() };
   const wants = { ...NOTHING_MORE, picks: [pickOf('service', 'nginx.service'), pickOf('container', 'shop')] };
@@ -333,6 +338,15 @@ test('lets the long list of services come only once', async () => {
     [false, true],
     [false, false],
   ]);
+  assert.deepEqual(named, [['nginx.service'], undefined, undefined]);
+});
+
+test('says that a named service is gone when the answer has none of them', async () => {
+  const machine = withMore();
+  answers = { 'a:1': { ...machine, update: { ...machine.update, services: [] } } };
+  const picks = [pickOf('service', 'nginx.service')];
+  const { machines } = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, picks } }], keeper);
+  assert.equal(machines[0]!.reading!.picked![0]!.state, 'gone');
 });
 
 test('asks for nothing of that without such a widget', async () => {

@@ -4,7 +4,7 @@ import type { Alert, Battery, Event, Metric, Needs, Point, Program, Series, Stat
 import { clean } from './check.ts';
 import type { Connection, State } from './connection.ts';
 import { allPower, POWER } from './energy.ts';
-import { hottest, percent, sum, told, watts, type Live, type Moment } from './live.ts';
+import { hottest, NOTHING, percent, sum, told, watts, type Live, type Moment } from './live.ts';
 import { ALERT_EVENTS, type Message, type Report } from './notifications.ts';
 import { busiestPrograms, MEASURES, slices } from './programs.ts';
 import { containerProblem } from './recording.ts';
@@ -185,6 +185,13 @@ export function needsFor({ layers, busiest, heat, power, picks }: Wants): Partia
   };
 }
 
+/** The services that the widgets show. */
+const servicesOf = ({ picks }: Wants): string[] =>
+  picks.flatMap((pick) => {
+    const { kind, name } = pickedOf(pick) ?? {};
+    return kind === 'service' ? [name!] : [];
+  });
+
 /**
  * What of it the open app reads for the widgets: see `feed`. Processes, services and containers would
  * cost the machine more than one reading when the next one is due.
@@ -266,7 +273,8 @@ async function readOne(
     const asksForDay = hasPrograms || (wantsDay && (lacks || !isRecent(before?.dayRead, DAY_AGAIN_MS, now)));
     const metrics = [...METRICS, ...(wants.heatDay ? HEAT : []), ...(wants.power ? POWER : [])];
     const values = async () => {
-      const live = await firstReading(connection, settled.signal, needsFor({ ...wants, layers: hasPrograms }));
+      const needs = needsFor({ ...wants, layers: hasPrograms });
+      const live = await firstReading(connection, settled.signal, needs, -1, servicesOf(wants));
       found.live = live;
       if (!live || !hasPrograms) return;
       const largest = slices(busiestPrograms(live).programs, 'memory', MOST_PROGRAMS, 0).slices;
@@ -352,9 +360,11 @@ async function firstReading(
   { services, ...needs }: Partial<Needs>,
   /** Only values that are newer, by the clock of the machine. */
   after = -1,
+  /** The only services that are asked for. All without it. */
+  only?: string[],
 ): Promise<Live | null> {
   const stop = connection.watch(needs);
-  let stopServices = services ? connection.watch({ services }) : null;
+  let stopServices = services ? connection.watch({ services, only }) : null;
   const live = await follow(connection, signal, () => {
     const last = connection.state.recent.at(-1);
     if (!last || last.live.time <= after || (stopServices && !last.watched.services)) return null;
@@ -551,8 +561,9 @@ function stateOf(pick: string, { services, containers }: Live, status: Status | 
   if (!kind) return [];
   if (kind === 'service') {
     const service = services.find((one) => one.name === name);
-    // A machine that had one has others too, so an empty list is one that could not be read.
-    if (!service) return [{ pick, state: services.length > 0 ? 'gone' : 'unknown', since: null }];
+    // Before the first answer, and when they cannot be read, there is no list at all. An empty one
+    // that came says that none of those that were asked for is there.
+    if (!service) return [{ pick, state: services === NOTHING.services ? 'unknown' : 'gone', since: null }];
     const isDown = service.state === 'failed' || service.state === 'stopped';
     // One that starts or stops right now counts as running until the next reading.
     return [{ pick, state: isDown ? (service.state as 'failed' | 'stopped') : 'running', since: service.since }];

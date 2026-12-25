@@ -20,7 +20,7 @@ pub const VERSION: u32 = 1;
 /// metric or a field of a request is added.
 ///
 /// 1: everything before this number existed. 2: logs, details, recording, names, usage over time,
-/// runs, fans, watts of the processor and the busiest programs.
+/// runs, fans, watts of the processor, the busiest programs and the services that `watch` names.
 pub const LEVEL: u32 = 2;
 
 wire! {
@@ -246,6 +246,10 @@ pub enum Request {
     /// Streams these metrics from now on. Asking for nothing stops the stream.
     Watch {
         needs: Needs,
+        /// The only services that are wanted, by name, at most 50. All of them when left out.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
+        services: Vec<String>,
     },
     Status,
     History {
@@ -882,7 +886,14 @@ mod tests {
             r#"{"id":7,"request":{"type":"watch","needs":{"cpu":true,"processes":true}}}"#,
         )
         .unwrap();
-        assert!(matches!(call.request, Request::Watch { needs } if needs.cpu && !needs.disks));
+        // As a client from before writes it, without `services`. Such a request is written like that too.
+        assert!(matches!(&call.request, Request::Watch { needs, services }
+            if needs.cpu && !needs.disks && services.is_empty()));
+        assert!(
+            !serde_json::to_string(&call)
+                .unwrap()
+                .contains(r#""services":["#)
+        );
         assert_eq!(
             serde_json::to_string(&Message::Reply {
                 id: 7,
