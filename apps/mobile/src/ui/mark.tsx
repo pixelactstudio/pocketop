@@ -19,13 +19,17 @@ const SIGNS = new Map<string, IconName>([
 /** The sign for a kind. Quieter than a logo, so that several in a row stay calm. */
 const KIND_SIGN = { size: 20, color: 'textQuiet' } as const;
 
-/** Logos that the design draws at another size than 22. */
+/** Logos that are not 22 large: 20 for one that fills its square, 24 for one that is wide or of thin lines. */
 const SIZES = new Map([
   ['ffmpeg', 20],
   ['tailscale', 20],
-  ['postgresql', 24],
-  ['ollama', 24],
+  ['docker', 24],
+  ['mariadb', 24],
   ['minio', 24],
+  ['ollama', 24],
+  ['openjdk', 24],
+  ['php', 24],
+  ['postgresql', 24],
 ]);
 
 /** 40 square: the logo of what `name` is, or the sign for its kind. */
@@ -53,7 +57,7 @@ export function Mark({
   return (
     <View style={[styles.mark, { backgroundColor: theme.raised, opacity: dim }]}>
       {sign ? (
-        <Icon name={sign} color="mark" />
+        <Icon name={sign} {...KIND_SIGN} />
       ) : token === 'pocketop' ? (
         <Logo size={24} one={theme.mark} />
       ) : token.startsWith('.') ? (

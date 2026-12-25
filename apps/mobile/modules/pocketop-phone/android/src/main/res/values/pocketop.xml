@@ -23,6 +23,8 @@
   <!-- The widgets: colours of src/ui/theme.ts, the dark ones in values-night. -->
   <color name="pocketop_widget_sheet">#ffffff</color>
   <color name="pocketop_widget_track">#d6d6d6</color>
+  <color name="pocketop_widget_raised">#e2e2e2</color>
+  <color name="pocketop_widget_mark">#3c3c3c</color>
   <color name="pocketop_widget_text">#161616</color>
   <color name="pocketop_widget_quiet">#5f5f5f</color>
   <color name="pocketop_widget_faint">#6a6a6a</color>

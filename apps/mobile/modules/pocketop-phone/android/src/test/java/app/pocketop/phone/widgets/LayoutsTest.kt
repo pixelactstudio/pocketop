@@ -141,7 +141,9 @@ class LayoutsTest {
       val age = look.age ?: continue
       val time = words(pieces)[age.text] ?: continue
       val tap = pieces.last { (it.draws as? Draws.Tap)?.link == Looks.READ_AGAIN }
-      assertTrue("$kind at $large", tap.box.x <= time.x && tap.box.right >= time.right && tap.box.bottom >= time.bottom - 1)
+      // Below 250 wide the time can stand below the corner, which then has the sign alone.
+      val shown = pieces.firstOrNull { (it.draws as? Draws.Sign)?.glyph == Glyph.AGAIN }?.box ?: time
+      assertTrue("$kind at $large", tap.box.x <= shown.x && tap.box.right >= shown.right && tap.box.bottom >= shown.bottom - 1)
       assertTrue("$kind at $large", tap.box.w >= 48 && tap.box.h >= min(48f, height.toFloat()))
       val above = pieces.drop(pieces.indexOf(tap) + 1).filter { it.draws is Draws.Tap }
       assertTrue("$kind at $large", above.none { overlap(it.box, time) })
@@ -183,22 +185,46 @@ class LayoutsTest {
   }
 
   @Test
-  fun `what gives way to the name, in the order of the design`() {
-    val battery = BatteryLook("", "homeserver", Age("Tue 17:40", true), null, "Not reachable", read)
+  fun `below 250 wide the crossed sign gives way to the name, and then the clock of an older day`() {
+    val programs = ProgramsLook("", "CPU by program", "CPU", "cores", "homeserver", Age("Tue 17:40", true), emptyList(), "")
     fun shown(width: Float): List<String> {
-      val pieces = pieces(battery, width, 192f, Fake(1f))
+      val pieces = pieces(programs, width, 192f, Fake(1f))
       return listOfNotNull(
         "crossed".takeIf { Glyph.AWAY in signs(pieces) },
-        "battery".takeIf { Glyph.BATTERY in signs(pieces) },
         words(pieces).keys.single { it.startsWith("Tue") },
         "again".takeIf { Glyph.AGAIN in signs(pieces) },
       )
     }
-    assertEquals(listOf("crossed", "battery", "Tue 17:40", "again"), shown(250f))
-    assertEquals(listOf("battery", "Tue 17:40", "again"), shown(230f))
-    assertEquals(listOf("Tue 17:40", "again"), shown(200f))
-    assertEquals(listOf("Tue", "again"), shown(160f))
-    assertEquals(listOf("Tue"), shown(130f))
+    assertEquals(listOf("crossed", "Tue 17:40", "again"), shown(230f))
+    assertEquals(listOf("Tue 17:40", "again"), shown(186f))
+    assertEquals(listOf("Tue", "again"), shown(164f))
+  }
+
+  @Test
+  fun `below 250 wide the name and the sign stand first, and what it is beside the time below the number`() {
+    val small = pieces(of(Kind.MACHINE), 186f, 192f, Fake(1f))
+    assertEquals(Box(153f, 24f, 14f, 14f), small.single { (it.draws as? Draws.Sign)?.glyph == Glyph.AGAIN }.box)
+    val cpu = words(small).getValue("CPU")
+    val time = words(small).getValue("08:14")
+    assertEquals(cpu.y, time.y, 0.5f)
+    assertEquals(104f, time.y, 0.5f)
+    assertEquals(167f, time.right, 0.5f)
+    // The tap stays in the corner.
+    assertEquals(Box(138f, 0f, 48f, 52f), small.last().box)
+  }
+
+  @Test
+  fun `a narrow battery says less, and the crossed sign takes the place of Not reachable`() {
+    fun shown(second: String, width: Float, isOld: Boolean = false): Set<String> {
+      val look = BatteryLook("", "drift", Age("08:14", isOld), null, second, read)
+      val pieces = pieces(look, width, 192f, Fake(1f))
+      return words(pieces).keys - setOf("drift", "–", "08:14") + if (Glyph.AWAY in signs(pieces)) setOf("crossed") else emptySet()
+    }
+    assertEquals(setOf("3 h 20 min left"), shown("3 h 20 min left", 230f))
+    assertEquals(setOf("3 h 20 min"), shown("3 h 20 min left", 186f))
+    assertEquals(setOf("Charging"), shown("Full at 09:19", 186f))
+    assertEquals(setOf("Not reachable"), shown("Not reachable", 230f, isOld = true))
+    assertEquals(setOf("crossed"), shown("Not reachable", 186f, isOld = true))
   }
 
   @Test
@@ -234,5 +260,103 @@ class LayoutsTest {
     val pieces = pieces(BatteryLook("", "drift", Age("08:14", false), battery, "On battery", read), 186f, 192f, Fake(1f))
     assertTrue(pieces.any { it.draws is Draws.Curve && it.ink == Ink.CHARGING })
     assertEquals(1, pieces.count { (it.draws as? Draws.Sign)?.glyph == Glyph.ASLEEP })
+  }
+
+  private fun ofNew(kind: Kind, shows: String = "cpu", machine: String = "id-atlas"): Look {
+    val picked = data.machines.first { it.id == machine }.services.keys.toList()
+    return Looks(data, read + minute).of(kind, 7, WidgetSettings.One(machine, shows, picked))
+  }
+
+  private fun links(pieces: List<Piece>) = pieces.mapNotNull { (it.draws as? Draws.Tap)?.link }.filter { it != Looks.READ_AGAIN }
+
+  @Test
+  fun `programs are three rows of 48 in the size of 4 by 2 and more in a higher one`() {
+    val look = ofNew(Kind.PROGRAMS) as ProgramsLook
+    val many = look.copy(rows = List(6) { look.rows[0].copy(name = "program $it", link = "row $it") })
+    fun rows(height: Float) = pieces(many, 380f, height, Fake(1f)).filter { (it.draws as? Draws.Tap)?.link?.startsWith("row") == true }
+    assertEquals(listOf(48f, 96f, 144f), rows(192f).map { it.box.y })
+    assertEquals(5, rows(292f).size)
+    assertTrue((rows(192f) + rows(292f)).all { it.box.h == 48f })
+    val plate = pieces(many, 380f, 192f, Fake(1f)).first { it.ink == Ink.RAISED }
+    assertEquals(Box(20f, 58f, 28f, 28f), plate.box)
+    assertEquals(60f, words(pieces(many, 380f, 192f, Fake(1f))).getValue("program 0").x, 0.5f)
+  }
+
+  @Test
+  fun `small programs have the short values, and no rows to tap`() {
+    val pieces = pieces(ofNew(Kind.PROGRAMS), 186f, 192f, Fake(1f))
+    val rows = (ofNew(Kind.PROGRAMS) as ProgramsLook).rows
+    assertTrue(rows.take(3).all { it.name in words(pieces) && it.short in words(pieces) })
+    assertTrue(links(pieces).isEmpty())
+  }
+
+  @Test
+  fun `one service that failed is named first, and the others stand where they stand when all run`() {
+    val look = ofNew(Kind.SERVICES, machine = "id-forge") as ServicesLook
+    val running = ServicesLook.Item("one", "", "running", "", "", null)
+    val failed = look.copy(rest = List(5) { running.copy(name = "service $it") })
+    val small = words(pieces(failed, 186f, 192f, Fake(1f)))
+    assertEquals(look.first!!.since, small.keys.single { it.startsWith("failed") })
+    assertEquals(100f + 2, small.getValue("service 0").y, 0.5f)
+    assertTrue("service 1" in small && "service 2" !in small && "3 more running" in small)
+
+    val all = failed.copy(first = null, rest = List(6) { running.copy(name = "service $it") }, title = "All 6 running", short = "All running")
+    val fine = words(pieces(all, 186f, 192f, Fake(1f)))
+    assertEquals(74f + 2, fine.getValue("service 0").y, 0.5f)
+    assertEquals(100f + 2, fine.getValue("service 1").y, 0.5f)
+    assertTrue("service 2" in fine && "3 more" in fine)
+    assertTrue("All running" in words(pieces(all, 164f, 192f, Fake(1f))))
+  }
+
+  @Test
+  fun `wide services have the sign of the state in place of the mark of one that is down`() {
+    val look = ofNew(Kind.SERVICES, machine = "id-forge")
+    val pieces = pieces(look, 380f, 192f, Fake(1f))
+    // nginx failed is the headline, shop is gone and stands first of the rest.
+    assertEquals(listOf(Glyph.CRITICAL, Glyph.STOPPED), signs(pieces).filter { it == Glyph.CRITICAL || it == Glyph.STOPPED })
+    assertEquals(2, pieces.count { it.ink == Ink.RAISED })
+    assertTrue("shop gone" in words(pieces))
+  }
+
+  @Test
+  fun `a small disk space opens its disk, and a wide one has the next two beside it`() {
+    val look = ofNew(Kind.SPACE) as SpaceLook
+    val small = pieces(look, 186f, 192f, Fake(1f))
+    val whole = small.single { (it.draws as? Draws.Tap)?.link == look.disks[0].link }
+    assertEquals(Box(0f, 0f, 186f, 192f), whole.box)
+
+    val wide = pieces(look, 380f, 192f, Fake(1f))
+    assertEquals(look.disks.map { it.link }, links(wide))
+    assertEquals(184f, words(wide).getValue("/").x, 0.5f)
+    assertTrue(look.disks.all { it.free in words(wide) })
+  }
+
+  @Test
+  fun `one number has no time in the size of 1 by 1, and only the day of an older one beside it`() {
+    val look = ofNew(Kind.NUMBER) as NumberLook
+    val tiny = pieces(look, 90f, 90f, Fake(1f))
+    assertEquals(setOf("CPU", look.value, "atlas"), words(tiny).keys)
+    assertTrue(signs(tiny).isEmpty())
+    val wide = pieces(look.copy(age = Age("Tue 17:40", false)), 186f, 92f, Fake(1f))
+    assertEquals(setOf("CPU", "Tue", look.value, "atlas"), words(wide).keys)
+    assertEquals(12f, words(wide).getValue("CPU").y, 0.5f)
+  }
+
+  @Test
+  fun `one machine has four values from 384 high, two from 290, and the ring below that`() {
+    val look = ofNew(Kind.MACHINE) as OneMachine
+    fun figures(height: Float) = links(pieces(look, 380f, height, Fake(1f))).size
+    assertEquals(4, figures(392f))
+    assertEquals(2, figures(300f))
+    assertTrue(pieces(look, 380f, 289f, Fake(1f)).any { it.draws is Draws.Arc })
+    val large = words(pieces(look, 380f, 392f, Fake(1f)))
+    assertEquals(204f + 14, large.getValue("Memory").y, 0.5f)
+  }
+
+  @Test
+  fun `what is missing is said in short where the long words have no room`() {
+    val missing = Missing("", "Choose a machine")
+    assertEquals(setOf("Choose"), words(pieces(missing, 90f, 92f, Fake(1f))).keys)
+    assertEquals(setOf("Choose a machine"), words(pieces(missing, 186f, 92f, Fake(1f))).keys)
   }
 }

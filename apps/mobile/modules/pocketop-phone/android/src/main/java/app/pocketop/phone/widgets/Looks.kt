@@ -250,7 +250,15 @@ internal data class BatteryLook(
   /** `3 h 20 min left`, `Full at 09:19`, `Not reachable` or `No battery`. */
   val second: String,
   val to: Long,
-) : Look
+) : Look {
+  /** For a narrow one: `3 h 20 min`, `Charging`. Nothing for `Not reachable`, which the crossed sign says. */
+  val short: String
+    get() = when {
+      second == "Not reachable" -> ""
+      second.startsWith("Full at ") -> "Charging"
+      else -> second.removeSuffix(" left")
+    }
+}
 
 internal data class AlertsLook(
   override val link: String,

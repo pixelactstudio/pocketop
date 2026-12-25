@@ -30,7 +30,7 @@ test('other names of the same program', () => {
     ['dbus-:1.3-org.kde.powerdevil.backlighthelper@0.service', '.power'],
     ['chrome-headless-shell', 'googlechrome'],
     ['zen-bin', 'zenbrowser'],
-    ['(sd-pam)', '.service'],
+    ['(sd-pam)', '.system'],
     ['tmux: client', 'tmux'],
     ['npm exec vitest', 'vitest'],
     ['npm exec @scope/tool', 'npm'],
@@ -38,7 +38,7 @@ test('other names of the same program', () => {
     ['Sonarr', 'sonarr'],
     ['pocketop_tui-3f9a1c2b', 'pocketop'],
     ['getty@tty1.service', '.security'],
-    ['systemd-firstboot.service', '.service'],
+    ['systemd-firstboot.service', '.system'],
     ['backup.sh', '.shell'],
   ]) assert.equal(markOf(name!), token, name);
 });
@@ -46,9 +46,33 @@ test('other names of the same program', () => {
 test('names that the kernel cut after 15 letters or gave to its own threads', () => {
   assert.equal(markOf('next-server (v1'), 'nextdotjs');
   assert.equal(markOf('systemd-timesyn'), '.time');
-  assert.equal(markOf('systemd-machine-id-commit'), '.service');
+  assert.equal(markOf('systemd-machine-id-commit'), '.system');
   assert.equal(markOf('kworker/0:1-events'), '.kernel');
   assert.equal(markOf('irq/61-iwlwifi'), '.kernel');
+});
+
+test('a name that fits several kinds is in the first of them', () => {
+  for (const [name, token] of [
+    ['systemd', '.system'],
+    ['dbus-daemon', '.system'],
+    ['systemd-journald', '.monitoring'],
+    ['systemd-resolved', '.network'],
+    ['systemd-timesyncd', '.time'],
+    ['systemd-udevd', '.hardware'],
+    ['smartd', '.storage'],
+    ['qemu-ga', '.vm'],
+    ['fwupd', '.hardware'],
+  ]) assert.equal(markOf(name!), token, name);
+});
+
+test('the package tools of all systems are updates, and the systems keep their logos', () => {
+  for (const name of ['apt-daily.service', 'dpkg', 'unattended-upgr', 'snapd', 'packagekitd', 'pacman', 'dnf-makecache.timer', 'zypper', 'apk']) {
+    assert.equal(markOf(name), '.updates', name);
+  }
+  assert.equal(markOf('debian:13-slim'), 'debian');
+  assert.equal(markOf('alpine'), 'alpinelinux');
+  // A service that nobody knows and a known part of the system have two different signs.
+  assert.notEqual(SIGN_OF.service, SIGN_OF.system);
 });
 
 test('images with registry and tag', () => {

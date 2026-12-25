@@ -78,12 +78,13 @@ arrive at once, add a [receiver](alerts.md#receivers) such as ntfy or Telegram.
 
 ## Widgets and lock
 
-- **Widgets:** touch and hold the home screen, choose the widgets of Pocketop, and pick a machine. There
-  is one for all machines, one machine, one graph, one number, the busiest programs, the services and
-  containers that you pick, the disk space, the battery and the alerts. They show the values of the last
-  reading with its time. Tap the time to read again. **Widgets** in the settings changes how often all of
-  them are read: every 15 or 30 minutes, every hour, every 3 hours, or only when you open the app. Less
-  often saves battery. Values turn grey when two readings did not come, or when a machine was not reached.
+- **Widgets:** touch and hold the home screen, choose the widgets of Pocketop, and pick a machine.
+  There is one for all machines, one machine, one graph, one number, the busiest programs, the
+  services and containers that you pick, the disk space, the battery and the alerts. They show the
+  values of the last reading with its time. Tap the two arrows in the corner to read again.
+  **Widgets** in the settings changes how often all of them are read: every 15 or 30 minutes, every
+  hour, every 3 hours, or only when you open the app. Less often saves battery. Values turn grey when
+  two readings did not come, or when a machine was not reached.
 - **Lock** in the settings asks for your fingerprint or the lock of your phone, and you choose how soon
   after you left the app. **Hide in recent apps** there takes away its picture in the list of recent apps.
   On Android 12 and older, that also forbids screenshots. [Security](security.md#the-android-app) says

@@ -1,4 +1,3 @@
-<!-- The preview is only the sign so far, until there is a picture as for the others. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
   android:minWidth="250dp"
   android:minHeight="110dp"
@@ -10,8 +9,8 @@
   android:updatePeriodMillis="1800000"
   android:description="@string/pocketop_programs_about"
   android:initialLayout="@layout/pocketop_start"
-  android:previewLayout="@layout/pocketop_start"
-  android:previewImage="@drawable/pocketop_sign"
+  android:previewLayout="@layout/pocketop_preview_programs"
+  android:previewImage="@drawable/pocketop_preview_programs"
   android:configure="app.pocketop.phone.widgets.WidgetSetupActivity"
   android:widgetFeatures="reconfigurable"
   android:widgetCategory="home_screen" />

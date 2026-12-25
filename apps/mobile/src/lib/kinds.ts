@@ -5,8 +5,12 @@ import type { IconName } from '../ui/icons.ts';
 
 /** The signs for what has no logo. Change here which icon stands for which kind. */
 export const SIGN_OF = {
-  kernel: 'processor',
+  kernel: 'kernel',
+  updates: 'updates',
   shell: 'shell',
+  /** A part of the system that is known. */
+  system: 'system',
+  /** A service that nobody else knows. */
   service: 'service',
   network: 'network',
   sound: 'sound',
@@ -26,7 +30,7 @@ export const SIGN_OF = {
   game: 'game',
   ai: 'ai',
   media: 'media',
-  editor: 'rename',
+  editor: 'editor',
   power: 'power',
   bluetooth: 'bluetooth',
   hardware: 'hardware',
@@ -50,18 +54,18 @@ export type Fallback = 'program' | 'service' | 'container' | 'user';
 const table = (): Record<string, string> => ({
   pocketop: '',
 
-  // Systems and their package tools.
+  // Systems.
   linux: '',
-  debian: 'apt,apt-get,aptitude,dpkg,unattended-upgrades',
-  ubuntu: 'snapd',
-  fedora: 'dnf,dnf5,rpm',
+  debian: '',
+  ubuntu: '',
+  fedora: '',
   raspberrypi: '',
   apple: '',
-  archlinux: 'pacman,paccache,reflector,mkinitcpio,makepkg,yay,paru,archlinux-keyring-wkd-sync',
-  alpinelinux: 'alpine,apk',
-  nixos: 'nix,nix-daemon',
+  archlinux: 'mkinitcpio',
+  alpinelinux: 'alpine',
+  nixos: '',
   proxmox: 'pveproxy,pvedaemon,pvestatd,pmxcfs,pve-cluster,pve-firewall,qmeventd',
-  opensuse: 'zypper',
+  opensuse: '',
 
   // Databases and queues.
   postgresql: 'postgres,postmaster,pg_ctl,pg_dump,pg_restore,pg_isready,pg_ctlcluster,psql,initdb,pgvector,pgbouncer',
@@ -114,7 +118,7 @@ const table = (): Record<string, string> => ({
   ansible: 'ansible-playbook',
   opentofu: 'tofu',
   coolify: '',
-  qemu: 'qemu-system,qemu-system-x86_64,qemu-system-x86,qemu-system-aarch64,qemu-kvm,qemu-ga,kvm',
+  qemu: 'qemu-system,qemu-system-x86_64,qemu-system-x86,qemu-system-aarch64,qemu-kvm,kvm',
   virtualbox: 'vboxheadless,vboxsvc,virtualboxvm',
   linuxcontainers: 'lxc,lxd,lxcfs,incus,incusd',
 
@@ -294,35 +298,40 @@ const table = (): Record<string, string> => ({
   opencode: '',
   googlegemini: 'gemini',
 
-  // Without a logo: the sign of the kind.
+  // Without a logo: the sign of the kind. A name that fits several kinds is in the first of Kernel,
+  // Updates, Time, Monitoring, Security, Network, Storage, Hardware, Power, Mail, Virtual machine,
+  // Database, Container, Shell, Screen, Sound, Bluetooth, Printing, Browser, Build, Runtime, Editor,
+  // Media, Game, AI and System.
   '.kernel':
     'kthreadd,migration,irq,khugepaged,khungtaskd,kauditd,kdevtmpfs,kprobe-optimizer,ksmd,oom_reaper,pool_workqueue_release,watchdogd,psimon,krfcommd,nvidia,nvidia-modeset,nvidia-drm,nfsd,modprobe,kmod-static-nodes,systemd-modules-load,systemd-sysctl',
+  '.updates':
+    'apt,apt-get,aptitude,dpkg,unattended-upgrades,snapd,packagekitd,pacman,paccache,reflector,makepkg,yay,paru,archlinux-keyring-wkd-sync,dnf,dnf5,yum,rpm,zypper,apk,nix,nix-daemon',
   '.shell':
     'sh,dash,fish,busybox,screen,script,run-parts,emergency,rescue,cat,ls,cp,mv,rm,ln,sed,awk,gawk,grep,rg,ugrep,find,bfs,fd,xargs,head,tail,sort,uniq,wc,cut,tr,tee,env,file,which,dirname,basename,readlink,realpath,mktemp,cksum,md5sum,sha256sum,chmod,chown,touch,diff,nice,kill,pkill,pgrep,flock,yes,paste,split,getent,sleep,timeout,wait,jq,fzf,zoxide,tput,strings,tar,bsdtar,gzip,zstd,xz,unzip,zip,7z,rsvg-convert,utempter',
-  '.service':
+  '.system':
     'systemd,sd-pam,sd-close,user,user-runtime-dir,init,dbus,dbus-daemon,dbus-broker,dbus-broker-launch,dbus-broker-lau,dbus-run-session,busctl,systemctl,systemd-run,run0,systemd-executor,initrd-cleanup,initrd-parse-etc,initrd-switch-root,ldconfig,man-db',
   '.network':
     'networkmanager,nm-dispatcher,networkd,systemd-networkd,systemd-network-generator,systemd-resolved,wpa_supplicant,iwd,dhcpcd,dhclient,dnsmasq,unbound,named,avahi-daemon,rpcbind,ssh,scp,sftp,sftp-server,dig,nc,ncat,ss,ip,ping,wget,aria2c,smbd,nmbd,winbindd',
   '.sound': 'pipewire,pipewire-pulse,wireplumber,pulseaudio,jackd,mpd,shairport-sync,snapserver,snapclient,librespot',
   '.screen':
-    'fc-list,fc-cache,fc-match,xdg-desktop-portal,xdg-document-portal,xdg-permission-store,at-spi,at-spi-bus-launcher,at-spi2-registryd,a11y,xsettingsd,display-manager,plymouth,plymouthd,ddcutil,picom,waybar,dunst,mako,nvidia-settings,systemd-backlight',
+    'explorer,fc-list,fc-cache,fc-match,xdg-desktop-portal,xdg-document-portal,xdg-permission-store,at-spi,at-spi-bus-launcher,at-spi2-registryd,a11y,xsettingsd,display-manager,plymouth,plymouthd,ddcutil,picom,waybar,dunst,mako,nvidia-settings,systemd-backlight',
   '.storage':
-    'udisksd,udisks2,fusermount,fusermount3,fstrim,smartctl,df,du,lsblk,dd,sync,chattr,mount,umount,e2fsck,fsck,btrfs,zfs,zpool,zed-zfs,mdadm,dmeventd,dm-event,lvm2-monitor,systemd-fsck,systemd-fsck-root,systemd-tmpfiles,systemd-remount-fs,systemd-repart,systemd-growfs,systemd-zram-setup,systemd-quotacheck,rsync,rsyncd,restic,kopia,backrest,timeshift,snapper,s3mock',
+    'udisksd,udisks2,fusermount,fusermount3,fstrim,smartctl,df,du,lsblk,dd,sync,chattr,mount,umount,e2fsck,fsck,btrfs,zfs,zpool,zed-zfs,mdadm,dmeventd,dm-event,lvm2-monitor,smartd,systemd-fsck,systemd-fsck-root,systemd-tmpfiles,systemd-remount-fs,systemd-repart,systemd-growfs,systemd-zram-setup,systemd-quotacheck,rsync,rsyncd,restic,kopia,backrest,timeshift,snapper,s3mock',
   '.database': 'memcached',
-  '.container': 'runc,crun,ryuk,bwrap,unshare,dokploy,caprover',
+  '.container': 'runc,crun,tini,ryuk,bwrap,unshare,dokploy,caprover',
   '.build':
     'jenkins,make,gmake,ninja,cc,gcc,g++,cc1,cc1plus,collect2,as,ld,ar,strip,gdb,pkg-config,hermesc,napi,meson,bazel,compile,link',
   '.runtime': 'ruby,irb,bundle,puma,sidekiq,mainthread,worker,exe,dolfinx',
   '.browser': 'web content,utility process,isolated web co,privileged cont,rdd process,webextensions,forkserver,agent-browser,playwright,ms-playwright,playw',
   '.monitoring':
-    'top,htop,btop,atop,atopacct,atopacctd,atop-rotate,glances,ps,free,vmstat,iostat,uptime,sar,sadc,sa1,sa2,sysstat,sysstat-collect,sysstat-rotate,sysstat-summary,vnstat,vnstatd,rasdaemon,smartd,earlyoom,systemd-oomd,journalctl,systemd-journald,systemd-journal-flush,systemd-journal-catalog-update,syslog,rsyslogd,syslog-ng,logrotate,coredumpctl,systemd-coredump,systemd-cored,sd-parse-elf,systemd-bsod,eu-stack,lsof,lspci,lsusb,fastfetch,neofetch,nvidia-smi,nvtop,zabbix_agentd,zabbix_server,nagios,strace,perf,crashpad_handler,crash handler',
+    'top,htop,btop,atop,atopacct,atopacctd,atop-rotate,glances,ps,free,vmstat,iostat,uptime,sar,sadc,sa1,sa2,sysstat,sysstat-collect,sysstat-rotate,sysstat-summary,vnstat,vnstatd,rasdaemon,earlyoom,systemd-oomd,journalctl,systemd-journald,systemd-journal-flush,systemd-journal-catalog-update,syslog,rsyslogd,syslog-ng,logrotate,coredumpctl,systemd-coredump,systemd-cored,sd-parse-elf,systemd-bsod,eu-stack,lsof,lspci,lsusb,fastfetch,neofetch,nvidia-smi,nvtop,zabbix_agentd,zabbix_server,nagios,strace,perf,crashpad_handler,crash handler',
   '.security':
     'sshd,sshd-session,sshd-auth,sshdgenkeys,ssh-agent,ssh-keygen,sudo,su,login,agetty,getty,sddm,sddm-helper,greetd,polkit,polkitd,polkit-agent-helper,polkit-agent-helper-1,polkit-kde-authentication-agent-1,polkit-kde-auth,plasma-polkit-agent,ksecretd,kwalletd5,kwalletd6,kscreenlocker_greet,kscreenlocker_worker,gnome-keyring-daemon,openssl,certbot,fail2ban,fail2ban-server,crowdsec,clamd,freshclam,firewalld,ufw,iptables,nft,nftables,auditd,audit-rules,apparmor,shadow,nslcd,sssd,systemd-logind,systemd-userdbd,systemd-userwork,systemd-userwor,systemd-userdb-load-credentials,systemd-user-sessions,systemd-tty-ask-password-agent,systemd-ask-password-console,systemd-ask-password-wall,systemd-cryptenroll-firstboot,systemd-pcrphase,systemd-tpm2-setup,systemd-random-seed',
   '.time':
     'cron,crond,anacron,atd,fcron,chronyd,chrony,ntpd,ntpsec,systemd-timesyncd,systemd-timedated,date,watch',
   '.printing': 'cups,cupsd,cups-browsed,spooler',
   '.mail': 'postfix,dovecot,exim4,sendmail,opendkim,rspamd,mailpit,mutt',
-  '.vm': 'libvirtd,vmware,vmware-vmx,vmtoolsd,vmware-hostd,virtqemud,virtlogd,crosvm,firecracker,systemd-machined,virt-manager',
+  '.vm': 'libvirtd,qemu-ga,vmware,vmware-vmx,vmtoolsd,vmware-hostd,virtqemud,virtlogd,crosvm,firecracker,systemd-machined,virt-manager',
   '.game': 'gamemoded,gamescope,minecraft,minecraftclient,bedrock_server,factorio',
   '.ai':
     't3,t3code,t3code-nightly,t3-code-nightly,t3-resource-monitor,t3-kde-snap-shot,codex,codex-linux-sandbox,codex-code-mode,codex-code-mode-host,agy,wispr-flow,wispr-flow-linux-helper,llama-server,llama-cli,lmstudio,lm-studio,comfyui,open-webui',

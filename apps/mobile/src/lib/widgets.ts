@@ -201,14 +201,17 @@ function thingsOf(id: string, reading: Reading | null): Pick<WidgetMachine, 'dis
       free: `${size(total - used)} free`,
     })),
     programs: busiest ? { cpu: programsOf(id, busiest.cpu, 'cpu'), memory: programsOf(id, busiest.memory, 'memory') } : null,
-    services: (picked ?? []).flatMap(({ pick, state, since, image }) => {
-      const { kind, name } = pickedOf(pick) ?? {};
-      if (!kind || !name) return [];
-      const short = shortService(name);
-      const mark = kind === 'service' ? widgetMark(short, null, kind) : widgetMark(image ?? name, name, kind);
-      return [{ pick, name: clean(short), link: thingLink(id, kind, name), state, since, mark }];
-    }),
+    services: (picked ?? []).flatMap((one) => serviceOf(id, one)),
   };
+}
+
+/** A service or container as the widget has it. Nothing for a pick that is neither. */
+export function serviceOf(id: string, { pick, state, since, image }: Picked): WidgetService[] {
+  const { kind, name } = pickedOf(pick) ?? {};
+  if (!kind || !name) return [];
+  const short = shortService(name);
+  const mark = kind === 'service' ? widgetMark(short, null, kind) : widgetMark(image ?? name, name, kind);
+  return [{ pick, name: clean(short), link: thingLink(id, kind, name), state, since, mark }];
 }
 
 function programsOf(id: string, rows: Busy[], by: 'cpu' | 'memory'): WidgetPrograms {

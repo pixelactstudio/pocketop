@@ -64,6 +64,8 @@ private class Painter(private val context: Context, private val id: Int, private
     when (ink) {
       Ink.SHEET -> R.color.pocketop_widget_sheet
       Ink.TRACK -> R.color.pocketop_widget_track
+      Ink.RAISED -> R.color.pocketop_widget_raised
+      Ink.MARK -> R.color.pocketop_widget_mark
       Ink.TEXT -> R.color.pocketop_widget_text
       Ink.QUIET -> R.color.pocketop_widget_quiet
       Ink.FAINT -> R.color.pocketop_widget_faint
