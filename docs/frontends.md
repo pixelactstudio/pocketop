@@ -51,6 +51,8 @@ keys.
 | `tiles` | A home screen of tiles, each with a picture of its own, that open into pages |
 | `blocks` | A map of your memory: every program is a block, and its color says how hard it works |
 
+They are all on the [website](https://pocketop.damnlabs.com/frontends), with pictures.
+
 One download has all of them. Unpack it in the folder for frontends:
 
 **Linux**

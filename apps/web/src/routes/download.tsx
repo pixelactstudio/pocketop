@@ -10,7 +10,8 @@ import { Icon } from "#/components/Icon";
 import { Moon, Night } from "#/components/Night";
 import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
-import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes, REPOSITORY } from "#/lib/site";
+import { find, type Release, useRelease } from "#/lib/release";
+import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes } from "#/lib/site";
 
 export const Route = createFileRoute("/download")({
   component: Download,
@@ -42,29 +43,6 @@ const PHONE_STEPS = [
   "Turn on access from other devices in the config of the machine.",
   "Run pocketop pair on it, and scan the code with the app.",
 ];
-
-interface Release {
-  name: string;
-  published_at: string;
-  assets: { name: string; size: number }[];
-}
-
-/** What GitHub says about the release: nothing while it is not known, and null when there is none. */
-function useRelease(channel: Channel) {
-  const [releases, setReleases] = useState<Partial<Record<Channel, Release | null>>>({});
-  useEffect(() => {
-    const which = channel === "stable" ? "latest" : "tags/nightly";
-    fetch(`https://api.github.com/repos/${REPOSITORY}/releases/${which}`)
-      .then(async (response) => {
-        // Such as too many requests. The links work anyway.
-        if (!response.ok && response.status !== 404) return;
-        const release: Release | null = response.ok ? await response.json() : null;
-        setReleases((before) => ({ ...before, [channel]: release }));
-      })
-      .catch(() => {});
-  }, [channel]);
-  return releases[channel];
-}
 
 function Download() {
   const [channel, setChannel] = useState<Channel>("stable");
@@ -151,6 +129,11 @@ function Download() {
                   {system}
                 </h3>
                 <p className="mt-3 text-sm text-pretty text-quiet">{note}</p>
+                {system === "Frontends" && (
+                  <Link to="/frontends" className="link mt-2 inline-block py-1 text-sm">
+                    See them, and how to use one
+                  </Link>
+                )}
               </div>
               <ul className="mt-4 divide-y divide-line md:mt-0">
                 {files.map(({ name, icons, label, chip }) => {
@@ -268,12 +251,6 @@ function Steps({ steps }: { steps: string[] }) {
       ))}
     </ol>
   );
-}
-
-/** The file in the release. While GitHub has not answered, it counts as there, because it usually is. */
-function find(release: Release | null | undefined, name: string) {
-  const asset = release?.assets.find((asset) => asset.name === name);
-  return { asset, missing: release !== undefined && !asset };
 }
 
 const size = ({ size }: { size: number }) => `${(size / 1e6).toFixed(1)} MB`;

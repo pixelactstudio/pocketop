@@ -10,12 +10,14 @@ import { Chips } from "#/components/Chips";
 import { Day } from "#/components/Day";
 import { Footer } from "#/components/Footer";
 import { Count, EASE, Reveal } from "#/components/motion";
+import { Screen } from "#/components/Screen";
 import { Phone } from "#/components/Phone";
 import { Start } from "#/components/Start";
 import { Totals } from "#/components/Totals";
 import phoneAlert from "#/images/phone-alert.png";
 import phoneHistory from "#/images/phone-history.png";
 import phoneOverview from "#/images/phone-overview.png";
+import { FRONTENDS } from "#/lib/frontends";
 import { baseOptions } from "#/lib/layout";
 import { GITHUB } from "#/lib/site";
 
@@ -59,6 +61,7 @@ function Home() {
 
         <section className={`wrap ${SECTION}`}>
           <Terminal />
+          <Others />
         </section>
 
         <div className="bg-sheet">
@@ -176,8 +179,8 @@ function Terminal() {
       <Reveal className="grid items-end gap-x-24 gap-y-6 lg:grid-cols-2">
         <h2 className="title">Your whole machine in one terminal</h2>
         <p className="lead">
-          Fast keys, full mouse support, and it opens over SSH like any other program. It even runs with
-          nothing installed: unpack it and look.
+          This is the built-in interface: fast keys, full mouse support, and it opens over SSH like any other
+          program. You can also put another one in its place.
         </p>
       </Reveal>
       <Reveal className="mt-14 rounded-[1.75rem] bg-sheet p-3 md:p-5">
@@ -219,6 +222,51 @@ function Terminal() {
         ))}
       </dl>
     </>
+  );
+}
+
+/** Ten names at a glance, and the picture of the chosen one. */
+function Others() {
+  const [chosen, setChosen] = useState(FRONTENDS.find(({ name }) => name === "panels")!);
+  return (
+    <div className="mt-24 md:mt-32">
+      <Reveal className="grid items-end gap-x-24 gap-y-6 lg:grid-cols-2">
+        <h2 className="title">Not your taste? Take another one.</h2>
+        <p className="lead">
+          There are ten more, ready-made and in one download. They look very different, and they show
+          the same data. Or make your own, in any language.
+        </p>
+      </Reveal>
+      <Reveal className="mt-12">
+        <div role="group" aria-label="Frontend" className="-ml-1 flex flex-wrap gap-x-5 md:gap-x-7">
+          {FRONTENDS.map((each) => (
+            <button
+              key={each.name}
+              type="button"
+              aria-pressed={chosen === each}
+              onClick={() => setChosen(each)}
+              className="min-h-11 cursor-pointer px-1 text-2xl font-semibold tracking-tight text-quiet duration-300 hover:text-text aria-pressed:text-accent md:text-3xl"
+            >
+              {each.name}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 mb-6 text-lg text-pretty text-quiet max-md:min-h-21">
+          <span key={chosen.name} className="swap">
+            {chosen.text}.
+          </span>
+        </p>
+        <Screen {...chosen.live} />
+      </Reveal>
+      <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-3">
+        <Link to="/frontends" className="button">
+          See all ten
+        </Link>
+        <Link to="/frontends" hash="make" className="link py-3">
+          Make your own
+        </Link>
+      </div>
+    </div>
   );
 }
 

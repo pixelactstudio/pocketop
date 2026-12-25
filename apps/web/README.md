@@ -21,6 +21,9 @@ pnpm test     # builds, then checks pages and links
   `src/lib/day.json` and `src/lib/usage.ts`.
 - **What Pocketop costs** is measured. The numbers in `src/routes/index.tsx` are those that
   `scripts/measure-idle.mjs` prints in CI on Linux. Change them when they change.
+- **Frontends** come from `apps/frontends`: each folder with a `frontend.toml` is on `/frontends` and on
+  the home page, with its `description` and two pictures, `docs/images/frontends/<name>.png` and
+  `<name>-history.png`. When there are more or less than ten, a test says so, because the texts do too.
 - **Marks** of systems and programs are `src/images/icons/<name>.svg`, from Simple Icons (CC0).
 - **Downloads** are the files of the GitHub releases, listed in `src/lib/site.ts`. The page asks
   GitHub which of them the current release has.

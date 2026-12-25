@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as R404RouteImport } from './routes/404'
 import { Route as DocsRouteRouteImport } from './routes/docs/route'
 import { Route as DownloadRouteImport } from './routes/download'
+import { Route as FrontendsRouteImport } from './routes/frontends'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as DocsSplatRouteImport } from './routes/docs/$'
 
@@ -36,6 +37,11 @@ const DownloadRoute = DownloadRouteImport.update({
   path: '/download',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FrontendsRoute = FrontendsRouteImport.update({
+  id: '/frontends',
+  path: '/frontends',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSearchRoute = ApiSearchRouteImport.update({
   id: '/api/search',
   path: '/api/search',
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRouteRouteWithChildren
   '/404': typeof R404Route
   '/download': typeof DownloadRoute
+  '/frontends': typeof FrontendsRoute
   '/api/search': typeof ApiSearchRoute
   '/docs/$': typeof DocsSplatRoute
 }
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/docs': typeof DocsRouteRouteWithChildren
   '/404': typeof R404Route
   '/download': typeof DownloadRoute
+  '/frontends': typeof FrontendsRoute
   '/api/search': typeof ApiSearchRoute
   '/docs/$': typeof DocsSplatRoute
 }
@@ -69,20 +77,36 @@ export interface FileRoutesById {
   '/docs': typeof DocsRouteRouteWithChildren
   '/404': typeof R404Route
   '/download': typeof DownloadRoute
+  '/frontends': typeof FrontendsRoute
   '/api/search': typeof ApiSearchRoute
   '/docs/$': typeof DocsSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/docs' | '/404' | '/download' | '/api/search' | '/docs/$'
+  fullPaths:
+    | '/'
+    | '/docs'
+    | '/404'
+    | '/download'
+    | '/frontends'
+    | '/api/search'
+    | '/docs/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/docs' | '/404' | '/download' | '/api/search' | '/docs/$'
+  to:
+    | '/'
+    | '/docs'
+    | '/404'
+    | '/download'
+    | '/frontends'
+    | '/api/search'
+    | '/docs/$'
   id:
     | '__root__'
     | '/'
     | '/docs'
     | '/404'
     | '/download'
+    | '/frontends'
     | '/api/search'
     | '/docs/$'
   fileRoutesById: FileRoutesById
@@ -92,6 +116,7 @@ export interface RootRouteChildren {
   DocsRouteRoute: typeof DocsRouteRouteWithChildren
   R404Route: typeof R404Route
   DownloadRoute: typeof DownloadRoute
+  FrontendsRoute: typeof FrontendsRoute
   ApiSearchRoute: typeof ApiSearchRoute
 }
 
@@ -123,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/download'
       fullPath: '/download'
       preLoaderRoute: typeof DownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/frontends': {
+      id: '/frontends'
+      path: '/frontends'
+      fullPath: '/frontends'
+      preLoaderRoute: typeof FrontendsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/search': {
@@ -159,6 +191,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsRouteRoute: DocsRouteRouteWithChildren,
   R404Route: R404Route,
   DownloadRoute: DownloadRoute,
+  FrontendsRoute: FrontendsRoute,
   ApiSearchRoute: ApiSearchRoute,
 }
 export const routeTree = rootRouteImport
