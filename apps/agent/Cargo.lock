@@ -1782,7 +1782,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "pocketop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-alerts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "httpdate",
  "lettre",
@@ -1824,7 +1824,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "toml",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nvml-wrapper",
@@ -1845,7 +1845,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-daemon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "pocketop-alerts",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-ipc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "pocketop-core",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-remote"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "data-encoding",
  "futures-util",
@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pocketop-config",
  "pocketop-core",
@@ -1905,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-traffic"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "windows",
@@ -1913,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "pocketop-tui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nucleo-matcher",
