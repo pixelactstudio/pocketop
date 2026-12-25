@@ -216,67 +216,6 @@ fn firing_now(app: &mut App, buf: &mut Buffer, area: Rect, alerts: &[Alert]) {
     }
 }
 
-/// The condition of a rule as a person would say it. What is not known stays as it is written.
-fn condition(when: &str) -> String {
-    let parts: Vec<String> = when.split(" and ").map(one_condition).collect();
-    let parts: Vec<&str> = parts
-        .iter()
-        .map(|part| &**part)
-        .filter(|part| !part.is_empty())
-        .collect();
-    parts.join(" and ")
-}
-
-fn one_condition(part: &str) -> String {
-    let words: Vec<&str> = part.split_whitespace().collect();
-    let (metric, is_over, limit) = match words[..] {
-        [metric, ">" | ">=", limit] => (metric, true, limit),
-        [metric, "<" | "<=", limit] => (metric, false, limit),
-        [what, event @ ("failed" | "stopped")] => {
-            let (kind, name) = what.split_once('[').unwrap_or((what, ""));
-            let name = name.trim_matches(['"', ']']);
-            let name = if name.is_empty() {
-                format!("a {kind}")
-            } else {
-                name.into()
-            };
-            return format!(
-                "{name} {}",
-                if event == "failed" { "fails" } else { "stops" }
-            );
-        }
-        ["port", "opened"] => return "a program listens on a new port".into(),
-        _ => return part.into(),
-    };
-    let than = if is_over { "more than" } else { "less than" };
-    match metric {
-        "disk.used_percent" => format!("a drive is {than} {limit}% full"),
-        "disk.free_bytes" => format!("{than} {} is free on it", amount(limit)),
-        "memory.used_percent" => format!("memory is {than} {limit}% full"),
-        "swap.used_percent" => format!("swap is {than} {limit}% full"),
-        "cpu.used_percent" => format!("the processor is {than} {limit}% busy"),
-        "temperature.celsius" if is_over => format!("a sensor is hotter than {limit}°C"),
-        "gpu.celsius" if is_over => format!("a graphics card is hotter than {limit}°C"),
-        // Sensors that are broken say more than that.
-        "temperature.celsius" | "gpu.celsius" => String::new(),
-        "process.cpu_percent" => match limit.parse::<f64>() {
-            Ok(limit) => format!("one process keeps {than} {:.0} cores busy", limit / 100.0),
-            Err(_) => part.into(),
-        },
-        "process.memory_percent" => format!("one process has {than} {limit}% of the memory"),
-        "battery.percent" => format!("the battery has {than} {limit}%"),
-        "battery.discharging" => "is not charging".into(),
-        "network.up_rate" => format!("{than} {}/s goes up", amount(limit)),
-        "network.down_rate" => format!("{than} {}/s comes down", amount(limit)),
-        _ => part.into(),
-    }
-}
-
-/// Bytes can be written as a plain number, or with a unit.
-fn amount(limit: &str) -> String {
-    limit.parse().map_or_else(|_| limit.into(), bytes)
-}
-
 /// Cells for the switch of a rule.
 const SWITCH: u16 = 5;
 
@@ -340,7 +279,7 @@ fn rules_of(app: &mut App, buf: &mut Buffer, area: Rect, alerts: &[Alert]) {
         );
         app.hit(switch, Hit::Rule(set.name.clone()));
         let (title, tone) = if rule.on { (HIGH, TEXT) } else { (DIM, DIM) };
-        let text = condition(&set.when);
+        let text = kit::condition(&set.when, bytes);
         let fires = alerts.iter().find(|alert| alert.rule == set.name);
         let title = fires.map_or(title, color);
         if tall == 1 {
@@ -575,26 +514,5 @@ mod tests {
         assert_eq!(names, ["Nov", "Dec", "Jan", "Feb"]);
         let start = at(2026, 1, 10);
         assert_eq!(buckets(start, start + 2 * DAY - 1).len(), 48);
-    }
-
-    #[test]
-    fn conditions_in_words() {
-        for (when, words) in [
-            (
-                "disk.used_percent > 90 and disk.free_bytes < 10GB",
-                "a drive is more than 90% full and less than 10GB is free on it",
-            ),
-            (
-                "temperature.celsius > 97 and temperature.celsius < 120",
-                "a sensor is hotter than 97°C",
-            ),
-            ("service[\"nginx\"] stopped", "nginx stops"),
-            ("service failed", "a service fails"),
-            ("container stopped", "a container stops"),
-            ("network.up_rate > 50000000", "more than 48M/s goes up"),
-            ("something else", "something else"),
-        ] {
-            assert_eq!(condition(when), words);
-        }
     }
 }
