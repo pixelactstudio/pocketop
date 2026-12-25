@@ -1,132 +1,529 @@
 ---
 title: Data and requests
-description: Everything that pocketop api takes and gives, for frontends and scripts
+description: Everything that pocketop api takes and gives, with an example of each
 ---
 
-`pocketop api` is the way to all data and actions of Pocketop, for [frontends](frontends.md) and for
-scripts. One JSON text per line, in both directions:
+`pocketop api` is the way to all data and actions of Pocketop, for [frontends](frontends.md), scripts
+and programs of any kind. This page has every request, every message and every type. To learn how to
+make a frontend with them, start with [Build a frontend](build-a-frontend.md).
 
-```text
-→ {"id":1,"request":{"type":"status"}}
-← {"type":"reply","id":1,"reply":{"type":"status","value":{"version":"0.2.0", …}}}
+There is no web address and no port. You start `pocketop api` as a program, write to its input and
+read from its output, one JSON text per line:
+
+```sh
+echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 ```
 
-- Every request has an `id`: a whole number from 0 to 4294967295 that you choose, such as 1, 2, 3 and
-  so on. The reply has the same one. Replies can come in another order than the requests.
-- Every request gets exactly one reply. When something went wrong, it is
-  `{"type":"failed","value":"why"}`. A line that cannot be read gets that too, with the `id` 0 if it has
-  none.
-- It ends when its input ends, after the last reply and the first numbers of a `watch`.
-- Settings that are `null` in the types below can be left out of a request.
+## At a glance
 
-Times are Unix milliseconds, sizes are bytes and rates are bytes per second, unless the types say
-something else. What the numbers mean exactly is in [Calculations](calculations.md).
+| Request | Gives you | Needs the agent |
+|---|---|---|
+| [`watch`](#watch) | Live numbers about every second: processor, memory, disks, network, sensors, battery, graphics cards, processes, services, containers, ports | no |
+| [`status`](#status) | The agent and the machine: version, name, system, what is missing | yes |
+| [`history`](#history) | One or more metrics over any time of the last year | yes |
+| [`processesAt`](#processesat) | What ran at one moment in the past | yes |
+| [`usage`](#usage) | Who used what in a time: by app, user, service, container or remote address | yes |
+| [`events`](#events) | What happened: services, containers, ports, alerts, devices | yes |
+| [`processDetails`](#processdetails) | Path, folder, files, ports and connections of one process | no |
+| [`logs`](#logs) | The journal or the event log | no |
+| [`kill`, `forceKill`](#kill-and-forcekill) | Ends a process | no |
+| [`restartService`](#restartservice) | Restarts a service | no |
+| [`alerts`](#alerts) | What is firing now | yes |
+| [`alertRules`, `setRule`, `switchRule`, `removeRule`](#rules) | Lists and changes the alert rules | yes |
+| [`receivers`, `setReceiver`, `removeReceiver`, `testReceiver`](#receivers) | Lists and changes where alerts go | yes |
+| [`pair`, `devices`, `setPermissions`, `revoke`](#paired-devices) | Phones that may connect | yes |
+
+| Message | Tells you |
+|---|---|
+| [`reply`](#reply) | The answer to a request |
+| [`update`](#watch) | Live numbers that changed |
+| [`alerts`](#alerts-by-themselves) | All alerts that are firing, whenever that changes |
+| [`source`](#source) | Whether there is an agent |
+
+## The rules
+
+You send a `Call`: an `id` and a `request`. You get a `Message`.
+
+- **The `id`** is a whole number from 0 to 4294967295 that you choose, such as 1, 2, 3 and so on. The
+  reply has the same one. Replies can come in another order than the requests.
+- **Every request gets exactly one reply**, also when something goes wrong.
+- **Other messages come in between**, at any time. Look at `type` first.
+- **It ends when its input ends**, after the last reply and the first numbers of a `watch`. So one line
+  in a shell is enough to get an answer, and a frontend that ends takes it along.
+- **Settings that are `null` in the types** can be left out of a request, and so can everything in `needs` and
+  `permissions`, which then counts as `false`. All else has to be there, also an empty list such as
+  `"except": []`.
+- **Text is UTF-8.** A line can be long: all processes of a machine are easily several hundred KB.
+
+### Units
+
+| What | Unit |
+|---|---|
+| Times | Unix milliseconds. Only `started` of a process is in Unix seconds |
+| Sizes | Bytes. For people, divide by 1024 |
+| Rates, such as `downRate` | Bytes per second |
+| Percent of the machine, a disk or a card | 0 to 100 |
+| `cpu` of a process, service or container | Percent of one core, so three busy cores are 300 |
+| `cpuMs` | Milliseconds of processor time. One busy core uses 1000 per second |
+| Temperature | Degrees Celsius |
+
+What each number means exactly, and why it can differ from other tools, is in
+[Calculations](calculations.md).
+
+### Reply
+
+The `type` of a reply says what is in its `value`. Most have the name of the request. These four are
+special:
+
+| Reply | Means |
+|---|---|
+| `done` | It worked, and there is nothing to tell. For `watch` and everything that changes something |
+| `pairing` | The answer to `pair` |
+| `failed` | It did not work. `value` is a sentence for the user, so show it |
+| `denied` | This needs an administrator. Only requests about paired devices get it |
+
+A line that is no request is answered too, with its `id`, or with 0 if it has none. Unknown requests
+name all that exist:
+
+```json
+{ "id": 9, "request": { "type": "processDetails", "pid": 4194303 } }
+{ "type": "reply", "id": 9, "reply": { "type": "failed", "value": "There is no such process." } }
+```
+
+### Source
+
+Says where the numbers come from. It arrives soon after the start, and again whenever the agent comes
+or goes:
+
+```json
+{ "type": "source", "agent": true, "problem": null }
+{ "type": "source", "agent": false, "problem": null }
+```
+
+`agent` is `false` when there is none. Then `pocketop api` reads the machine itself, with your rights:
+
+- `watch`, `processDetails`, `logs`, `kill`, `forceKill` and `restartService` work as always.
+- All other requests fail and say how to install the agent. Do not count on them, and ask again when
+  a `source` with `"agent": true` arrives.
+- `downRate` and `upRate` of processes are `null`, because only the agent can measure them.
+- Alerts from before no longer count.
+
+The live numbers go on when the agent comes or goes, so you do not have to send `watch` again.
+
+`problem` is a sentence for the user when the agent is there but does not work.
 
 ## Live numbers
 
-| Request | |
-|---|---|
-| `watch` | `needs` names what you want: `cpu`, `memory`, `disks`, `networks`, `temperatures`, `batteries`, `gpus`, `processes`, `services`, `containers`, `ports`. What is missing counts as `false`. Each `watch` replaces the one before, and one with nothing in it stops the numbers |
+### watch
 
-After the reply, `update` messages arrive, about one per second. The first one has everything you
-asked for, and `null` in it means that there is none, such as no battery. After that, a part is `null`
-when it did not change, so keep the last one. A part that
-did change is complete, except for processes:
+Starts the live numbers. Name what is on the screen now, and nothing else:
 
 ```json
-{ "type": "update", "update": { "time": 1767225600000, "cpu": null, "processes": { "changed": [ … ], "gone": [4711] }, … } }
+{ "id": 1, "request": { "type": "watch", "needs": { "cpu": true, "memory": true } } }
+{ "type": "reply", "id": 1, "reply": { "type": "done" } }
 ```
 
-`changed` has new and changed processes, and `gone` has the PIDs that no longer exist. Keep them in a
-map by `pid`. A new `watch` starts from nothing again, so empty what you kept.
+| In `needs` | Type | Good to know |
+|---|---|---|
+| `cpu` | [`Cpu`](#all-types) | Model, use of the machine and of each core, load |
+| `memory` | `Memory` | Memory and swap |
+| `disks` | List of `Disk` | Size, use, and what is read and written |
+| `networks` | List of `Network` | Add up only those with `physical`, or VPNs and containers count twice |
+| `temperatures` | List of `Temperature` | Every sensor. `critical` when the hardware names a limit |
+| `batteries` | List of `Battery` | Charge, state, watts and seconds left |
+| `gpus` | List of `Gpu` | A card that is `asleep` has no values |
+| `processes` | `ProcessChanges` | The expensive one. Only changes arrive, see below |
+| `services` | List of `Service` | systemd units or Windows services |
+| `containers` | List of `Container` | Docker or Podman |
+| `ports` | List of `Port` | What listens on a port, and for whom |
 
-The agent mostly has no access to Docker, so the names of containers come from your own rights. A
-process then has the short ID in `container`, and so do totals by container: look it up as `id` in
-`containers`.
+What is missing in `needs` counts as `false`. A new `watch` replaces the one before, and one with nothing
+in it stops the numbers.
 
-## Messages that come by themselves
+Then `update` messages arrive, about one per second:
 
-| Message | When |
-|---|---|
-| `update` | After `watch`, as above |
-| `alerts` | All alerts that are firing, once at the start and when they change. Needs the agent |
-| `source` | At the start, and when the agent comes or goes. `agent` is `false` without one, and `problem` says why when it is there but does not work |
+```json
+{ "type": "update", "update": {
+  "time": 1767225600000, "uptimeSecs": 515008,
+  "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2] },
+  "memory": { "total": 33554432000, "used": 12884901888, "swapTotal": 8589934592, "swapUsed": 0 },
+  "disks": null, "networks": null, "temperatures": null, "batteries": null, "gpus": null,
+  "processes": null, "services": null, "containers": null, "ports": null
+} }
+```
 
-Without the agent, the first update has no real rates yet, because those need two readings. The next
-one follows quickly. Live numbers and the requests of [Look closer](#look-closer) and
-[Actions](#actions) work. The others fail, network use per process is `null`, and `alerts` from before
-no longer count.
+**The first one** has everything that you asked for. An empty list or `null` in it means that the machine
+has none, such as no battery.
+
+**After that,** a part is `null` when it did not change. Keep what you have. A part that did change is
+complete and replaces the old one.
+
+**Processes** are the exception, because there are many. `changed` has the new ones and those with other
+numbers, and `gone` has the PIDs that no longer exist. Keep them in a map by `pid`:
+
+```json
+{ "type": "update", "update": {
+  "time": 1767225601000, "uptimeSecs": 515009,
+  "cpu": null, "memory": null, "disks": null, "networks": null, "temperatures": null, "batteries": null, "gpus": null,
+  "processes": {
+    "changed": [{
+      "pid": 4242, "parent": 1, "name": "postgres", "command": "postgres -D /var/lib/postgres/data",
+      "user": "postgres", "service": "postgresql.service", "container": null,
+      "cpu": 3.5, "memory": 268435456, "readRate": 0, "writeRate": 40960,
+      "downRate": 1200, "upRate": 5400, "started": 1766710593
+    }],
+    "gone": [4711]
+  },
+  "services": null, "containers": null, "ports": null
+} }
+```
+
+After each new `watch`, everything starts from nothing, so empty the map.
+
+Three more things:
+
+- **A slow reader gets fewer updates,** not old ones. Changes add up until you have read the last line.
+- **Without the agent,** the first update has no real rates yet, because a rate needs two readings. Rates are
+  zero in it, and the processor has its average since the machine started. The next one follows quickly. So for a
+  graph, skip the first update after a `source` with `"agent": false`.
+- **Containers:** the agent mostly may not ask Docker, so names come from your own rights. A process
+  then has the short ID in `container`. Look it up as `id` in `containers`.
+
+### Alerts by themselves
+
+`alerts` arrives once at the start and whenever something changes. It is always the complete list, so
+an empty one means that all is well:
+
+```json
+{ "type": "alerts", "alerts": [{
+  "rule": "disk almost full", "subject": "/home", "severity": "warning",
+  "message": "/home is 93% full, 7.9 GB free", "since": 1767222000000
+}] }
+```
 
 ## The past
 
-These need the agent.
+These need the agent. It keeps every sample for 2 days, minutes for 14 days and quarter hours for a
+year, unless [the config](configuration.md#history) says something else.
 
-| Request | Answer |
-|---|---|
-| `history` | Values of `metrics` over a `range`, as averages and peaks. `points` is the most you want per line, such as the width of your graph |
-| `processesAt` | What ran at one moment, and what it used around then |
-| `usage` | What was used in a `range`, added up `by` app, user, service, container or remote address. `app` limits it to one program |
-| `events` | What happened: services, containers, ports, alerts, devices. Newest first, at most `limit`. Empty `kinds` means all |
-| `status` | The agent itself: version, machine, what it uses, since when it has records, and what is missing |
+### history
+
+Values of one or more metrics over a time, ready for a graph:
 
 ```json
 { "id": 2, "request": { "type": "history", "query": {
   "range": { "from": 1767139200000, "to": 1767225600000 },
   "points": 120,
-  "metrics": ["cpu.used_percent", "memory.used_percent"]
+  "metrics": ["cpu.used_percent", "disk.used_percent"]
+} } }
+{ "type": "reply", "id": 2, "reply": { "type": "history", "value": [
+  { "metric": "cpu.used_percent", "label": "", "points": [
+    { "time": 1767139200000, "average": 8.5, "peak": 41 },
+    { "time": 1767139926051, "average": 9.25, "peak": 38.5 }
+  ] },
+  { "metric": "disk.used_percent", "label": "/", "points": [{ "time": 1767139200000, "average": 61.5, "peak": 61.5 }] },
+  { "metric": "disk.used_percent", "label": "/home", "points": [{ "time": 1767139200000, "average": 74, "peak": 74 }] }
+] } }
+```
+
+| Field | |
+|---|---|
+| `points` | The most you want per series, up to 2000. The width of your graph is a good choice |
+| `metrics` | One or more of the names below |
+
+- A metric with several things to measure has one series for each, with its name in `label`.
+- `average` is the line to draw, and `peak` the highest value in that step. Show both: a short peak
+  disappears in the average of a day.
+- **Times without data are left out.** Draw a gap there, not a line, when two points are further apart
+  than usual. The machine was off or asleep.
+- The finest data that is still there is chosen for you. One sample is an average of 10 seconds, and `peak`
+  the highest sample. With more `points` than samples, values repeat.
+- Points start at multiples of `(to - from) / (points - 1)` milliseconds, rounded up. So a graph that moves on
+  does not flicker, and there can be one point more than you asked for.
+
+| Metric | Unit | `label` |
+|---|---|---|
+| `cpu.used_percent` | 0 to 100 | |
+| `cpu.core_used_percent` | 0 to 100 | Number of the core, from `0` |
+| `cpu.load` | Average of 1 minute. Not on Windows | |
+| `memory.used_percent`, `memory.used_bytes` | 0 to 100, bytes | |
+| `swap.used_percent` | 0 to 100 | |
+| `disk.used_percent`, `disk.free_bytes` | 0 to 100, bytes | Where it is mounted |
+| `disk.read_rate`, `disk.write_rate` | Bytes per second | Where it is mounted |
+| `network.down_rate`, `network.up_rate` | Bytes per second | Interface, only physical ones |
+| `temperature.celsius` | °C | Sensor |
+| `gpu.used_percent`, `gpu.memory_used_percent` | 0 to 100 | Name of the card |
+| `gpu.celsius`, `gpu.watts` | °C, watts | Name of the card |
+| `battery.percent`, `battery.watts` | 0 to 100, watts | Number of the battery |
+| `battery.discharging` | 1 while it runs down, otherwise 0 | Number of the battery |
+
+### processesAt
+
+What ran at one moment, and what it used in the interval around it. With this, a click on a peak in a
+graph can show what caused it:
+
+```json
+{ "id": 3, "request": { "type": "processesAt", "time": 1767182400000 } }
+{ "type": "reply", "id": 3, "reply": { "type": "processesAt", "value": {
+  "range": { "from": 1767182385000, "to": 1767182415000 },
+  "exact": true,
+  "processes": [{
+    "pid": 9120, "started": 1767182100, "parent": 9001, "name": "rustc", "command": "rustc --crate-name app",
+    "user": "anna", "service": null, "container": null,
+    "cpuMs": 28400, "memory": 734003200, "readBytes": 1048576, "writtenBytes": 52428800, "downBytes": 0, "upBytes": 0
+  }]
 } } }
 ```
 
-A metric with several things to measure, such as disks, has one series for each, with its name in
-`label`.
+These are amounts, not rates. For percent of one core, divide `cpuMs` by the length of `range` in
+milliseconds, times 100. Here that is 28400 / 30000, or 95%.
+
+For moments that are weeks ago, only totals by app are left. `exact` is then `false`, one entry stands for
+all processes of an app, and its `pid` means nothing.
+
+### usage
+
+What was used in a time, added up:
+
+```json
+{ "id": 4, "request": { "type": "usage", "range": { "from": 1767139200000, "to": 1767225600000 }, "by": "app" } }
+{ "type": "reply", "id": 4, "reply": { "type": "usage", "value": [{
+  "name": "firefox", "cpuMs": 5400000, "memoryAverage": 2147483648, "memoryPeak": 3221225472,
+  "readBytes": 104857600, "writtenBytes": 524288000, "downBytes": 1610612736, "upBytes": 73400320
+}] } }
+```
+
+| `by` | One entry for each |
+|---|---|
+| `app` | Program, such as `firefox` |
+| `user` | Account |
+| `service` | systemd unit or Windows service |
+| `container` | Container |
+| `remote` | Address that programs talked to. Only `downBytes` and `upBytes` count |
+
+`app` limits it to one program. With `by` set to `remote`, that answers "whom did this program talk to?":
+
+```json
+{ "id": 5, "request": { "type": "usage", "range": { "from": 1767139200000, "to": 1767225600000 }, "by": "remote", "app": "firefox" } }
+```
+
+The order is not promised, so sort by what you show. An entry called `other` has what was too small to
+be listed, or belongs to no service or container.
+
+### events
+
+What happened, newest first:
+
+```json
+{ "id": 6, "request": { "type": "events", "range": { "from": 1767139200000, "to": 1767225600000 }, "kinds": ["service", "alertFiring"], "limit": 50 } }
+{ "type": "reply", "id": 6, "reply": { "type": "events", "value": [{
+  "time": 1767201000000, "kind": "service", "severity": "warning",
+  "subject": "nginx.service", "message": "nginx.service has failed"
+}] } }
+```
+
+| Field | |
+|---|---|
+| `kinds` | `agent`, `service`, `container`, `port`, `alertFiring`, `alertResolved`, `device` and `action`. Empty means all |
+| `limit` | At most this many, up to 1000. For more, ask again with `to` set to the oldest `time` you have |
+
+### status
+
+The agent itself, and the machine it runs on:
+
+```json
+{ "id": 7, "request": { "type": "status" } }
+{ "type": "reply", "id": 7, "reply": { "type": "status", "value": {
+  "version": "0.2.0", "hostName": "workstation", "system": "Arch Linux",
+  "started": 1766710600000, "cpu": 0.2, "memory": 17825792, "databaseBytes": 88080384,
+  "oldest": 1735689600000, "clients": 1, "address": null,
+  "problems": ["Network use per process needs more rights."]
+} } }
+```
+
+`oldest` is where a view of the past can begin. `problems` lists what is missing and why, so show it
+somewhere. `address` is where paired devices connect, if that is on.
 
 ## Look closer
 
-| Request | Answer |
-|---|---|
-| `processDetails` | Path, folder, threads, parents, open files, ports and connections of the process `pid` |
-| `logs` | The journal or the event log, oldest first: the newest `limit` lines, of one `service`, or between the times `after` and `before` |
+These work without the agent, and show what you may see with your own rights. For more, start
+`sudo pocketop`.
 
-Both show what you may see with your own rights. For more, start `sudo pocketop`.
+### processDetails
+
+Everything about one process that would be too much for the list:
+
+```json
+{ "id": 10, "request": { "type": "processDetails", "pid": 4242 } }
+{ "type": "reply", "id": 10, "reply": { "type": "processDetails", "value": {
+  "program": "/usr/bin/postgres", "directory": "/var/lib/postgres/data",
+  "command": "postgres -D /var/lib/postgres/data", "threads": 1,
+  "parents": [[1, "systemd"]],
+  "files": ["/var/lib/postgres/data/postmaster.pid"],
+  "ports": [{ "protocol": "tcp", "address": "127.0.0.1", "port": 5432, "pid": 4242, "process": "postgres" }],
+  "connections": [{ "protocol": "tcp", "local": "127.0.0.1:5432", "remote": "127.0.0.1:51514", "state": "ESTABLISHED" }]
+} } }
+```
+
+What you may not see is `null`. `parents` goes from the direct parent up to the first process.
+
+### logs
+
+The journal on Linux and the event log on Windows, oldest first:
+
+```json
+{ "id": 11, "request": { "type": "logs", "query": { "service": "nginx.service", "limit": 100 } } }
+{ "type": "reply", "id": 11, "reply": { "type": "logs", "value": [{
+  "time": 1767225590000, "severity": "info", "source": "nginx", "message": "signal process started"
+}] } }
+```
+
+| Field | |
+|---|---|
+| `limit` | At most this many of the newest lines, up to 10,000 |
+| `service` | Only this service. Leave it out for everything |
+| `after`, `before` | Only lines after or before this time |
+
+A service that does not exist has no lines, and that is no mistake.
+
+To follow the log, ask again every second or two with `after` set to the `time` of the last line. To
+scroll back, ask with `before` set to the `time` of the first one.
 
 ## Actions
 
-| Request | Does |
-|---|---|
-| `kill` | Asks a process to end |
-| `forceKill` | Ends it at once. It cannot save anything |
-| `restartService` | Restarts the service `name`, and answers when it runs again |
+They use your own rights, never those of the agent. **Nobody asks again, so ask in your frontend.** When
+you may not do it, the reply is `failed` with a sentence that says what would help.
 
-They use your own rights, never those of the agent. Nobody asks again, so ask in your frontend.
-`started` comes from the process. It makes sure that you do not hit another process that got the
-same `pid`.
+### kill and forceKill
+
+```json
+{ "id": 12, "request": { "type": "kill", "pid": 4242, "started": 1766710593 } }
+{ "type": "reply", "id": 12, "reply": { "type": "done" } }
+```
+
+`kill` asks a process to end, so it can still save its work. `forceKill` has the same fields and ends it at
+once. Offer it only after `kill` did not help.
+
+`started` comes from the process in the list. A PID can be given to another process at any time, and this
+makes sure that you do not hit that one. `done` means that the process was asked, not that it is gone. It
+is gone when its PID is in `gone`.
+
+Pocketop never ends itself, the first process or a part of the kernel.
+
+### restartService
+
+```json
+{ "id": 13, "request": { "type": "restartService", "name": "nginx.service" } }
+```
+
+`name` is the one from `services`. The reply comes when the service runs again, or did not manage to,
+which can take a while. One that is stopped is started. On Linux, that mostly needs `sudo pocketop`.
 
 ## Alerts
 
 These need the agent. [Alerts](alerts.md) explains rules, conditions and receivers.
 
-| Request | Does |
-|---|---|
-| `alerts` | All that are firing. The message `alerts` brings them without asking |
-| `alertRules`, `receivers` | Lists them. Addresses and tokens of receivers are never shown |
-| `setRule` | Makes a rule, or changes the one that was called `before` |
-| `switchRule` | Turns a rule on or off |
-| `removeRule` | Removes a rule, or brings back the original of a changed preset |
-| `setReceiver` | Adds a receiver. With `replace`, it can take the place of one with that name |
-| `removeReceiver` | Removes it |
-| `testReceiver` | Sends a test message, and answers when it arrived or failed |
+The request `alerts` gives all that are firing. You rarely need it, because the
+[message](#alerts-by-themselves) brings them without asking:
+
+```json
+{ "id": 20, "request": { "type": "alerts" } }
+{ "type": "reply", "id": 20, "reply": { "type": "alerts", "value": [] } }
+```
+
+### Rules
+
+`alertRules` lists them all, also those that are turned off:
+
+```json
+{ "id": 21, "request": { "type": "alertRules" } }
+{ "type": "reply", "id": 21, "reply": { "type": "alertRules", "value": [{
+  "settings": {
+    "name": "disk almost full", "when": "disk.used_percent > 90 and disk.free_bytes < 10GB",
+    "severity": "warning", "lasting": "10m", "cooldown": "1d",
+    "except": ["/boot", "/boot/efi", "/efi"], "notify": null, "message": null
+  },
+  "source": "preset", "on": true, "goesTo": ["phone"]
+}] } }
+```
+
+| `source` | Comes from | Can be changed here |
+|---|---|---|
+| `preset` | Pocketop | yes, it then becomes `changed` |
+| `changed` | Pocketop, and somebody changed it | yes. Removing it brings the original back |
+| `own` | Somebody made it, here or in the app | yes |
+| `file` | The config file | no, only there |
+
+`setRule` makes a rule. To change one, put its old name into `before`, because the name itself can change
+too:
+
+```json
+{ "id": 22, "request": { "type": "setRule", "before": null, "rule": {
+  "name": "busy", "when": "cpu.used_percent > 90", "severity": "warning", "lasting": "5m", "except": []
+} } }
+{ "id": 23, "request": { "type": "switchRule", "name": "busy", "on": false } }
+{ "id": 24, "request": { "type": "removeRule", "name": "busy" } }
+```
+
+`name`, `when`, `severity` and `except` are required. A [condition](alerts.md#conditions) with a mistake is
+refused. The reason has several lines and points at the place, so show it in a font of fixed width:
+
+```text
+unknown `cpu`. Possible: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`
+    cpu > 90
+    ^^^
+```
+
+### Receivers
+
+```json
+{ "id": 25, "request": { "type": "receivers" } }
+{ "type": "reply", "id": 25, "reply": { "type": "receivers", "value": [{ "name": "phone", "kind": "ntfy", "inFile": false }] } }
+```
+
+Addresses and tokens are never shown, not even to you. Those with `inFile` can only be changed in the
+config file.
+
+```json
+{ "id": 26, "request": { "type": "setReceiver", "name": "phone", "replace": false, "receiver": { "type": "ntfy", "url": "https://ntfy.sh/my-secret-topic" } } }
+{ "id": 27, "request": { "type": "testReceiver", "name": "phone" } }
+{ "id": 28, "request": { "type": "removeReceiver", "name": "phone" } }
+```
+
+`replace` allows to take the place of one that has the name already. `testReceiver` sends a message and
+answers when it arrived or failed, after up to 30 seconds. The kinds are `ntfy`, `telegram`, `discord`, `slack`,
+`gotify`, `email` and `webhook`. `ReceiverSettings` below has the fields of each.
 
 ## Paired devices
 
-`pair`, `devices`, `setPermissions` and `revoke` do what the [commands](commands.md#paired-devices) of the
-same kind do. They need the agent, and giving a right needs an administrator. Otherwise the reply is
-`denied`.
+The same as the [commands](commands.md#paired-devices) of these names. They need the agent and
+`[remote]` in the config. Otherwise they fail and say so. Giving a right needs an administrator. Without
+one, the reply is `denied`.
+
+```json
+{ "id": 30, "request": { "type": "pair", "route": "tailscale", "permissions": { "kill": false, "services": false, "alerts": false } } }
+{ "type": "reply", "id": 30, "reply": { "type": "pairing", "value": { "link": "pocketop://pair?v=1&h=100.64.0.7:7677&f=…&c=…&n=workstation", "expires": 1767225900000 } } }
+{ "id": 31, "request": { "type": "devices" } }
+{ "type": "reply", "id": 31, "reply": { "type": "devices", "value": [{
+  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true },
+  "paired": 1767000000000, "lastSeen": 1767225000000, "online": false
+}] } }
+{ "id": 32, "request": { "type": "setPermissions", "device": "63f2f2255d2f", "permissions": { "kill": false, "services": false, "alerts": false } } }
+{ "id": 33, "request": { "type": "revoke", "device": "63f2f2255d2f" } }
+```
+
+Show the `link` as a QR code. It works once and is as good as a password, so do not store it.
 
 ## Versions
 
-New requests, messages and fields can come at any time, so ignore what you do not know. When
+New requests, messages and fields can come at any time, so **ignore what you do not know**. When
 something existing changes or goes away, the version goes up. It is `1` now. A frontend says in
 `frontend.toml` which one it was made for, and Pocketop refuses to open one that does not fit.
+
+To find out if a request exists, send it. An older Pocketop answers `failed`.
+
+The list below is made from the source code, so it is always complete. `pocketop frontend new` writes
+the same one as `protocol.d.ts`, for your version of Pocketop.
 
 ## All types
 

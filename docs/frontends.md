@@ -99,36 +99,11 @@ pocketop frontend new mine
 pocketop --frontend mine
 ```
 
-That is a small interface that works, in one file, to change as you like. It needs
+That is a small interface that works, in one TypeScript file, to change as you like. It needs
 [Node.js](https://nodejs.org) 22.18 or newer, and nothing has to be installed or built.
 
-| File | |
-|---|---|
-| `frontend.toml` | How to start it |
-| `main.ts` | The frontend: graph, memory, alerts, and a list of processes that can be ended |
-| `protocol.d.ts` | All data and requests with their explanations, so your editor completes them |
-
-Change `main.ts`, open it again, and that is the whole cycle. It also runs on its own with
-`node main.ts`.
-
-### Any language
-
-Nothing ties you to TypeScript. In `frontend.toml`, `run` is any program with its arguments:
-
-| Setting | |
-|---|---|
-| `api` | Required. The version of the data it was made for, now `1` |
-| `run` | Required. The program is a file in the folder, or one that is installed, such as `["python3", "main.py"]` or `["my-program"]` |
-| `description` | For `pocketop frontend list` |
-
-The program starts inside its folder and has the terminal to itself. On Windows, `.exe` can be left
-out.
-
-### Get the data
-
-Start `pocketop api` from your program. It takes one JSON text per line on its input, and writes one
-per line on its output. The variable `POCKETOP` has the path of the right `pocketop`. This is a
-complete frontend in Python:
+It can also be any other language. All that a frontend does is to start `pocketop api`, write requests to it
+and read what comes back, one JSON text per line. This is a complete one in Python:
 
 ```python
 import json, os, subprocess
@@ -146,29 +121,9 @@ for line in api.stdout:
         print(f"\rCPU {message['update']['cpu']['usage']:5.1f}%", end="", flush=True)
 ```
 
-To look at the data, a shell is enough:
-
-```sh
-echo '{"id":1,"request":{"type":"watch","needs":{"memory":true}}}' | pocketop api
-```
-
-[Data and requests](api.md) has everything there is to ask.
-
-### Good to know
-
-- **Watch only what you show.** Pocketop reads what someone looks at every second, and everything
-  else rarely. Watching all processes on a page without processes costs CPU time for nothing.
-  Send a new `watch` when the page changes.
-- **It works without the agent.** `pocketop api` then reads the machine itself. History and alerts
-  are missing, and the message `source` says so.
-- **Names are not safe to print.** Anyone can name a process so that it contains commands for your
-  terminal. Remove control characters from every text. `ratatui`, Textual and similar libraries do it
-  for you.
-- **Give the terminal back.** Leave the other screen and show the cursor, even after a mistake in
-  your program. If it stays broken, type `reset`.
-- **A slow frontend does not fall behind.** Changes add up until you read the next line.
-
-## Share it
-
-A frontend is only its folder, so an archive of the folder is all that others need. Leave the
-right program for each system in it, or use a language that runs everywhere.
+| Read on | |
+|---|---|
+| [Build a frontend](build-a-frontend.md) | Step by step: the folder, the connection, the screen, tests, and how to share it |
+| [Or let an AI make it](build-a-frontend.md#or-let-an-ai-make-it) | A text to copy for Claude, ChatGPT, Codex and others |
+| [Data and requests](api.md) | Every request, message and type, with examples |
+| [Examples](examples.md) | Small scripts to copy |

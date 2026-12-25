@@ -1,4 +1,9 @@
-# Pocketop
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img alt="Pocketop" src="docs/images/logo-light.svg" height="56">
+  </picture>
+</h1>
 
 A system monitor for Linux and Windows, written in Rust. One program does two jobs:
 
@@ -174,6 +179,7 @@ pnpm test
 | Path | |
 |---|---|
 | `apps/agent` | The program: agent, interface and command line |
+| `apps/frontends` | The ready-made frontends |
 | `apps/mobile` | The Android app |
 | `apps/web` | The website. It shows the pages in `docs` |
 | `packages/protocol` | TypeScript types, generated from the Rust types |
