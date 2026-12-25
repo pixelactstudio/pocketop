@@ -183,7 +183,7 @@ fn week(app: &App, name: &str) -> Option<f64> {
     let disk = app.model.now.disks.iter().find(|disk| disk.mount == name)?;
     // Less than most of a day tells nothing about a day.
     let is_long = last.time - first.time > DAY * 3 / 4;
-    is_long.then(|| (last.average - first.average) / 100.0 * disk.total as f64)
+    is_long.then_some((last.average - first.average) / 100.0 * disk.total as f64)
 }
 
 struct Drive<'a> {
