@@ -1,0 +1,16 @@
+[package]
+name = "panels"
+description = "Clear panels with your programs in color, for live numbers and for the whole history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kit.workspace = true
+ratatui.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+demo.workspace = true
