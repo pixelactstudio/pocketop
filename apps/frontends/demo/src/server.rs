@@ -94,6 +94,9 @@ fn answer(machine: &mut Machine, request: &Value) -> Value {
     let kind = text("type");
     match kind {
         "watch" => return done(),
+        _ if machine.broken.iter().any(|one| one == kind) => {
+            return failed("The agent has another version and answers in another form.");
+        }
         "logs" => {
             let query = &request["query"];
             let before = query["before"].as_i64().unwrap_or(i64::MAX);

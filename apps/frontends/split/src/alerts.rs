@@ -120,6 +120,7 @@ pub fn tools(app: &mut App, buf: &mut Buffer, row: Rect) {
     let on = app.model.extra.rules.iter().filter(|rule| rule.on).count();
     let x = bold(buf, row.x + pad(row), row.y, row.width, &text, color) + 3;
     let text = format!("{on} rules watch this computer");
+    let text = app.model.extra.missing.or_brief(kit::Topic::Rules, text);
     let x = put(buf, x, row.y, row.right().saturating_sub(x), &text, TEXT) + 3;
     filter_text(app, buf, x, row);
 }
@@ -137,7 +138,8 @@ pub fn draw(app: &mut App, buf: &mut Buffer, body: Rect) {
         .filter(|one| app.is_wanted(&[&one.rule, &one.subject, &one.message]))
         .cloned()
         .collect();
-    let rules = app.model.extra.rules.len() as u16;
+    // Without any, a line says so.
+    let rules = app.model.extra.rules.len().max(1) as u16;
     let mut left = body;
     let now = within(alerts.len() as u16 * 3 + 1, 3, body.height / 2);
     if is_wide(body.width) {
@@ -243,6 +245,14 @@ fn rules_of(app: &mut App, buf: &mut Buffer, area: Rect, alerts: &[Alert]) {
         put(buf, last, area.y, 9, "lasting", DIM);
         put(buf, last + 9, area.y, 14, "tells", DIM);
     }
+    if rules.is_empty() {
+        let text = app
+            .model
+            .extra
+            .missing
+            .or(kit::Topic::Rules, "There are none.");
+        put(buf, body.x, body.y, body.width, &text, TEXT);
+    }
     for (at, rule) in wanted.into_iter().enumerate() {
         let set = &rule.settings;
         let spot = Rect {
@@ -336,7 +346,9 @@ fn spoke(app: &App, buf: &mut Buffer, area: Rect) {
         HIGH,
     );
     if names.is_empty() {
-        put(buf, inner.x, area.y + 1, inner.width, "Never.", TEXT);
+        let missing = &app.model.extra.missing;
+        let text = missing.or_brief(kit::Topic::Events, "Never.".into());
+        put(buf, inner.x, area.y + 1, inner.width, &text, TEXT);
         return;
     }
     let first = app
@@ -449,14 +461,12 @@ fn earlier(app: &mut App, buf: &mut Buffer, area: Rect) {
         .cloned()
         .collect();
     if past.is_empty() {
-        put(
-            buf,
-            body.x,
-            body.y,
-            body.width,
-            "No rule spoke before.",
-            TEXT,
-        );
+        let text = app
+            .model
+            .extra
+            .missing
+            .or(kit::Topic::Events, "No rule spoke before.");
+        put(buf, body.x, body.y, body.width, &text, TEXT);
         return;
     }
     let text = format!("newest first, {} in all", past.len());

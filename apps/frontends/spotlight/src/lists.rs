@@ -289,14 +289,11 @@ pub fn told(app: &mut App, buf: &mut Buffer, area: Rect, title: &str, events: &[
     let note = "newest first, a click shows that time in History";
     heading(buf, area, area.y, title, note, mood);
     if events.is_empty() {
-        put(
-            buf,
-            area.x + 2,
-            area.y + 1,
-            60,
-            "Nothing was recorded.",
-            DIM,
-        );
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Events, "Nothing was recorded.");
+        put(buf, area.x + 2, area.y + 1, area.width - 3, &text, DIM);
         return;
     }
     let below = |rows: u16| Rect {

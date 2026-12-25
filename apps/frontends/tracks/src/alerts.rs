@@ -41,15 +41,12 @@ pub fn tools(app: &App, buf: &mut Buffer, line: Rect) {
     let room = |x: u16| line.right().saturating_sub(x);
     let x = bold(buf, line.x + 1, line.y, room(line.x + 1), &text, color) + 3;
     let rules = app.extra().rules.iter().filter(|rule| rule.on).count();
-    let text = count(rules, "rule watches", "rules watch");
-    let x = put(
-        buf,
-        x,
-        line.y,
-        room(x),
-        &format!("{text} this machine"),
-        TEXT,
-    ) + 3;
+    let text = format!(
+        "{} this machine",
+        count(rules, "rule watches", "rules watch")
+    );
+    let text = app.extra().missing.or_brief(kit::Topic::Rules, text);
+    let x = put(buf, x, line.y, room(x), &text, TEXT) + 3;
     if !app.rows.filter.is_empty() && !app.is_typing {
         let x = put(buf, x, line.y, room(x), "with ", DIM);
         bold(buf, x, line.y, room(x), &app.rows.filter, HIGH);
@@ -232,6 +229,18 @@ fn rules(app: &mut App, buf: &mut Buffer, body: Rect, cols: Cols, y: u16) -> u16
         put(buf, spot.x, y, spot.width, text, color);
     };
     bold(buf, x, y, end - x, "RULES", HIGH);
+    if app.extra().rules.is_empty() {
+        let text = app.extra().missing.or(kit::Topic::Rules, "There are none.");
+        put(
+            buf,
+            places.when.x,
+            y,
+            body.right() - places.when.x,
+            &text,
+            TEXT,
+        );
+        return y + 2;
+    }
     say(buf, places.when, y, "speaks when", DIM);
     put(buf, places.lasting, y, 9, "after", DIM);
     say(buf, places.tells, y, "tells", DIM);
@@ -385,7 +394,11 @@ fn earlier(app: &mut App, buf: &mut Buffer, body: Rect, cols: Cols, y: u16) {
         surface(buf, area, cols, false);
     }
     if past.is_empty() {
-        put(buf, well, y + 1, 60, "No rule spoke before.", TEXT);
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Events, "No rule spoke before.");
+        put(buf, well, y + 1, body.right() - well - 1, &text, TEXT);
     }
     for (n, event) in (0..rows * halves).zip(&past) {
         let over = n / rows * half;

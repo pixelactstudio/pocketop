@@ -921,11 +921,13 @@ impl View {
         }
         if self.ran.is_empty() {
             let text = if app.is_loading {
-                "Reading."
+                "Reading.".into()
             } else {
-                "Nothing was recorded."
+                app.past
+                    .missing
+                    .or(kit::Topic::Usage, "Nothing was recorded.")
             };
-            put(buf, places.x, body.y, places.name, text, TEXT);
+            put(buf, places.x, body.y, body.right() - places.x, &text, TEXT);
         }
     }
 }

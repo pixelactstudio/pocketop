@@ -17,7 +17,11 @@ struct Page {
 
 impl Page {
     fn open(kind: Kind) -> Self {
-        let (requests, messages) = demo::connect(demo::Machine::new(kind, MOMENT)).unwrap();
+        Self::of(demo::Machine::new(kind, MOMENT))
+    }
+
+    fn of(machine: demo::Machine) -> Self {
+        let (requests, messages) = demo::connect(machine).unwrap();
         let (machine, news) = Machine::connect(requests, messages, MOMENT).unwrap();
         let (to, woken) = channel();
         machine.wake_with(Wake::new(move || _ = to.send(())));
@@ -172,5 +176,28 @@ fn the_present_goes_on() {
     assert!(
         !page.past.moved_on(MOMENT + 2 * HOUR),
         "the past stays where it is"
+    );
+}
+
+#[test]
+fn what_could_not_be_read_is_the_newest_line() {
+    let mut machine = demo::Machine::new(Kind::Busy, MOMENT);
+    machine.broken = vec!["usage".into(), "logs".into()];
+    let mut page = Page::of(machine);
+    assert!(page.past.failure.is_none() && !page.past.window.series.is_empty());
+    let last = |page: &Page| page.past.trail().next().map(|entry| entry.text.clone());
+    let text = "The records of single programs and lines of the system log are not available:";
+    assert!(
+        last(&page).is_some_and(|last| last.starts_with(text)),
+        "{:?} {:?}",
+        last(&page),
+        page.past.missing
+    );
+    page.keys("o");
+    assert!(
+        last(&page).is_some_and(|last| last.starts_with(text)),
+        "{:?} {:?}",
+        last(&page),
+        page.past.missing
     );
 }

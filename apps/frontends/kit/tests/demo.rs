@@ -1,12 +1,15 @@
 //! The whole way: requests, messages, the last minutes and the archive, with an invented computer.
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write, pipe};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::Receiver;
+use std::thread;
 use std::time::Duration;
 
 use demo::{Kind, MOMENT};
 use kit::clock::{DAY, HOUR, MINUTE};
-use kit::{Machine, Need, News, Snapshot};
+use kit::{Machine, Need, News, Snapshot, Topic};
 use pocketop_core::protocol::Call;
 
 /// Lets only requests through that the service understands.
@@ -178,4 +181,61 @@ fn names_cannot_command_the_terminal() {
         count += usize::from(text.contains("evil"));
     }
     assert!(count > 0);
+}
+
+#[test]
+fn a_question_that_fails_is_not_an_empty_answer() {
+    let (machine, _news) = open(Kind::Busy, |demo| {
+        demo.broken = vec!["alertRules".into(), "events".into()];
+    });
+    let extra = &machine.extra;
+    assert!(extra.rules.is_empty() && extra.events.is_empty() && !extra.usage.is_empty());
+    assert!(extra.missing.why(Topic::Rules).is_some() && extra.missing.why(Topic::Usage).is_none());
+    // It stands beside the two that are real.
+    assert_eq!(extra.alerts.len(), 3);
+    let text = "The alert rules and events are not available: The agent has another version";
+    assert!(extra.alerts[2].message.starts_with(text), "{extra:?}");
+    // The rest of the past is still there.
+    let window = machine.archive.window(MOMENT - DAY, MOMENT, 60).unwrap();
+    assert!(!window.series.is_empty() && !window.usage.is_empty());
+    assert!(window.missing.say(Topic::Events).is_some());
+}
+
+/// A service that says that the agent came or went whenever somebody asks for the rules.
+#[test]
+fn a_restless_service_is_asked_only_now_and_then() {
+    let (requests, to_us) = pipe().unwrap();
+    let (messages, mut say) = pipe().unwrap();
+    let asked = Arc::new(AtomicU32::new(0));
+    let count = asked.clone();
+    thread::spawn(move || {
+        let mut agent = false;
+        for line in BufReader::new(requests).lines().map_while(Result::ok) {
+            let call: serde_json::Value = serde_json::from_str(&line).unwrap();
+            let id = &call["id"];
+            let mut text = format!(
+                r#"{{"type":"reply","id":{id},"reply":{{"type":"failed","value":"No."}}}}"#
+            );
+            match call["request"]["type"].as_str() {
+                Some("watch") => text += "\n{\"type\":\"update\",\"update\":{\"time\":1}}",
+                Some("alertRules") => {
+                    count.fetch_add(1, Relaxed);
+                    for _ in 0..3 {
+                        agent = !agent;
+                        text += &format!("\n{{\"type\":\"source\",\"agent\":{agent}}}");
+                    }
+                }
+                _ => {}
+            }
+            if writeln!(say, "{text}").is_err() {
+                return;
+            }
+        }
+    });
+    let (_machine, news) = Machine::connect(to_us, messages, MOMENT).unwrap();
+    thread::sleep(Duration::from_secs(2));
+    // At the start, after the first change, and once more on a very slow computer.
+    let asked = asked.load(Relaxed);
+    assert!((2..=3).contains(&asked), "{asked}");
+    assert!(news.try_iter().count() < 10);
 }

@@ -47,6 +47,7 @@ pub fn tools(app: &App, buf: &mut Buffer, line: Rect) {
         "{} this machine",
         count(rules, "rule watches", "rules watch")
     );
+    let text = app.extra().missing.or_brief(kit::Topic::Rules, text);
     let x = put(buf, x, line.y, room(x), &text, TEXT) + 3;
     crate::processes::filter_words(app, buf, x, line);
 }
@@ -400,7 +401,11 @@ fn rules(app: &mut App, buf: &mut Buffer, body: Rect, cols: Cols, y: u16) -> u16
         row += each;
     }
     if rules.is_empty() {
-        put(buf, cols.x, row, 40, "There are no rules like that.", DIM);
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Rules, "There are no rules like that.");
+        put(buf, cols.x, row, cols.end - cols.x, &text, DIM);
         row += 1;
     }
     row + 1
@@ -495,7 +500,11 @@ fn earlier(app: &mut App, buf: &mut Buffer, body: Rect, cols: Cols, y: u16) {
     );
     say(buf, next, y, cols.end, &words, DIM);
     if past.is_empty() {
-        put(buf, cols.x, y + 1, 60, "No rule spoke before.", TEXT);
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Events, "No rule spoke before.");
+        put(buf, cols.x, y + 1, cols.end - cols.x, &text, TEXT);
     }
     // On a wide screen the list goes on in more columns.
     let wide = cols.end - cols.x;

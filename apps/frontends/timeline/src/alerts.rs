@@ -241,7 +241,14 @@ impl Canvas<'_> {
         let count_of = firing(self.app).len();
         if rules.is_empty() || y + 2 >= self.sheet.bottom {
             self.app.order = (0..count_of).map(Pick::Alert).collect();
-            return y;
+            let text = self.app.extra().missing.say(kit::Topic::Rules);
+            let Some(text) = text.filter(|_| y + 2 < self.sheet.bottom) else {
+                return y;
+            };
+            self.sheet.band(self.buf, y, "RULES");
+            let x = self.sheet.lane;
+            put(self.buf, x, y, self.sheet.area.right() - x, &text, TEXT);
+            return y + 1;
         }
         let title = count(rules.len(), "RULE", "RULES");
         let x = self.sheet.band(self.buf, y, &title);
@@ -476,16 +483,16 @@ impl Canvas<'_> {
         let x = self.sheet.band(self.buf, y, title);
         let x = self.sheet.lane.max(x + 2);
         let text = if events.is_empty() {
-            "nothing"
+            self.app.extra().missing.or(kit::Topic::Events, "nothing")
         } else {
-            "a click opens that time in History"
+            "a click opens that time in History".into()
         };
         put(
             self.buf,
             x,
             y,
-            self.sheet.lane_right().saturating_sub(x),
-            text,
+            self.sheet.area.right().saturating_sub(x),
+            &text,
             TEXT,
         );
         // The same thing again and again is one row.

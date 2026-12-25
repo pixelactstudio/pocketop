@@ -40,15 +40,12 @@ pub fn tools(app: &App, buf: &mut Buffer, line: Rect) {
     let room = |x: u16| line.right().saturating_sub(x);
     let x = bold(buf, line.x + 1, line.y, room(line.x + 1), &text, color) + 3;
     let rules = app.extra().rules.iter().filter(|rule| rule.on).count();
-    let text = count(rules, "rule watches", "rules watch");
-    let x = put(
-        buf,
-        x,
-        line.y,
-        room(x),
-        &format!("{text} this machine"),
-        TEXT,
-    ) + 3;
+    let text = format!(
+        "{} this machine",
+        count(rules, "rule watches", "rules watch")
+    );
+    let text = app.extra().missing.or_brief(kit::Topic::Rules, text);
+    let x = put(buf, x, line.y, room(x), &text, TEXT) + 3;
     if !app.rows.filter.is_empty() && !app.is_typing {
         let x = put(buf, x, line.y, room(x), "with ", DIM);
         bold(buf, x, line.y, room(x), &app.rows.filter, HIGH);
@@ -271,14 +268,13 @@ fn rules_panel(app: &mut App, buf: &mut Buffer, area: Rect, grid: Grid) {
     let y = area.y;
     bold(buf, grid.x, y, grid.left, "RULES", HIGH);
     if rules.is_empty() {
-        put(
-            buf,
-            grid.chart,
-            y,
-            grid.width,
-            "No rule watches this machine.",
-            TEXT,
-        );
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Rules, "No rule watches this machine.");
+        let room = area.right().saturating_sub(grid.chart + 1);
+        put(buf, grid.chart, y, room, &text, TEXT);
+        return;
     }
     let places = Places::new(grid);
     if is_high {
@@ -459,7 +455,9 @@ fn earlier(app: &mut App, buf: &mut Buffer, area: Rect, past: &[Event]) {
     let (x, end) = (area.x + pad(area), area.right() - pad(area));
     let after = bold(buf, x, area.y, 20, "EARLIER", HIGH);
     let note = if past.is_empty() {
-        "no rule spoke before".into()
+        app.extra()
+            .missing
+            .or(kit::Topic::Events, "no rule spoke before")
     } else {
         let times = count(past.len(), "time", "times");
         format!("{times}, a click shows it in History")

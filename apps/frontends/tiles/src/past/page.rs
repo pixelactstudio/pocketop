@@ -635,7 +635,10 @@ fn programs(app: &mut App, buf: &mut Buffer, area: Rect, tone: Tone, picture: &P
         let text = match &app.history.past.failure {
             Some(why) => format!("Who it was cannot be read. {why}"),
             None if is_reading(app) || picture.is_loading(app) => READING.into(),
-            None => "Nobody is known for this time.".into(),
+            None => {
+                let missing = &app.history.past.missing;
+                missing.or(kit::Topic::Usage, "Nobody is known for this time.")
+            }
         };
         for (y, line) in (area.y + 1..area.bottom()).zip(wrap(&text, area.width)) {
             put(buf, area.x, y, area.width, &line, tone.light);

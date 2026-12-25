@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Answer, Api, Event, Failure, LogLine, Series, Status, Usage};
+use crate::{Answer, Api, Event, Failure, LogLine, Missing, Series, Status, Topic, Usage};
 
 pub(crate) const METRICS: [&str; 14] = [
     "cpu.used_percent",
@@ -34,6 +34,8 @@ pub struct Window {
     pub events: Vec<Event>,
     /// What each program used in this range, heaviest first.
     pub usage: Vec<Usage>,
+    /// What of all this could not be read.
+    pub missing: Missing,
 }
 
 /// The programs at one moment in the past. Amounts are for the time `from..to`.
@@ -112,7 +114,7 @@ impl Archive {
         Ok(self.0.ask::<Status>(json!({"type": "status"}))?.oldest)
     }
 
-    /// At most `points` points in each series.
+    /// At most `points` points in each series. Fails only when nothing of it can be read.
     pub fn window(&self, from: i64, to: i64, points: usize) -> Result<Window, Failure> {
         self.window_of(from, to, points, &METRICS)
     }
@@ -129,13 +131,24 @@ impl Archive {
         let query = json!({"range": range, "points": points.max(1), "metrics": metrics});
         let series = self.0.call(json!({"type": "history", "query": query}));
         let events = self.events_until(from, to);
-        let mut usage: Vec<Usage> = self.usage(from, to, "app").wait()?;
+        let usage = self.usage(from, to, "app").wait::<Vec<Usage>>();
+        let series = series.wait::<Vec<Series>>();
+        let events = events
+            .wait()
+            .and_then(|events| self.earlier_events(from, events));
+        if let (Err(why), Err(_), Err(_)) = (&series, &events, &usage) {
+            return Err(why.clone());
+        }
+        let mut missing = Missing::default();
+        let mut window = Window {
+            series: missing.take(Topic::History, series),
+            events: missing.take(Topic::Events, events),
+            usage: missing.take(Topic::Usage, usage),
+            missing,
+        };
+        let usage = &mut window.usage;
         usage.sort_by_key(|one| std::cmp::Reverse(one.cpu_ms));
-        Ok(Window {
-            series: series.wait()?,
-            events: self.earlier_events(from, events.wait()?)?,
-            usage,
-        })
+        Ok(window)
     }
 
     fn events_until(&self, from: i64, to: i64) -> Answer {

@@ -89,17 +89,19 @@ pub fn draw(app: &mut App, buf: &mut Buffer, area: Rect, picture: &Picture) {
     } else {
         "cpu time"
     };
+    let empty = if is_reading(app) {
+        READING.into()
+    } else {
+        let missing = &app.history.past.missing;
+        missing.or(kit::Topic::Usage, "Nobody is known for this time.")
+    };
     let table = Table {
         names: NAMES,
         word: "",
         columns: &[],
         time: Time::Past(&narrow.live, [head, "memory"]),
         lines: &lines,
-        empty: if is_reading(app) {
-            READING
-        } else {
-            "Nobody is known for this time."
-        },
+        empty: &empty,
     };
     table::draw(app, buf, area, table);
     let x = bold(buf, area.x + 2, area.y, 10, "PROGRAMS", HIGH);

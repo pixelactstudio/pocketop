@@ -11,14 +11,16 @@ use serde_json::{Value, json};
 use crate::archive::{METRICS, Then};
 use crate::clock::{self, DAY, SECOND};
 use crate::{
-    Alert, Api, Archive, Event, Failure, Need, Process, Rule, Series, Snapshot, Status, Update,
-    Usage, Wake, clean,
+    Alert, Api, Archive, Event, Failure, Missing, Need, Process, Rule, Series, Snapshot, Status,
+    Topic, Update, Usage, Wake, clean,
 };
 
 /// Graphs start with this much of the past.
 const RECENT: i64 = 4 * clock::MINUTE;
 /// The archive has the processes about this often.
 const SCAN: i64 = 30 * SECOND;
+/// When the agent comes and goes all the time, everything is asked for again only this often.
+const PAUSE: Duration = Duration::from_secs(5);
 
 /// Whether there is an agent.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -45,6 +47,8 @@ pub struct Extra {
     pub history: Vec<Series>,
     /// What each program used in the last 24 hours.
     pub usage: Vec<Usage>,
+    /// What of all this could not be read. It is also among the alerts, so that every page says it.
+    pub missing: Missing,
 }
 
 /// What arrives while the program runs.
@@ -167,30 +171,51 @@ impl Machine {
         let machine = Self {
             archive: Archive(api.clone()),
             past: recent.wait(&api, &first),
-            extra: extra.wait(),
+            extra: extra.wait(&api),
             api: api.clone(),
         };
-        let mut source = machine.extra.source.clone();
-        thread::spawn(move || {
-            loop {
-                match changes.recv_timeout(Duration::from_secs(60)) {
-                    Ok(new) => source = new,
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-                let mut extra = Extra::ask(&api, clock::now());
-                extra.source = source.clone();
-                if to.send(News::Extra(Box::new(extra.wait()))).is_err() {
-                    return;
-                }
-            }
-        });
+        let source = machine.extra.source.clone();
+        thread::spawn(move || follow(&api, source, &changes, &to));
         Ok((machine, news))
     }
 
     /// Who to tell that an answer has arrived. [`crate::run`] does this by itself.
     pub fn wake_with(&self, wake: Wake) {
         self.api.wake_with(wake);
+    }
+}
+
+/// Asks for everything again every minute, and when the agent came or went.
+fn follow(api: &Api, mut source: Source, changes: &Receiver<Source>, to: &Sender<News>) {
+    let mut asked: Option<Instant> = None;
+    loop {
+        match changes.recv_timeout(Duration::from_secs(60)) {
+            Ok(new) => {
+                source = new;
+                // Only the last one of many changes counts.
+                let end = asked.map(|asked| asked + PAUSE);
+                while let Some(left) =
+                    end.and_then(|end| end.checked_duration_since(Instant::now()))
+                {
+                    match changes.recv_timeout(left) {
+                        Ok(new) => source = new,
+                        Err(RecvTimeoutError::Timeout) => break,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+                if to.send(News::Source(source.clone())).is_err() {
+                    return;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        asked = Some(Instant::now());
+        let mut extra = Extra::ask(api, clock::now());
+        extra.source = source.clone();
+        if to.send(News::Extra(Box::new(extra.wait(api)))).is_err() {
+            return;
+        }
     }
 }
 
@@ -231,13 +256,15 @@ fn read(messages: impl BufRead, api: &Api, to: &Sender<News>, changed: &Sender<S
                 update.apply(&mut now, &mut processes);
                 News::Snapshot(Box::new(now.clone()))
             }
-            Message::Alerts { alerts } => News::Alerts(alerts),
+            Message::Alerts { mut alerts } => {
+                alerts.extend(api.notes());
+                News::Alerts(alerts)
+            }
+            // The first one says how it is, and was asked for at the start anyway.
+            Message::Source(source) if std::mem::take(&mut is_first) => News::Source(source),
             Message::Source(source) => {
-                // The first one says how it is, and was asked for at the start anyway.
-                if !std::mem::take(&mut is_first) {
-                    let _ = changed.send(source.clone());
-                }
-                News::Source(source)
+                let _ = changed.send(source);
+                continue;
             }
             Message::Unknown => continue,
         };
@@ -255,6 +282,7 @@ fn name_container(api: &Api, process: &mut Process) {
 
 /// Questions about [`Extra`] that are on their way.
 struct Asked {
+    now: i64,
     source: Source,
     status: crate::Answer,
     alerts: Result<Vec<Alert>, crate::Answer>,
@@ -269,6 +297,7 @@ impl Extra {
         let range = json!({"from": now - DAY, "to": now});
         let history = json!({"range": range, "points": 300, "metrics": METRICS});
         Asked {
+            now,
             source: Source::default(),
             status: api.call(json!({"type": "status"})),
             alerts: Err(api.call(json!({"type": "alerts"}))),
@@ -282,23 +311,30 @@ impl Extra {
 
 impl Asked {
     /// Without an agent, all of these fail and nothing is known.
-    fn wait(self) -> Extra {
+    fn wait(self, api: &Api) -> Extra {
         let mut status: Status = self.status.wait().unwrap_or_default();
         if status.host_name.is_empty() {
             status.host_name = host_name();
         }
-        Extra {
+        let mut missing = Missing::default();
+        let alerts = self.alerts.or_else(crate::Answer::wait);
+        let mut extra = Extra {
             source: self.source,
             status,
-            alerts: match self.alerts {
-                Ok(alerts) => alerts,
-                Err(asked) => asked.wait().unwrap_or_default(),
-            },
-            rules: self.rules.wait().unwrap_or_default(),
-            events: self.events.wait().unwrap_or_default(),
-            history: self.history.wait().unwrap_or_default(),
-            usage: self.usage.wait().unwrap_or_default(),
+            alerts: missing.take(Topic::Alerts, alerts),
+            rules: missing.take(Topic::Rules, self.rules.wait()),
+            events: missing.take(Topic::Events, self.events.wait()),
+            history: missing.take(Topic::History, self.history.wait()),
+            usage: missing.take(Topic::Usage, self.usage.wait()),
+            missing,
+        };
+        // Each page says by itself that there is no agent.
+        if !extra.source.agent {
+            extra.missing = Missing::default();
         }
+        api.note(extra.missing.alerts(self.now));
+        extra.alerts.extend(api.notes());
+        extra
     }
 }
 

@@ -664,11 +664,15 @@ fn the_map(app: &mut App, buf: &mut Buffer, area: Rect, scene: &Scene) {
     }
     fill(buf, place, LAND);
     let text = if app.past.window.series.is_empty() {
-        "Reading the archive."
+        "Reading the archive.".into()
     } else {
-        "Nothing is known about the programs of this time."
+        let missing = &app.past.missing;
+        missing.or(
+            kit::Topic::Usage,
+            "Nothing is known about the programs of this time.",
+        )
     };
-    put(buf, place.x + 2, place.y + 1, place.width - 3, text, TEXT);
+    put(buf, place.x + 2, place.y + 1, place.width - 3, &text, TEXT);
 }
 
 /// The programs that ran then, with what they used in all of the time.
@@ -721,11 +725,12 @@ fn programs(app: &mut App, buf: &mut Buffer, area: Rect, scene: &Scene) {
     Table::new(area, &lines, &[], Some(scene)).draw(app, buf, &title, &lines, 2);
     if lines.is_empty() {
         let text = if app.past.window.series.is_empty() {
-            "Reading the archive."
+            "Reading the archive.".into()
         } else {
-            "No program was recorded in this time."
+            let missing = &app.past.missing;
+            missing.or(kit::Topic::Usage, "No program was recorded in this time.")
         };
-        put(buf, area.x + 2, area.y + 2, area.width - 3, text, TEXT);
+        put(buf, area.x + 2, area.y + 2, area.width - 3, &text, TEXT);
     }
 }
 

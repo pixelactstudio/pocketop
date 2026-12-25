@@ -96,7 +96,9 @@ fn firing_now(app: &mut App, buf: &mut Buffer, area: Rect, firing: &[Alert], eac
         "rule watches",
         "rules watch",
     );
-    put(buf, x, area.y, 60, &format!("{watching} this machine"), DIM);
+    let text = format!("{watching} this machine");
+    let text = app.model.extra.missing.or_brief(kit::Topic::Rules, text);
+    put(buf, x, area.y, 60, &text, DIM);
     if firing.is_empty() {
         put(
             buf,
@@ -211,11 +213,14 @@ fn list_rules(app: &mut App, buf: &mut Buffer, area: Rect, rules: &[usize], firi
     }
     if rules.is_empty() {
         let text = if app.filter.is_empty() {
-            "There are none."
+            app.model
+                .extra
+                .missing
+                .or(kit::Topic::Rules, "There are none.")
         } else {
-            "None has this name."
+            "None has this name.".into()
         };
-        put(buf, row.x, row.y + 1, row.width, text, TEXT);
+        put(buf, row.x, row.y + 1, row.width, &text, TEXT);
     }
 }
 
@@ -234,14 +239,12 @@ fn earlier(app: &mut App, buf: &mut Buffer, area: Rect) {
     events.sort_by_key(|event| std::cmp::Reverse(event.time));
     let x = bold(buf, area.x, area.y, 20, "EARLIER", HIGH) + 3;
     if events.is_empty() {
-        put(
-            buf,
-            area.x,
-            area.y + 1,
-            area.width,
-            "No rule spoke before.",
-            TEXT,
-        );
+        let text = app
+            .model
+            .extra
+            .missing
+            .or(kit::Topic::Events, "No rule spoke before.");
+        put(buf, area.x, area.y + 1, area.width, &text, TEXT);
         return;
     }
     let mut top = area.y + 1;

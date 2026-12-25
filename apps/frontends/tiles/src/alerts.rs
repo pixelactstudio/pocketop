@@ -18,7 +18,13 @@ const WIDE: u16 = GAUGE + 9;
 
 fn watching(app: &App) -> String {
     let rules = app.model.extra.rules.iter().filter(|rule| rule.on).count();
-    count(rules, "rule watches", "rules watch")
+    let text = count(rules, "rule watches", "rules watch");
+    app.model.extra.missing.or_brief(kit::Topic::Rules, text)
+}
+
+fn watching_here(app: &App) -> String {
+    let text = format!("{} this machine", watching(app));
+    app.model.extra.missing.or_brief(kit::Topic::Rules, text)
 }
 
 pub fn tile(app: &mut App, buf: &mut Buffer, area: Rect) {
@@ -148,7 +154,7 @@ pub fn page(app: &mut App, buf: &mut Buffer, body: Rect, size: Size) {
             x,
             row.y,
             60,
-            &format!("{} this machine.", watching(app)),
+            &format!("{}.", watching_here(app)),
             tone.light,
         );
     }
@@ -230,12 +236,24 @@ fn one(app: &mut App, buf: &mut Buffer, place: Rect, size: Size, at: usize, aler
 }
 
 fn list_rules(app: &mut App, buf: &mut Buffer, area: Rect, tone: Tone, rules: &[(usize, Rule)]) {
-    let mut note = format!("{} this machine.", watching(app));
-    if area.width >= WIDE {
+    let is_known = !app.model.extra.rules.is_empty();
+    let mut note = String::new();
+    if is_known {
+        note = format!("{}.", watching_here(app));
+    }
+    if area.width >= WIDE && is_known {
         note.push_str(" A click on a switch turns one on or off, ┃ is the limit");
     }
     section(buf, area, tone, "Rules", &note);
     let list = below(area, 1 + u16::from(area.height > 6));
+    if app.model.extra.rules.is_empty() {
+        let text = app
+            .model
+            .extra
+            .missing
+            .or(kit::Topic::Rules, "There are none.");
+        put(buf, list.x, list.y, list.width, &text, tone.light);
+    }
     // Free rows between them when there is room.
     let each = (list.height / (rules.len() as u16).max(1)).clamp(1, 2);
     let fits = usize::from(list.height / each).max(1);
@@ -332,14 +350,8 @@ fn earlier(app: &mut App, buf: &mut Buffer, area: Rect, tone: Tone) {
     };
     section(buf, area, tone, "What happened", note);
     if events.is_empty() {
-        put(
-            buf,
-            area.x,
-            area.y + start,
-            area.width,
-            "Nothing.",
-            tone.light,
-        );
+        let text = app.model.extra.missing.or(kit::Topic::Events, "Nothing.");
+        put(buf, area.x, area.y + start, area.width, &text, tone.light);
     }
     let places = across(below(area, start), 4, &vec![1; usize::from(columns)]);
     for (n, event) in events.iter().enumerate() {

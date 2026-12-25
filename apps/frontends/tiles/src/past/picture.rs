@@ -223,7 +223,9 @@ impl Picture {
     /// The archive has not yet told for all columns who used the machine.
     pub fn is_loading(&self, app: &App) -> bool {
         let mut columns = self.live.columns.iter();
-        app.history.past.failure.is_none()
+        let past = &app.history.past;
+        past.failure.is_none()
+            && past.missing.why(kit::Topic::Usage).is_none()
             && columns.any(|column| column.seconds > 0 && !column.is_known)
     }
 

@@ -365,13 +365,15 @@ fn programs(app: &mut App, buf: &mut Buffer, panel: Rect, scene: &Scene, ran: &[
     };
     if lines.is_empty() {
         let text = if app.past.window.series.is_empty() {
-            "One moment, the archive is reading."
+            "One moment, the archive is reading.".into()
         } else {
-            "No programs are known from this time."
+            app.past
+                .missing
+                .or(kit::Topic::Usage, "No programs are known from this time.")
         };
         let grid = Grid::new(panel);
         bold(buf, grid.x, panel.y, grid.left, "PROGRAMS", HIGH);
-        put(buf, grid.x, panel.y + 1, panel.width - 4, text, TEXT);
+        put(buf, grid.x, panel.y + 1, panel.width - 4, &text, TEXT);
         return;
     }
     let scene = scene.narrow(Places::new(panel, 0).graph());
