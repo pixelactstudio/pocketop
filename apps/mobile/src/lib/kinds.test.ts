@@ -62,7 +62,17 @@ test('a name that fits several kinds is in the first of them', () => {
     ['smartd', '.storage'],
     ['qemu-ga', '.vm'],
     ['fwupd', '.hardware'],
+    ['lldpd', '.network'],
+    ['rsyslog.service', '.monitoring'],
+    ['e2scrub_all.timer', '.storage'],
+    ['phpsessionclean.service', 'php'],
   ]) assert.equal(markOf(name!), token, name);
+});
+
+test('a name that says nothing takes the mark of its service', () => {
+  assert.equal(markOf('master', 'postfix.service'), '.mail');
+  assert.equal(markOf('server', 'jellyfin.service'), 'jellyfin');
+  assert.equal(markOf('master'), '.program');
 });
 
 test('the package tools of all systems are updates, and the systems keep their logos', () => {

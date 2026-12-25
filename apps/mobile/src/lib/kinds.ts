@@ -245,7 +245,7 @@ const table = (): Record<string, string> => ({
   bun: '',
   deno: '',
   python: 'python3,python2,pip,uv,uvicorn',
-  php: 'php-fpm,php-cgi,composer',
+  php: 'php-fpm,php-cgi,phpsessionclean,composer',
   go: 'gopls',
   rust: 'cargo,rustc,rustdoc,rustup,rustfmt,cargo-clippy,cargo-fmt,clippy-driver,rust-lld,rust-analyzer,build_script_build,build_script_main,build-script-build,build_script_bu',
   openjdk: 'java,javac,jar,jlink,jmod,jstack,jps,jspawnhelper',
@@ -311,12 +311,12 @@ const table = (): Record<string, string> => ({
   '.system':
     'systemd,sd-pam,sd-close,user,user-runtime-dir,init,dbus,dbus-daemon,dbus-broker,dbus-broker-launch,dbus-broker-lau,dbus-run-session,busctl,systemctl,systemd-run,run0,systemd-executor,initrd-cleanup,initrd-parse-etc,initrd-switch-root,ldconfig,man-db',
   '.network':
-    'networkmanager,nm-dispatcher,networkd,systemd-networkd,systemd-network-generator,systemd-resolved,wpa_supplicant,iwd,dhcpcd,dhclient,dnsmasq,unbound,named,avahi-daemon,rpcbind,ssh,scp,sftp,sftp-server,dig,nc,ncat,ss,ip,ping,wget,aria2c,smbd,nmbd,winbindd',
+    'networkmanager,nm-dispatcher,lldpd,networkd,systemd-networkd,systemd-network-generator,systemd-resolved,wpa_supplicant,iwd,dhcpcd,dhclient,dnsmasq,unbound,named,avahi-daemon,rpcbind,ssh,scp,sftp,sftp-server,dig,nc,ncat,ss,ip,ping,wget,aria2c,smbd,nmbd,winbindd',
   '.sound': 'pipewire,pipewire-pulse,wireplumber,pulseaudio,jackd,mpd,shairport-sync,snapserver,snapclient,librespot',
   '.screen':
     'explorer,fc-list,fc-cache,fc-match,xdg-desktop-portal,xdg-document-portal,xdg-permission-store,at-spi,at-spi-bus-launcher,at-spi2-registryd,a11y,xsettingsd,display-manager,plymouth,plymouthd,ddcutil,picom,waybar,dunst,mako,nvidia-settings,systemd-backlight',
   '.storage':
-    'udisksd,udisks2,fusermount,fusermount3,fstrim,smartctl,df,du,lsblk,dd,sync,chattr,mount,umount,e2fsck,fsck,btrfs,zfs,zpool,zed-zfs,mdadm,dmeventd,dm-event,lvm2-monitor,smartd,systemd-fsck,systemd-fsck-root,systemd-tmpfiles,systemd-remount-fs,systemd-repart,systemd-growfs,systemd-zram-setup,systemd-quotacheck,rsync,rsyncd,restic,kopia,backrest,timeshift,snapper,s3mock',
+    'udisksd,udisks2,fusermount,fusermount3,fstrim,smartctl,df,du,lsblk,dd,sync,chattr,mount,umount,e2fsck,e2scrub,e2scrub_all,e2scrub_reap,fsck,btrfs,zfs,zpool,zed-zfs,mdadm,dmeventd,dm-event,lvm2-monitor,smartd,systemd-fsck,systemd-fsck-root,systemd-tmpfiles,systemd-remount-fs,systemd-repart,systemd-growfs,systemd-zram-setup,systemd-quotacheck,rsync,rsyncd,restic,kopia,backrest,timeshift,snapper,s3mock',
   '.database': 'memcached',
   '.container': 'runc,crun,tini,ryuk,bwrap,unshare,dokploy,caprover',
   '.build':
@@ -324,7 +324,7 @@ const table = (): Record<string, string> => ({
   '.runtime': 'ruby,irb,bundle,puma,sidekiq,mainthread,worker,exe,dolfinx',
   '.browser': 'web content,utility process,isolated web co,privileged cont,rdd process,webextensions,forkserver,agent-browser,playwright,ms-playwright,playw',
   '.monitoring':
-    'top,htop,btop,atop,atopacct,atopacctd,atop-rotate,glances,ps,free,vmstat,iostat,uptime,sar,sadc,sa1,sa2,sysstat,sysstat-collect,sysstat-rotate,sysstat-summary,vnstat,vnstatd,rasdaemon,earlyoom,systemd-oomd,journalctl,systemd-journald,systemd-journal-flush,systemd-journal-catalog-update,syslog,rsyslogd,syslog-ng,logrotate,coredumpctl,systemd-coredump,systemd-cored,sd-parse-elf,systemd-bsod,eu-stack,lsof,lspci,lsusb,fastfetch,neofetch,nvidia-smi,nvtop,zabbix_agentd,zabbix_server,nagios,strace,perf,crashpad_handler,crash handler',
+    'top,htop,btop,atop,atopacct,atopacctd,atop-rotate,glances,ps,free,vmstat,iostat,uptime,sar,sadc,sa1,sa2,sysstat,sysstat-collect,sysstat-rotate,sysstat-summary,vnstat,vnstatd,rasdaemon,earlyoom,systemd-oomd,journalctl,systemd-journald,systemd-journal-flush,systemd-journal-catalog-update,syslog,rsyslog,rsyslogd,syslog-ng,logrotate,coredumpctl,systemd-coredump,systemd-cored,sd-parse-elf,systemd-bsod,eu-stack,lsof,lspci,lsusb,fastfetch,neofetch,nvidia-smi,nvtop,zabbix_agentd,zabbix_server,nagios,strace,perf,crashpad_handler,crash handler',
   '.security':
     'sshd,sshd-session,sshd-auth,sshdgenkeys,ssh-agent,ssh-keygen,sudo,su,login,agetty,getty,sddm,sddm-helper,greetd,polkit,polkitd,polkit-agent-helper,polkit-agent-helper-1,polkit-kde-authentication-agent-1,polkit-kde-auth,plasma-polkit-agent,ksecretd,kwalletd5,kwalletd6,kscreenlocker_greet,kscreenlocker_worker,gnome-keyring-daemon,openssl,certbot,fail2ban,fail2ban-server,crowdsec,clamd,freshclam,firewalld,ufw,iptables,nft,nftables,auditd,audit-rules,apparmor,shadow,nslcd,sssd,systemd-logind,systemd-userdbd,systemd-userwork,systemd-userwor,systemd-userdb-load-credentials,systemd-user-sessions,systemd-tty-ask-password-agent,systemd-ask-password-console,systemd-ask-password-wall,systemd-cryptenroll-firstboot,systemd-pcrphase,systemd-tpm2-setup,systemd-random-seed',
   '.time':
@@ -348,7 +348,7 @@ const table = (): Record<string, string> => ({
 const KERNEL = ['kworker', 'ksoftirqd', 'kswapd', 'kcompactd', 'rcu', 'irq/', 'migration/', 'cpuhp/', 'idle_inject/', 'jbd2', 'scsi_', 'napi/', 'nvidia-modeset/', 'nvidia-drm/', 'nv_', 'uvm ', 'card0-crtc', 'card1-crtc', 'mt76-'];
 
 /** Names that say nothing about whose they are: what they run in comes first. */
-const VAGUE = /^(web content|isolated web co|privileged cont|rdd process|webextensions|utility process|forkserver|mainthread|encoder|exe|worker(-\d+)?|chrome_crashpad(_handler)?|crashpad_handle?r?|crash handler)$/i;
+const VAGUE = /^(web content|isolated web co|privileged cont|rdd process|webextensions|utility process|forkserver|mainthread|encoder|exe|master|main|server|app|run|start|worker(-\d+)?|chrome_crashpad(_handler)?|crashpad_handle?r?|crash handler)$/i;
 
 /** Terminals, editors and desktops start programs that are not theirs. */
 const HOSTS = new Set(['ghostty', 'alacritty', 'kitty', 'wezterm', 'tmux', 'kde', 'kdeplasma', 'gnome', 'claude', 'zedindustries', 'jetbrains', 'intellijidea', 'androidstudio', 'neovim']);
