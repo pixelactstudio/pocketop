@@ -9,7 +9,7 @@ use crate::app::{App, Hit, Page, Pick};
 use crate::graph::{self, Live, amount, large_icon, shade};
 use crate::model::{Gid, Use, What};
 use crate::paint::{HIGH, bold, put, right, width};
-use crate::shell::{Size, choice};
+use crate::shell::{INSTALL, Size, choice};
 use crate::table::{self, Column, Line, Table};
 use crate::tile::{Tone, below, beside, inside, surface};
 use crate::words::{ago, bytes, count, percent, rate};
@@ -142,7 +142,9 @@ pub fn list(app: &mut App, buf: &mut Buffer, place: Rect, tone: Tone) {
     let is_unknown = what == Some(What::Network) && !app.has_agent();
     let empty = if is_unknown {
         lines.clear();
-        "Which program uses the network is not known without the agent. It comes with `sudo pocketop install`."
+        &format!(
+            "Which program uses the network is not known without the agent. {INSTALL} sets it up."
+        )
     } else {
         "Nobody now."
     };

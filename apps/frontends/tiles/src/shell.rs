@@ -249,7 +249,7 @@ pub fn color_of(trouble: Trouble) -> Rgb {
 }
 
 /// What to do about a missing agent.
-const INSTALL: &str = if cfg!(windows) {
+pub const INSTALL: &str = if cfg!(windows) {
     "`pocketop install` as an administrator"
 } else {
     "`sudo pocketop install`"

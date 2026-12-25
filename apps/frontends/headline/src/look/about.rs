@@ -435,8 +435,12 @@ fn words(app: &App) -> ((String, Rgb), Vec<(String, Rgb)>) {
             None => nothing(),
         },
         Some(Pick::Port { port, .. }) => {
-            let who = "It belongs to another user, so nobody can say which program it is. \
-                       `sudo pocketop` sees more.";
+            let who = if cfg!(windows) {
+                "Windows does not say which program it is. An administrator sees more."
+            } else {
+                "It belongs to another user, so nobody can say which program it is. \
+                 `sudo pocketop` sees more."
+            };
             said.push((who.to_owned(), TEXT));
             ((format!("port {port}"), HIGH), said)
         }

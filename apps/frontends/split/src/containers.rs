@@ -70,7 +70,11 @@ pub fn draw(app: &mut App, buf: &mut Buffer, body: Rect) {
             ..body
         };
         let inner = card(buf, area, "NO CONTAINERS");
-        let text = "Neither Docker nor Podman has one that you may see. For those of root, start `sudo pocketop`.";
+        let text = if cfg!(windows) {
+            "Neither Docker nor Podman has one that you may see."
+        } else {
+            "Neither Docker nor Podman has one that you may see. For those of root, start `sudo pocketop`."
+        };
         paragraph(buf, inner, text, TEXT);
         app.list.clear();
         return;

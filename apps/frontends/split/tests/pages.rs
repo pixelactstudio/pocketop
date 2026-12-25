@@ -269,7 +269,7 @@ fn it_works_without_the_agent() {
     assert!(stage.draw().contains("No agent"));
     assert!(stage.draw().contains("needs agent"));
     for page in ["6", "7"] {
-        assert!(stage.keys(page).contains("sudo pocketop install"));
+        assert!(stage.keys(page).contains("pocketop install"));
     }
     assert!(stage.keys("6").contains("WHAT HAPPENED"));
     // Then somebody installs it.
@@ -281,7 +281,7 @@ fn it_works_without_the_agent() {
     stage.app.news(News::Extra(Box::new(extra)));
     let screen = stage.settle();
     assert!(
-        screen.contains("ALL RECORDS") && !screen.contains("sudo"),
+        screen.contains("ALL RECORDS") && !screen.contains("pocketop install"),
         "{screen}"
     );
 }
