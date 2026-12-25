@@ -153,7 +153,7 @@ function Frontend({ name, text, live, history }: (typeof FRONTENDS)[number]) {
   return (
     <section id={name} className="scroll-mt-24">
       <Reveal className="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
-        <div className="flex flex-col">
+        <div className="flex min-w-0 flex-col">
           <h2 className="text-4xl font-semibold tracking-[-0.035em]">{name}</h2>
           <p className="mt-3 text-lg text-pretty text-quiet">{text}.</p>
           <div className="mt-6">
