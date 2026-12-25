@@ -740,7 +740,8 @@ impl Machine {
 
     pub fn usage(&self, from: i64, to: i64, by: &str) -> Value {
         let (from, to) = (from.max(self.oldest()) as f64, to.min(self.start) as f64);
-        let samples = ((to - from) / (30.0 * MINUTE)).clamp(3.0, 40.0).floor();
+        // Loads come and go within minutes. Fewer samples would not add up to the sum of the parts.
+        let samples = ((to - from) / (5.0 * MINUTE)).clamp(3.0, 300.0).floor();
         let step = (to - from) / samples;
         let mut all: BTreeMap<String, (Load, f64)> = BTreeMap::new();
         for n in 0..samples as u32 {
