@@ -4,7 +4,7 @@ import { beforeEach, mock, test } from 'node:test';
 import { isReading } from './check.ts';
 import { Connection } from './connection.ts';
 import { EMPTY_NOTIFICATIONS, follow, type Report } from './notifications.ts';
-import { missed, needsFor, NOTHING_MORE, pickOf, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
+import { feed, missed, needsFor, NOTHING_MORE, pickOf, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
 import { DEFAULTS } from './settings.ts';
 import type { Listener } from './transport.ts';
 
@@ -14,6 +14,7 @@ type Asked = { type: string; needs?: Record<string, boolean>; query?: { metrics?
 let answers: Record<string, { level?: number; replies: Record<string, unknown>; update?: object }>;
 let asked: Record<string, string[]>;
 let queries: Record<string, Asked['query']>;
+let watched: string[][];
 let closed: string[];
 let heard: Report[];
 let told: { machine: string; count: number }[];
@@ -30,6 +31,7 @@ const transport = ({ host }: { host: string }, listener: Listener) => {
       const { id, request } = JSON.parse(text) as { id: number; request: Asked };
       asked[host]!.push(request.type);
       if (request.query) queries[request.type] = request.query;
+      if (request.needs) watched.push(Object.keys(request.needs).filter((need) => request.needs![need]));
       const value = machine!.replies[request.type];
       if (value !== undefined) say({ type: 'reply', id, reply: { type: request.type, value } });
       if (request.type === 'watch' && machine!.update) {
@@ -98,7 +100,7 @@ const good = () => ({
 beforeEach(() => {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  [answers, asked, queries, closed, heard, told, kept] = [{}, {}, {}, [], [], [], new Map()];
+  [answers, asked, queries, watched, closed, heard, told, kept] = [{}, {}, {}, [], [], [], [], new Map()];
 });
 
 test('reads the values, the day and the alerts of a machine', async () => {
@@ -319,6 +321,20 @@ test('reads the hottest sensor, the watts, and what was picked', async () => {
   assert.ok(['temperature.celsius', 'cpu.watts', 'gpu.watts'].every((metric) => queries.history!.metrics!.includes(metric)));
 });
 
+test('lets the long list of services come only once', async () => {
+  answers = { 'a:1': withMore() };
+  const wants = { ...NOTHING_MORE, picks: [pickOf('service', 'nginx.service'), pickOf('container', 'shop')] };
+  const { machines } = await readAll([{ ...reader('a:1'), wants }], keeper);
+  assert.deepEqual(machines[0]!.reading!.picked!.map(({ state }) => state), ['failed', 'stopped']);
+  assert.equal(machines[0]!.reading!.cpu, 34, 'not from the first update');
+  await settle();
+  assert.deepEqual(watched.map((needs) => [needs.includes('services'), needs.includes('containers')]), [
+    [true, true],
+    [false, true],
+    [false, false],
+  ]);
+});
+
 test('asks for nothing of that without such a widget', async () => {
   answers = { 'a:1': withMore() };
   const { machines } = await readAll([reader('a:1')], keeper);
@@ -367,6 +383,39 @@ test('the open app keeps nothing when it does not know all that the widgets show
   await settle();
   assert.equal(seenReading(connection.state, null, 1000, { ...NOTHING_MORE, heat: true })?.heat?.now, 61);
   assert.equal(seenReading(connection.state, null, 1000, { ...NOTHING_MORE, busiest: true }), null);
+  stop();
+  connection.stop();
+});
+
+test('the open app reads for the widgets from time to time, and not on a page with processes', async () => {
+  answers = { 'a:1': good() };
+  const { connection } = reader('a:1');
+  const end = feed(connection, needsFor(NOTHING_MORE));
+  connection.start();
+  await settle();
+  const last = () => watched.at(-1)!.length;
+  assert.deepEqual([watched.length, last()], [2, 0], 'on, and off again');
+  assert.equal(seenReading(connection.state, null, 1000)?.cpu, 34);
+  mock.timers.tick(39_000);
+  await settle();
+  assert.equal(watched.length, 2);
+  // The clock of the machine goes on.
+  Object.assign(answers['a:1']!.update!, { time: 41_005 });
+  mock.timers.tick(1_000);
+  await settle();
+  assert.ok(watched.length > 2, 'the next turn');
+  end();
+  await settle();
+  assert.equal(last(), 0);
+
+  const stop = connection.watch({ processes: true });
+  await settle();
+  const count = watched.length;
+  const endOther = feed(connection, needsFor(NOTHING_MORE));
+  mock.timers.tick(80_000);
+  await settle();
+  assert.equal(watched.length, count);
+  endOther();
   stop();
   connection.stop();
 });

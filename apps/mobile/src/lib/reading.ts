@@ -4,7 +4,7 @@ import type { Alert, Battery, Event, Metric, Needs, Point, Program, Series, Stat
 import { clean } from './check.ts';
 import type { Connection, State } from './connection.ts';
 import { allPower, POWER } from './energy.ts';
-import { percent, sum, told, watts, type Live, type Moment } from './live.ts';
+import { hottest, percent, sum, told, watts, type Live, type Moment } from './live.ts';
 import { ALERT_EVENTS, type Message, type Report } from './notifications.ts';
 import { busiestPrograms, MEASURES, slices } from './programs.ts';
 import { containerProblem } from './recording.ts';
@@ -186,8 +186,8 @@ export function needsFor({ layers, busiest, heat, power, picks }: Wants): Partia
 }
 
 /**
- * What of it the open app watches all the time for the widgets. Processes, services and containers
- * would cost the machine more than one reading when the next one is due.
+ * What of it the open app reads for the widgets: see `feed`. Processes, services and containers would
+ * cost the machine more than one reading when the next one is due.
  */
 export const watchedFor = ({ heat, power }: Wants): Partial<Needs> => needsFor({ ...NOTHING_MORE, heat, power });
 const METRICS: Metric[] = [
@@ -202,7 +202,7 @@ const METRICS: Metric[] = [
 ];
 
 const HEAT: Metric[] = ['temperature.celsius'];
-const hottest = (series: Series[]): Point[] => combine(series.filter(({ metric }) => HEAT.includes(metric)), 'max');
+const heatOf = (series: Series[]): Point[] => combine(series.filter(({ metric }) => HEAT.includes(metric)), 'max');
 
 /**
  * Asks all machines at the same time, and is done after 25 seconds, whatever a machine does. One
@@ -341,15 +341,57 @@ async function comesOnline(connection: Connection, signal: AbortSignal): Promise
   return online === true;
 }
 
-/** The first values after asking for them that have everything, counted over long enough to be told. */
-async function firstReading(connection: Connection, signal: AbortSignal, needs: Partial<Needs>): Promise<Live | null> {
+/**
+ * The first values after asking for them that have everything, counted over long enough to be told.
+ * That takes two updates, and the services would come whole with both, because their memory changes
+ * all the time. They are most of what a machine sends, so they are only watched until they are there.
+ */
+async function firstReading(
+  connection: Connection,
+  signal: AbortSignal,
+  { services, ...needs }: Partial<Needs>,
+  /** Only values that are newer, by the clock of the machine. */
+  after = -1,
+): Promise<Live | null> {
   const stop = connection.watch(needs);
+  let stopServices = services ? connection.watch({ services }) : null;
   const live = await follow(connection, signal, () => {
     const last = connection.state.recent.at(-1);
-    return last && isWhole(last, needs) ? last.live : null;
+    if (!last || last.live.time <= after || (stopServices && !last.watched.services)) return null;
+    if (stopServices && last.live.services.length > 0) {
+      stopServices();
+      stopServices = null;
+    }
+    return isWhole(last, needs) ? last.live : null;
   });
   stop();
+  stopServices?.();
   return live;
+}
+
+/** Less than what counts as fresh when the app leaves the screen: see `FRESH_MS` in phone.ts. */
+const FEED_MS = 40_000;
+
+/**
+ * Keeps new values for the widgets in the state of a connection, on whatever page the app is. It
+ * watches them only for a moment, again and again, because all machines would send them every second.
+ * Returns a function that ends this.
+ */
+export function feed(connection: Connection, needs: Partial<Needs>): () => void {
+  const end = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const turn = async () => {
+    const last = connection.state.recent.at(-1);
+    // After a change of what is watched, a machine sends all processes again. That is more than a
+    // reading costs after the app has left.
+    if (!last?.watched.processes) await firstReading(connection, end.signal, needs, last?.live.time);
+    if (!end.signal.aborted) timer = setTimeout(turn, FEED_MS);
+  };
+  void turn();
+  return () => {
+    end.abort();
+    clearTimeout(timer);
+  };
 }
 
 /** Also false for a time ahead, from before the clock of this phone was set back. */
@@ -457,7 +499,7 @@ function readingOf(
     .slice(0, MOST_DISKS);
   const { cpu, memory } = live;
   const day = series ? dayOf(series, live, disk?.mount, wants) : (before?.day ?? NO_DAY);
-  const heat = live.temperatures.length > 0 ? Math.max(...live.temperatures.map(({ celsius }) => celsius)) : null;
+  const heat = hottest(live);
   /** With the record of the day, or as long as that is kept, with the peak from before. */
   const highest = (value: number | null, of: (series: Series[]) => Point[], last: Highest | null | undefined): Highest => {
     const peaks = series ? of(series).map(({ peak }) => peak) : [last?.peak ?? -Infinity];
@@ -486,7 +528,7 @@ function readingOf(
     day,
     // They belong to the points of the day, so they are old together with it.
     programs: series ? programs && memory && partsOf(programs, day.memory, memory.total) : (before?.programs ?? null),
-    ...(wants.heat && { heat: highest(heat, hottest, before?.heat) }),
+    ...(wants.heat && { heat: highest(heat, heatOf, before?.heat) }),
     ...(wants.power && { power: { ...highest(watts(live), allPower, before?.power), tooOld: isTooOld } }),
     ...(wants.busiest && { busiest: { cpu: busyBy(live, 'cpu'), memory: busyBy(live, 'memory') } }),
     ...(wants.picks.length > 0 && { picked: wants.picks.flatMap((pick) => stateOf(pick, live, status)) }),
@@ -546,7 +588,7 @@ function dayOf(series: Series[], live: Live, mount: string | undefined, wants: W
     read: curveOf(of('disk.read_rate')),
     written: curveOf(of('disk.write_rate')),
     battery: curveOf(of('battery.percent', (label) => label === '0' || label === '')),
-    ...(wants.heatDay && { heat: curveOf(hottest(series)) }),
+    ...(wants.heatDay && { heat: curveOf(heatOf(series)) }),
     ...(wants.power && { power: curveOf(allPower(series)) }),
   };
 }

@@ -7,7 +7,7 @@ import { androidMessage, ignoreTapped, messagesToKeep } from './lib/messages.ts'
 import type { Message } from './lib/notifications.ts';
 import { Kept } from './lib/storage.ts';
 import { widgetData } from './lib/widgets.ts';
-import { watchedFor } from './lib/reading.ts';
+import { feed, watchedFor } from './lib/reading.ts';
 import { wantsOf } from './lib/widget-setup.ts';
 import { getMachines, subscribeToMachines, type Entry } from './machines.ts';
 import { changeNotifications, getNotifications, subscribeToNotifications } from './notifications.ts';
@@ -75,7 +75,7 @@ const FRESH_MS = 60_000;
 
 /**
  * The widgets get the values that the app has just shown when it leaves the screen. So while there is
- * a widget, all that they show is watched on every page. Returns a function that ends this.
+ * a widget, all that they show is read from time to time on every page. Returns a function that ends this.
  */
 export function feedWidgetsWhileOpen(): () => void {
   const followed = new Map<Entry['connection'], () => void>();
@@ -88,11 +88,11 @@ export function feedWidgetsWhileOpen(): () => void {
     }
     for (const { machine, connection } of wanted) {
       if (followed.has(connection)) continue;
-      const unwatch = connection.watch(watchedFor(wantsOf(phone.widgetsThere(), machine.fingerprint)));
+      const stopFeed = feed(connection, watchedFor(wantsOf(phone.widgetsThere(), machine.fingerprint)));
       const stop = connection.subscribe(() => askForWidgets(machine.fingerprint, connection));
       followed.set(connection, () => {
         stop();
-        unwatch();
+        stopFeed();
       });
     }
   };

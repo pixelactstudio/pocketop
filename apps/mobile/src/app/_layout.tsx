@@ -1,7 +1,7 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Lock } from '@/lock';
@@ -12,6 +12,7 @@ import { feedWidgetsWhileOpen } from '@/phone';
 import { getSettings, useSettings } from '@/settings';
 import { useReducedMotion } from '@/ui/motion';
 import { ThemeSetting, useScheme, useTheme } from '@/ui/theme';
+import { touched } from '@/ui/touched';
 
 import phone from '../../modules/pocketop-phone';
 
@@ -25,8 +26,13 @@ export default function Layout() {
   // While the app is open, the bell says it.
   useEffect(() => followWhileOpen(() => {}), []);
   useEffect(feedWidgetsWhileOpen, []);
+  // Who comes back is there as well.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', touched);
+    return () => subscription.remove();
+  }, []);
   return (
-    <GestureHandlerRootView style={styles.fill}>
+    <GestureHandlerRootView style={styles.fill} onTouchStart={touched}>
       <ThemeSetting value={useSettings().theme}>
         <Pages />
       </ThemeSetting>

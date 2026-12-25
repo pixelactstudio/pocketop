@@ -53,7 +53,7 @@ export function Headline({
   keys = false,
   onPress,
   children,
-  lines = children === undefined ? 2 : 1,
+  lines: most,
 }: {
   /** None where the top bar already says it. */
   name?: string;
@@ -75,6 +75,8 @@ export function Headline({
   lines?: 1 | 2;
 }) {
   const { tight, scale } = useBeside();
+  // Not as a default above: the React Compiler leaves such a component out.
+  const lines = most ?? (children === undefined ? 2 : 1);
   // "MB/s" above "down" takes the width of one word.
   const two = tight && unit !== undefined && unit.includes('/s ');
   const color: Color = old ? 'textQuiet' : alert ? SIGNS[alert].color : 'text';

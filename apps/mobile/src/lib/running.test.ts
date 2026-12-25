@@ -47,6 +47,10 @@ test('processes of one name in one place are one row with the sum', () => {
 test('what looks the same does not swap places', () => {
   const rows = rowsOfProcesses([process(1, 'b', 1.001), process(2, 'a', 1.002)], 'CPU');
   assert.deepEqual(rows.map(({ name }) => name), ['a', 'b']);
+  // Both read as 0, and then as 0.02 cores.
+  assert.deepEqual(rowsOfProcesses([process(1, 'b', 0.04), process(2, 'a', 0.01)], 'CPU').map(({ name }) => name), ['a', 'b']);
+  assert.deepEqual(rowsOfProcesses([process(1, 'b', 2.4), process(2, 'a', 1.6)], 'CPU').map(({ name }) => name), ['a', 'b']);
+  assert.deepEqual(rowsOfProcesses([process(1, 'b', 2.6), process(2, 'a', 1.6)], 'CPU').map(({ name }) => name), ['b', 'a']);
 });
 
 test('a family has all its processes, the one that uses the most first', () => {

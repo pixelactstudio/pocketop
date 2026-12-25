@@ -91,8 +91,9 @@ Some widgets need more than that. A machine is asked for it only while such a wi
 | One graph with the heat | `temperatures`, and once an hour the curves of all sensors |
 | One graph with the power | `gpus`, and once an hour the curves of the watts |
 
-While the app is open, it does not watch programs, services and containers for the widgets. A machine
-with such a widget then gets its next reading when it is due, and not when the app leaves the screen.
+While the app is open, it reads what the widgets show every 40 seconds, so that they have it when the
+app leaves the screen. It does not do that with programs, services and containers, or while a page
+lists processes. A machine then gets its next reading when it is due, or right after the app has left.
 
 To see it at once, use a release build, because a development build needs Metro and its launcher for
 the JavaScript. Close the app. WorkManager refuses to run before its time has come, so on an
