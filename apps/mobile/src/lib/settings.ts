@@ -115,6 +115,27 @@ export function widgetsRead(every: Every, held: 'restricted' | 'late' | null, la
   return `Read ${title[0]!.toLowerCase()}${title.slice(1)}`;
 }
 
+/**
+ * What the page Widgets says above the choices while the readings are held back. Null when nothing is
+ * late, because nothing is read by itself. `tells` is whether this phone shows notifications.
+ */
+export function heldWords(held: 'restricted' | 'late', every: Every, last: number | null, now: number, tells: boolean) {
+  const what = 'In the settings of the phone, open Battery and choose Unrestricted. On a Samsung, look under Sleeping apps too.';
+  if (held === 'restricted') {
+    const why =
+      'Pocketop is set to Restricted in the settings of the phone, so widgets are only read while the app is open. No notifications arrive either.';
+    return { title: 'The phone does not let it read', texts: [why, what] };
+  }
+  if (every === 0) return null;
+  // The open app reads as well, and then the last time says nothing about the background.
+  const since =
+    last !== null && now - last > every * 60_000
+      ? `Last read at ${when(last, now)}, but every ${everyWords(every).every} is chosen.`
+      : `${everyTitle(every)} is chosen, but the readings come later.`;
+  const why = `${since} It seems that the phone holds Pocketop back to save battery.${tells ? ' Notifications come late too.' : ''}`;
+  return { title: 'Read later than chosen', texts: [why, what] };
+}
+
 /** When the app is locked again: `After 5 minutes`. */
 export function lockTitle(after: LockAfter): string {
   if (after === 0) return 'At once';

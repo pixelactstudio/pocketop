@@ -3,9 +3,8 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Channel } from '@/lib/messages';
-import { everyWords, type Tell } from '@/lib/settings';
+import type { Tell } from '@/lib/settings';
 import { changeSettings, useSettings } from '@/settings';
-import { EveryRow, HeldBack } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
 import { Page } from '@/ui/page';
 import { ListRow, SectionTitle } from '@/ui/rows';
@@ -20,7 +19,7 @@ const OFF_IN_ANDROID = 'Turned off in the settings of Android';
 
 export default function TellMe() {
   const router = useRouter();
-  const { tell, every } = useSettings();
+  const { tell } = useSettings();
   const change = (parts: Partial<Tell>) => changeSettings({ tell: { ...tell, ...parts } });
   const [android, setAndroid] = useState(() => phone.messages());
   const look = () => setAndroid(phone.messages());
@@ -55,7 +54,7 @@ export default function TellMe() {
         <ListRow
           icon="bell"
           title="Tell me on this phone"
-          second={android.allowed || android.canAsk ? (every === 0 ? 'Only while the app is open' : 'Also while the app is closed') : OFF_IN_ANDROID}
+          second={android.allowed || android.canAsk ? 'Also while the app is closed' : OFF_IN_ANDROID}
           toggle={{ on, onChange: turn }}
         />
         <View>
@@ -73,15 +72,11 @@ export default function TellMe() {
             <ListRow icon="fine" title="When an alert has ended" {...row('ended', 'ended')} />
           </View>
         </View>
-        <View>
-          <EveryRow />
-          <HeldBack />
-        </View>
         <View style={styles.notes}>
           <Text kind="paragraph" color="textQuiet">
-            {every === 0
-              ? 'The phone reads nothing while the app is closed. You see alerts when you open it.'
-              : `The phone reads your machines every ${everyWords(every).every} in the background, so an alert arrives up to ${everyWords(every).upTo} late, and only from a machine that the phone can reach. While the phone lies still with its screen off, Android can make it later.`}
+            The phone reads your machines every 15 minutes in the background, so an alert arrives up to 15 minutes
+            late, and only from a machine that the phone can reach. While the phone lies still with its screen off,
+            Android can make it later.
           </Text>
           <Text kind="secondLine" color="textQuiet">
             A receiver is faster: the machine sends its messages itself, at once. You find it under Alerts of a

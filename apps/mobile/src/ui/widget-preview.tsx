@@ -5,6 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { when } from '@/lib/format';
 import type { WidgetValue } from '@/lib/widgets';
+import { useSettings } from '@/settings';
 
 import { Fade } from './graphs/frame.tsx';
 import { paths, usualStep } from './graphs/path.ts';
@@ -13,8 +14,6 @@ import { Text } from './text.tsx';
 import { LAYERS, radius, useTheme } from './theme.ts';
 
 const DAY = 86_400_000;
-/** As in the widgets: two readings in a row did not happen. */
-const OLD = 45 * 60_000;
 const HIGH = 192;
 
 export function WidgetPreview({
@@ -39,8 +38,10 @@ export function WidgetPreview({
   width: number;
 }) {
   const theme = useTheme();
+  const { every } = useSettings();
   const wide = Math.min(width, kind === 'graph' ? 380 : 186);
-  const old = time !== undefined && now - time > OLD;
+  // As in the widgets: two readings in a row did not happen. Never when only the open app reads.
+  const old = every > 0 && time !== undefined && now - time > (2 * every + 15) * 60_000;
   const words = old ? 'textQuiet' : 'text';
   const read = time === undefined ? 'Not read yet' : when(time, now);
   const isPercent = value?.unit === '%';
@@ -85,10 +86,15 @@ export function WidgetPreview({
           </Text>
         )}
         <View style={styles.time}>
-          {old ? <Icon name="offline" size={16} color="textQuiet" /> : null}
+          {old ? (
+            <View style={styles.away}>
+              <Icon name="offline" size={16} color="textQuiet" />
+            </View>
+          ) : null}
           <Text color="textQuiet" numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {read}
           </Text>
+          {time === undefined ? null : <Icon name="again" size={14} color="textQuiet" />}
         </View>
       </View>
       <View style={[styles.numbers, kind !== 'graph' && styles.lower]}>
@@ -189,9 +195,10 @@ function Curves({
 const styles = StyleSheet.create({
   widget: { minHeight: HIGH, borderRadius: radius.sheet, overflow: 'hidden' },
   curves: { position: 'absolute', left: 0, bottom: 0 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 19, paddingHorizontal: 20 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 19, paddingLeft: 20, paddingRight: 19 },
   shrink: { flexShrink: 1 },
-  time: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
+  time: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 'auto' },
+  away: { marginRight: 2 },
   numbers: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: -1, paddingLeft: 18, paddingRight: 20 },
   lower: { marginTop: 3 },
   number: { fontSize: 56, lineHeight: 60, letterSpacing: -2.24 },

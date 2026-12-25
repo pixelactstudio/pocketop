@@ -115,6 +115,7 @@ internal class Pictures(private val context: Context) : Type {
       Glyph.BATTERY -> R.drawable.pocketop_battery
       Glyph.CHARGING -> R.drawable.pocketop_charging
       Glyph.ASLEEP -> R.drawable.pocketop_asleep
+      Glyph.AGAIN -> R.drawable.pocketop_again
       Glyph.LOGO -> R.drawable.pocketop_sign
     }
     val drawable = context.getDrawable(id) ?: return

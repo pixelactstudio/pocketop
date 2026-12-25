@@ -8,7 +8,7 @@ import { Button } from './button.tsx';
 import { Icon } from './icon.tsx';
 import { LogText } from './logs.tsx';
 import { MS, useReducedMotion } from './motion.ts';
-import { FactRow } from './rows.tsx';
+import { FactRow, SectionTitle } from './rows.tsx';
 import { Text } from './text.tsx';
 import { space, useTheme } from './theme.ts';
 
@@ -58,6 +58,23 @@ export function Toast({
         ) : null}
       </View>
     </Animated.View>
+  );
+}
+
+/** What only the settings of Android can change, and the button that opens them. */
+export function InSettings({ title, texts, onPress }: { title: string; texts: string[]; onPress: () => void }) {
+  return (
+    <View>
+      <SectionTitle title={title} />
+      {texts.map((text) => (
+        <Text key={text} kind="paragraph" color="textQuiet" style={styles.says}>
+          {text}
+        </Text>
+      ))}
+      <View style={styles.open}>
+        <Button kind="quiet" label="Open the settings of the phone" onPress={onPress} />
+      </View>
+    </View>
   );
 }
 
@@ -134,6 +151,8 @@ export function TooOld({
 }
 
 const styles = StyleSheet.create({
+  says: { paddingHorizontal: space.margin, paddingTop: 4, paddingBottom: 12 },
+  open: { paddingHorizontal: space.margin, paddingTop: 8, paddingBottom: 4 },
   what: { paddingTop: 16, paddingHorizontal: space.margin, paddingBottom: 8, gap: 8 },
   apart: { marginTop: space.margin },
   shrink: { flexShrink: 1 },

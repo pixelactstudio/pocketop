@@ -44,7 +44,7 @@ internal enum class Style(
 }
 
 /** The signs of src/ui/icons.ts, and the logo. */
-internal enum class Glyph { WARNING, CRITICAL, FINE, AWAY, BATTERY, CHARGING, ASLEEP, LOGO }
+internal enum class Glyph { WARNING, CRITICAL, FINE, AWAY, BATTERY, CHARGING, ASLEEP, AGAIN, LOGO }
 
 internal data class Box(val x: Float, val y: Float, val w: Float, val h: Float) {
   val right get() = x + w
@@ -101,12 +101,16 @@ internal fun pieces(look: Look, width: Float, height: Float, type: Type): List<P
       is Missing -> missing(look.text)
     }
   }
-  return widget.pieces
+  // The tap on the time lies on top of all, also of the rows of a list.
+  return widget.pieces + listOfNotNull(widget.readAgain)
 }
 
 private const val WIDE = 250f
 private const val HIGH = 230f
 private const val QUARTER_MS = 900_000L
+
+/** When less than this of a name would be left, something beside the time gives way. */
+private const val LEAST_NAME = 64f
 
 /** Of the programs, the largest first. */
 private val LAYERS = listOf(Ink.LAYER1, Ink.LAYER2, Ink.LAYER3, Ink.LAYER4, Ink.LAYER5)
@@ -127,7 +131,13 @@ private val Value?.short get() = this?.let { it.number + it.unit } ?: "–"
 
 private class Layout(val width: Float, val height: Float, val type: Type) {
   val pieces = mutableListOf<Piece>()
-  val pad = if (width < 150) 12f else 20f
+  var pad = if (width < 150) 12f else 20f
+
+  /** What a tap on the time reaches. */
+  var readAgain: Piece? = null
+
+  /** Where the sign that reads again ends: 19 before the edge. */
+  private val edge get() = width - pad + 1
 
   fun lineOf(style: Style) = style.line * type.scale(style)
 
@@ -166,22 +176,30 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
   fun tap(box: Box, link: String, says: List<String?>) =
     add(box, Draws.Tap(link, says.filterNot { it.isNullOrEmpty() }.joinToString()))
 
-  /** A tap on the time, which is made larger than its letters. Returns where it begins. */
-  private fun again(age: Age, left: Float, high: Float): Float {
-    val from = max(0f, min(left - 8, width - 56))
-    add(Box(from, 0f, width - from, high), Draws.Tap(Looks.READ_AGAIN, age.says), atEnd = true)
-    return from
-  }
+  private fun timeWidth(time: String) = min(widthOf(time, Style.TEXT), width / 2)
 
-  /** The time at the right, with the crossed sign when it is old. Returns where the room before it ends. */
-  private fun time(middle: Float, age: Age, hasSign: Boolean): Float {
-    if (age.text.isEmpty()) return width - pad
-    var left = wordsEnding(width - pad, middle, age.text, Style.TEXT, Ink.QUIET, width / 2)
-    if (hasSign) {
-      left -= 22
-      sign(left, middle, 16f, Glyph.AWAY, Ink.QUIET, atEnd = true)
+  /** How much the crossed sign, the time and the sign that reads again take together. */
+  private fun cornerWidth(time: String, hasAway: Boolean, hasSign: Boolean) =
+    timeWidth(time) + (if (hasSign) 18 else 0) + if (hasAway) 22 else 0
+
+  /**
+   * The time in the upper right corner with the sign that reads again, and the crossed sign when it
+   * is old. While it reads, "Reading" is there in their place. Returns where the room before them
+   * ends.
+   */
+  private fun corner(middle: Float, age: Age, time: String, hasAway: Boolean, hasSign: Boolean, high: Float): Float {
+    // What is there without "Reading" decides the room, so that nothing else moves while it reads.
+    var left = edge - cornerWidth(time, hasAway, hasSign)
+    // From 12 left of them to the edge, and never less than 48 wide, also without the sign.
+    val from = max(0f, min(left - 12, width - 48))
+    readAgain = Piece(Box(from, 0f, width - from, min(high, height)), Draws.Tap(Looks.READ_AGAIN, age.says), atEnd = true)
+    if (age.isReading) {
+      left = min(left, wordsEnding(width - pad, middle, age.text, Style.TEXT, Ink.QUIET, width - 2 * pad))
+    } else {
+      if (hasSign) sign(edge - 14, middle, 14f, Glyph.AGAIN, Ink.QUIET, atEnd = true)
+      wordsEnding(if (hasSign) edge - 18 else edge, middle, time, Style.TEXT, Ink.QUIET, timeWidth(time))
     }
-    againFrom = again(age, left, headEnds)
+    if (hasAway && age.hasSign) sign(left, middle, 16f, Glyph.AWAY, Ink.QUIET, atEnd = true)
     return left - 6
   }
 
@@ -189,9 +207,6 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
   private val headHigh get() = max(lineOf(Style.SECTION), lineOf(Style.TEXT))
   val headMiddle get() = 19 + headHigh / 2
   val headEnds get() = 19 + headHigh
-
-  /** The tap on the time begins here. */
-  private var againFrom = width
 
   /**
    * The first line of a widget. `second` is cut when it has to be, or left out when `keepsWhole` and
@@ -208,13 +223,26 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     second: String = "",
     keepsWhole: Boolean = false,
   ) {
-    // In a narrow widget the signs make room for the name. It is grey when old all the same.
-    val room0 = width - pad - from - if (age.text.isEmpty()) 0f else widthOf(age.text, Style.TEXT) + 6
-    val wanted = min(widthOf(title, style), 48f)
-    val hasAway = age.hasSign && room0 - 22 >= wanted
-    val right = time(headMiddle, age, hasAway)
+    var hasGlyph = glyph != null
+    var right = width - pad
+    if (age.time.isNotEmpty()) {
+      // Behind the word for a graph, the second one is the name of the machine.
+      val isSecondName = second.isNotEmpty() && !keepsWhole
+      val wanted = if (!isSecondName) min(widthOf(title, style), LEAST_NAME) else
+        widthOf(title, style) + 6 + min(widthOf(second, Style.HEADLINE), LEAST_NAME)
+      var time = age.time
+      var hasAway = age.isOld
+      var hasSign = true
+      fun lacks() = edge - cornerWidth(time, hasAway, hasSign) - 6 - from - (if (hasGlyph) 28 else 0) < wanted
+      // What gives way to the name, in this order. The time stays. Old values are grey all the same.
+      if (lacks()) hasAway = false
+      if (lacks()) hasGlyph = false
+      if (lacks()) time = age.day
+      if (lacks()) hasSign = false
+      right = corner(headMiddle, age, time, hasAway, hasSign, high = max(52f, headEnds))
+    }
     var x = from
-    if (glyph != null && right - x - 28 >= wanted) {
+    if (glyph != null && hasGlyph) {
       sign(x, headMiddle, 22f, glyph, glyphInk)
       x += 28
     }
@@ -232,7 +260,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     // In the small one the machine is the title and the value's name is left out when it has no room.
     // Where there is no room for both, the machine says more than the title: the unit says the rest.
     val both = width - 2 * pad - widthOf(title, Style.SECTION) - 6 -
-      if (age.text.isEmpty()) 0f else widthOf(age.text, Style.TEXT) + 6
+      if (age.time.isEmpty()) 0f else widthOf(age.time, Style.TEXT) + 6
     val hasBoth = isSmall || both >= min(40f, widthOf(name, Style.HEADLINE))
     head(if (hasBoth) title else name, ink, age, second = if (hasBoth) name else "", keepsWhole = isSmall)
     val top = headEnds + if (isSmall) 3 else -1
@@ -396,7 +424,8 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
   }
 
   fun alerts(look: AlertsLook) {
-    val isOld = look.age.isOld
+    val age = look.age
+    val isOld = age.isOld
     val ink = if (isOld) Ink.QUIET else severityInk(look.severity)
     val glyph = if (isOld) Glyph.AWAY else severitySign(look.severity) ?: Glyph.FINE
     val title = max(lineOf(Style.SECTION), lineOf(Style.TEXT))
@@ -407,33 +436,42 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     val hasSecond = hasStrip || height >= title + row + 8
     val top = if (hasStrip) 19f else max(0f, (height - title - if (hasSecond) row else 0f) / 2)
     val middle = top + title / 2
-    // No room for the count beside the time: the time goes before the name. Without a second line the
-    // sign goes, and the count shrinks a little.
-    val timeRoom = if (look.age.text.isEmpty()) 0f else widthOf(look.age.text, Style.TEXT) + 6
-    val isNarrow = hasSecond && widthOf(look.title, Style.SECTION) > width - 2 * pad - 28 - timeRoom
+    val second = top + title + row / 2 + if (hasStrip) 3 + max(0f, height - whole) / 2 else 0f
     val isTiny = width < 150 && !hasSecond
-    val pad = if (isTiny) 8f else pad
-    var right = width - pad
-    if (!isNarrow && look.age.text.isNotEmpty()) {
-      right = wordsEnding(right, middle, look.age.text, Style.TEXT, Ink.QUIET, width / 2) - 6
-      again(look.age, right + 6, min(height, middle + title / 2 + 4))
-    }
+    if (isTiny) pad = 8f
+    // Narrow: the sign alone in the corner, and the time at the end of the second line. So it is too
+    // where large text leaves no room for the count beside them. With one line only, the time stays
+    // beside the count and the sign goes.
+    val isNarrow = hasSecond && (width < 220 ||
+      widthOf(look.title, Style.SECTION) > edge - cornerWidth(age.time, hasAway = false, hasSign = true) - 6 - pad - 28)
     var x = pad
     if (width >= 150 || hasSecond) {
       sign(x, middle, 22f, glyph, ink)
       x += 28
     }
-    val fit = if (isTiny) ((right - x) / widthOf(look.title, Style.SECTION)).coerceIn(0.75f, 1f) else 1f
-    words(x, middle, look.title, Style.SECTION, ink, right - x, type.scale(Style.SECTION) * fit)
-    if (hasSecond) {
-      val second = top + title + row / 2 + if (hasStrip) 3 + max(0f, height - whole) / 2 else 0f
-      var from = pad
-      if (isNarrow && look.age.text.isNotEmpty()) {
-        from += words(from, second, look.age.text, Style.TEXT, Ink.QUIET, width - 2 * pad) + 6
-        tap(Box(0f, second - row / 2, from, row), Looks.READ_AGAIN, listOf(look.age.says))
+    var end = width - pad
+    var secondEnd = width - pad
+    if (age.time.isNotEmpty()) {
+      val hasSign = hasSecond && !isNarrow
+      // The words beside the time: the clock of an older day makes room for them.
+      val wanted = min(if (isNarrow) widthOf(look.second, Style.ROW) else widthOf(look.title, Style.SECTION), LEAST_NAME)
+      val room = edge - cornerWidth(age.time, false, hasSign) - 6 - if (isNarrow) pad else x
+      val time = if (room < wanted) age.day else age.time
+      val after = corner(if (isNarrow) second else middle, age, time, hasAway = false, hasSign, high = 72f)
+      if (!isNarrow) {
+        end = after
+      } else {
+        secondEnd = after
+        // The sign gives way to the count. Its room stays while it reads.
+        if (edge - 25 - x >= min(widthOf(look.title, Style.SECTION), LEAST_NAME)) {
+          end = edge - 25
+          if (!age.isReading) sign(edge - 14, middle, 14f, Glyph.AGAIN, Ink.QUIET, atEnd = true)
+        }
       }
-      words(from, second, look.second, Style.ROW, if (isOld) Ink.QUIET else Ink.TEXT, width - pad - from)
     }
+    val fit = if (isTiny) ((end - x) / widthOf(look.title, Style.SECTION)).coerceIn(0.75f, 1f) else 1f
+    words(x, middle, look.title, Style.SECTION, ink, end - x, type.scale(Style.SECTION) * fit)
+    if (hasSecond) words(pad, second, look.second, Style.ROW, if (isOld) Ink.QUIET else Ink.TEXT, secondEnd - pad)
     if (hasStrip) strip(look, Box(pad, height - 15, width - 2 * pad, 6f))
   }
 
@@ -535,7 +573,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     val glyph = severitySign(look.severity) ?: if (isOld) null else Glyph.FINE
     val headline = if (isOld) Ink.QUIET else severityInk(look.severity)
     head(look.headline, headline, look.age, glyph = glyph)
-    tap(Box(0f, 0f, min(width - 100, againFrom), headEnds), look.headlineLink, listOf(look.headline, look.second))
+    tap(Box(0f, 0f, min(width - 100, readAgain?.box?.x ?: width), headEnds), look.headlineLink, listOf(look.headline, look.second))
 
     val name = lineOf(Style.MEDIUM)
     val all = look.rows.size + if (look.more > 0) 1 else 0

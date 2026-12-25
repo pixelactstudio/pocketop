@@ -6,15 +6,18 @@ import { BackHandler, ScrollView, StyleSheet, useWindowDimensions, View } from '
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMachines } from '@/machines';
-import { everyWords } from '@/lib/settings';
+import { everyTitle } from '@/lib/settings';
 import { readForWidgets } from '@/phone';
 import { useSettings } from '@/settings';
 import { getReading, useReading } from '@/reading';
 import { clean } from '@/lib/check';
 import { valuesOf, type Shows } from '@/lib/widgets';
 import { OptionRow } from '@/ui/alerts';
+import { EveryChoices } from '@/ui/background';
 import { Button, Chips } from '@/ui/button';
 import { useNow } from '@/ui/now';
+import { FactRow } from '@/ui/rows';
+import { SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { radius, space, useTheme } from '@/ui/theme';
 import { Says } from '@/ui/waiting';
@@ -96,6 +99,7 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
     () => (Object.keys(GRAPHS) as Graph[]).find((name) => GRAPHS[name] === setup.shows) ?? 'CPU',
   );
   const [chosen, setChosen] = useState(setup.machine);
+  const [choosing, setChoosing] = useState(false);
   // The one from before can be removed.
   const machine = (machines.find((entry) => entry.machine.fingerprint === chosen) ?? machines[0]!).machine;
   const kind = setup.kind === 'graph' || setup.kind === 'battery' ? setup.kind : 'machine';
@@ -131,9 +135,7 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
         <Text kind="bar" accessibilityRole="header">
           What the widget shows
         </Text>
-        <Text color="textQuiet">
-          {every === 0 ? 'The last 24 hours, read when you open the app' : `The last 24 hours, read every ${everyWords(every).every}`}
-        </Text>
+        <Text color="textQuiet">The last 24 hours</Text>
       </View>
       {kind === 'graph' ? (
         <Chips label="Value" options={Object.keys(GRAPHS) as Graph[]} value={graph} onChange={setGraph} top={0} bottom={8} />
@@ -147,9 +149,27 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
           onPress={() => setChosen(fingerprint)}
         />
       ))}
+      <View style={styles.all}>
+        <FactRow
+          name="All widgets are read"
+          value={every === 0 ? 'Only in the app' : everyTitle(every)}
+          onPress={() => setChoosing(true)}
+        />
+      </View>
       <View style={styles.action}>
         <Button label={setup.machine === null ? 'Add the widget' : 'Save'} onPress={save} />
       </View>
+      <SheetOverPage
+        visible={choosing}
+        title="How often widgets are read"
+        sub="For all widgets"
+        onClose={() => setChoosing(false)}
+      >
+        <EveryChoices onChosen={() => setChoosing(false)} />
+        <Text kind="secondLine" color="textQuiet" style={styles.note}>
+          15 minutes is the shortest time that Android allows. It can take longer to save battery.
+        </Text>
+      </SheetOverPage>
     </Frame>
   );
 }
@@ -162,5 +182,7 @@ const styles = StyleSheet.create({
   grip: { height: 24, paddingTop: 10, alignItems: 'center' },
   line: { width: 36, height: 4, borderRadius: 2 },
   head: { paddingTop: 4, paddingHorizontal: space.margin, paddingBottom: 12, gap: 2 },
+  all: { paddingTop: 8 },
   action: { paddingHorizontal: space.margin, paddingTop: 12, paddingBottom: 4 },
+  note: { paddingHorizontal: space.margin, paddingTop: 8 },
 });

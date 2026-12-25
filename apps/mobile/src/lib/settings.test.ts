@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkSettings, costOf, DEFAULTS, EVERY, everyTitle, everyWords, LOCK_AFTER, locksWhen, lockTitle, priceOf, tellsWhat, widgetsRead } from './settings.ts';
+import { checkSettings, costOf, DEFAULTS, EVERY, everyTitle, everyWords, heldWords, LOCK_AFTER, locksWhen, lockTitle, priceOf, tellsWhat, widgetsRead } from './settings.ts';
 import { inMemory, load } from './storage.ts';
 
 test('settings survive, and what is wrong becomes the default', () => {
@@ -48,6 +48,16 @@ test('says how the widgets are read, and when that is later than chosen', () => 
   assert.equal(widgetsRead(15, 'restricted', last, now), 'Last read 05:10, later than chosen');
   assert.equal(widgetsRead(15, 'late', now - 60_000, now), 'Read later than chosen', 'the app was just open');
   assert.equal(widgetsRead(15, 'restricted', null, now), 'The phone does not let it read');
+});
+
+test('says on the page Widgets what holds the readings back', () => {
+  const now = new Date(2025, 11, 23, 8, 14).getTime();
+  const last = new Date(2025, 11, 23, 5, 10).getTime();
+  const why = 'It seems that the phone holds Pocketop back to save battery.';
+  assert.deepEqual(heldWords('late', 15, last, now, true)?.texts[0], `Last read at 05:10, but every 15 minutes is chosen. ${why} Notifications come late too.`);
+  assert.equal(heldWords('late', 60, now - 60_000, now, false)?.texts[0], `Every hour is chosen, but the readings come later. ${why}`);
+  assert.equal(heldWords('restricted', 0, last, now, false)?.title, 'The phone does not let it read');
+  assert.equal(heldWords('late', 0, last, now, true), null);
 });
 
 test('without a price there is no money', () => {

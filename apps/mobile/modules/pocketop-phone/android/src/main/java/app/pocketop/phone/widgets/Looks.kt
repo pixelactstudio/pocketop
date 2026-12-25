@@ -26,6 +26,9 @@ internal data class Age(
   /** What stands there. */
   val text: String get() = if (isReading && time.isNotEmpty()) "Reading" else time
 
+  /** Where there is no room, only the day of an older one: `Tue` for `Tue 17:40`. */
+  val day: String get() = if (':' in time) time.substringBefore(' ') else time
+
   /** With the crossed sign beside it. "Reading" takes the place of both. */
   val hasSign: Boolean get() = isOld && !isReading
 

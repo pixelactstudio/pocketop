@@ -6,13 +6,14 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { energy, midnight, money } from '@/lib/format';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
 import { inSteps } from '@/lib/fired';
-import { CURRENCIES, locksWhen, priceOf, tellsWhat } from '@/lib/settings';
+import { CURRENCIES, locksWhen, priceOf, tellsWhat, widgetsRead } from '@/lib/settings';
 import { getMachines } from '@/machines';
 import { changeSettings, useSettings } from '@/settings';
 import { Field, OptionRow } from '@/ui/alerts';
-import { EveryRow } from '@/ui/background';
+import { useBackground } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
 import { Button, Chips } from '@/ui/button';
+import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
 import { useBack } from '@/ui/use-back';
 import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
@@ -30,7 +31,9 @@ type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
 export default function Settings() {
   const router = useRouter();
   const settings = useSettings();
-  const { theme, scale, cost } = settings;
+  const { theme, scale, cost, every } = settings;
+  const { held, last } = useBackground();
+  const now = useNow();
   const [open, setOpen] = useState<Open>(null);
   const [android, setAndroid] = useState(lookAtAndroid);
   useBack(() => setAndroid(lookAtAndroid()));
@@ -59,7 +62,13 @@ export default function Settings() {
             second={tellsWhat({ ...settings.tell, on: settings.tell.on && android.allowed })}
             onPress={() => router.push('/settings/notifications')}
           />
-          <EveryRow />
+          <ListRow
+            icon="widgets"
+            title="Widgets"
+            second={widgetsRead(every, held, last, now)}
+            sign={held && every !== 0 ? 'warning' : undefined}
+            onPress={() => router.push('/settings/widgets')}
+          />
           <ListRow icon="theme" title="Theme" value={THEMES[theme]} onPress={() => setOpen('theme')} />
           <ListRow icon="heat" title="Temperature" value={`°${scale}`} onPress={() => setOpen('scale')} />
           <ListRow
@@ -74,7 +83,7 @@ export default function Settings() {
           />
           <ListRow
             icon="lock"
-            title="Lock"
+            title="Lock with fingerprint"
             second={locksWhen(settings, android.canLock)}
             onPress={() => router.push('/settings/lock')}
           />
