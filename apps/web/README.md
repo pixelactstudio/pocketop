@@ -13,6 +13,11 @@ pnpm test     # builds, then checks pages and links
   read well on GitHub. Each starts with a `title` and a `description`, and `meta.json` has their
   order. Link to another page as `alerts.md#rules`. Code blocks with the language `mermaid` become
   diagrams.
+- **Language models** can read each page of the docs as Markdown, such as `/docs/alerts.md`. `/llms.txt`
+  lists them, and `/llms-full.txt` has all in one. `src/lib/markdown.ts` makes them from the same files,
+  with whole addresses in all links.
+- **The logo** is in `src/lib/layout.tsx`, `public/icon.svg` (drawn for 16 pixels), and
+  `public/apple-touch-icon.png`. `public/preview.png` is the picture that a shared link shows.
 - **Install scripts** are `public/install.sh` and `public/install.ps1`. CI runs both.
 - **Pictures** are placeholders until the look of the app is final. To change one, replace the file
   and keep its name: the phones are `src/images/phone-*.png`, 412 by 917 or a multiple of it. The

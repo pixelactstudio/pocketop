@@ -2,8 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { MotionConfig } from "motion/react";
 import { useState } from "react";
+import { ASSISTANTS } from "#/components/Assistants";
 import { Chips } from "#/components/Chips";
 import { Copy } from "#/components/Copy";
+import { Icon } from "#/components/Icon";
 import { Footer } from "#/components/Footer";
 import { Reveal } from "#/components/motion";
 import { Screen } from "#/components/Screen";
@@ -11,7 +13,7 @@ import { FRONTENDS } from "#/lib/frontends";
 import { baseOptions } from "#/lib/layout";
 import { useSystem } from "#/lib/platform";
 import { find, useRelease } from "#/lib/release";
-import { FRONTENDS_ARCHIVE, frontendsCommand, type System } from "#/lib/site";
+import { FRONTENDS_ARCHIVE, frontendsCommand, SITE, type System } from "#/lib/site";
 
 export const Route = createFileRoute("/frontends")({
   component: Frontends,
@@ -199,43 +201,73 @@ for line in api.stdout:
     if message["type"] == "update" and message["update"]["cpu"]:
         print(f"\\rCPU {message['update']['cpu']['usage']:5.1f}%", end="", flush=True)`;
 
+const PROMPT = `Make me my own terminal interface for Pocketop, a system monitor.
+
+Read these pages first:
+${["frontends", "build-a-frontend", "api"].map((page) => `- ${SITE}/docs/${page}.md`).join("\n")}
+
+Then ask me how it should look and what it should show.
+Start from the files that "pocketop frontend new mine" writes,
+and tell me how to try it.`;
+
 function Make() {
   return (
-    <div className="grid gap-x-20 gap-y-12 lg:grid-cols-2">
-      <Reveal>
-        <h2 className="title">Or make your own</h2>
-        <p className="lead mt-6">
-          One command writes a small frontend that works, in one TypeScript file with all types. Change it, open
-          it again, and that is the whole cycle.
-        </p>
-        <div className="mt-8 max-w-xl">
-          <Copy
-            text={"pocketop frontend new mine\npocketop --frontend mine"}
-            label="Copy the commands that make a frontend and open it"
-          />
-          <p className="mt-3 text-sm text-quiet">
-            It needs Node.js 22.18 or newer. There is nothing to install or build.
+    <>
+      <div className="grid gap-x-20 gap-y-12 lg:grid-cols-2">
+        <Reveal>
+          <h2 className="title">Or make your own</h2>
+          <p className="lead mt-6">
+            One command writes a small frontend that works, in one TypeScript file with all types. Change it, open
+            it again, and that is the whole cycle.
           </p>
+          <div className="mt-8 max-w-xl">
+            <Copy
+              text={"pocketop frontend new mine\npocketop --frontend mine"}
+              label="Copy the commands that make a frontend and open it"
+            />
+            <p className="mt-3 text-sm text-quiet">
+              It needs Node.js 22.18 or newer. There is nothing to install or build.
+            </p>
+          </div>
+          <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-3">
+            <Link to="/docs/$" params={{ _splat: "frontends" }} hash="make-your-own" className="button">
+              Read the guide
+            </Link>
+            <Link to="/docs/$" params={{ _splat: "api" }} className="link py-3">
+              All data and requests
+            </Link>
+          </div>
+        </Reveal>
+        <Reveal delay={0.1} className="min-w-0">
+          <p className="mb-4 text-lg text-pretty text-quiet">
+            Any other language works too. <code className="font-mono text-[0.9em] text-text">pocketop api</code> gives
+            all data and takes all actions, as one JSON text per line. This is a complete frontend in Python:
+          </p>
+          <Copy text={CODE} label="Copy the frontend in Python" />
+          <p className="mt-4 text-sm text-pretty text-quiet">
+            A frontend is a program and runs with your rights. Only use one that you trust.
+          </p>
+        </Reveal>
+      </div>
+      <Reveal className="mt-16 grid gap-x-20 gap-y-8 border-t border-line pt-14 md:mt-24 md:pt-20 lg:grid-cols-2">
+        <div>
+          <h3 className="text-3xl font-semibold tracking-tight md:text-4xl">Or let an assistant write it</h3>
+          <p className="lead mt-5">
+            This text tells ChatGPT, Claude, Codex or any other what to read. Add how you want it to look.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            {ASSISTANTS.map(({ name, icon, open }) => (
+              <a key={name} href={open(PROMPT)} target="_blank" rel="noreferrer noopener" className="button gap-2.5">
+                <Icon name={icon} className="size-4.5" />
+                Open in {name}
+              </a>
+            ))}
+          </div>
         </div>
-        <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-3">
-          <Link to="/docs/$" params={{ _splat: "frontends" }} hash="make-your-own" className="button">
-            Read the guide
-          </Link>
-          <Link to="/docs/$" params={{ _splat: "api" }} className="link py-3">
-            All data and requests
-          </Link>
+        <div className="min-w-0">
+          <Copy text={PROMPT} label="Copy the text for an assistant" />
         </div>
       </Reveal>
-      <Reveal delay={0.1} className="min-w-0">
-        <p className="mb-4 text-lg text-pretty text-quiet">
-          Any other language works too. <code className="font-mono text-[0.9em] text-text">pocketop api</code> gives
-          all data and takes all actions, as one JSON text per line. This is a complete frontend in Python:
-        </p>
-        <Copy text={CODE} label="Copy the frontend in Python" />
-        <p className="mt-4 text-sm text-pretty text-quiet">
-          A frontend is a program and runs with your rights. Only use one that you trust.
-        </p>
-      </Reveal>
-    </div>
+    </>
   );
 }

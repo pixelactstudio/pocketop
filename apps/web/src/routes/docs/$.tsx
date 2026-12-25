@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 import { Suspense, use } from "react";
+import { PageActions } from "#/components/Assistants";
 import { components } from "#/components/mdx";
 import { docs, source } from "#/lib/source";
 
@@ -41,6 +42,7 @@ function Content({ path }: { path: string }) {
     <DocsPage toc={toc}>
       <DocsTitle>{page.title}</DocsTitle>
       <DocsDescription>{page.description}</DocsDescription>
+      <PageActions path={path} />
       <DocsBody>
         <MDX components={components} />
       </DocsBody>

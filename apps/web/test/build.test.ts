@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SITE } from "../src/lib/site.ts";
@@ -44,5 +44,35 @@ test("everything names the same website", () => {
   for (const file of ["README.md", "docs/install.md", "apps/web/public/install.sh", "apps/web/public/install.ps1"]) {
     const found = readFileSync(repository + file, "utf8").match(/https:\/\/[\w.-]+(?=\/install\.)/g);
     assert.deepEqual([...new Set(found)], [SITE], file);
+  }
+});
+
+test("every page of the docs is a Markdown file that can be read alone", () => {
+  const list = readFileSync(`${output}llms.txt`, "utf8");
+  const all = readFileSync(`${output}llms-full.txt`, "utf8");
+  for (const source of globSync("docs/*.md", { cwd: repository })) {
+    const name = source.replaceAll("\\", "/").split("/").at(-1)!;
+    const [, title, description] = /^---\ntitle: (.+)\ndescription: (.+)\n---/.exec(
+      readFileSync(repository + source, "utf8"),
+    )!;
+    const text = readFileSync(`${output}docs/${name}`, "utf8");
+    assert.ok(text.startsWith(`# ${title}\n\n> ${description}\n\n`), name);
+    assert.ok(list.includes(`- [${title}](${SITE}/docs/${name}): ${description}\n`), name);
+    assert.ok(all.includes(text), name);
+
+    const prose = text.replace(/```[\s\S]*?```|`[^`\n]+`/g, "");
+    const links = [...prose.matchAll(/\]\(([^)\s]+)|^\[[^\]]+\]: (\S+)|(?:href|src)="([^"]+)"/gm)];
+    for (const [, ...link] of links) {
+      const address = link.find(Boolean)!;
+      assert.match(address, /^https?:/, name);
+      const page = address.startsWith(`${SITE}/docs/`) && address.slice(SITE.length + 1).split("#")[0]!;
+      if (page) assert.ok(existsSync(output + page), `${name}: ${address}`);
+      const picture = address.split("/main/docs/")[1];
+      if (picture) assert.ok(existsSync(`${repository}docs/${picture}`), `${name}: ${address}`);
+    }
+
+    const page = pages.get(`/docs/${name}`.replace(/(\/index)?\.md$/, ""))!;
+    assert.match(page, /<button[^>]*>(<svg.*?<\/svg>)?Copy Markdown/, name);
+    assert.ok(page.includes("Open in …</button>"), name);
   }
 });

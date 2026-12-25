@@ -1,6 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none" stroke-linecap="round" stroke-width="72">
-  <!-- Stays within the inner circle that every launcher shows. -->
-  <path stroke="#6aabf1" d="M332 640v-96M452 640v-216"/>
-  <path stroke="#efefef" d="M572 640v-288"/>
-  <path stroke="#6aabf1" d="M692 640v-152"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- The mark with wider gaps, drawn for 16 pixels. -->
+  <style>
+    .a { fill: #99c0f5 } .b { fill: #5591e4 } .c { fill: #1564c7 }
+    @media (prefers-color-scheme: dark) { .a { fill: #c4d9f9 } .b { fill: #6cadf7 } .c { fill: #3179db } }
+  </style>
+  <path class="a" d="M6.036 0.245L0.617 11.082A8 8 0 0 1 6.036 0.245Z"/>
+  <path class="b" d="M8.207 0.003A8 8 0 0 1 11.851 0.988L4.701 15.288A8 8 0 0 1 1.726 12.964Z"/>
+  <path class="c" d="M13.363 2.064A8 8 0 0 1 6.468 15.852Z"/>
 </svg>

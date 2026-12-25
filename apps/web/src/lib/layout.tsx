@@ -6,7 +6,7 @@ export function baseOptions(): BaseLayoutProps {
     nav: {
       title: (
         <>
-          <Bars /> Pocketop
+          <Mark /> Pocketop
         </>
       ),
     },
@@ -19,12 +19,13 @@ export function baseOptions(): BaseLayoutProps {
   };
 }
 
-/** The mark of the app icon. */
-function Bars() {
+/** The mark in the colors of the theme. */
+export function Mark() {
   return (
-    <svg viewBox="296 316 432 360" className="h-4 w-auto" fill="none" strokeLinecap="round" strokeWidth="72" aria-hidden="true">
-      <path className="stroke-fd-primary" d="M332 640v-96M452 640v-216M692 640v-152" />
-      <path stroke="currentColor" d="M572 640v-288" />
+    <svg viewBox="0 0 48 48" className="size-4.5 *:transition-[fill] *:duration-450" aria-hidden="true">
+      <path className="fill-mark-light" d="M18.962 0.535L2.205 34.049A24 24 0 0 1 18.962 0.535Z" />
+      <path className="fill-mark" d="M23.701 0.002A24 24 0 0 1 35.618 3L14.171 45.895A24 24 0 0 1 4.622 38.159Z" />
+      <path className="fill-mark-deep" d="M38.97 5.241A24 24 0 0 1 17.975 47.231Z" />
     </svg>
   );
 }
