@@ -1,7 +1,8 @@
 // The graph on the stage: one value a second, moving evenly to the left, empty at first.
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedProps,
   useAnimatedStyle,
@@ -11,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path, type PathProps } from 'react-native-svg';
 
+import { useCovered } from '../fold.tsx';
 import { MS, useReducedMotion } from '../motion.ts';
 import { Text } from '../text.tsx';
 import { LAYERS, space, useTheme } from '../theme.ts';
@@ -96,7 +98,14 @@ export function LiveGraph({
 
   const all = useSharedValue<string[]>([]);
   const shift = useSharedValue(0);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const covered = useCovered(box);
   useLayoutEffect(() => {
+    // Under the sheet nothing moves and nothing is drawn, which spares the battery.
+    if (covered) {
+      cancelAnimation(shift);
+      return;
+    }
     all.set(drawn.list);
     if (still) {
       shift.set(drawn.distance);
@@ -104,12 +113,13 @@ export function LiveGraph({
     }
     shift.set(0);
     shift.set(withTiming(drawn.distance, { duration: MS.value, easing: Easing.linear }));
-  }, [drawn, still, all, shift]);
+  }, [drawn, still, covered, all, shift]);
   const moving = useAnimatedStyle(() => ({ transform: [{ translateX: -shift.get() }] }));
 
   const color = old ? 'old' : 'accent';
   return (
     <View
+      ref={box}
       accessible
       accessibilityRole="image"
       accessibilityLabel={label}

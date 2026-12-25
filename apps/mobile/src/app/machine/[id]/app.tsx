@@ -15,6 +15,7 @@ import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@/lib/past';
 import type { Measure } from '@/lib/programs';
 import { shortService } from '@/lib/running';
 import { Chips, IconButton, Segments } from '@/ui/button';
+import { Stage } from '@/ui/fold';
 import { RecordedGraph } from '@/ui/graphs/recorded';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
@@ -119,35 +120,37 @@ export default function App() {
 
   return (
     <MachinePage title={clean(name)} state={frame}>
-      <View style={styles.spans}>
-        <Segments
-          label="Span"
-          options={PAST_SPANS}
-          value={span}
-          onChange={(next) => {
-            setSpan(next);
-            setEnd(null);
-          }}
-        />
-      </View>
-      <Headline name={chip} value={value} below={below}>
-        <View style={styles.arrows}>
-          <IconButton icon="earlier" label={`One ${span.toLowerCase()} earlier`} onPress={() => setEnd(shifted(span, end, -1, Date.now()))} />
-          <IconButton icon="next" label={`One ${span.toLowerCase()} later`} off={end === null} onPress={() => setEnd(shifted(span, end, 1, Date.now()))} />
+      <Stage>
+        <View style={styles.spans}>
+          <Segments
+            label="Span"
+            options={PAST_SPANS}
+            value={span}
+            onChange={(next) => {
+              setSpan(next);
+              setEnd(null);
+            }}
+          />
         </View>
-      </Headline>
-      {found && found.points.length > 0 ? (
-        <Graph
-          span={span}
-          data={found}
-          measure={MEASURE[chip]}
-          rested={rested?.of === key ? rested.time : null}
-          onRest={(time) => setRested({ of: key, time })}
-        />
-      ) : !found && !error && frame.status === 'online' ? (
-        <View accessible accessibilityLabel="Reading" style={styles.wait} />
-      ) : null}
-      <Chips label="What the graph shows" options={CHIPS} value={chip} onChange={setChip} />
+        <Headline name={chip} value={value} below={below}>
+          <View style={styles.arrows}>
+            <IconButton icon="earlier" label={`One ${span.toLowerCase()} earlier`} onPress={() => setEnd(shifted(span, end, -1, Date.now()))} />
+            <IconButton icon="next" label={`One ${span.toLowerCase()} later`} off={end === null} onPress={() => setEnd(shifted(span, end, 1, Date.now()))} />
+          </View>
+        </Headline>
+        {found && found.points.length > 0 ? (
+          <Graph
+            span={span}
+            data={found}
+            measure={MEASURE[chip]}
+            rested={rested?.of === key ? rested.time : null}
+            onRest={(time) => setRested({ of: key, time })}
+          />
+        ) : !found && !error && frame.status === 'online' ? (
+          <View accessible accessibilityLabel="Reading" style={styles.wait} />
+        ) : null}
+        <Chips label="What the graph shows" options={CHIPS} value={chip} onChange={setChip} />
+      </Stage>
       {!found && !error ? (
         <Waiting state={frame} />
       ) : (

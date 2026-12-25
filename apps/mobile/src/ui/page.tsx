@@ -2,7 +2,7 @@
 // too old for it or this phone may not see it.
 import { useRouter } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import type { Permissions } from '@pocketop/protocol';
 
 import { copy } from '../copy.ts';
@@ -12,6 +12,7 @@ import { clockExactly } from '../lib/format.ts';
 import { AlertLine } from './alerts.tsx';
 import { TopBar, type Live } from './bars.tsx';
 import { Button } from './button.tsx';
+import { FoldingScroll } from './fold.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
 import { NotAllowed, Toast, TooOld } from './notes.tsx';
 import { Sheet } from './sheet.tsx';
@@ -28,7 +29,7 @@ const systemSays = ({ text }: Said) => text === 'Copied' && Number(Platform.Vers
 /** Says for a moment that something worked, on the page around it. */
 export const useSay = () => use(Say);
 
-/** The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. */
+/** The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. A <Stage> in it folds. */
 export function Page({
   top,
   over,
@@ -51,9 +52,9 @@ export function Page({
         {scrolls ? (
           // The window does not shrink for the keyboard, so the page must.
           <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
+            <FoldingScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
               {children}
-            </ScrollView>
+            </FoldingScroll>
           </KeyboardAvoidingView>
         ) : (
           children

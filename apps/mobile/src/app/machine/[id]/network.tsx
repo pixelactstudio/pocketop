@@ -35,13 +35,7 @@ export default function Network() {
       {frame.live.time === 0 ? (
         <Waiting state={frame} />
       ) : (
-        <>
-          <Now />
-          <Sheet>
-            <Recorded />
-            <DataUsed />
-          </Sheet>
-        </>
+        <Now />
       )}
     </MachinePage>
   );
@@ -72,57 +66,65 @@ function Now() {
   const { programs } = busiestPrograms(state.live);
   const using = slices(programs, 'network', 4, 0, containerOrName).slices;
   return (
-    <Groups>
-      <View>
-        <Headline
-          value={down.number}
-          unit={`${down.unit} down`}
-          below={`${speed(sum(physical, (one) => one.upRate))} up`}
-          keys
-          old={!online}
-        >
-          {used > 0 ? (
-            <SmallFigure value={size(used)} label="today" />
-          ) : null}
-        </Headline>
-        <LastMinute state={state} what="Download" format={speed} samples={samples} top={top} scale={{ upper: speed(top) }} />
-      </View>
-      <View>
-        <TitleOfTwoColumns title="Interfaces" first="Down" last="Up" />
-        {[...physical, ...networks.filter((one) => !one.physical)].map((one) => (
-          <TwoValuesRow
-            key={one.name}
-            title={clean(one.name)}
-            second={one.physical ? undefined : 'Not added to the total'}
-            first={speed(one.downRate)}
-            last={speed(one.upRate)}
-          />
-        ))}
-      </View>
-      {using.length > 0 ? (
+    <>
+      <Groups>
         <View>
-          <TitleOfTwoColumns title="Using it now" first="Down" last="Up" />
-          {using.map((slice) => {
-            // The one that uses most of what is added up under this name.
-            const main = byUse(
-              programs.filter((program) => containerOrName(program) === slice.name),
-              'network',
-            )[0]!;
-            return (
-              <TwoValuesRow
-                key={slice.name}
-                name={slice.name}
-                title={clean(slice.name)}
-                second={kindOf(main)}
-                first={speed(slice.downRate ?? 0)}
-                last={speed(slice.upRate ?? 0)}
-                onPress={() => open(slice.name, main.container === null ? 'app' : 'container')}
-              />
-            );
-          })}
+          <Headline
+            value={down.number}
+            unit={`${down.unit} down`}
+            below={`${speed(sum(physical, (one) => one.upRate))} up`}
+            keys
+            old={!online}
+          >
+            {used > 0 ? (
+              <SmallFigure value={size(used)} label="today" />
+            ) : null}
+          </Headline>
+          <LastMinute state={state} what="Download" format={speed} samples={samples} top={top} scale={{ upper: speed(top) }} />
         </View>
-      ) : null}
-    </Groups>
+      </Groups>
+      <Sheet>
+        <View>
+          <TitleOfTwoColumns title="Interfaces" first="Down" last="Up" />
+          {[...physical, ...networks.filter((one) => !one.physical)].map((one) => (
+            <TwoValuesRow
+              key={one.name}
+              title={clean(one.name)}
+              second={one.physical ? undefined : 'Not added to the total'}
+              first={speed(one.downRate)}
+              last={speed(one.upRate)}
+            />
+          ))}
+        </View>
+        {using.length > 0 ? (
+          <View>
+            <TitleOfTwoColumns title="Using it now" first="Down" last="Up" />
+            {using.map((slice) => {
+              // The one that uses most of what is added up under this name.
+              const main = byUse(
+                programs.filter((program) => containerOrName(program) === slice.name),
+                'network',
+              )[0]!;
+              return (
+                <TwoValuesRow
+                  key={slice.name}
+                  name={slice.name}
+                  inside={main.container === null ? main.service : main.name}
+                  kind={main.container === null ? 'program' : 'container'}
+                  title={clean(slice.name)}
+                  second={kindOf(main)}
+                  first={speed(slice.downRate ?? 0)}
+                  last={speed(slice.upRate ?? 0)}
+                  onPress={() => open(slice.name, main.container === null ? 'app' : 'container')}
+                />
+              );
+            })}
+          </View>
+        ) : null}
+        <Recorded />
+        <DataUsed />
+      </Sheet>
+    </>
   );
 }
 
@@ -205,6 +207,7 @@ function DataUsed() {
               <TwoValuesRow
                 key={app.name}
                 name={app.name}
+                inside={running?.container ?? running?.service}
                 title={clean(app.name)}
                 second={running ? kindOf(running) : undefined}
                 first={size(app.downBytes)}

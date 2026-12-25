@@ -21,6 +21,7 @@ import { useMachineState } from '@/machines';
 import { AlertLine, Field, OptionRow, Result } from '@/ui/alerts';
 import { Button } from '@/ui/button';
 import { Switch } from '@/ui/controls';
+import { Stage } from '@/ui/fold';
 import type { IconName } from '@/ui/icon';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
@@ -273,15 +274,17 @@ function Contents({
 
   return (
     <>
-      {!values.history ? (
-        <StateWord state="off" word="History is off" second="Nothing is recorded. What was recorded before is kept." />
-      ) : number ? (
-        <Headline
-          value={number}
-          unit={of.join(' ')}
-          below={status?.oldest ? `Goes back to ${dateAndYear(status.oldest)}` : undefined}
-        />
-      ) : null}
+      <Stage>
+        {!values.history ? (
+          <StateWord state="off" word="History is off" second="Nothing is recorded. What was recorded before is kept." />
+        ) : number ? (
+          <Headline
+            value={number}
+            unit={of.join(' ')}
+            below={status?.oldest ? `Goes back to ${dateAndYear(status.oldest)}` : undefined}
+          />
+        ) : null}
+      </Stage>
       <Sheet>
         <ListRow
           icon="running"

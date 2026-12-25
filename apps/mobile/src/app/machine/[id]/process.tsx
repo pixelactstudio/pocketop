@@ -21,6 +21,7 @@ import { LogText } from '@/ui/logs';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
+import { Stage } from '@/ui/fold';
 import { MachinePage, MayNot } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { RecordedUse } from '@/ui/recorded-use';
@@ -71,9 +72,7 @@ function Body({ pid, started, name }: Which) {
 
   const program = appName(name);
   const recorded = frame.tooOldFor.includes('usageOver') ? null : (
-    <Sheet>
-      <RecordedUse by="app" name={program} measure={chosen} title={`Recorded for every ${clean(program)}`} />
-    </Sheet>
+    <RecordedUse by="app" name={program} measure={chosen} title={`Recorded for every ${clean(program)}`} />
   );
 
   return (
@@ -82,48 +81,54 @@ function Body({ pid, started, name }: Which) {
         <Waiting state={frame} />
       ) : is === 'ended' ? (
         <>
-          <StateWord
-            state="ended"
-            word="Ended"
-            second={endedAt === null ? `Process ${pid}` : `Process ${pid}, at ${clock(endedAt)}`}
-          />
-          {recorded}
+          <Stage>
+            <StateWord
+              state="ended"
+              word="Ended"
+              second={endedAt === null ? `Process ${pid}` : `Process ${pid}, at ${clock(endedAt)}`}
+            />
+          </Stage>
+          {recorded ? <Sheet>{recorded}</Sheet> : null}
         </>
       ) : (
         <>
-          <Now pid={pid} started={started} chosen={chosen} />
-          <Chips
-            label="What the graph shows"
-            options={CHIPS.map((chip) => LABELS[chip])}
-            value={LABELS[chosen]}
-            onChange={(label) => setChosen(CHIPS.find((chip) => LABELS[chip] === label)!)}
-          />
-          <About pid={pid} started={started} />
-          {frame.permissions.kill ? (
-            <View style={styles.action}>
-              <Button
-                kind="dangerQuiet"
-                icon="end"
-                label={confirmed.busy ? `Ending ${clean(name)}` : 'End process'}
-                working={confirmed.busy}
-                off={frame.status !== 'online'}
-                onPress={() =>
-                  confirmed.ask({
-                    title: `End ${clean(name)}?`,
-                    text: `Process ${pid} on ${machine.name}. What it has not saved is lost.`,
-                    action: { label: 'End process', kind: 'danger' },
-                    working: `Ending ${clean(name)}`,
-                    failed: `${clean(name)} was not ended`,
-                    done: `${clean(name)} was ended`,
-                    run: () => connection.act({ type: 'kill', pid, started }),
-                  })
-                }
-              />
-            </View>
-          ) : (
-            <MayNot missing="kill" state={frame} />
-          )}
-          <View style={styles.apart}>{recorded}</View>
+          <Stage>
+            <Now pid={pid} started={started} chosen={chosen} />
+            <Chips
+              label="What the graph shows"
+              options={CHIPS.map((chip) => LABELS[chip])}
+              value={LABELS[chosen]}
+              onChange={(label) => setChosen(CHIPS.find((chip) => LABELS[chip] === label)!)}
+            />
+          </Stage>
+          <Sheet>
+            <About pid={pid} started={started} />
+            {frame.permissions.kill ? (
+              <View style={styles.action}>
+                <Button
+                  kind="dangerQuiet"
+                  icon="end"
+                  label={confirmed.busy ? `Ending ${clean(name)}` : 'End process'}
+                  working={confirmed.busy}
+                  off={frame.status !== 'online'}
+                  onPress={() =>
+                    confirmed.ask({
+                      title: `End ${clean(name)}?`,
+                      text: `Process ${pid} on ${machine.name}. What it has not saved is lost.`,
+                      action: { label: 'End process', kind: 'danger' },
+                      working: `Ending ${clean(name)}`,
+                      failed: `${clean(name)} was not ended`,
+                      done: `${clean(name)} was ended`,
+                      run: () => connection.act({ type: 'kill', pid, started }),
+                    })
+                  }
+                />
+              </View>
+            ) : (
+              <MayNot missing="kill" state={frame} />
+            )}
+            {recorded}
+          </Sheet>
         </>
       )}
       {confirmed.sheet}
@@ -258,7 +263,7 @@ function About({ pid, started }: { pid: number; started: number }) {
         ) : null}
         <FactRow name="Open ports" value={shown} onPress={shown === 'None' ? undefined : () => open('ports')} />
       </View>
-      <View style={styles.apart}>
+      <View>
         <SectionTitle title="Command" />
         <View style={styles.command}>
           <LogText>{cleanText(details?.command || command, 4000)}</LogText>
@@ -283,7 +288,6 @@ function About({ pid, started }: { pid: number; started: number }) {
 }
 
 const styles = StyleSheet.create({
-  action: { paddingHorizontal: space.margin, paddingTop: space.stage },
-  apart: { paddingTop: space.stage },
+  action: { paddingHorizontal: space.margin },
   command: { paddingHorizontal: space.margin },
 });

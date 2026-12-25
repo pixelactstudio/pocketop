@@ -5,6 +5,7 @@ import { groupPorts, PLACES, type OpenPort, type Place } from '@/lib/addresses';
 import { clean } from '@/lib/check';
 import { midnight, when } from '@/lib/format';
 import { sum } from '@/lib/live';
+import { Stage } from '@/ui/fold';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage } from '@/ui/page';
@@ -37,6 +38,9 @@ export default function Ports() {
   const fresh = all.filter(isNew).length;
   const placeName = (place: Place) => (place === 'machine' ? `Only ${machine.name}` : PLACES[place]);
 
+  // Read when the ports change, not each second: the page stands still.
+  const runsIn = new Map(connection.state.live.processes.map((one) => [one.pid, one.container ?? one.service]));
+
   const openOwner = ({ pid, process }: OpenPort) => {
     const found = connection.state.live.processes.find((one) => one.pid === pid);
     if (!found) return open('app', { name: process! });
@@ -51,20 +55,22 @@ export default function Ports() {
         <Waiting state={frame} />
       ) : (
         <>
-          <Headline
-            value={String(all.length)}
-            unit="open"
-            below={fresh ? `${fresh} new since yesterday` : 'Nothing new since yesterday'}
-            old={frame.status !== 'online'}
-          >
-            {groups.map((group) => (
-              <SmallFigure
-                key={group.place}
-                value={String(sum(groups, (one) => (one === group ? one.ports.length : 0)))}
-                label={group.place === 'all' ? 'all networks' : group.place === 'machine' ? `only ${machine.name}` : PLACES[group.place]}
-              />
-            ))}
-          </Headline>
+          <Stage>
+            <Headline
+              value={String(all.length)}
+              unit="open"
+              below={fresh ? `${fresh} new since yesterday` : 'Nothing new since yesterday'}
+              old={frame.status !== 'online'}
+            >
+              {groups.map((group) => (
+                <SmallFigure
+                  key={group.place}
+                  value={String(sum(groups, (one) => (one === group ? one.ports.length : 0)))}
+                  label={group.place === 'all' ? 'all networks' : group.place === 'machine' ? `only ${machine.name}` : PLACES[group.place]}
+                />
+              ))}
+            </Headline>
+          </Stage>
           <Sheet>
             {groups.map((group) => (
               <View key={group.place}>
@@ -73,6 +79,7 @@ export default function Ports() {
                   <PortRow
                     key={`${port.protocol} ${port.port} ${port.process} ${port.address}`}
                     name={port.process ?? '?'}
+                    inside={port.pid === null ? undefined : runsIn.get(port.pid)}
                     title={port.process === null ? 'Unknown program' : clean(port.process)}
                     second={isNew(port) ? `Opened ${when(port.opened!, now)}` : undefined}
                     port={port.port}

@@ -44,16 +44,13 @@ export default function Disk() {
   useWatch(connection, NEEDS);
   return (
     <MachinePage title={clean(mount)} state={frame} live>
-      <Firing mount={mount} />
       {frame.live.time === 0 ? (
-        <Waiting state={frame} />
-      ) : (
         <>
-          <Now mount={mount} />
-          <Sheet>
-            <Recorded mount={mount} />
-          </Sheet>
+          <Firing mount={mount} />
+          <Waiting state={frame} />
         </>
+      ) : (
+        <Now mount={mount} />
       )}
     </MachinePage>
   );
@@ -95,7 +92,17 @@ function Now({ mount }: { mount: string }) {
   const alert = useAlerts(connection).find((one) => one.subject === mount);
   const limit = useLimit(mount);
   const disk = state.live.disks.find((one) => one.mount === mount);
-  if (!disk) return <Says text="This disk is not there now." />;
+  if (!disk) {
+    return (
+      <>
+        <Firing mount={mount} />
+        <Says text="This disk is not there now." />
+        <Sheet>
+          <Recorded mount={mount} />
+        </Sheet>
+      </>
+    );
+  }
   const used = percent(disk.used, disk.total);
   const samples = samplesOf(state.recent, 'disks', (live) => {
     const own = live.disks.find((one) => one.mount === mount);
@@ -103,39 +110,45 @@ function Now({ mount }: { mount: string }) {
   });
   const top = niceTop(Math.max(1024, ...samples.flatMap(({ values }) => values.map(Number))), 1024);
   return (
-    <Groups>
-      <View>
-        <Headline
-          value={share(used)}
-          below={partOf(disk.used, disk.total)}
-          old={state.status !== 'online'}
-        >
-          <SmallFigure value={size(Math.max(0, disk.total - disk.used))} label="free" />
-        </Headline>
-        <View
-          accessible
-          accessibilityLabel={`${share(used)} full${limit ? `, the limit of the rule is ${share(limit.percent)}` : ''}`}
-          style={styles.full}
-        >
-          <Bar
-            share={used / 100}
-            height={10}
-            color={alert ? (alert.severity === 'critical' ? 'critical' : 'warningFill') : 'accent'}
-            mark={limit ? limit.percent / 100 : undefined}
-          />
+    <>
+      <Groups>
+        <View>
+          <Firing mount={mount} />
+          <Headline
+            value={share(used)}
+            below={partOf(disk.used, disk.total)}
+            old={state.status !== 'online'}
+          >
+            <SmallFigure value={size(Math.max(0, disk.total - disk.used))} label="free" />
+          </Headline>
+          <View
+            accessible
+            accessibilityLabel={`${share(used)} full${limit ? `, the limit of the rule is ${share(limit.percent)}` : ''}`}
+            style={styles.full}
+          >
+            <Bar
+              share={used / 100}
+              height={10}
+              color={alert ? (alert.severity === 'critical' ? 'critical' : 'warningFill') : 'accent'}
+              mark={limit ? limit.percent / 100 : undefined}
+            />
+          </View>
         </View>
-      </View>
-      <View>
-        <SectionTitle title="Read and written now" />
-        <KeyLine
-          entries={[
-            { color: 'accent', name: `${speed(disk.readRate)} read` },
-            { color: 'accentSecond', name: `${speed(disk.writeRate)} written` },
-          ]}
-        />
-        <LastMinute state={state} what="Reading" format={speed} samples={samples} top={top} scale={{ upper: speed(top) }} />
-      </View>
-    </Groups>
+        <View>
+          <SectionTitle title="Read and written now" />
+          <KeyLine
+            entries={[
+              { color: 'accent', name: `${speed(disk.readRate)} read` },
+              { color: 'accentSecond', name: `${speed(disk.writeRate)} written` },
+            ]}
+          />
+          <LastMinute state={state} what="Reading" format={speed} samples={samples} top={top} scale={{ upper: speed(top) }} />
+        </View>
+      </Groups>
+      <Sheet>
+        <Recorded mount={mount} />
+      </Sheet>
+    </>
   );
 }
 

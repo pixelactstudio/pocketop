@@ -20,6 +20,7 @@ import { useAnswer, useEntry } from '@/ui/machine';
 import { Members, useMemberPorts } from '@/ui/members';
 import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
+import { Stage } from '@/ui/fold';
 import { MachinePage, MayNot } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
@@ -103,37 +104,35 @@ function Body({ name }: { name: string }) {
 
   return (
     <>
-      <View style={styles.parts}>
-        <View>
-          <State service={service} />
-          {runs ? (
-            <>
-              <LiveUse
-                state={state}
-                measure={chosen}
-                value={(live) => {
-                  const members = live.processes.filter(belongs(name));
-                  return members.length > 0 ? sum(members, MEASURES[chosen]) : null;
-                }}
-              />
-              <Chips
-                label="What the graph shows"
-                options={CHIPS.map((chip) => LABELS[chip])}
-                value={LABELS[chosen]}
-                onChange={(label) => setChosen(label === LABELS.memory ? 'memory' : 'cpu')}
-              />
-              <Members of={belongs(name)} measure={chosen} />
-            </>
-          ) : null}
-        </View>
+      <Stage>
+        <State service={service} />
+        {runs ? (
+          <>
+            <LiveUse
+              state={state}
+              measure={chosen}
+              value={(live) => {
+                const members = live.processes.filter(belongs(name));
+                return members.length > 0 ? sum(members, MEASURES[chosen]) : null;
+              }}
+            />
+            <Chips
+              label="What the graph shows"
+              options={CHIPS.map((chip) => LABELS[chip])}
+              value={LABELS[chosen]}
+              onChange={(label) => setChosen(label === LABELS.memory ? 'memory' : 'cpu')}
+            />
+          </>
+        ) : null}
+      </Stage>
+      <Sheet>
+        {runs ? <Members of={belongs(name)} measure={chosen} /> : null}
         <Log name={name} />
         {runs ? null : restart}
         <Facts service={service} />
         {runs ? restart : null}
-        <Sheet>
-          <Last30Days kind="service" name={name} state={runs ? 'running' : service.state === 'failed' ? 'failed' : 'stopped'} />
-        </Sheet>
-      </View>
+        <Last30Days kind="service" name={name} state={runs ? 'running' : service.state === 'failed' ? 'failed' : 'stopped'} />
+      </Sheet>
       {confirmed.sheet}
     </>
   );
@@ -235,7 +234,6 @@ function Facts({ service }: { service: Service }) {
 }
 
 const styles = StyleSheet.create({
-  parts: { flexGrow: 1, gap: space.stage },
   action: { paddingHorizontal: space.margin },
   description: { paddingHorizontal: space.margin, paddingBottom: space.inner },
 });

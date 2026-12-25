@@ -1,6 +1,6 @@
 // The year of the tab History: a square for each day, the days of one month large, and what stands
 // out.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Metric } from '@pocketop/protocol';
 
@@ -12,6 +12,7 @@ import { averageOf, daysOf, factsOf, YEAR_STEP, type Day } from '../lib/range.ts
 import { combine } from '../lib/series.ts';
 import { useSettings } from '../settings.ts';
 import { Chips, IconButton } from './button.tsx';
+import { Stage } from './fold.tsx';
 import { DayCell, SmallMonth, Steps, type Level } from './graphs/days.tsx';
 import { UsedMost } from './history-summary.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
@@ -65,7 +66,16 @@ function legend(shown: Shown, steps: number[], scale: Scale): [string, string, s
   return ['less', degrees(a), degrees(b), degrees(c), heat(d, scale)];
 }
 
-export function Year({ oldest, onDay }: { oldest: number | null; onDay: (day: number) => void }) {
+export function Year({
+  above,
+  oldest,
+  onDay,
+}: {
+  /** Stands on the stage above the year. */
+  above: ReactNode;
+  oldest: number | null;
+  onDay: (day: number) => void;
+}) {
   const { connection } = useEntry();
   const frame = useFrame(connection);
   const { scale } = useSettings();
@@ -120,53 +130,56 @@ export function Year({ oldest, onDay }: { oldest: number | null; onDay: (day: nu
 
   return (
     <>
-      <Headline name={kind.title} value={String(year)}>
-        <View style={styles.arrows}>
-          <IconButton
-            icon="earlier"
-            label="One year earlier"
-            off={oldest === null || oldest >= new Date(year, 0, 1).getTime()}
-            onPress={() => {
-              setYear(year - 1);
-              setPicked(null);
-            }}
-          />
-          <IconButton
-            icon="next"
-            label="One year later"
-            off={year >= current}
-            onPress={() => {
-              setYear(year + 1);
-              setPicked(null);
-            }}
-          />
-        </View>
-      </Headline>
-      <Chips label="What the days show" options={SHOWN} value={shown} onChange={setShown} top={8} bottom={14} />
-      {!found ? (
-        <View accessible accessibilityLabel="Reading" style={styles.wait}>
-          {error ? <Says text={error} /> : null}
-        </View>
-      ) : values.length === 0 ? (
-        <Says text={shown === 'Power' ? 'Not measured in this year.' : 'Nothing was recorded in this year.'} />
-      ) : (
-        <>
-          <View style={styles.months}>
-            {months.map((one, index) => (
-              <SmallMonth
-                key={index}
-                name={month(one.name)}
-                note={one.average === null ? undefined : words(one.average)}
-                days={one.times.map(levelAt)}
-                start={one.start}
-                chosen={index === place}
-                onPress={() => setPicked(index)}
-              />
-            ))}
+      <Stage>
+        {above}
+        <Headline name={kind.title} value={String(year)}>
+          <View style={styles.arrows}>
+            <IconButton
+              icon="earlier"
+              label="One year earlier"
+              off={oldest === null || oldest >= new Date(year, 0, 1).getTime()}
+              onPress={() => {
+                setYear(year - 1);
+                setPicked(null);
+              }}
+            />
+            <IconButton
+              icon="next"
+              label="One year later"
+              off={year >= current}
+              onPress={() => {
+                setYear(year + 1);
+                setPicked(null);
+              }}
+            />
           </View>
-          <Steps labels={legend(shown, steps, scale)} />
-        </>
-      )}
+        </Headline>
+        <Chips label="What the days show" options={SHOWN} value={shown} onChange={setShown} top={8} bottom={14} />
+        {!found ? (
+          <View accessible accessibilityLabel="Reading" style={styles.wait}>
+            {error ? <Says text={error} /> : null}
+          </View>
+        ) : values.length === 0 ? (
+          <Says text={shown === 'Power' ? 'Not measured in this year.' : 'Nothing was recorded in this year.'} />
+        ) : (
+          <>
+            <View style={styles.months}>
+              {months.map((one, index) => (
+                <SmallMonth
+                  key={index}
+                  name={month(one.name)}
+                  note={one.average === null ? undefined : words(one.average)}
+                  days={one.times.map(levelAt)}
+                  start={one.start}
+                  chosen={index === place}
+                  onPress={() => setPicked(index)}
+                />
+              ))}
+            </View>
+            <Steps labels={legend(shown, steps, scale)} />
+          </>
+        )}
+      </Stage>
       <Sheet tabs style={styles.sheet}>
         {found && values.length > 0 ? (
           <>

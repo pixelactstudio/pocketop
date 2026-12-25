@@ -12,6 +12,7 @@ import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@/lib/past';
 import { shortService } from '@/lib/running';
 import { OptionRow } from '@/ui/alerts';
 import { Chip, Chips, IconButton, Segments } from '@/ui/button';
+import { Stage } from '@/ui/fold';
 import type { IconName } from '@/ui/icon';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
@@ -95,39 +96,41 @@ export default function Used() {
 
   return (
     <MachinePage title="What used the most" state={frame}>
-      <View style={styles.spans}>
-        <Segments
-          label="Span"
-          options={PAST_SPANS}
-          value={span}
-          onChange={(next) => {
-            setSpan(next);
-            setEnd(null);
-          }}
-        />
-      </View>
-      <Headline
-        name={measure}
-        value={found ? words(total) : '–'}
-        below={span === 'Day' && end === null ? 'The last 24 hours' : dates(range.from, range.to)}
-      >
-        <View style={styles.arrows}>
-          <IconButton icon="earlier" label={`One ${span.toLowerCase()} earlier`} onPress={() => setEnd(shifted(span, end, -1, Date.now()))} />
-          <IconButton icon="next" label={`One ${span.toLowerCase()} later`} off={end === null} onPress={() => setEnd(shifted(span, end, 1, Date.now()))} />
+      <Stage>
+        <View style={styles.spans}>
+          <Segments
+            label="Span"
+            options={PAST_SPANS}
+            value={span}
+            onChange={(next) => {
+              setSpan(next);
+              setEnd(null);
+            }}
+          />
         </View>
-      </Headline>
-      {total > 0 ? <PartsBar parts={list.slice(0, 5).map(amount)} whole={total} /> : null}
-      <Chips
-        label="What is counted"
-        options={MEASURES}
-        value={measure}
-        onChange={(next) => {
-          setMeasure(next);
-          // Only data is known by address, so another measure goes back to the apps.
-          if (by === 'remote' && next !== 'Data') pickBy('app');
-        }}
-        end={<Chip label={BY[by].name} more onPress={() => setPicking(true)} />}
-      />
+        <Headline
+          name={measure}
+          value={found ? words(total) : '–'}
+          below={span === 'Day' && end === null ? 'The last 24 hours' : dates(range.from, range.to)}
+        >
+          <View style={styles.arrows}>
+            <IconButton icon="earlier" label={`One ${span.toLowerCase()} earlier`} onPress={() => setEnd(shifted(span, end, -1, Date.now()))} />
+            <IconButton icon="next" label={`One ${span.toLowerCase()} later`} off={end === null} onPress={() => setEnd(shifted(span, end, 1, Date.now()))} />
+          </View>
+        </Headline>
+        {total > 0 ? <PartsBar parts={list.slice(0, 5).map(amount)} whole={total} /> : null}
+        <Chips
+          label="What is counted"
+          options={MEASURES}
+          value={measure}
+          onChange={(next) => {
+            setMeasure(next);
+            // Only data is known by address, so another measure goes back to the apps.
+            if (by === 'remote' && next !== 'Data') pickBy('app');
+          }}
+          end={<Chip label={BY[by].name} more onPress={() => setPicking(true)} />}
+        />
+      </Stage>
       <Sheet>
         <View>
           <SectionTitle

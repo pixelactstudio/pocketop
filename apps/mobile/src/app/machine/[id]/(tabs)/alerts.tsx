@@ -21,6 +21,7 @@ import { useSettings } from '@/settings';
 import { AlertStage } from '@/ui/alert-stage';
 import { AlertLine } from '@/ui/alerts';
 import { FiredList } from '@/ui/fired-list';
+import { Stage } from '@/ui/fold';
 import { TimeAxis } from '@/ui/graphs/frame';
 import { Lane } from '@/ui/graphs/lanes';
 import { useAnswer, useEntry } from '@/ui/machine';
@@ -97,31 +98,33 @@ function Contents({ frame }: { frame: State }) {
 
   return (
     <>
-      {worst ? (
-        // The rule says what to draw.
-        rules.data || rules.error || frame.old || !online ? (
-          <AlertStage
-            alert={worst}
-            rule={rules.data?.find(({ settings }) => settings.name === worst.rule) ?? null}
-            fired={past.filter((one) => one.rule === worst.rule && one.subject === worst.subject)}
-            old={!online}
-            onPress={() => openAlert(worst)}
-          />
+      <Stage>
+        {worst ? (
+          // The rule says what to draw.
+          rules.data || rules.error || frame.old || !online ? (
+            <AlertStage
+              alert={worst}
+              rule={rules.data?.find(({ settings }) => settings.name === worst.rule) ?? null}
+              fired={past.filter((one) => one.rule === worst.rule && one.subject === worst.subject)}
+              old={!online}
+              onPress={() => openAlert(worst)}
+            />
+          ) : (
+            <View accessible accessibilityLabel="Reading" style={styles.wait} />
+          )
         ) : (
-          <View accessible accessibilityLabel="Reading" style={styles.wait} />
-        )
-      ) : (
-        <Calm online={online} rules={rules.data} />
-      )}
-      {others.slice(0, MOST_LINES).map((alert) => (
-        <AlertLine
-          key={`${alert.rule} ${alert.subject}`}
-          severity={alert.severity}
-          text={cleanText(alert.message, 200)}
-          since={since(alert.from, now)}
-          onPress={() => openAlert(alert)}
-        />
-      ))}
+          <Calm online={online} rules={rules.data} />
+        )}
+        {others.slice(0, MOST_LINES).map((alert) => (
+          <AlertLine
+            key={`${alert.rule} ${alert.subject}`}
+            severity={alert.severity}
+            text={cleanText(alert.message, 200)}
+            since={since(alert.from, now)}
+            onPress={() => openAlert(alert)}
+          />
+        ))}
+      </Stage>
       <Sheet tabs style={styles.sheet}>
         <View>
           <SectionTitle
