@@ -429,11 +429,20 @@ async function records() {
     // sudo passes this on.
     other.kill();
 
-    await until("network use per process", async () => {
-      await (await fetch("https://api.github.com/zen")).text();
-      const totals = await ask({ type: "usage", range: recently(), by: "app" });
-      return totals.some((total) => /^node/i.test(total.name) && total.downBytes > 0);
-    });
+    // Over the address of this machine. Some machines of CI send what goes to the internet through
+    // a proxy on loopback, which the agent leaves out.
+    const { hostname } = new URL(`http://${(await ask({ type: "status" })).address}`);
+    const server = createServer((_, response) => response.end("hello"));
+    await new Promise((done) => server.listen(0, done));
+    try {
+      await until("network use per process", async () => {
+        await (await fetch(`http://${hostname}:${server.address().port}`)).text();
+        const totals = await ask({ type: "usage", range: recently(), by: "app" });
+        return totals.some((total) => /^node/i.test(total.name) && total.downBytes > 0);
+      });
+    } finally {
+      server.close();
+    }
   }
   await until("history", async () => {
     const metrics = ["cpu.used_percent", "disk.used_percent"];
