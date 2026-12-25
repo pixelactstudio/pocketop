@@ -57,6 +57,11 @@
   --color-fd-primary-foreground: #10161d;
 }
 
+/* An empty line of code has an empty span in it, so the rule of Fumadocs for empty lines misses it. */
+.shiki .line {
+  min-height: 1lh;
+}
+
 /* Everything but the docs. */
 #nd-home-layout {
   --fd-layout-width: 86rem;
