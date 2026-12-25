@@ -97,6 +97,11 @@ impl Moment {
     }
 }
 
+/// The agent never gives more events at once.
+const EVENTS: usize = 1000;
+/// So many answers are enough for a chart.
+const PAGES: usize = 5;
+
 fn range(from: i64, to: i64) -> Value {
     json!({"from": from, "to": to.max(from + 1)})
 }
@@ -123,15 +128,38 @@ impl Archive {
         let range = range(from, to);
         let query = json!({"range": range, "points": points.max(1), "metrics": metrics});
         let series = self.0.call(json!({"type": "history", "query": query}));
-        let events = json!({"type": "events", "range": range, "kinds": [], "limit": 1000});
-        let events = self.0.call(events);
+        let events = self.events_until(from, to);
         let mut usage: Vec<Usage> = self.usage(from, to, "app").wait()?;
         usage.sort_by_key(|one| std::cmp::Reverse(one.cpu_ms));
         Ok(Window {
             series: series.wait()?,
-            events: events.wait()?,
+            events: self.earlier_events(from, events.wait()?)?,
             usage,
         })
+    }
+
+    fn events_until(&self, from: i64, to: i64) -> Answer {
+        let range = range(from, to);
+        self.0
+            .call(json!({"type": "events", "range": range, "kinds": [], "limit": EVENTS}))
+    }
+
+    /// An answer holds the newest events only, so a long range needs several.
+    fn earlier_events(&self, from: i64, mut events: Vec<Event>) -> Result<Vec<Event>, Failure> {
+        let mut added = events.len();
+        while added >= EVENTS && events.len() < EVENTS * PAGES {
+            let time = events[events.len() - 1].time;
+            // Events of the same moment can be on both sides, so all of that moment come again.
+            let known = events.partition_point(|event| event.time > time);
+            if known == 0 {
+                break;
+            }
+            events.truncate(known);
+            let more: Vec<Event> = self.events_until(from, time).wait()?;
+            added = more.len();
+            events.extend(more);
+        }
+        Ok(events)
     }
 
     fn usage(&self, from: i64, to: i64, by: &str) -> Answer {

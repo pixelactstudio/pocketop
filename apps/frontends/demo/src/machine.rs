@@ -783,7 +783,7 @@ impl Machine {
             .collect()
     }
 
-    /// Newest first.
+    /// Newest first, and never more than the agent gives.
     pub fn events(&self, from: i64, to: i64, limit: usize) -> Value {
         let day = DAY as i64;
         let mut all = Vec::new();
@@ -793,7 +793,7 @@ impl Machine {
                 let time = date * day + (chance(&name, date) * DAY) as i64;
                 let is_shown = chance(&format!("{name}?"), date) < often;
                 if is_shown
-                    && (from..to.min(self.start)).contains(&time)
+                    && (from..=to.min(self.start)).contains(&time)
                     && !self.is_off(time as f64)
                 {
                     all.push((time, kind, severity, subject, message));
@@ -801,7 +801,7 @@ impl Machine {
             }
         }
         all.sort_unstable_by_key(|event| std::cmp::Reverse(event.0));
-        all.truncate(limit);
+        all.truncate(limit.min(1000));
         all.iter()
             .map(|(time, kind, severity, subject, message)| {
                 json!({"time": time, "kind": kind, "severity": severity, "subject": subject, "message": message})

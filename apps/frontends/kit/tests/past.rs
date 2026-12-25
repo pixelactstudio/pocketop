@@ -76,6 +76,11 @@ fn from_minutes_to_everything() {
 
     page.keys("a");
     assert_eq!(page.past.from, MOMENT - 397 * DAY);
+    let events = &page.past.window.events;
+    assert!(events.len() > 1000, "more than one answer holds");
+    assert!(events.is_sorted_by(|a, b| a.time > b.time), "none twice");
+    let first = events.last().map(|event| event.time);
+    assert!(first < Some(page.past.from + 7 * DAY));
     let day = |day| kit::Date::constant(2025, 8, day);
     page.past.show_dates(day(22), day(28));
     page.settle();

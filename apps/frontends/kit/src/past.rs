@@ -196,17 +196,19 @@ impl Past {
             to
         };
         let mut calendar = Calendar::new(clock::date(now));
-        calendar.ends.0 = clock::date(now - DAY);
+        // Without an agent there is still the log of the system.
+        let silent = if machine.extra.source.agent {
+            MINUTE
+        } else {
+            30 * DAY
+        };
+        let oldest = machine.extra.status.oldest.unwrap_or(now - silent);
+        calendar.ends.0 = clock::date(oldest);
         Self {
             archive: worker(machine.archive.clone()),
             sums: worker(machine.archive.clone()),
             told,
-            oldest: machine
-                .extra
-                .status
-                .oldest
-                .unwrap_or(now - MINUTE)
-                .min(now - MINUTE),
+            oldest: oldest.min(now - MINUTE),
             now,
             from: now - DAY,
             to: now,
