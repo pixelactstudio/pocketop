@@ -20,6 +20,8 @@ pub struct Machine {
     pub agent: bool,
     /// Adds names that try to give commands to the terminal.
     pub nasty: bool,
+    /// Questions that fail, such as `alertRules`.
+    pub broken: Vec<String>,
     start: i64,
     pub(crate) gone: HashSet<u32>,
     pub(crate) off: HashSet<String>,
@@ -305,6 +307,7 @@ impl Machine {
             kind,
             agent: true,
             nasty: false,
+            broken: Vec::new(),
             start: now,
             gone: HashSet::new(),
             off: HashSet::from(["nightly traffic".into()]),

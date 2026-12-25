@@ -290,6 +290,17 @@ fn rules(app: &mut App, buf: &mut Buffer, area: Rect, y: u16) -> u16 {
     if y + 3 > area.bottom() {
         return y;
     }
+    if rules.is_empty() {
+        let line = Rect {
+            y,
+            height: 1,
+            ..area
+        };
+        let x = parts::title(buf, line, "rules", "") + 2;
+        let text = app.extra().missing.or(kit::Topic::Rules, "There are none.");
+        put(buf, x, y, line.right().saturating_sub(x), &text, TEXT);
+        return y + 2;
+    }
     let left = area.bottom() - y;
     // Earlier alerts have a part of a high page.
     let room = if left > 24 {
@@ -459,14 +470,11 @@ fn earlier(app: &mut App, buf: &mut Buffer, area: Rect, y: u16) {
     put(buf, next + 2, y, 40, "a click shows that time", DIM);
     let past = events(app, |kind| kind.starts_with("alert"));
     if past.is_empty() {
-        put(
-            buf,
-            area.x + 1,
-            y + 1,
-            area.width - 2,
-            "No rule spoke before.",
-            TEXT,
-        );
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Events, "No rule spoke before.");
+        put(buf, area.x + 1, y + 1, area.width - 2, &text, TEXT);
     }
     let rows = area.height - 1;
     // Few of them have the whole width.

@@ -353,12 +353,14 @@ fn cpu_of(scene: &Scene, ran: &Ran) -> String {
 
 fn no_programs(app: &App, buf: &mut Buffer, area: Rect) {
     let text = if app.past.window.usage.is_empty() && app.past.window.series.is_empty() {
-        "One moment, the archive is reading."
+        "One moment, the archive is reading.".into()
     } else {
-        "No programs are known from this time."
+        app.past
+            .missing
+            .or(kit::Topic::Usage, "No programs are known from this time.")
     };
     let room = area.width.saturating_sub(2);
-    put(buf, area.x + 1, area.y + 1, room, text, TEXT);
+    put(buf, area.x + 1, area.y + 1, room, &text, TEXT);
 }
 
 /// One row for each program, with both graphs beside each other.

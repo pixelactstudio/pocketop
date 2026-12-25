@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::Container;
+use crate::{Alert, Container};
 
 /// Why something did not work, in words for people.
 pub type Failure = String;
@@ -79,6 +79,8 @@ struct Inner {
     wake: Mutex<Option<Wake>>,
     /// Names of the containers by their short ID. The agent often knows only the ID.
     containers: Mutex<HashMap<String, String>>,
+    /// Alerts of this program itself: what it could not find out.
+    notes: Mutex<Vec<Alert>>,
 }
 
 /// A reply that may still be on its way.
@@ -124,6 +126,7 @@ impl Api {
             watches: Mutex::new(HashSet::new()),
             wake: Mutex::new(None),
             containers: Mutex::new(HashMap::new()),
+            notes: Mutex::default(),
         }))
     }
 
@@ -196,6 +199,21 @@ impl Api {
 
     pub(crate) fn wake_with(&self, wake: Wake) {
         *lock(&self.0.wake) = Some(wake);
+    }
+
+    pub(crate) fn notes(&self) -> Vec<Alert> {
+        lock(&self.0.notes).clone()
+    }
+
+    /// A note that was there before keeps its time.
+    pub(crate) fn note(&self, mut notes: Vec<Alert>) {
+        let mut all = lock(&self.0.notes);
+        for note in &mut notes {
+            if let Some(old) = all.iter().find(|old| old.message == note.message) {
+                note.since = old.since;
+            }
+        }
+        *all = notes;
     }
 
     pub(crate) fn learn_containers(&self, all: &[Container]) {

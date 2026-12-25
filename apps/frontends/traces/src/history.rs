@@ -303,11 +303,13 @@ fn programs(app: &mut App, buf: &mut Buffer, area: Rect, scene: &Scene, ran: &[R
     table::draw(app, buf, area, &table, &small, 1);
     if items.is_empty() {
         let text = if app.past.window.usage.is_empty() && app.past.window.series.is_empty() {
-            "One moment, the archive is reading."
+            "One moment, the archive is reading.".into()
         } else {
-            "No programs are known from this time."
+            app.past
+                .missing
+                .or(kit::Topic::Usage, "No programs are known from this time.")
         };
-        put(buf, area.x + 1, area.y + 1, area.width - 2, text, DIM);
+        put(buf, area.x + 1, area.y + 1, area.width - 2, &text, DIM);
     }
 }
 

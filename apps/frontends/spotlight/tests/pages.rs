@@ -361,3 +361,22 @@ fn no_order_of_keys_is_too_much() {
 fn no_order_of_keys_is_too_much_for_a_busy_computer() {
     press_wildly(Kind::Busy, 11);
 }
+
+#[test]
+fn what_cannot_be_read_is_not_shown_as_empty() {
+    let mut machine = Machine::new(Kind::Busy, MOMENT);
+    machine.broken = ["alertRules", "events", "usage"].map(Into::into).to_vec();
+    let mut stage = stage(machine, (220, 74));
+    let screen = stage.keys("6");
+    let programs =
+        "The records of single programs are not available: The agent has another version";
+    assert!(screen.contains(programs), "{screen}");
+    let screen = stage.keys("7");
+    let rules = "The alert rules are not available: The agent has another version";
+    assert!(screen.contains(rules), "{screen}");
+    let events = "The events are not available: The agent has another version";
+    assert!(screen.contains(events), "{screen}");
+    for wrong in ["0 rules", "0 OF 0", "spoke before", "There are none"] {
+        assert!(!screen.contains(wrong), "{wrong}: {screen}");
+    }
+}

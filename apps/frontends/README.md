@@ -19,7 +19,8 @@ cargo test
 ```
 
 `DEMO=quiet` is a small server, `DEMO=huge` has 128 cores, `DEMO_AGENT=no` has no agent, and
-`DEMO_NASTY=yes` has names that try to give commands to the terminal.
+`DEMO_NASTY=yes` has names that try to give commands to the terminal. With `DEMO_BROKEN=alertRules,events`
+these questions fail.
 
 `packaging/frontends.sh` packs all of them. A new folder with a `frontend.toml` is in the download by
 itself.

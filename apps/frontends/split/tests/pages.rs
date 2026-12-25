@@ -302,3 +302,22 @@ fn the_end() {
     stage.keys("q");
     assert!(stage.has_quit);
 }
+
+#[test]
+fn what_cannot_be_read_is_not_shown_as_empty() {
+    let mut machine = computer(Kind::Busy);
+    machine.broken = ["alertRules", "events", "usage"].map(Into::into).to_vec();
+    let mut stage = Stage::new(machine, (220, 74), App::new);
+    let screen = stage.keys("6");
+    let programs =
+        "The records of single programs are not available: The agent has another version";
+    assert!(screen.contains(programs), "{screen}");
+    let screen = stage.keys("7");
+    let rules = "The alert rules are not available: The agent has another version";
+    assert!(screen.contains(rules), "{screen}");
+    let events = "The events are not available: The agent has another version";
+    assert!(screen.contains(events), "{screen}");
+    for wrong in ["0 rules", "0 OF 0", "spoke before", "There are none"] {
+        assert!(!screen.contains(wrong), "{wrong}: {screen}");
+    }
+}

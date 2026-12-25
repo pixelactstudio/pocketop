@@ -239,6 +239,13 @@ fn trend(app: &App, buf: &mut Buffer, area: Rect, points: &[Point], limit: f64, 
 fn rules(app: &mut App, buf: &mut Buffer, places: &Places, y: u16) -> u16 {
     let rules: Vec<Rule> = app.extra().rules.clone();
     let on = rules.iter().filter(|rule| rule.on).count();
+    if rules.is_empty() {
+        places.head(buf, y, "RULES", HEAD);
+        let text = app.extra().missing.or(kit::Topic::Rules, "There are none.");
+        let room = places.right - places.text;
+        put(buf, places.text, y, room, &text, TEXT);
+        return y + 1;
+    }
     let title = format!("{on} OF {} RULES ON", rules.len());
     places.head(buf, y, &title, HEAD);
     put(buf, places.text, y, 30, "speaks when", DIM);
@@ -342,7 +349,11 @@ fn earlier(app: &mut App, buf: &mut Buffer, places: &Places, y: u16) {
     let past = events(app, |kind| kind.starts_with("alert"));
     let room = places.right - places.text;
     if past.is_empty() {
-        put(buf, places.text, y + 1, room, "No rule spoke before.", TEXT);
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Events, "No rule spoke before.");
+        put(buf, places.text, y + 1, room, &text, TEXT);
     }
     let area = places.row(y + 1, bottom - y - 1);
     let sentences: Vec<String> = past.iter().map(Event::sentence).collect();

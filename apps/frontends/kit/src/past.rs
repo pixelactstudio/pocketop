@@ -11,7 +11,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::calendar::{Calendar, Mark, Press};
 use crate::clock::{self, DAY, HOUR, MINUTE};
-use crate::{Archive, Event, Failure, LogLine, Machine, Moment, Part, Window};
+use crate::{Archive, Event, Failure, LogLine, Machine, Missing, Moment, Part, Topic, Window};
 
 /// The ranges that one can always choose from. The last one is the whole archive.
 pub const RANGES: [(&str, Option<i64>); 10] = [
@@ -136,8 +136,10 @@ enum Told {
         part: i64,
         parts: Vec<Part>,
     },
-    /// What it was about, and why it failed.
+    /// Nothing can be seen, and why.
     Failed(Failure),
+    /// Only this is not there.
+    Missing(Topic, Failure),
 }
 
 /// Asks nothing before [`Past::need`] says that the page is on the screen. All answers come later: see
@@ -168,6 +170,8 @@ pub struct Past {
     pub moment: Option<Moment>,
     /// Why there is nothing to see.
     pub failure: Option<Failure>,
+    /// What else could not be read. It is also the newest line of [`Past::trail`].
+    pub missing: Missing,
     parts: BTreeMap<i64, Part>,
     part: i64,
     logs: Vec<LogLine>,
@@ -220,6 +224,7 @@ impl Past {
             whole: Window::default(),
             moment: None,
             failure: None,
+            missing: Missing::default(),
             parts: BTreeMap::new(),
             part: 1,
             logs: Vec::new(),
@@ -327,11 +332,18 @@ impl Past {
                     }
                 }
                 Told::Window(window) => {
-                    self.failure = None;
+                    self.failure = window.missing.why(Topic::History).map(Into::into);
+                    for topic in [Topic::Events, Topic::Usage] {
+                        self.missing.remove(topic);
+                        if let Some(why) = window.missing.why(topic) {
+                            self.missing.add(topic, why.into());
+                        }
+                    }
                     self.window = window;
                     self.merge();
                 }
                 Told::Logs { from, to, lines } => {
+                    self.missing.remove(Topic::Log);
                     if (from, to) == (self.from, self.to) {
                         self.logs = lines;
                         self.logs_near.clear();
@@ -344,6 +356,8 @@ impl Past {
                     if self.cursor == Some(time) {
                         self.moment = Some(moment);
                     }
+                    self.missing.remove(Topic::Moment);
+                    self.merge();
                 }
                 Told::Parts { part, parts } => {
                     if part == self.part {
@@ -351,7 +365,14 @@ impl Past {
                             .extend(parts.into_iter().map(|part| (part.from, part)));
                     }
                 }
-                Told::Failed(why) => self.failure = Some(why),
+                Told::Failed(why) => {
+                    self.failure = Some(why);
+                    self.merge();
+                }
+                Told::Missing(topic, why) => {
+                    self.missing.add(topic, why);
+                    self.merge();
+                }
             }
         }
         is_new
@@ -467,6 +488,20 @@ impl Past {
                 }
                 _ => self.trail.push(entry),
             }
+        }
+        // Otherwise the page says why there is nothing at all.
+        if self.failure.is_none() {
+            let to = self.to;
+            let entry = |text| Entry {
+                time: to,
+                source: "pocketop".into(),
+                text,
+                trouble: Trouble::Warning,
+                is_event: true,
+                times: 1,
+            };
+            self.trail
+                .extend(self.missing.sentences().into_iter().map(entry));
         }
     }
 
@@ -788,18 +823,23 @@ fn answer(archive: &Archive, ask: Ask) -> Result<Told, Failure> {
         }
         Ask::Logs { from, to } => {
             // A system without a log still has everything else.
-            let lines = archive.logs(from, to, LINES).unwrap_or_default();
-            Told::Logs { from, to, lines }
+            match archive.logs(from, to, LINES) {
+                Ok(lines) => Told::Logs { from, to, lines },
+                Err(why) => Told::Missing(Topic::Log, why),
+            }
         }
-        Ask::Moment { time } => Told::Moment {
-            time,
-            moment: archive.moment(time)?,
+        Ask::Moment { time } => match archive.moment(time) {
+            Ok(moment) => Told::Moment { time, moment },
+            Err(why) => Told::Missing(Topic::Moment, why),
         },
         Ask::Parts { part, starts } => {
             let mut parts = Vec::new();
             for together in starts.chunk_by(|a, b| b - a == part) {
                 let to = together[together.len() - 1] + part;
-                parts.extend(archive.who(together[0], to, together.len())?);
+                match archive.who(together[0], to, together.len()) {
+                    Ok(some) => parts.extend(some),
+                    Err(why) => return Ok(Told::Missing(Topic::Usage, why)),
+                }
             }
             Told::Parts { part, parts }
         }

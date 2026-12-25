@@ -61,8 +61,10 @@ impl Feed {
     }
 
     async fn run(&mut self) -> Result<(), Closed> {
+        let mut pause = Duration::ZERO;
         loop {
-            let client = self.collect_until_agent().await?;
+            let client = self.collect_until_agent(pause).await?;
+            let connected = Instant::now();
             // Calls to the agent before have failed for whoever asked, so this one must not do them.
             while let Ok(ask) = self.asked.try_recv() {
                 if let Ask::Watch(needs) = ask {
@@ -71,6 +73,9 @@ impl Feed {
             }
             self.send(Event::Source(Source::Agent { silent: false }))?;
             self.follow(client).await?;
+            // An agent that hangs up right away does so again. Without a pause, that would keep the
+            // CPU busy on both sides.
+            pause = RETRY.saturating_sub(connected.elapsed());
             // It can be back so soon that nothing else says that the open questions are lost.
             self.send(Event::Source(Source::Starting))?;
             // Free what it holds on to. It starts again from nothing next time.
@@ -78,9 +83,12 @@ impl Feed {
         }
     }
 
-    async fn collect_until_agent(&mut self) -> Result<Client, Closed> {
+    async fn collect_until_agent(&mut self, pause: Duration) -> Result<Client, Closed> {
         let events = self.events.clone();
-        let mut agent = pin!(find_agent(events));
+        let mut agent = pin!(async {
+            sleep(pause).await;
+            find_agent(events).await
+        });
         if let Ok(client) = timeout(HEAD_START, &mut agent).await {
             return Ok(client);
         }

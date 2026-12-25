@@ -38,6 +38,7 @@ pub fn draw(app: &mut App, buf: &mut Buffer, area: Rect) {
         "{} this machine",
         count(rules, "rule watches", "rules watch")
     );
+    let watch = app.extra().missing.or_brief(kit::Topic::Rules, watch);
     let (about, says) = match () {
         () if !app.has_agent() => ("", vec![("Nobody watches this machine.".into(), TEXT)]),
         () if number == 0 => ("none now", vec![(watch, TEXT)]),
@@ -308,14 +309,12 @@ fn rules_part(app: &mut App, buf: &mut Buffer, body: Rect, y: u16) -> u16 {
         row += each;
     }
     if rules.is_empty() {
-        put(
-            buf,
-            places.name,
-            row,
-            40,
-            "There are no rules like that.",
-            DIM,
-        );
+        let text = app
+            .extra()
+            .missing
+            .or(kit::Topic::Rules, "There are no rules like that.");
+        let room = body.right().saturating_sub(places.name + 1);
+        put(buf, places.name, row, room, &text, DIM);
         row += 1;
     }
     row

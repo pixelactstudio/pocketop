@@ -434,11 +434,11 @@ fn list(app: &mut App, buf: &mut Buffer, grid: &Grid, area: Rect, scene: &Scene,
     table.rows(app, buf, area.y + 1, area.height - 1, &lines);
     if lines.is_empty() {
         let text = if app.past.window.series.is_empty() {
-            "reading"
+            "reading".into()
         } else {
-            "none are known"
+            app.past.missing.or(kit::Topic::Usage, "none are known")
         };
-        put(buf, grid.x, area.y + 1, grid.names, text, DIM);
+        put(buf, grid.x, area.y + 1, area.width, &text, DIM);
     }
     for column in grid.columns.iter().filter(|one| one.is_wide()) {
         if column.what.has_lanes() {

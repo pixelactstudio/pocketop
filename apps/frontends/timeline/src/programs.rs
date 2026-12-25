@@ -173,16 +173,20 @@ impl Canvas<'_> {
         }
         if lines.is_empty() {
             let text = if self.app.rows.filter.is_empty() {
-                "Nothing is known about programs at this time."
+                let missing = &self.app.past.missing;
+                missing.or(
+                    kit::Topic::Usage,
+                    "Nothing is known about programs at this time.",
+                )
             } else {
-                "No process has this name. Esc shows all of them again."
+                "No process has this name. Esc shows all of them again.".into()
             };
             put(
                 self.buf,
                 self.sheet.label,
                 y + 2,
                 self.sheet.end,
-                text,
+                &text,
                 TEXT,
             );
         }
