@@ -449,6 +449,8 @@ async function devices() {
     await allow(device, "--alerts");
     const changed = await device.call(change);
     check("it changes alerts once it may", changed.type === "done", JSON.stringify(changed));
+    // The quiet hours need the same right, which it must not have in the next part.
+    await allow(device);
   }
   await logAndRecording(device);
   await onlyAdministrators(device);
