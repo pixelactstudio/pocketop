@@ -1,10 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
+import { MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import { Chips } from "#/components/Chips";
 import { Command } from "#/components/Command";
 import { Footer } from "#/components/Footer";
+import { Icon } from "#/components/Icon";
+import { Moon, Night } from "#/components/Night";
+import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
-import { type Channel, downloads, FILES, releaseNotes, REPOSITORY } from "#/lib/site";
+import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes, REPOSITORY } from "#/lib/site";
 
 export const Route = createFileRoute("/download")({
   component: Download,
@@ -19,17 +25,22 @@ export const Route = createFileRoute("/download")({
   }),
 });
 
-const CHANNELS: { id: Channel; label: string; text: string }[] = [
-  {
-    id: "stable",
-    label: "Stable",
-    text: "The latest release. The right one for most people.",
-  },
-  {
-    id: "nightly",
-    label: "Nightly",
-    text: "Built from the main branch every night that something changed. Newer, and with bugs that no release has.",
-  },
+const CHANNELS: Record<Channel, string> = {
+  stable: "The latest release. The right one for most people.",
+  nightly:
+    "Built from the main branch every night that something changed. Newer, and with bugs that no release has.",
+};
+
+const FIRST_STEPS = [
+  "Run the command. The agent starts to record right away.",
+  "Open the interface with pocketop. The question mark lists the keys.",
+  "Ask pocketop status what the agent does, and what it costs.",
+];
+
+const PHONE_STEPS = [
+  "Open the file on the phone. Android asks once whether your browser may install apps.",
+  "Turn on access from other devices in the config of the machine.",
+  "Run pocketop pair on it, and scan the code with the app.",
 ];
 
 interface Release {
@@ -68,113 +79,204 @@ function Download() {
   }, []);
 
   function choose(channel: Channel) {
-    history.replaceState(history.state, "", channel === "nightly" ? "#nightly" : "#stable");
-    setChannel(channel);
+    // Not through the router, which would start a second transition that ends this one.
+    History.prototype.replaceState.call(history, history.state, "", `#${channel}`);
+    // Day turns into night slowly, in browsers that can do that.
+    if (document.startViewTransition) document.startViewTransition(() => flushSync(() => setChannel(channel)));
+    else setChannel(channel);
   }
 
   return (
-    <HomeLayout {...baseOptions()}>
-      <main className="mx-auto w-full max-w-4xl px-4 pt-14 pb-24 md:pt-20">
-        <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">Download</h1>
+    <HomeLayout {...baseOptions()} data-night={channel === "nightly" || undefined}>
+      <MotionConfig reducedMotion="user">
+        {channel === "nightly" && <Night />}
+        <div className="wrap pt-12 pb-24 md:pt-20">
+          <div className="enter flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
+            <h1 className="text-5xl leading-none font-semibold tracking-[-0.045em] md:text-7xl">Download</h1>
+            <Chips
+              label="Which build"
+              options={[
+                ["stable", "Stable"],
+                [
+                  "nightly",
+                  <>
+                    <Moon className="size-4" />
+                    Nightly
+                  </>,
+                ],
+              ]}
+              value={channel}
+              onChange={choose}
+              className="rounded-full bg-raised p-1 [&>button]:px-6"
+            />
+          </div>
+          <p className="mt-6 min-h-12 max-w-[70ch] text-quiet" aria-live="polite">
+            {CHANNELS[channel]} <Status channel={channel} release={release} />
+          </p>
 
-        <fieldset className="mt-10 grid gap-3 sm:grid-cols-2">
-          <legend className="sr-only">Which build</legend>
-          {CHANNELS.map(({ id, label, text }) => (
-            <label
-              key={id}
-              className="cursor-pointer rounded-lg border p-4 has-checked:border-fd-primary has-checked:bg-fd-primary/8 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-fd-primary"
+          {/* The first is wide enough for the longest command. */}
+          <div className="enter mt-8 grid gap-4 [animation-delay:100ms] xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+            <section className="flex min-w-0 flex-col rounded-[1.75rem] bg-sheet p-6 md:p-10">
+              <h2 className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-3xl font-semibold tracking-tight">
+                On your computer
+                <span className="flex gap-4 text-quiet">
+                  {["linux", "windows", "apple"].map((icon) => (
+                    <Icon key={icon} name={icon} className="size-6" />
+                  ))}
+                </span>
+              </h2>
+              <p className="mt-3 mb-8 max-w-[46ch] text-quiet">
+                One command for Linux, macOS and Windows. Run it again to upgrade.
+              </p>
+              <Command channel={channel} />
+              <Steps steps={FIRST_STEPS} />
+              <p className="mt-auto pt-6">
+                <Link to="/docs/$" params={{ _splat: "install" }} hash="with-one-command" className="link">
+                  What it does, and how to get only the program
+                </Link>
+              </p>
+            </section>
+            <Phone channel={channel} release={release} onNightly={() => choose("nightly")} />
+          </div>
+
+          <h2 className="mt-20 text-3xl font-semibold tracking-tight">All files</h2>
+          {FILES.map(({ system, icon, note, files }) => (
+            <section
+              key={system}
+              className="mt-6 gap-10 rounded-[1.75rem] bg-sheet px-6 py-6 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:px-10 md:py-8"
             >
-              <input
-                type="radio"
-                name="channel"
-                value={id}
-                checked={channel === id}
-                onChange={() => choose(id)}
-                className="sr-only"
-              />
-              <span className="font-semibold">{label}</span>
-              <span className="mt-1 block text-sm text-fd-muted-foreground">{text}</span>
-            </label>
-          ))}
-        </fieldset>
-        <p className="mt-4 min-h-6 text-sm text-fd-muted-foreground" aria-live="polite">
-          <Status channel={channel} release={release} />
-        </p>
-
-        <h2 className="mt-12 text-2xl font-semibold tracking-tight">With one command</h2>
-        <div className="mt-3">
-          <Command channel={channel} />
-        </div>
-        <p className="mt-2 text-sm text-fd-muted-foreground">
-          Run it again to upgrade.{" "}
-          <Link
-            to="/docs/$"
-            params={{ _splat: "install" }}
-            hash="with-one-command"
-            className="font-medium text-fd-primary underline-offset-4 hover:underline"
-          >
-            What it does, and how to get only the program
-          </Link>
-        </p>
-
-        <h2 className="mt-16 text-2xl font-semibold tracking-tight">All files</h2>
-        {FILES.map(({ system, note, files }) => (
-          <section key={system} className="mt-8 border-t pt-6 md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
-            <div>
-              <h3 className="text-lg font-semibold">{system}</h3>
-              <p className="mt-1 text-sm text-fd-muted-foreground">{note}</p>
-            </div>
-            <ul className="mt-4 md:mt-0">
-              {files.map(({ name, label, chip }) => {
-                const asset = release?.assets.find((asset) => asset.name === name);
-                const missing = release === null || (release && !asset);
-                return (
-                  <li key={name} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-0.5 border-b py-2.5 last:border-0">
-                    <span className="w-60 max-sm:w-full">
-                      {label} <span className="text-fd-muted-foreground">{chip}</span>
-                    </span>
-                    {missing ? (
-                      <span className="text-sm text-fd-muted-foreground">Not available yet</span>
-                    ) : (
-                      <a
-                        href={`${downloads(channel)}/${name}`}
-                        className="min-w-0 font-mono text-sm break-all text-fd-primary underline-offset-4 hover:underline"
-                      >
-                        {name}
-                      </a>
-                    )}
-                    {asset && (
-                      <span className="ml-auto text-sm text-fd-muted-foreground tabular-nums max-sm:ml-0">
-                        {(asset.size / 1e6).toFixed(1)} MB
+              <div>
+                <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+                  <Icon name={icon} className="size-7" />
+                  {system}
+                </h3>
+                <p className="mt-3 text-sm text-pretty text-quiet">{note}</p>
+              </div>
+              <ul className="mt-4 divide-y divide-line md:mt-0">
+                {files.map(({ name, icons, label, chip }) => {
+                  const { asset, missing } = find(release, name);
+                  return (
+                    <li key={name} className="flex min-h-18 items-center gap-4 py-2">
+                      <span className="flex shrink-0 gap-2.5">
+                        {icons.map((icon) => (
+                          <Icon key={icon} name={icon} className="size-6" />
+                        ))}
                       </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
-
-        <h2 className="mt-16 text-2xl font-semibold tracking-tight">Check a file</h2>
-        <p className="mt-3 max-w-[65ch] text-fd-muted-foreground">
-          The checksums of all files are in{" "}
-          <a
-            href={`${downloads(channel)}/SHA256SUMS`}
-            className="font-mono text-sm text-fd-primary underline-offset-4 hover:underline"
-          >
-            SHA256SUMS
-          </a>
-          . The command above compares them by itself. This shows that a file was built on GitHub from
-          the public source:
-        </p>
-        <pre className="mt-4 overflow-x-auto rounded-lg border bg-fd-card px-4 py-3.5 font-mono text-sm">
-          gh attestation verify &lt;file&gt; --repo {REPOSITORY}
-        </pre>
-      </main>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">
+                          {label} <span className="font-normal text-quiet">{chip}</span>
+                        </span>
+                        <span className="block font-mono text-xs break-all text-quiet">{name}</span>
+                      </span>
+                      {asset && <span className="text-sm text-quiet tabular-nums max-sm:hidden">{size(asset)}</span>}
+                      {missing ? (
+                        <span className="text-sm text-quiet">Not available yet</span>
+                      ) : (
+                        <a href={`${downloads(channel)}/${name}`} aria-label={`Download ${name}`} className="link py-3">
+                          Download
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </MotionConfig>
       <Footer />
     </HomeLayout>
   );
 }
+
+/** The app, as a code to scan on a computer and as a button on the phone itself. */
+function Phone({
+  channel,
+  release,
+  onNightly,
+}: {
+  channel: Channel;
+  release?: Release | null;
+  onNightly: () => void;
+}) {
+  const { asset, missing } = find(release, APK);
+  const link = `${downloads(channel)}/${APK}`;
+  return (
+    <section id="phone" className="min-w-0 scroll-mt-20 rounded-[1.75rem] bg-sheet p-6 md:p-10">
+      <h2 className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-3xl font-semibold tracking-tight">
+        On your Android phone
+        <Icon name="android" className="size-7 text-quiet" />
+      </h2>
+      {missing ? (
+        <>
+          <p className="mt-3 max-w-[46ch] text-quiet">
+            The app is not part of {channel === "stable" ? "this release" : "the nightly builds"} yet. The code to
+            scan appears here with the first build that has it.
+          </p>
+          <p className="mt-8">
+            {channel === "stable" ? (
+              <button type="button" onClick={onNightly} className="button">
+                Look in the nightly builds
+              </button>
+            ) : (
+              <a href={`${GITHUB}/tree/main/apps/mobile#readme`} className="button">
+                Build it yourself
+              </a>
+            )}
+          </p>
+        </>
+      ) : (
+        <div className="mt-3 flex items-start justify-between gap-6">
+          <div>
+            <p className="max-w-[34ch] text-quiet max-sm:hidden">
+              Point the camera of the phone at the code. The download starts there.
+            </p>
+            <a href={link} className="button mt-8 max-sm:mt-4">
+              Download the app
+            </a>
+            <p className="mt-3 text-sm text-quiet">
+              Android 7 or newer
+              <br />
+              ARM64{asset && <span className="tabular-nums">, {size(asset)}</span>}
+            </p>
+          </div>
+          <QrCode
+            text={link}
+            label="QR code with the link to the Android app"
+            className="w-44 shrink-0 max-sm:hidden md:w-52 xl:w-44"
+          />
+        </div>
+      )}
+      <Steps steps={PHONE_STEPS} />
+      <p className="mt-6">
+        <Link to="/docs/$" params={{ _splat: "android" }} className="link">
+          The app, step by step
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+function Steps({ steps }: { steps: string[] }) {
+  return (
+    <ol className="mt-8 space-y-3 border-t border-line pt-6 text-sm">
+      {steps.map((step, index) => (
+        <li key={step} className="flex gap-3">
+          <span className="font-semibold tabular-nums">{index + 1}</span>
+          <span className="text-quiet">{step}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The file in the release. While GitHub has not answered, it counts as there, because it usually is. */
+function find(release: Release | null | undefined, name: string) {
+  const asset = release?.assets.find((asset) => asset.name === name);
+  return { asset, missing: release !== undefined && !asset };
+}
+
+const size = ({ size }: { size: number }) => `${(size / 1e6).toFixed(1)} MB`;
 
 function Status({ channel, release }: { channel: Channel; release?: Release | null }) {
   if (release === undefined) return null;
@@ -187,7 +289,7 @@ function Status({ channel, release }: { channel: Channel; release?: Release | nu
   return (
     <>
       {release.name}, {date}.{" "}
-      <a href={releaseNotes(channel)} className="text-fd-primary underline-offset-4 hover:underline">
+      <a href={releaseNotes(channel)} className="link">
         What is new
       </a>
     </>

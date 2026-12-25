@@ -34,8 +34,8 @@ all of them, and never on a public address.
 A new device may only look. To let it do more takes an administrator, because otherwise any program
 you run could give itself these rights.
 
-Everything a device does or tries is recorded in the history, and in the log of the system. In the
-history it stays for at least 30 days, whatever `events` says, so a device cannot hide what it did
+What a device changes, and what it tries without the right to, is recorded in the history and in the
+log of the system. In the history it stays for at least 30 days, whatever `events` says, so a device cannot hide what it did
 with a shorter time. When a device turns the history off, that is the last thing in it. From then on,
 what devices do is only in the log of the system.
 
@@ -82,7 +82,7 @@ The helper only listens to the agent, and checks each request again. It refuses:
 
 - Pocketop itself, and the first processes of the system
 - systemd, D-Bus and user sessions, and their counterparts on Windows
-- Services that are not in the list of services, or are not running
+- Services that are not in the list of services, or are stopped. One that failed can be restarted
 
 On Linux it cannot reach the network, and starts only when it is asked.
 

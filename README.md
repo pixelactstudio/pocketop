@@ -8,7 +8,7 @@ A system monitor for Linux and Windows, written in Rust. One program does two jo
   back later, and sends alerts.
 
 An Android app can pair with the agent. The interface also works without the agent, only
-without history and alerts.
+without history, alerts and network use per process.
 
 There are no accounts, there is no cloud, and nothing is sent anywhere unless you set it up.
 

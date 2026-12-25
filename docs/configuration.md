@@ -22,8 +22,9 @@ needed.
 
 A setting that does not exist or does not make sense is an error, never ignored. Then the agent
 keeps the old settings, and `pocketop status` says what is wrong. If it starts with a broken file,
-it uses the last settings that worked, from a copy in its state directory. `sudo pocketop config
-check` finds mistakes before that.
+it uses the last settings that worked, from a copy in its state directory. Without a copy, it uses the
+defaults, and removes no history until the file is fixed. `sudo pocketop config check` finds mistakes
+before that.
 
 ## From the app
 
@@ -83,14 +84,14 @@ history since the last write is missing.
 ## `[collectors]`
 
 What gets recorded in the background. A screen always reads what it shows, and an alert rule what
-it needs, whatever is set here.
+it needs, whatever is set here. Only `traffic` also turns it off on the screens.
 
 | Setting | Default | Records |
 |---|---|---|
 | `temperatures` | `true` | All temperature sensors and fans |
 | `gpus` | `true` | Use, memory, temperature and power of graphics cards |
 | `processes` | `true` | Every process and what it used |
-| `traffic` | `true` | Network use per process and remote address |
+| `traffic` | `true` | Network use per process and remote address. Needs `processes` too |
 | `services` | `true` | Services that start, stop or fail |
 | `ports` | `true` | Ports that open or close |
 | `containers` | `false` | Containers that start or stop. Needs access to the Docker or Podman socket, which amounts to full control of the machine |
@@ -113,11 +114,12 @@ What is kept, and for how long. [History](history.md) explains the three levels.
 | `commands` | `"redacted"` | `full`, `redacted`, `name` | How much of each command line is kept: everything, without values that look like a password, or only the name of the program |
 
 `commands` also decides what paired devices see of command lines. In messages of the log, both
-`redacted` and `name` hide what looks like a password.
+`redacted` and `name` hide what looks like a password. A change counts from then on: what is already
+in the history stays as it is.
 
 ## `[remote]`
 
-Access for paired devices.
+Access for [paired devices](install.md#paired-devices).
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -143,7 +145,7 @@ to all of them, and an empty list goes to nobody.
 | Setting | Default | Meaning |
 |---|---|---|
 | `url` | required | An address to request regularly, so that another service notices when this machine is dead |
-| `every` | `"5m"` | How often |
+| `every` | `"5m"` | How often, at least `"10s"` |
 
 ## `[receivers.<name>]`
 
@@ -159,6 +161,7 @@ You choose the name. `type` decides which other settings there are. Those in bol
 | `email` | **`host`**, `port`, `user`, `password`, **`from`**, **`to`** |
 | `webhook` | **`url`**, `headers`, `body` |
 
+`port` is `587` unless you set it, and `user` and `password` only work together.
 [Alerts](alerts.md#receivers) has an example of each.
 
 ## `[[alerts]]`
@@ -176,12 +179,14 @@ One block for each rule of your own. A rule with the name of a ready-made one re
 | `notify` | by severity | Receivers, instead of the routes |
 | `message` | made from the value | Your own text, with `{subject}` and `{value}` |
 | `recovery` | made from the value | Your own text for when it is over, or `false` for none |
-| `quiet_hours` | from `[alerting]` | Only for this rule |
+| `quiet_hours` | from `[alerting]` | Only for this rule. An error with `critical`, which is always sent |
 
 ## `[ui]`
 
-The terminal interface. This section can also be in a file of your own, which then replaces the one
-of the system: `~/.config/pocketop/config.toml`, or `%APPDATA%\pocketop\config.toml` on Windows.
+The [terminal interface](tui.md#settings). This section can also be in a file of your own, which then
+replaces the one of the system: `~/.config/pocketop/config.toml`, or `%APPDATA%\pocketop\config.toml`
+on Windows. Use that file unless you are the administrator: on Linux and Windows, nobody else can read
+the one of the system, so the interface would use the defaults.
 
 | Setting | Default | Meaning |
 |---|---|---|
