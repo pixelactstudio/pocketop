@@ -27,16 +27,30 @@ There are no accounts, there is no cloud, and nothing is sent anywhere unless yo
 
 ## Where to read on
 
+**Use it**
+
 - [Terminal interface](tui.md): tabs, keys and themes
-- [Frontends](frontends.md): another interface, or your own in any language
+- [Frontends](frontends.md): ten other interfaces, and how to choose one
 - [Android app](android.md): how to install and pair it
 - [Alerts](alerts.md): rules, receivers and quiet hours
 - [Commands](commands.md): everything the command line can do
 - [Configuration](configuration.md): every setting, with its default and its limits
+- [When something is wrong](troubleshooting.md): messages, strange numbers, and what to do
+
+**Make your own**
+
+- [Build a frontend](build-a-frontend.md): your own interface in any language, or let an AI make it
+- [Data and requests](api.md): everything your own programs can ask for, with examples
+- [Examples](examples.md): small scripts to copy
+
+**Understand it**
+
+- [The service](service.md): what runs in the background, what it costs, and how you control it
 - [How it works](how-it-works.md): the parts of the program and what happens between them
 - [Calculations](calculations.md): what each number means and how it is worked out
-- [Data and requests](api.md): everything your own programs can ask for
+- [History](history.md): what is kept, where, and for how long
 - [Security](security.md): who may do what, and what leaves the machine
+- [Device protocol](protocol.md): how the Android app connects
 
 ## What each system reports
 

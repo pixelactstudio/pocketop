@@ -10,7 +10,8 @@ difference between two readings, divided by the time between them:
 rate = (counter now − counter before) / seconds between
 ```
 
-So the first reading shows zero, because there is nothing to compare it with. The time comes from a
+So the first reading shows zero, because there is nothing to compare it with. Only the processor has its
+average since the machine started there. The time comes from a
 clock that does not jump when someone sets the time.
 
 Sizes are in powers of 1024, also with the unit MB or GB.
@@ -92,7 +93,8 @@ physical, all but loopback count.
 leaves out the headers of the packets and what had to be sent again, so the interface shows a few
 percent more. Not counted for a process:
 
-- Connections of the machine to itself
+- Connections of the machine to itself. So with a proxy on the machine, the proxy has the traffic of the
+  programs that use it
 - Other protocols, such as ping
 - What the kernel sends itself, such as the outside of a VPN tunnel
 

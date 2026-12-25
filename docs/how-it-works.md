@@ -32,6 +32,28 @@ flowchart TB
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 
+## When you type `pocketop`
+
+```mermaid
+flowchart LR
+  start([pocketop]) -->|frontend = default| builtin[Built-in interface]
+  start -->|another name| yours[Your frontend]
+  yours -.->|cannot start| builtin
+  yours <-->|JSON lines| api[pocketop api]
+  builtin <--> source[Agent, or the<br/>machine without one]
+  api <--> source
+```
+
+- On Linux and macOS, `pocketop` turns into the frontend, so nothing of it stays in memory. On Windows it
+  waits for the frontend and passes on how it ended.
+- Built-in interface and `pocketop api` share the code that finds the agent, collects without it, and
+  switches over. So a frontend knows as much as the built-in interface, always.
+- What changes something, such as ending a process, happens in `pocketop api` with your rights. The agent
+  is not involved.
+
+[The service](service.md) describes the agent from the outside, and [Build a frontend](build-a-frontend.md)
+the other side.
+
 ## Inside the agent
 
 Each job has its own thread, so none of them can hold up another:

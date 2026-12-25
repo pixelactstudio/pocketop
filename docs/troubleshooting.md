@@ -1,0 +1,70 @@
+---
+title: When something is wrong
+description: What to do when the agent, a number, an alert or a frontend does not do what it should
+---
+
+Three commands answer most questions:
+
+```sh
+pocketop status             # does the agent run, and what does it miss?
+sudo pocketop config check  # is there a mistake in the config?
+journalctl -u pocketop      # what did the agent say? On Windows: agent.log in its state folder
+```
+
+On Windows, leave out `sudo` and use a terminal that runs as administrator.
+[Install](install.md#when-something-is-wrong) says where the log is on each system.
+
+## The agent
+
+| What you see | Why, and what to do |
+|---|---|
+| History and Alerts are empty, and the interface says that there is no agent | It is not installed or stopped. `pocketop install`, or `pocketop start` |
+| You may not use the agent | Only the user who installed it and administrators may. Run `sudo pocketop install` once as the user who shall use it |
+| The agent has another version and answers in another form | The program was updated, but the service still runs the old one. `sudo pocketop install` updates it |
+| `status` says that the config has a mistake | The old settings are still in use. `sudo pocketop config check` shows the line |
+| `status` says that the machine was not read for some minutes | A disk or a driver hangs, often a network drive that has gone |
+
+## Numbers
+
+| What you see | Why |
+|---|---|
+| A process uses more than 100% | It is percent of one core. Three busy cores are 300% |
+| Memory is lower than in another tool | The file cache does not count as used. See [Calculations](calculations.md#memory) |
+| Everything is zero for a moment | A rate needs two readings. The next one has it |
+| No network use per process | `status` says why. Without the agent it cannot be measured, and Linux needs 5.11 or newer |
+| Most network use belongs to a proxy on this machine | It passes everything on for the others. Connections of the machine to itself are left out, so only the proxy is seen, which talks to the outside |
+| No containers, or no names | The agent may not ask Docker unless [you allow it](install.md#linux). The interface uses your own rights, so your user has to be in the group `docker` |
+| A graphics card without values | It sleeps, and reading it would wake it and drain the battery |
+| A gap in the history | The machine was off or asleep, or the agent did not run |
+
+## Alerts
+
+| What you see | Why, and what to do |
+|---|---|
+| No message, although an alert is firing | Without a [receiver](alerts.md#receivers) it is only on the screen. `pocketop alerts test <receiver>` tries one |
+| It comes late | A rule waits for the time in `for`, so that a short peak is no alert |
+| It comes only once | `cooldown` is the time until the next message about the same thing |
+| Not at night | `quiet_hours`. Critical ones come anyway |
+
+## Frontends
+
+| What you see | Why, and what to do |
+|---|---|
+| The built-in interface opens instead | The message on it has the reason. `pocketop frontend list` checks them all |
+| There is no frontend with this name | The folder needs a `frontend.toml` directly inside, not one folder deeper. The archive of the ready-made ones belongs into `frontends` itself |
+| Cannot start the program | It is not installed, not in the search path, or may not be run. On Linux and macOS, `chmod +x` allows it |
+| Someone else than root can change it | With `sudo`, only frontends that nobody but root can change are opened. Use `sudo pocketop --frontend default` |
+| Made for another version of the data | Update Pocketop or the frontend, as the message says |
+| The terminal is broken afterwards | Type `reset` and Enter, also when you do not see it. It is a mistake in the frontend |
+| History and alerts are missing in it | They need the agent. See above |
+
+More for those who make one: [Find mistakes](build-a-frontend.md#find-mistakes).
+
+## The phone
+
+[When it does not connect](android.md#when-it-does-not-connect) has the messages of the app.
+
+## Still wrong?
+
+[Open an issue](https://github.com/pixelactstudio/pocketop/issues) with the output of `pocketop status` and the
+last lines of the log. Look through both first: they can have the name of your machine and paths in them.

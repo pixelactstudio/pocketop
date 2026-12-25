@@ -10,12 +10,17 @@
     "alerts",
     "commands",
     "configuration",
+    "troubleshooting",
+    "---Make your own---",
+    "build-a-frontend",
+    "api",
+    "examples",
     "---Behind the scenes---",
+    "service",
     "how-it-works",
     "calculations",
     "history",
     "security",
-    "api",
     "protocol"
   ]
 }
