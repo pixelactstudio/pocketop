@@ -1,0 +1,203 @@
+// The graphics card: its use, heat and power now, its memory by program, and what was recorded.
+import { useState } from 'react';
+import { View } from 'react-native';
+import type { Gpu } from '@pocketop/protocol';
+
+import { clean } from '@/lib/check';
+import { heat, partOf, power, share, size } from '@/lib/format';
+import { percent } from '@/lib/live';
+import { holes, samplesOf, together } from '@/lib/measures';
+import { summary } from '@/lib/range';
+import { niceTop } from '@/lib/series';
+import { useMachineState } from '@/machines';
+import { useSettings } from '@/settings';
+import { Chips } from '@/ui/button';
+import { Lane } from '@/ui/graphs/lanes';
+import { LastMinute } from '@/ui/last-minute';
+import { useEntry } from '@/ui/machine';
+import { StateWord } from '@/ui/notifications';
+import { MachinePage } from '@/ui/page';
+import { useOpenProgram } from '@/ui/program-rows';
+import { RecordedSection } from '@/ui/recorded-section';
+import { SectionTitle } from '@/ui/rows';
+import { Sheet } from '@/ui/sheet';
+import { Groups, Headline } from '@/ui/stage';
+import { LAYERS } from '@/ui/theme';
+import { useFrame, usePick, useWatch } from '@/ui/use-live';
+import { PartsBar, ShareRow } from '@/ui/values';
+import { Says, Waiting } from '@/ui/waiting';
+
+const NEEDS = { gpus: true, temperatures: true };
+/** Sensors that are about a graphics card, to know its limit. */
+const SENSOR = /graphics|gpu|radeon|nvidia|nouveau|junction/i;
+
+export default function GraphicsCard() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
+  useWatch(connection, NEEDS);
+  const [chosen, setChosen] = useState(0);
+  // As one text, so that the page only renders again when a card comes or goes.
+  const names = usePick(connection, ({ live }) => live.gpus.map((gpu) => clean(gpu.name)).join('\n'));
+  const cards = names ? names.split('\n') : [];
+  // Two cards of one kind need a number to be told apart.
+  const labels = cards.map((name, i) => (cards.indexOf(name) === cards.lastIndexOf(name) ? name : `${name} ${i + 1}`));
+  return (
+    <MachinePage title="Graphics card" state={frame} live>
+      {frame.live.time === 0 ? (
+        <Waiting state={frame} />
+      ) : (
+        <>
+          {cards.length > 1 ? (
+            <Chips
+              label="Graphics card"
+              options={labels}
+              value={labels[chosen] ?? labels[0]!}
+              onChange={(label) => setChosen(labels.indexOf(label))}
+              top={8}
+              bottom={8}
+            />
+          ) : null}
+          {cards.length === 0 ? (
+            <Says text="This machine shows no graphics card." />
+          ) : (
+            <>
+              <Now index={chosen} />
+              <Sheet>
+                <Recorded index={chosen} />
+              </Sheet>
+            </>
+          )}
+        </>
+      )}
+    </MachinePage>
+  );
+}
+
+function Now({ index }: { index: number }) {
+  const { connection } = useEntry();
+  const state = useMachineState(connection);
+  const { scale } = useSettings();
+  const open = useOpenProgram();
+  const gpu: Gpu | undefined = state.live.gpus[index] ?? state.live.gpus[0];
+  if (!gpu) return null;
+  const old = state.status !== 'online';
+  if (gpu.asleep) {
+    return <StateWord state="asleep" word="Asleep" second={`${clean(gpu.name)}. Reading it would wake it.`} />;
+  }
+  const own = samplesOf(state.recent, 'gpus', (live) => {
+    const found = live.gpus.find((one) => one.name === gpu.name);
+    return found ? [found.usage, found.celsius, found.watts] : null;
+  });
+  const points = (place: number) =>
+    own.flatMap(({ time, values }) => (values[place] === null ? [] : [{ time, value: values[place]! }]));
+  const last = own.at(-1)?.time ?? state.live.time;
+  const range = { from: last - 60_000, to: last };
+  const limit = state.live.temperatures.find(({ label, critical }) => critical !== null && SENSOR.test(label))?.critical;
+  const { memoryUsed, memoryTotal } = gpu;
+  const programs = gpu.programs ?? [];
+  const most = programs[0]?.memory || 1;
+  return (
+    <Groups>
+      <View>
+        <Headline value={gpu.usage === null ? '–' : share(gpu.usage)} below={clean(gpu.name)} old={old} />
+        <LastMinute
+          state={state}
+          what="Use of the card"
+          format={share}
+          samples={own.map(({ time, values }) => ({ time, values: [values[0]!] }))}
+          top={100}
+          scale={{ upper: '100%' }}
+        />
+      </View>
+      <View>
+        {gpu.celsius === null ? null : (
+          <Lane
+            range={range}
+            lane={{
+              name: 'Heat',
+              points: points(1),
+              top: limit ?? 100,
+              value: () => [heat(gpu.celsius!, scale), limit ? `of ${heat(limit, scale)}` : undefined],
+            }}
+          />
+        )}
+        {gpu.watts === null ? null : (
+          <Lane
+            range={range}
+            lane={{
+              name: 'Power',
+              points: points(2),
+              top: niceTop(Math.max(1, ...points(2).map(({ value }) => value)), 10),
+              value: () => [power(gpu.watts!)],
+            }}
+          />
+        )}
+      </View>
+      {memoryUsed === null ? null : (
+        <View>
+          <SectionTitle
+            title="Memory of the card"
+            note={memoryTotal === null ? size(memoryUsed) : partOf(memoryUsed, memoryTotal)}
+          />
+          <PartsBar
+            parts={programs.length ? programs.map((program) => program.memory) : [memoryUsed]}
+            whole={memoryTotal ?? memoryUsed}
+          />
+          {programs.map((program, place) => (
+            <ShareRow
+              key={program.name}
+              name={program.name}
+              title={clean(program.name)}
+              part={memoryTotal === null ? undefined : share(percent(program.memory, memoryTotal))}
+              value={size(program.memory)}
+              share={program.memory / most}
+              color={LAYERS[Math.min(place, 5)]}
+              onPress={() => open(program.name)}
+            />
+          ))}
+        </View>
+      )}
+    </Groups>
+  );
+}
+
+function Recorded({ index }: { index: number }) {
+  const { connection } = useEntry();
+  const name = usePick(connection, ({ live }) => (live.gpus[index] ?? live.gpus[0])?.name ?? '');
+  const asleep = usePick(connection, ({ live }) => (live.gpus[index] ?? live.gpus[0])?.asleep ?? false);
+  return (
+    <RecordedSection
+      id={`gpu ${name}`}
+      by="cpu"
+      label="Use of the card over time"
+      load={async ({ range, points }) => {
+        const all = await connection.history({ range, points, metrics: ['gpu.used_percent'] });
+        return all.find(({ label }) => label === name)?.points ?? [];
+      }}
+      draw={(found, span) => {
+        // Where only the card has nothing, it slept. Not at the start, where the records can begin.
+        const slept = found.length
+          ? holes(
+              found.map(({ time }) => time),
+              span.range,
+              span.step,
+            ).filter(({ from }) => from > span.range.from)
+          : [];
+        const figures = summary(found);
+        return {
+          samples: together([found]),
+          top: 100,
+          scale: { upper: '100%' },
+          value: ({ values }) => share(values[0]!),
+          figures: figures
+            ? [
+                { name: slept.length || asleep ? 'Average while awake' : 'Average', value: share(figures.average) },
+                { name: 'Peak', value: share(figures.peak) },
+              ]
+            : undefined,
+          gaps: slept.map((gap) => ({ ...gap, why: 'asleep' as const })),
+        };
+      }}
+    />
+  );
+}

@@ -3,39 +3,74 @@ import type {
   Alert,
   AlertRule,
   Event,
+  EventKind,
+  GroupBy,
   HistoryQuery,
+  HostName,
+  LogLine,
+  LogMinute,
+  LogQuery,
+  Metric,
   Needs,
   Permissions,
+  ProcessDetails,
   ProcessesAt,
   ReceiverInfo,
+  Recording,
+  RecordingValues,
   Request,
+  Run,
   Series,
   Status as AgentStatus,
   TimeRange,
   Update,
+  UsageQuery,
+  UsageSeries,
   UsageTotal,
 } from '@pocketop/protocol';
 
 import {
+  clean,
+  cleanLines,
   isAlert,
+  isDetails,
   isEvent,
+  isHostName,
+  isLogLine,
+  isLogMinute,
   isProcessesAt,
   isReceiver,
+  isRecording,
   isRule,
+  isRun,
   isSeries,
   isStatus,
   isUsage,
+  isUsageSeries,
   isWelcome,
   list,
   type Welcome,
 } from './check.ts';
 import type { PairingLink } from './link.ts';
-import { apply, NO_NEEDS, NOTHING, sample, TREND_MS, type Live, type Sample } from './live.ts';
+import {
+  apply,
+  type Live,
+  type Moment,
+  NO_NEEDS,
+  NOTHING,
+  remember,
+  sample,
+  type Sample,
+  told,
+  TREND_MS,
+} from './live.ts';
 import { explain, isFinal } from './reasons.ts';
 import type { Socket, Transport } from './transport.ts';
 
 const HANDSHAKE_MS = 15_000;
 const REPLY_MS = 20_000;
+/** For the first update, which an agent sends right away. */
+const CLOCK_MS = 5_000;
 /** The agent gives a receiver 30 seconds to take a test message. */
 const TEST_MS = 40_000;
 /** The agent hangs up when a message is larger. */
@@ -56,6 +91,65 @@ const NOT_FOR_OLD: Request['type'][] = [
   'testReceiver',
 ];
 
+/** What came with a later level. Asking for it below that level ends the connection. */
+const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Partial<Record<Metric, number>> } = {
+  requests: {
+    logs: 2,
+    logActivity: 2,
+    details: 2,
+    usageOver: 2,
+    runs: 2,
+    names: 2,
+    recording: 2,
+    setRecording: 2,
+  },
+  metrics: { 'cpu.watts': 2, 'fan.rpm': 2 },
+};
+const NEEDS_SINCE: Partial<Record<keyof Needs, number>> = { fans: 2, busiest: 2 };
+/** The agent asks its resolver for no more at once. */
+const MOST_NAMES = 50;
+
+/**
+ * A request as text. All numbers that the agent takes are whole, and it hangs up when it gets
+ * another one. Times that a screen has worked out can have a fraction, so they are rounded here.
+ */
+function written(call: { id: number; request: Request }): string {
+  return JSON.stringify(call, (_, value: unknown) => {
+    if (typeof value !== 'number') return value;
+    const whole = Math.round(value);
+    if (!Number.isSafeInteger(whole)) throw new Error('The machine does not know such a time or number.');
+    return whole;
+  });
+}
+
+/** What a screen can only show when the agent is new enough. */
+export type Feature =
+  | 'rules'
+  | 'logs'
+  | 'details'
+  | 'usageOver'
+  | 'runs'
+  | 'names'
+  | 'recording'
+  | 'fans'
+  | 'processorWatts';
+
+const FEATURES: Record<Exclude<Feature, 'rules'>, number> = {
+  logs: 2,
+  details: 2,
+  usageOver: 2,
+  runs: 2,
+  names: 2,
+  recording: 2,
+  fans: 2,
+  processorWatts: 2,
+};
+
+function tooOldFor(level: number, old: boolean): Feature[] {
+  const names = Object.keys(FEATURES) as (keyof typeof FEATURES)[];
+  return [...(old ? ['rules' as const] : []), ...names.filter((name) => level < FEATURES[name])];
+}
+
 export type Action = Extract<
   Request,
   {
@@ -67,7 +161,8 @@ export type Action = Extract<
       | 'switchRule'
       | 'setReceiver'
       | 'removeReceiver'
-      | 'testReceiver';
+      | 'testReceiver'
+      | 'setRecording';
   }
 >;
 
@@ -81,10 +176,20 @@ export type State = {
   permissions: Permissions;
   /** The agent is from before alert rules and receivers could be changed from here. */
   old: boolean;
+  /** What the agent understands. Stays while the connection is lost. */
+  level: number;
+  /** What the agent is too old for. */
+  tooOldFor: Feature[];
+  /** The one of its addresses that leads to the machine, as `host:port`. */
+  host: string | null;
   /** Goes up when this app may have changed rules or receivers, so that lists are asked for again. */
   edits: number;
   live: Live;
   trend: Sample[];
+  /** How far the clock of the machine was ahead of this phone at its last update, in milliseconds. */
+  ahead: number | null;
+  /** The last minute, for `curve`. */
+  recent: Moment[];
   alerts: Alert[];
 };
 
@@ -92,6 +197,9 @@ export type Address = { hosts: string[]; fingerprint: string; key: string; devic
 
 /** Not an answer from the machine. Asking again makes sense once it is online. */
 export class Disconnected extends Error {}
+
+/** Somebody else was faster. The screen has to load the values again before it can change them. */
+export class Outdated extends Error {}
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer: Timer };
 type Timer = ReturnType<typeof setTimeout>;
@@ -106,6 +214,7 @@ function handshake(
     message(text: string): void;
     closed(reason: string): void;
   },
+  patience = HANDSHAKE_MS,
 ): Socket {
   let welcomed = false;
   const fail = (reason: string) => {
@@ -129,7 +238,7 @@ function handshake(
     },
     closed: fail,
   });
-  const timer = setTimeout(() => fail('network'), HANDSHAKE_MS);
+  const timer = setTimeout(() => fail('network'), patience);
   return {
     send: socket.send,
     close() {
@@ -184,16 +293,22 @@ export class Connection {
     status: 'off',
     problem: null,
     hostName: '',
-    permissions: { kill: false, services: false, alerts: false },
+    permissions: { kill: false, services: false, alerts: false, logs: false, settings: false },
     old: false,
+    level: 1,
+    tooOldFor: [],
+    host: null,
     edits: 0,
     live: NOTHING,
     trend: [],
+    ahead: null,
+    recent: [],
     alerts: [],
   };
 
   readonly #transport: Transport;
   readonly #address: Address;
+  readonly #patience: number;
   readonly #listeners = new Set<() => void>();
   readonly #watchers = new Set<Partial<Needs>>();
   readonly #pending = new Map<number, Pending>();
@@ -210,9 +325,11 @@ export class Connection {
   #reason: string | null = null;
   #watched = NO_NEEDS;
 
-  constructor(transport: Transport, address: Address) {
+  /** `patience` is how long one address gets to answer, in milliseconds. */
+  constructor(transport: Transport, address: Address, patience = HANDSHAKE_MS) {
     this.#transport = transport;
     this.#address = address;
+    this.#patience = patience;
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -248,7 +365,31 @@ export class Connection {
     };
   }
 
+  /** What the clock of the machine shows now. Without an update within 5 seconds, that of this phone. */
+  async time(): Promise<number> {
+    if (this.state.ahead === null && this.state.status === 'online') {
+      const unwatch = this.watch({ memory: true });
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          stop();
+          resolve();
+        };
+        const timer = setTimeout(finish, CLOCK_MS);
+        const stop = this.subscribe(() => {
+          if (this.state.ahead !== null || this.state.status !== 'online') finish();
+        });
+      });
+      unwatch();
+    }
+    return Date.now() + (this.state.ahead ?? 0);
+  }
+
+  /** Leaves out what an older agent does not record. */
   async history(query: HistoryQuery): Promise<Series[]> {
+    const metrics = query.metrics.filter((metric) => (SINCE.metrics[metric] ?? 1) <= this.state.level);
+    if (metrics.length === 0 && query.metrics.length > 0) return [];
+    if (metrics.length < query.metrics.length) query = { ...query, metrics };
     return list(await this.#ask({ type: 'history', query }, 'history'), isSeries, 1000) ?? [];
   }
 
@@ -258,21 +399,110 @@ export class Connection {
     return list(await this.#ask(request, 'usage'), isUsage, 5000) ?? [];
   }
 
+  /** What each user, service, container and so on used. */
+  async usageBy(range: TimeRange, by: GroupBy): Promise<UsageTotal[]> {
+    return list(await this.#ask({ type: 'usage', range, by, app: null }, 'usage'), isUsage, 5000) ?? [];
+  }
+
+  /** What up to ten apps, services or containers used, in steps. */
+  async usageOver(query: UsageQuery): Promise<UsageSeries[]> {
+    return list(await this.#ask({ type: 'usageOver', query }, 'usageOver'), isUsageSeries, 10) ?? [];
+  }
+
+  /** The processes of an app, the one that started last first. */
+  async runs(range: TimeRange, app: string, limit: number): Promise<Run[]> {
+    return list(await this.#ask({ type: 'runs', range, app, limit }, 'runs'), isRun, limit) ?? [];
+  }
+
+  /** A close look at one process. `started` is that of the process, in seconds. */
+  async details(pid: number, started: number): Promise<ProcessDetails> {
+    const value = await this.#ask({ type: 'details', pid, started }, 'details');
+    if (!isDetails(value)) throw new Error(explain('protocol'));
+    return value;
+  }
+
+  /** The newest lines that fit, oldest first. Needs the right `logs`. */
+  async logs(query: Partial<LogQuery> & { limit: number }): Promise<LogLine[]> {
+    const all: LogQuery = {
+      service: null,
+      severity: null,
+      search: null,
+      after: null,
+      before: null,
+      ...query,
+    };
+    const lines = list(await this.#ask({ type: 'logs', query: all }, 'logs'), isLogLine, query.limit) ?? [];
+    return lines.map((line) => ({ ...line, message: cleanLines(line.message) }));
+  }
+
+  /** Lines per minute. Minutes without any are left out. Needs the right `logs`. */
+  async logActivity(range: TimeRange, service: string | null = null): Promise<LogMinute[]> {
+    const request: Request = { type: 'logActivity', range, service };
+    return list(await this.#ask(request, 'logActivity'), isLogMinute, 50_000) ?? [];
+  }
+
+  /**
+   * The names of addresses, as the machine finds them. Those without one are left out, and so is
+   * what is no address, such as the row `other`.
+   */
+  async names(addresses: string[]): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    const all = [...new Set(addresses)].filter((address) => /^[\da-f:.]*[:.][\da-f:.]*$/i.test(address));
+    for (let start = 0; start < all.length; start += MOST_NAMES) {
+      const some = all.slice(start, start + MOST_NAMES);
+      const value = await this.#ask({ type: 'names', addresses: some }, 'names');
+      for (const { address, name } of list<HostName>(value, isHostName, MOST_NAMES) ?? []) {
+        const shown = name && clean(name);
+        if (shown) found.set(address, shown);
+      }
+    }
+    return found;
+  }
+
+  async recording(): Promise<Recording> {
+    const value = await this.#ask({ type: 'recording' }, 'recording');
+    if (!isRecording(value)) throw new Error(explain('protocol'));
+    return value;
+  }
+
+  /**
+   * Deletes history when a time gets shorter: see `shortened`. Needs the right `settings`, and for
+   * the quiet hours `alerts`. `from` are the values as they were loaded. Fails with `Outdated` when
+   * they do not count any more.
+   */
+  async setRecording(from: RecordingValues, values: RecordingValues): Promise<void> {
+    try {
+      await this.act({ type: 'setRecording', from, values });
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('changed meanwhile')) throw error;
+      throw new Outdated('Somebody else changed these settings a moment ago. Look at the new values and try again.');
+    }
+  }
+
   async processesAt(time: number): Promise<ProcessesAt> {
     const value = await this.#ask({ type: 'processesAt', time }, 'processesAt');
     if (!isProcessesAt(value)) throw new Error(explain('protocol'));
     return value;
   }
 
-  async events(range: TimeRange, limit: number): Promise<Event[]> {
-    const request: Request = { type: 'events', range, kinds: [], limit };
+  /** The newest first. All kinds when none is named. */
+  async events(range: TimeRange, limit: number, kinds: EventKind[] = []): Promise<Event[]> {
+    const request: Request = { type: 'events', range, kinds, limit };
     return list(await this.#ask(request, 'events'), isEvent, limit) ?? [];
+  }
+
+  /** What fires now. The state has it too, but does not say whether it has arrived yet. */
+  async firing(): Promise<Alert[]> {
+    const alerts = list(await this.#ask({ type: 'alerts' }, 'alerts'), isAlert, 1000);
+    // Not an empty list, which would mean that everything is over.
+    if (!alerts) throw new Error(explain('protocol'));
+    return alerts;
   }
 
   async status(): Promise<AgentStatus> {
     const value = await this.#ask({ type: 'status' }, 'status');
     if (!isStatus(value)) throw new Error(explain('protocol'));
-    return value;
+    return { ...value, addresses: value.addresses ?? [] };
   }
 
   async rules(): Promise<AlertRule[]> {
@@ -308,7 +538,7 @@ export class Connection {
       this.#transport,
       { host, fingerprint, key, device },
       {
-        welcome: (welcome) => this.#welcome(welcome),
+        welcome: (welcome) => this.#welcome(welcome, host),
         failed: (reason) => {
           this.#socket = null;
           this.#failed(reason, tried + 1);
@@ -323,6 +553,7 @@ export class Connection {
           this.#later('connecting', null);
         },
       },
+      this.#patience,
     );
   }
 
@@ -345,17 +576,29 @@ export class Connection {
     this.#retry = setTimeout(() => this.#open(0), pause);
   }
 
-  #welcome({ permissions, hostName }: Welcome): void {
+  #welcome({ permissions, hostName, level }: Welcome, host: string): void {
     this.#since = Date.now();
     this.#watched = NO_NEEDS;
-    const { kill, services, alerts } = permissions;
+    const { kill, services, alerts, logs, settings } = permissions;
+    const old = alerts === null;
     this.#set({
       status: 'online',
       problem: null,
-      permissions: { kill, services, alerts: alerts ?? false },
-      old: typeof alerts !== 'boolean',
+      permissions: {
+        kill: kill ?? false,
+        services: services ?? false,
+        alerts: alerts ?? false,
+        logs: logs ?? false,
+        settings: settings ?? false,
+      },
+      old,
+      level: level ?? 1,
+      tooOldFor: tooOldFor(level ?? 1, old),
+      host,
       hostName,
       trend: [],
+      ahead: null,
+      recent: [],
     });
     this.#updateWatch();
     this.#ask({ type: 'alerts' }, 'alerts').then(
@@ -380,7 +623,14 @@ export class Connection {
       const live = apply(this.state.live, message.update as Update);
       const oldest = live.time - TREND_MS;
       const trend = this.state.trend.filter((point) => point.time > oldest && point.time < live.time);
-      this.#set({ live, trend: [...trend, sample(live, this.#watched)] });
+      const recent = remember(this.state.recent, live, this.#watched);
+      this.#set({
+        live,
+        // Without what this reading cannot tell, as in the other graphs.
+        trend: [...trend, sample(live, told(recent.at(-1)!))],
+        ahead: live.time - Date.now(),
+        recent,
+      });
     } else if (message?.type === 'alerts') {
       this.#alerts(message.alerts);
     } else if (message?.type === 'reply') {
@@ -416,11 +666,13 @@ export class Connection {
       if (this.state.status !== 'online' || !this.#socket) {
         return reject(new Disconnected('Not connected to the machine.'));
       }
-      if (this.state.old && NOT_FOR_OLD.includes(request.type)) {
+      const isTooNew = (SINCE.requests[request.type] ?? 1) > this.state.level;
+      if (isTooNew || (this.state.old && NOT_FOR_OLD.includes(request.type))) {
         return reject(new Error('Pocketop on the machine is too old for this. Update it there first.'));
       }
       const id = ++this.#lastId;
-      const text = JSON.stringify({ id, request });
+      // Rejects when it throws.
+      const text = written({ id, request });
       if (new TextEncoder().encode(text).length > LONGEST_CALL) {
         return reject(new Error('This is too much text for the machine.'));
       }
@@ -440,15 +692,21 @@ export class Connection {
 
   #updateWatch(): void {
     if (this.state.status !== 'online') return;
+    const { level } = this.state;
     const needs = { ...NO_NEEDS };
     for (const watcher of this.#watchers) {
       for (const key in needs) needs[key as keyof Needs] ||= watcher[key as keyof Needs] ?? false;
     }
+    // The same can be added up from all processes, only with more to send.
+    if (needs.busiest && level < NEEDS_SINCE.busiest!) needs.processes = true;
     const before = this.#watched;
     if (JSON.stringify(needs) === JSON.stringify(before)) return;
     this.#watched = needs;
     // The next update has all processes, but does not name those that ended meanwhile.
     if (needs.processes && !before.processes) this.#set({ live: { ...this.state.live, processes: [] } });
-    this.#ask({ type: 'watch', needs }, 'done').catch(() => {});
+    // An older agent does not even know the names of the others.
+    const known = Object.entries(needs).filter(([key]) => (NEEDS_SINCE[key as keyof Needs] ?? 1) <= level);
+    const request = { type: 'watch', needs: Object.fromEntries(known) as Needs } as const;
+    this.#ask(request, 'done').catch(() => {});
   }
 }

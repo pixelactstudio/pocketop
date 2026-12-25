@@ -1,0 +1,78 @@
+// What runs on a machine: processes, services and containers, each as a list that can be searched.
+import { useIsFocused } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import type { Sort } from '@/lib/running';
+import { TopBar } from '@/ui/bars';
+import { Segments } from '@/ui/button';
+import { useEntry } from '@/ui/machine';
+import { MachineBar } from '@/ui/machine-bar';
+import { liveOf, LostLine, Page } from '@/ui/page';
+import { ContainerList } from '@/ui/running-containers';
+import { ProcessList } from '@/ui/running-processes';
+import { ServiceList } from '@/ui/running-services';
+import { space } from '@/ui/theme';
+import { useFrame } from '@/ui/use-live';
+
+const PARTS = ['Processes', 'Services', 'Containers'] as const;
+type Part = (typeof PARTS)[number];
+
+export default function Running() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
+  const focused = useIsFocused();
+  const { bottom } = useSafeAreaInsets();
+  const [part, setPart] = useState<Part>('Processes');
+  const [search, setSearch] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>('CPU');
+  const [tree, setTree] = useState(false);
+
+  const searching = search !== null;
+  useEffect(() => {
+    if (!searching || !focused) return;
+    // Back closes the search before it leaves the machine.
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSearch(null);
+      return true;
+    });
+    return () => back.remove();
+  }, [searching, focused]);
+
+  const above = (
+    <View style={styles.parts}>
+      <Segments label="What to show" options={PARTS} value={part} onChange={setPart} />
+    </View>
+  );
+  const list = { above, search, onSearch: () => setSearch('') };
+  return (
+    <Page
+      scrolls={false}
+      toastBottom={88 + bottom}
+      top={
+        <>
+          {searching ? (
+            <TopBar
+              search={{ label: `Search ${part.toLowerCase()}`, value: search, onChange: setSearch }}
+              onBack={() => setSearch(null)}
+            />
+          ) : (
+            <MachineBar live={liveOf(frame)} />
+          )}
+          <LostLine state={frame} />
+        </>
+      }
+    >
+      {part === 'Processes' ? (
+        <ProcessList {...list} sort={sort} onSort={setSort} tree={tree} onTree={setTree} />
+      ) : part === 'Services' ? (
+        <ServiceList {...list} />
+      ) : (
+        <ContainerList {...list} sort={sort} onSort={setSort} />
+      )}
+    </Page>
+  );
+}
+
+const styles = StyleSheet.create({ parts: { paddingHorizontal: space.margin, paddingTop: space.inner } });

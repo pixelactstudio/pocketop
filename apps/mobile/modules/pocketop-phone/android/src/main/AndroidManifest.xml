@@ -1,0 +1,51 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- To know that there is no network at all. WorkManager has it too. -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+  <application>
+    <receiver android:name=".IgnoreReceiver" android:exported="false" />
+
+    <receiver android:name=".widgets.AllMachinesWidget" android:exported="false" android:label="@string/pocketop_all_machines">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_all_machines" />
+    </receiver>
+    <receiver android:name=".widgets.OneMachineWidget" android:exported="false" android:label="@string/pocketop_one_machine">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_one_machine" />
+    </receiver>
+    <receiver android:name=".widgets.OneGraphWidget" android:exported="false" android:label="@string/pocketop_one_graph">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_one_graph" />
+    </receiver>
+    <receiver android:name=".widgets.BatteryWidget" android:exported="false" android:label="@string/pocketop_battery">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_battery" />
+    </receiver>
+    <receiver android:name=".widgets.AlertsWidget" android:exported="false" android:label="@string/pocketop_alerts">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_alerts" />
+    </receiver>
+
+    <!-- Exported, because some launchers start it themselves. It only opens a page of the app. -->
+    <activity
+      android:name=".widgets.WidgetSetupActivity"
+      android:excludeFromRecents="true"
+      android:exported="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

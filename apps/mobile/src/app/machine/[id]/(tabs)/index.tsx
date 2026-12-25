@@ -1,16 +1,68 @@
+// The Overview: one measurement large with its last minute, all others as rows, who is busiest,
+// and the ways to health, ports and logs.
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import type { Gpu } from '@pocketop/protocol';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { clean } from '@/lib/check';
+import { groupPorts } from '@/lib/addresses';
+import { ENERGY_STEP, kwhByPart, POWER } from '@/lib/energy';
+import { inSteps } from '@/lib/fired';
+import {
+  capacity,
+  clock,
+  clockExactly,
+  count,
+  energy,
+  heat,
+  midnight,
+  partOf,
+  power,
+  share,
+  since,
+  size,
+  sizeParts,
+  speed,
+  speedParts,
+  uptime,
+} from '@/lib/format';
+import { fine, health, relevant } from '@/lib/health';
+import { isLongterm } from '@/lib/kernels';
+import { curve, NOTHING, percent, sum, watts } from '@/lib/live';
+import {
+  batteryWords,
+  inUnit,
+  kernelName,
+  loadText,
+  memoryParts,
+  processorName,
+  samplesOf,
+} from '@/lib/measures';
+import { firingOn } from '@/lib/notifications';
+import { busiestPrograms, byUse, containerOrName, MEASURES, slices } from '@/lib/programs';
+import { highestToday, nearestToLimit } from '@/lib/range';
+import { niceTop } from '@/lib/series';
+import { useAlerts, useMachineState } from '@/machines';
+import { useNotifications } from '@/notifications';
+import { useSettings } from '@/settings';
+import { AlertLine } from '@/ui/alerts';
+import { TopBar } from '@/ui/bars';
+import { Chips, IconButton } from '@/ui/button';
+import { LastMinute } from '@/ui/last-minute';
+import { useAnswer, useEntry } from '@/ui/machine';
+import { MachineMenu } from '@/ui/machine-menu';
+import { useNow } from '@/ui/now';
+import { liveOf, LostLine, Page } from '@/ui/page';
+import { ProgramRows, useOpenPage, useOpenRunning } from '@/ui/program-rows';
+import { FootLine, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
+import { Sheet } from '@/ui/sheet';
+import { Figure, Headline, Legend, NamesAndValues } from '@/ui/stage';
+import { SwitchMachine } from '@/ui/switch-machine';
+import { useFrame, useOnce, usePick, usePresent, useWatch } from '@/ui/use-live';
+import { Waiting } from '@/ui/waiting';
 
-import { bytes, celsius, duration, percentage, rate } from '@/lib/format';
-import { percent, sum, type Sample } from '@/lib/live';
-import { useMachineState } from '@/machines';
-import { Cores, Trend } from '@/ui/graph';
-import { Button, Card, Fact, Icon, Meter, styles as shared, Text } from '@/ui/kit';
-import { ConnectionNote, useAnswer, useEntry } from '@/ui/machine';
-import { useColors } from '@/ui/theme';
-
+/** `busiest` and not all processes, which cost the most to read. */
 const NEEDS = {
   cpu: true,
   memory: true,
@@ -19,225 +71,538 @@ const NEEDS = {
   temperatures: true,
   batteries: true,
   gpus: true,
+  busiest: true,
 };
 
-const SENSORS = 5;
+const CHIPS = ['CPU', 'Memory', 'Network', 'Disks', 'Graphics card'] as const;
+type Chosen = (typeof CHIPS)[number];
 
 export default function Overview() {
-  const { connection } = useEntry();
-  const colors = useColors();
-  const state = useMachineState(connection, NEEDS);
-  const { live, trend } = state;
-  const { cpu, memory, disks, networks, gpus, batteries } = live;
-  const online = state.status === 'online';
-  const { data: status } = useAnswer('status', online, () => connection.status());
-  const [allSensors, setAllSensors] = useState(false);
-
-  const physical = networks.filter((network) => network.physical);
-  const sensors = [...live.temperatures].sort((a, b) => b.celsius - a.celsius);
-  const empty = live.time === 0;
-
+  const { machine, connection } = useEntry();
+  const router = useRouter();
+  const { bottom } = useSafeAreaInsets();
+  const frame = useFrame(connection);
+  useWatch(connection, NEEDS);
+  useOnce(connection, 'ports');
+  const [sheet, setSheet] = useState<'switch' | 'menu' | null>(null);
+  const close = () => setSheet(null);
   return (
-    <ScrollView contentContainerStyle={shared.content}>
-      <ConnectionNote state={state} empty={empty} />
-      {empty ? null : (
-        <Text size="small" color="muted" style={shared.center}>
-          {[status?.system, `up ${duration(live.uptimeSecs)}`].filter(Boolean).join(' · ')}
-        </Text>
-      )}
-
-      {cpu ? (
-        <Card title="CPU" right={<Text size="title">{percentage(cpu.usage)}</Text>}>
-          <Trend samples={trend} lines={[{ of: 'cpu', color: 'first' }]} scale="percent" />
-          <Cores cores={cpu.cores} />
-          <Text size="small" color="muted">
-            {[cpu.model, cpu.load && `load ${cpu.load.map((load) => load.toFixed(2)).join('  ')}`]
-              .filter(Boolean)
-              .join('\n')}
-          </Text>
-        </Card>
-      ) : null}
-
-      {memory ? (
-        <Card
-          title="Memory"
-          right={<Text size="title">{percentage(percent(memory.used, memory.total))}</Text>}
-        >
-          <Trend samples={trend} lines={[{ of: 'memory', color: 'first' }]} scale="percent" />
-          <Fact name="Used" value={`${bytes(memory.used)} of ${bytes(memory.total)}`} />
-          {memory.swapTotal > 0 ? (
-            <Fact name="Swap" value={`${bytes(memory.swapUsed)} of ${bytes(memory.swapTotal)}`} />
-          ) : null}
-        </Card>
-      ) : null}
-
-      {disks.length > 0 ? (
-        <Card title="Disks">
-          <Flow
-            samples={trend}
-            names={['Read', 'Write']}
-            of={['read', 'write']}
-            values={[sum(disks, (disk) => disk.readRate), sum(disks, (disk) => disk.writeRate)]}
+    <Page
+      toastBottom={88 + bottom}
+      top={
+        <>
+          <TopBar
+            title={machine.name}
+            onBack={() => router.back()}
+            onSwitch={() => setSheet('switch')}
+            live={liveOf(frame)}
+            actions={<IconButton icon="more" label="More" onPress={() => setSheet('menu')} />}
           />
-          {disks.map((disk) => (
-            <View key={disk.mount} accessible style={styles.item}>
-              <View style={shared.between}>
-                <Text numberOfLines={1} ellipsizeMode="middle" style={shared.grow}>
-                  {disk.mount}
-                </Text>
-                <Text>{percentage(percent(disk.used, disk.total))}</Text>
-              </View>
-              <Meter percent={percent(disk.used, disk.total)} />
-              <Text size="small" color="muted">
-                {bytes(Math.max(0, disk.total - disk.used))} free of {bytes(disk.total)}
-              </Text>
-            </View>
-          ))}
-        </Card>
-      ) : null}
-
-      {physical.length > 0 ? (
-        <Card title="Network">
-          <Flow
-            samples={trend}
-            names={['Down', 'Up']}
-            of={['down', 'up']}
-            values={[sum(physical, (network) => network.downRate), sum(physical, (network) => network.upRate)]}
-          />
-          {physical.length > 1
-            ? physical.map(({ name, downRate, upRate }) => (
-                <Fact key={name} name={name} value={`${rate(downRate)} down · ${rate(upRate)} up`} />
-              ))
-            : null}
-        </Card>
-      ) : null}
-
-      {gpus.map((gpu, index) => (
-        <Card
-          key={index}
-          title={gpu.name}
-          right={
-            <Text size={gpu.asleep ? 'body' : 'title'} color={gpu.asleep ? 'muted' : 'ink'}>
-              {gpu.asleep ? 'Asleep' : gpu.usage === null ? '' : percentage(gpu.usage)}
-            </Text>
-          }
-        >
-          {gpu.asleep || gpu.usage === null ? null : <Meter percent={gpu.usage} />}
-          <GpuFacts gpu={gpu} />
-        </Card>
-      ))}
-
-      {sensors.length > 0 ? (
-        <Card title="Temperatures">
-          {sensors.slice(0, allSensors ? undefined : SENSORS).map((sensor, index) => (
-            <View key={`${sensor.label} ${index}`} accessible style={shared.between}>
-              <Text color="muted" numberOfLines={1} style={shared.grow}>
-                {sensor.label}
-              </Text>
-              {sensor.critical !== null && sensor.celsius >= sensor.critical - 5 ? (
-                <Icon name="warning" size={18} color={colors.warning} />
-              ) : null}
-              <Text>{celsius(sensor.celsius)}</Text>
-            </View>
-          ))}
-          {sensors.length > SENSORS ? (
-            <Button
-              label={allSensors ? 'Show fewer' : `Show all ${sensors.length}`}
-              onPress={() => setAllSensors(!allSensors)}
-            />
-          ) : null}
-        </Card>
-      ) : null}
-
-      {batteries.map((battery, index) => (
-        <Card
-          key={index}
-          title={batteries.length > 1 ? `Battery ${index + 1}` : 'Battery'}
-          right={<Text size="title">{percentage(battery.percent)}</Text>}
-        >
-          <Text color="muted">
-            {[
-              { charging: 'Charging', discharging: 'On battery', full: 'Full', idle: 'Not charging' }[battery.state],
-              battery.watts !== null && battery.watts > 0 && `${battery.watts.toFixed(1)} W`,
-              battery.secondsLeft !== null &&
-                `${duration(battery.secondsLeft)} ${battery.state === 'charging' ? 'until full' : 'left'}`,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-        </Card>
-      ))}
-
-      {status && status.problems.length > 0 ? (
-        <Card title="Pocketop cannot read everything">
-          {status.problems.map((problem) => (
-            <View key={problem} style={[shared.row, styles.top]}>
-              <Icon name="info" size={20} />
-              <Text size="small" style={shared.grow}>
-                {problem}
-              </Text>
-            </View>
-          ))}
-        </Card>
-      ) : null}
-    </ScrollView>
+          <LostLine state={frame} />
+          <Firing />
+        </>
+      }
+    >
+      {frame.live.time === 0 ? <Waiting state={frame} /> : <Values />}
+      <SwitchMachine visible={sheet === 'switch'} onClose={close} />
+      <MachineMenu visible={sheet === 'menu'} onClose={close} />
+    </Page>
   );
 }
 
-/** Two rates that share a graph, such as reading and writing. */
-function Flow({
-  samples,
-  names,
-  of: [first, second],
-  values,
-}: {
-  samples: Sample[];
-  names: [string, string];
-  of: ['read', 'write'] | ['down', 'up'];
-  values: [number, number];
-}) {
-  const colors = useColors();
+/** The worst alert of this machine that is not ignored. */
+function Firing() {
+  const { machine, connection } = useEntry();
+  const open = useOpenPage();
+  const online = usePick(connection, ({ status }) => status === 'online');
+  const now = useNow();
+  const alert = firingOn(useNotifications(), machine.fingerprint, now).find(({ severity }) => severity !== 'info');
+  const edits = usePick(connection, (state) => state.edits);
+  const rules = useAnswer(alert ? `rules ${edits}` : null, online, () => connection.rules());
+  const [said] = usePresent(connection, rules.data, alert ? [alert] : []);
+  if (!alert || !online) return null;
+  return (
+    <AlertLine
+      severity={alert.severity === 'critical' ? 'critical' : 'warning'}
+      text={clean(said!.message)}
+      since={since(alert.since, now)}
+      onPress={() => open('alert', { rule: alert.rule, subject: alert.subject, since: String(alert.since) })}
+    />
+  );
+}
+
+function Values() {
+  const { connection } = useEntry();
+  const [chosen, setChosen] = useState<Chosen>('CPU');
+  const network = usePick(connection, ({ live }) => live.networks.some(({ physical }) => physical));
+  const disks = usePick(connection, ({ live }) => live.disks.length > 0);
+  const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);
+  const has: Record<Chosen, boolean> = { CPU: true, Memory: true, Network: network, Disks: disks, 'Graphics card': gpu };
   return (
     <>
-      <View style={styles.flow}>
-        {names.map((name, index) => (
-          <View key={name} accessible style={shared.row}>
-            <View style={[styles.key, { backgroundColor: index === 0 ? colors.first : colors.second }]} />
-            <Text color="muted">{name}</Text>
-            <Text>{rate(values[index]!)}</Text>
-          </View>
-        ))}
-      </View>
-      <Trend
-        samples={samples}
-        lines={[
-          { of: first, color: 'first' },
-          { of: second, color: 'second' },
-        ]}
-        scale="bytes"
+      {chosen === 'CPU' ? <CpuStage /> : null}
+      {chosen === 'Memory' ? <MemoryStage /> : null}
+      {chosen === 'Network' ? <NetworkStage /> : null}
+      {chosen === 'Disks' ? <DisksStage /> : null}
+      {chosen === 'Graphics card' ? <GpuStage /> : null}
+      <Chips label="What the graph shows" options={CHIPS.filter((chip) => has[chip])} value={chosen} onChange={setChosen} />
+      <Sheet tabs>
+        <Measures chosen={chosen} />
+        <Busiest />
+        <More />
+        <Foot />
+      </Sheet>
+    </>
+  );
+}
+
+/** What every stage needs: the live values, whether they are old, and the way to their page. */
+function useStage(page: string) {
+  const { connection } = useEntry();
+  const state = useMachineState(connection);
+  const open = useOpenPage();
+  return { state, old: state.status !== 'online', open: () => open(page) };
+}
+
+function CpuStage() {
+  const { connection } = useEntry();
+  const { state, old, open } = useStage('cpu');
+  const now = useNow();
+  const { data: recorded } = useAnswer(`highest ${Math.floor(now / 60_000)}`, !old, async () => {
+    const range = { from: midnight(Date.now()), to: Date.now() };
+    const series = await connection.history({ range, points: 500, metrics: ['cpu.used_percent'] });
+    return series[0]?.points ?? [];
+  });
+  const { cpu } = state.live;
+  if (!cpu) return null;
+  // The record is behind by up to a minute, so what was just seen counts as well.
+  const seen = curve(state.recent, 'cpu', (live) => live.cpu?.usage);
+  const highest =
+    recorded &&
+    highestToday([...recorded, ...seen.map(({ time, value }) => ({ time, average: value, peak: value }))], state.live.time);
+  return (
+    <>
+      <Headline
+        name="CPU"
+        value={share(cpu.usage)}
+        below={cpu.load ? `Load ${cpu.load.map(loadText).join('   ')}` : clean(processorName(cpu.model))}
+        old={old}
+        onPress={open}
+      >
+        {highest ? <Figure name="Highest today" value={share(highest.peak)} unit={`at ${clock(highest.at)}`} /> : null}
+      </Headline>
+      <LastMinute
+        state={state}
+        what="CPU"
+        format={share}
+        onPress={open}
+        samples={samplesOf(state.recent, 'cpu', (live) => (live.cpu ? [live.cpu.usage] : null))}
+        top={100}
+        scale={{ upper: '100%', middle: '50%' }}
       />
     </>
   );
 }
 
-function GpuFacts({ gpu }: { gpu: Gpu }) {
+function MemoryStage() {
+  const { state, old, open } = useStage('memory');
+  const { memory } = state.live;
+  if (!memory) return null;
+  const { slices: largest, others } = slices(busiestPrograms(state.live).programs, 'memory', 5, memory.used);
+  const names = largest.map(({ name }) => name);
+  const used = sizeParts(memory.used);
   return (
     <>
-      {gpu.memoryUsed === null ? null : (
-        <Fact
-          name="Memory"
-          value={bytes(gpu.memoryUsed) + (gpu.memoryTotal === null ? '' : ` of ${bytes(gpu.memoryTotal)}`)}
+      <Headline
+        name="Memory"
+        value={used.number}
+        unit={used.unit}
+        below={`${share(percent(memory.used, memory.total))} of ${capacity(memory.total)}`}
+        old={old}
+        onPress={open}
+      >
+        <Legend
+          parts={largest.map((slice) => ({ name: clean(slice.name), value: inUnit(slice.memory, used.unit) }))}
+          rest={{ name: 'others', value: inUnit(others, used.unit) }}
         />
-      )}
-      {gpu.celsius === null ? null : <Fact name="Temperature" value={celsius(gpu.celsius)} />}
-      {gpu.watts === null ? null : <Fact name="Power" value={`${gpu.watts.toFixed(0)} W`} />}
+      </Headline>
+      <LastMinute
+        state={state}
+        what="Memory by program"
+        format={size}
+        onPress={open}
+        layers
+        samples={samplesOf(state.recent, 'busiest', (live) =>
+          live.memory ? memoryParts(busiestPrograms(live).programs, names, live.memory.used) : null,
+        )}
+        top={memory.total}
+        scale={{ upper: capacity(memory.total) }}
+      />
     </>
   );
 }
 
-const styles = StyleSheet.create({
-  item: { gap: 6 },
-  top: { alignItems: 'flex-start' },
-  flow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 4 },
-  key: { width: 10, height: 10, borderRadius: 5 },
-});
+function NetworkStage() {
+  const { connection } = useEntry();
+  const { state, old, open } = useStage('network');
+  const physical = state.live.networks.filter((one) => one.physical);
+  const down = speedParts(sum(physical, (one) => one.downRate));
+  const { programs } = busiestPrograms(state.live);
+  const measured = programs.some(({ downRate }) => downRate !== null);
+  const now = useNow();
+  // Where it cannot be measured by program, the data of today stands there.
+  const { data: today } = useAnswer(
+    measured ? null : `data today ${Math.floor(now / 300_000)}`,
+    !old,
+    () => connection.usage({ from: midnight(Date.now()), to: Date.now() }),
+  );
+  const samples = samplesOf(state.recent, 'networks', (live) => {
+    const own = live.networks.filter((one) => one.physical);
+    return [sum(own, (one) => one.downRate), sum(own, (one) => one.upRate)];
+  });
+  const top = niceTop(Math.max(1024, ...samples.flatMap(({ values }) => values.map(Number))), 1024);
+  return (
+    <>
+      <Headline
+        name="Network"
+        value={down.number}
+        unit={`${down.unit} down`}
+        below={`${speed(sum(physical, (one) => one.upRate))} up`}
+        keys
+        old={old}
+        onPress={open}
+      >
+        {measured ? (
+          <NamesAndValues
+            caption="Using it now"
+            rows={slices(programs, 'network', 3, 0, containerOrName).slices.map((slice) => ({
+              name: clean(slice.name),
+              value: speed(MEASURES.network(slice)),
+            }))}
+          />
+        ) : today ? (
+          <NamesAndValues
+            caption="Today"
+            rows={[
+              { name: 'Received', value: size(sum(today, (app) => app.downBytes)) },
+              { name: 'Sent', value: size(sum(today, (app) => app.upBytes)) },
+            ]}
+          />
+        ) : null}
+      </Headline>
+      <LastMinute
+        state={state}
+        what="Download"
+        format={speed}
+        onPress={open}
+        samples={samples}
+        top={top}
+        scale={{ upper: speed(top) }}
+      />
+    </>
+  );
+}
+
+function DisksStage() {
+  const { connection } = useEntry();
+  const { state, old, open } = useStage('disks');
+  const alerts = useAlerts(connection);
+  const { disks } = state.live;
+  const read = speedParts(sum(disks, (disk) => disk.readRate));
+  const fullest = [...disks].sort((a, b) => percent(b.used, b.total) - percent(a.used, a.total));
+  // With more than four, the three fullest and how many there are besides them.
+  const shown = fullest.length > 4 ? fullest.slice(0, 3) : fullest;
+  const rows = shown.map(({ mount, used, total }) => ({
+    name: clean(mount),
+    value: share(percent(used, total)),
+    warning: alerts.some((alert) => alert.subject === mount),
+  }));
+  if (fullest.length > shown.length) {
+    rows.push({ name: `${fullest.length - shown.length} more`, value: '', warning: false });
+  }
+  const samples = samplesOf(state.recent, 'disks', (live) => [
+    sum(live.disks, (disk) => disk.readRate),
+    sum(live.disks, (disk) => disk.writeRate),
+  ]);
+  const top = niceTop(Math.max(1024, ...samples.flatMap(({ values }) => values.map(Number))), 1024);
+  return (
+    <>
+      <Headline
+        name="Disks"
+        value={read.number}
+        unit={`${read.unit} read`}
+        below={`${speed(sum(disks, (disk) => disk.writeRate))} written`}
+        keys
+        old={old}
+        onPress={open}
+      >
+        <NamesAndValues caption={disks.length === 1 ? '1 disk' : `${disks.length} disks`} rows={rows} />
+      </Headline>
+      <LastMinute
+        state={state}
+        what="Reading"
+        format={speed}
+        onPress={open}
+        samples={samples}
+        top={top}
+        scale={{ upper: speed(top) }}
+      />
+    </>
+  );
+}
+
+function GpuStage() {
+  const { state, old, open } = useStage('gpu');
+  const { scale } = useSettings();
+  const gpu = state.live.gpus.find((one) => !one.asleep) ?? state.live.gpus[0];
+  if (!gpu) return null;
+  const { memoryUsed, memoryTotal } = gpu;
+  const below = gpu.asleep
+    ? 'Asleep'
+    : [gpu.celsius !== null && heat(gpu.celsius, scale), gpu.watts !== null && power(gpu.watts)].filter(Boolean).join(', ');
+  return (
+    <>
+      <Headline
+        name="Graphics card"
+        value={gpu.usage === null ? '–' : share(gpu.usage)}
+        below={below || clean(gpu.name)}
+        old={old}
+        onPress={open}
+      >
+        {memoryUsed === null ? null : (
+          <NamesAndValues
+            caption={`Memory ${memoryTotal === null ? size(memoryUsed) : partOf(memoryUsed, memoryTotal)}`}
+            rows={(gpu.programs ?? []).slice(0, 3).map((program) => ({
+              name: clean(program.name),
+              value: size(program.memory),
+            }))}
+          />
+        )}
+      </Headline>
+      <LastMinute
+        state={state}
+        what="Graphics card"
+        format={share}
+        onPress={open}
+        samples={samplesOf(state.recent, 'gpus', (live) => {
+          const usage = live.gpus.find((one) => one.name === gpu.name)?.usage;
+          return typeof usage === 'number' ? [usage] : null;
+        })}
+        top={100}
+        scale={{ upper: '100%' }}
+      />
+    </>
+  );
+}
+
+/** Every measurement but the chosen one, which stands above. */
+function Measures({ chosen }: { chosen: Chosen }) {
+  const { connection } = useEntry();
+  const state = useMachineState(connection);
+  const alerts = useAlerts(connection);
+  const { scale } = useSettings();
+  const open = useOpenPage();
+  const { cpu, memory, disks, networks, gpus, temperatures, batteries } = state.live;
+  const old = state.status !== 'online';
+  const physical = networks.filter((one) => one.physical);
+  const full = [...disks].sort((a, b) => percent(b.used, b.total) - percent(a.used, a.total))[0];
+  const fullAlert = alerts.find((alert) => alert.subject === full?.mount);
+  const gpu = gpus.find((one) => !one.asleep) ?? gpus[0];
+  const sensor = nearestToLimit(temperatures, [])[0];
+  const battery = batteries[0];
+  const drawn = watts(state.live);
+  return (
+    <View>
+      {chosen !== 'CPU' && cpu ? (
+        <ListRow
+          icon="processor"
+          title="CPU"
+          second={cpu.load ? `Load ${cpu.load.map(loadText).join(', ')}` : clean(processorName(cpu.model))}
+          value={share(cpu.usage)}
+          old={old}
+          onPress={() => open('cpu')}
+        />
+      ) : null}
+      {chosen !== 'Memory' && memory ? (
+        <ListRow
+          icon="memory"
+          title="Memory"
+          second={`${share(percent(memory.used, memory.total))} of ${capacity(memory.total)}`}
+          value={size(memory.used)}
+          old={old}
+          onPress={() => open('memory')}
+        />
+      ) : null}
+      {chosen !== 'Network' && physical.length > 0 ? (
+        <ListRow
+          icon="network"
+          title="Network"
+          second={[
+            `${speed(sum(physical, (one) => one.upRate))} up`,
+            physical.length === 1 && clean(physical[0]!.name),
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          value={speed(sum(physical, (one) => one.downRate))}
+          unit="down"
+          old={old}
+          onPress={() => open('network')}
+        />
+      ) : null}
+      {chosen !== 'Disks' && full ? (
+        <ListRow
+          icon="disk"
+          title="Disks"
+          second={
+            disks.length > 4
+              ? `${clean(full.mount)}, fullest of ${disks.length} disks`
+              : `${partOf(full.used, full.total)} on ${clean(full.mount)}`
+          }
+          sign={fullAlert ? (fullAlert.severity === 'critical' ? 'critical' : 'warning') : undefined}
+          value={share(percent(full.used, full.total))}
+          old={old}
+          onPress={() => open('disks')}
+        />
+      ) : null}
+      {chosen !== 'Graphics card' && gpu ? (
+        <ListRow
+          icon="graphics"
+          title="Graphics card"
+          second={
+            gpu.asleep
+              ? 'Asleep'
+              : [
+                  gpu.memoryUsed !== null && gpu.memoryTotal !== null && partOf(gpu.memoryUsed, gpu.memoryTotal),
+                  gpu.celsius !== null && heat(gpu.celsius, scale),
+                  gpu.watts !== null && power(gpu.watts),
+                ]
+                  .filter(Boolean)
+                  .join(', ')
+          }
+          value={gpu.usage === null ? undefined : share(gpu.usage)}
+          old={old}
+          onPress={() => open('gpu')}
+        />
+      ) : null}
+      {sensor ? (
+        <ListRow
+          icon="heat"
+          title="Heat"
+          second={[clean(sensor.label), sensor.critical !== null && `limit ${heat(sensor.critical, scale)}`]
+            .filter(Boolean)
+            .join(', ')}
+          value={heat(sensor.celsius, scale)}
+          old={old}
+          onPress={() => open('heat')}
+        />
+      ) : null}
+      {drawn === null ? null : <PowerRow drawn={drawn} old={old} />}
+      {battery ? (
+        <ListRow
+          icon={battery.state === 'charging' ? 'charging' : 'battery'}
+          title="Battery"
+          second={batteryWords(battery)}
+          value={share(battery.percent)}
+          old={old}
+          onPress={() => open('battery')}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function PowerRow({ drawn, old }: { drawn: number; old: boolean }) {
+  const { connection } = useEntry();
+  const open = useOpenPage();
+  const now = useNow();
+  const { data: today } = useAnswer(`power today ${Math.floor(now / 300_000)}`, !old, async () => {
+    const range = { from: midnight(Date.now()), to: Date.now() };
+    const series = await inSteps((query) => connection.history(query), POWER, range, ENERGY_STEP);
+    return kwhByPart(series, ENERGY_STEP, Date.now()).total;
+  });
+  return (
+    <ListRow
+      icon="power"
+      title="Power"
+      second={typeof today === 'number' ? `${energy(today)} today` : undefined}
+      value={power(drawn)}
+      old={old}
+      onPress={() => open('power')}
+    />
+  );
+}
+
+function Busiest() {
+  const { connection } = useEntry();
+  const state = useMachineState(connection);
+  const all = useOpenRunning();
+  const { processes, programs } = busiestPrograms(state.live);
+  const old = state.status !== 'online';
+  if (programs.length === 0) {
+    return (
+      <View>
+        <SectionTitle title="Busiest now" />
+        <WaitingRow />
+        <WaitingRow />
+      </View>
+    );
+  }
+  return (
+    <View>
+      <SectionTitle
+        title={old ? 'Busiest then' : 'Busiest now'}
+        note={old ? clockExactly(state.live.time) : undefined}
+        link={old ? undefined : { label: `All ${count(processes)}`, onPress: all }}
+      />
+      <ProgramRows programs={byUse(programs, 'cpu').slice(0, 4)} old={old} />
+    </View>
+  );
+}
+
+function More() {
+  const { connection } = useEntry();
+  const open = useOpenPage();
+  const frame = useFrame(connection);
+  const old = frame.status !== 'online';
+  const ruled = !frame.tooOldFor.includes('rules');
+  const { data: rules } = useAnswer(ruled ? `rules ${frame.edits}` : null, !old, () => connection.rules());
+  const alerts = useAlerts(connection);
+  const ports = usePick(connection, ({ live }) => sum(groupPorts(live.ports), (group) => group.ports.length));
+  const battery = usePick(connection, ({ live }) => live.batteries.length > 0);
+  const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);
+  const temperature = usePick(connection, ({ live }) => live.temperatures.length > 0);
+  // Only how many fire counts here, so the values themselves are not needed.
+  const all = rules ? health(relevant(rules, { battery, gpu, temperature }), NOTHING, alerts) : null;
+  return (
+    <View>
+      {ruled ? (
+        <ListRow
+          icon="health"
+          title="Health"
+          value={all ? (all.length ? `${fine(all)} of ${all.length} fine` : 'No rules') : undefined}
+          old={old}
+          onPress={() => open('health')}
+        />
+      ) : null}
+      <ListRow icon="ports" title="Open ports" value={ports ? String(ports) : undefined} old={old} onPress={() => open('ports')} />
+      <ListRow icon="logs" title="Logs" old={old} onPress={() => open('logs')} />
+    </View>
+  );
+}
+
+function Foot() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
+  const up = usePick(connection, ({ live }) => uptime(live.uptimeSecs));
+  const { data: status } = useAnswer('status', frame.status === 'online', () => connection.status());
+  if (!status) return null;
+  const system = clean(status.system);
+  return (
+    <FootLine
+      system={system}
+      kernel={status.kernel ? kernelName(clean(status.kernel), system) : undefined}
+      longterm={isLongterm(status.kernel, system)}
+      up={`up ${up}`}
+    />
+  );
+}

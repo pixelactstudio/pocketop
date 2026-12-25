@@ -1,393 +1,303 @@
-import { useRouter } from 'expo-router';
+// What the machine did and who did it: one line through all lanes, what ran at it, what used the
+// most and what happened. A year shows as days.
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import type { HistoryQuery, Metric, ProcessUsage, Series, TimeRange, UsageTotal } from '@pocketop/protocol';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Recording } from '@pocketop/protocol';
 
-import { bytes, celsius, cpuTime, moment, percentage, rate } from '@/lib/format';
-import { combine, RANGES } from '@/lib/series';
-import { useMachineState } from '@/machines';
-import { Chart, type ChartLine } from '@/ui/graph';
-import { Bar, Card, Choice, Icon, IconButton, Notice, styles as shared, Text } from '@/ui/kit';
-import { ConnectionNote, useAnswer, useEntry } from '@/ui/machine';
+import { copy } from '@/copy';
+import { gaps } from '@/lib/events';
+import { clock, day, period } from '@/lib/format';
+import { numberOf } from '@/lib/links';
+import { opensAt, PAST_SPANS, shifted, SPAN_MS, windowOf, type PastSpan } from '@/lib/past';
+import { AlertLine } from '@/ui/alerts';
+import { Button, Segments } from '@/ui/button';
+import { curvesOf, METRICS, POINTS, stepOf, type Past, type Recorded } from '@/ui/history-data';
+import { Busiest, RanAt } from '@/ui/history-moment';
+import { EventsPart, UsedMost } from '@/ui/history-summary';
+import { Timeline } from '@/ui/history-timeline';
+import { Year } from '@/ui/history-year';
+import { LogText } from '@/ui/logs';
+import { useAnswer, useEntry } from '@/ui/machine';
+import { MachineBar } from '@/ui/machine-bar';
+import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
-import { useColors } from '@/ui/theme';
+import { lostText, Page, useSay } from '@/ui/page';
+import { ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
+import { Sheet } from '@/ui/sheet';
+import { Headline } from '@/ui/stage';
+import { Text } from '@/ui/text';
+import { space, useTheme } from '@/ui/theme';
+import { useFrame } from '@/ui/use-live';
+import { Says, Waiting } from '@/ui/waiting';
 
-/** About one point for every few pixels of a phone. */
-const POINTS = 150;
+type Looking = { span: PastSpan; end: number | null; moment: number | null };
 
-type ChartKind = {
-  title: string;
-  scale: 'percent' | 'bytes' | 'number';
-  format: (value: number) => string;
-  lines: { name: string; metric: Metric; how: 'sum' | 'max' }[];
-};
-
-const CHARTS: ChartKind[] = [
-  {
-    title: 'CPU',
-    scale: 'percent',
-    format: percentage,
-    lines: [{ name: 'CPU', metric: 'cpu.used_percent', how: 'max' }],
-  },
-  {
-    title: 'Memory',
-    scale: 'percent',
-    format: percentage,
-    lines: [{ name: 'Memory', metric: 'memory.used_percent', how: 'max' }],
-  },
-  {
-    title: 'Network',
-    scale: 'bytes',
-    format: rate,
-    lines: [
-      { name: 'Down', metric: 'network.down_rate', how: 'sum' },
-      { name: 'Up', metric: 'network.up_rate', how: 'sum' },
-    ],
-  },
-  {
-    title: 'Disk activity',
-    scale: 'bytes',
-    format: rate,
-    lines: [
-      { name: 'Read', metric: 'disk.read_rate', how: 'sum' },
-      { name: 'Write', metric: 'disk.write_rate', how: 'sum' },
-    ],
-  },
-  {
-    title: 'Fullest disk',
-    scale: 'percent',
-    format: percentage,
-    lines: [{ name: 'Fullest disk', metric: 'disk.used_percent', how: 'max' }],
-  },
-  {
-    title: 'GPU',
-    scale: 'percent',
-    format: percentage,
-    lines: [{ name: 'GPU', metric: 'gpu.used_percent', how: 'max' }],
-  },
-  {
-    title: 'Hottest sensor',
-    scale: 'number',
-    format: celsius,
-    lines: [{ name: 'Hottest sensor', metric: 'temperature.celsius', how: 'max' }],
-  },
-  {
-    title: 'Battery',
-    scale: 'percent',
-    format: percentage,
-    lines: [{ name: 'Battery', metric: 'battery.percent', how: 'max' }],
-  },
-];
-
-const METRICS = CHARTS.flatMap(({ lines }) => lines.map(({ metric }) => metric));
-
-const TOTALS = {
-  CPU: { by: (app: UsageTotal) => app.cpuMs, text: (app: UsageTotal) => cpuTime(app.cpuMs) },
-  Memory: { by: (app: UsageTotal) => app.memoryAverage, text: (app: UsageTotal) => bytes(app.memoryAverage) },
-  Network: {
-    by: (app: UsageTotal) => app.downBytes + app.upBytes,
-    text: (app: UsageTotal) => bytes(app.downBytes + app.upBytes),
-  },
-  Disk: {
-    by: (app: UsageTotal) => app.readBytes + app.writtenBytes,
-    text: (app: UsageTotal) => bytes(app.readBytes + app.writtenBytes),
-  },
-};
-type Total = keyof typeof TOTALS;
-
-type RangeName = (typeof RANGES)[number]['name'];
-const rangeEndingNow = (name: RangeName): TimeRange => {
-  const to = Date.now();
-  return { from: to - RANGES.find((range) => range.name === name)!.ms, to };
-};
+const viewOf = (asked: number, now: number): Looking => ({
+  span: 'Day',
+  end: asked ? opensAt(asked, now) : null,
+  moment: asked || null,
+});
 
 export default function History() {
-  const { machine, connection } = useEntry();
-  const router = useRouter();
-  const state = useMachineState(connection);
-  const online = state.status === 'online';
-  const [name, setName] = useState<RangeName>('Hour');
-  const [range, setRange] = useState(() => rangeEndingNow('Hour'));
-  const [selected, setSelected] = useState<number | null>(null);
-  const [total, setTotal] = useState<Total>('CPU');
-
-  const show = (next: RangeName) => {
-    setName(next);
-    setRange(rangeEndingNow(next));
-    setSelected(null);
-  };
-
-  const key = `${range.from}-${range.to}`;
-  const history = useAnswer(key, online, async () => {
-    const query: HistoryQuery = { range, points: POINTS, metrics: METRICS };
-    // With its range, because the charts stay until the next answer is here.
-    return { range, series: await connection.history(query) };
-  });
-  const usage = useAnswer(key, online, () => connection.usage(range));
-
-  const { by, text } = TOTALS[total];
-  const apps = (usage.data ?? []).filter((app) => by(app) > 0).sort((a, b) => by(b) - by(a));
-  const most = apps[0] ? by(apps[0]) : 1;
-
+  const { bottom } = useSafeAreaInsets();
   return (
-    <View style={shared.grow}>
-      <View style={styles.header}>
-        <Choice label="Range" options={RANGES.map((range) => range.name)} value={name} onChange={show} />
-      </View>
-      <FlatList
-        data={apps}
-        keyExtractor={(app) => app.name}
-        renderItem={({ item }) => (
-          <AppRow
-            name={item.name}
-            text={text(item)}
-            share={by(item) / most}
-            onPress={() =>
-              router.push({
-                pathname: '/machine/[id]/app',
-                params: { id: machine.fingerprint, name: item.name, from: range.from, to: range.to },
-              })
-            }
-          />
-        )}
-        contentContainerStyle={styles.list}
-        refreshing={history.loading && history.data !== null}
-        onRefresh={() => show(name)}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            {online ? null : <ConnectionNote state={state} empty={history.data === null} />}
-            {history.error ? <Notice icon="error" title="The history did not arrive" text={history.error} /> : null}
-            {history.data ? (
-              <Charts {...history.data} selected={selected} onSelect={setSelected} />
-            ) : history.loading ? (
-              <Notice busy title="Reading the history…" />
-            ) : null}
-            {usage.data ? (
-              <>
-                <Text size="title" accessibilityRole="header" style={styles.title}>
-                  What used the most
-                </Text>
-                <Choice
-                  label="Order apps by"
-                  options={Object.keys(TOTALS) as Total[]}
-                  value={total}
-                  onChange={setTotal}
-                />
-                <Text size="small" color="muted" style={styles.title}>
-                  Tap an app to see which addresses it talked to.
-                </Text>
-              </>
-            ) : null}
-          </View>
-        }
-        ListEmptyComponent={
-          usage.error ? (
-            <Notice icon="error" title="The totals did not arrive" text={usage.error} />
-          ) : usage.data ? (
-            <Notice title="Nothing was recorded" text="Pocketop measured none of this in this range." />
-          ) : undefined
-        }
-      />
-      {history.data && selected !== null ? (
-        <Moment time={selected} times={timesOf(history.data.series)} onSelect={setSelected} />
-      ) : null}
-    </View>
+    <Page toastBottom={88 + bottom} top={<MachineBar />}>
+      <Body />
+    </Page>
   );
 }
 
-/** The moments that have data, from the line that always exists. */
-const timesOf = (series: Series[]) =>
-  (series.find(({ metric }) => metric === 'cpu.used_percent') ?? series[0])?.points.map(({ time }) => time) ?? [];
-
-function Charts({
-  range,
-  series,
-  selected,
-  onSelect,
-}: {
-  range: TimeRange;
-  series: Series[];
-  selected: number | null;
-  onSelect: (time: number) => void;
-}) {
+function Body() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
   const now = useNow();
-  const charts = CHARTS.map((chart) => ({
-    ...chart,
-    lines: chart.lines.map(
-      ({ name, metric, how }, index): ChartLine => ({
-        name,
-        color: index === 0 ? 'first' : 'second',
-        points: combine(
-          series.filter((one) => one.metric === metric),
-          how,
-        ),
-      }),
-    ),
-  })).filter(({ lines }) => lines.some(({ points }) => points.length > 0));
+  const online = frame.status === 'online';
+  // Not while the app has just come back and connects again.
+  const lost = frame.status === 'offline' || frame.status === 'refused';
+  const { time } = useLocalSearchParams<{ time?: string }>();
+  const [view, setView] = useState(() => viewOf(numberOf(time) ?? 0, now));
+  // A link to another moment moves the page that is already there.
+  const [applied, setApplied] = useState(time);
+  if (applied !== time) {
+    setApplied(time);
+    const moment = numberOf(time);
+    if (moment) setView(viewOf(moment, now));
+  }
+  /** Goes up when this page turned the history on. */
+  const [turned, setTurned] = useState(0);
+  const { data: status } = useAnswer(`status ${turned}`, online, () => connection.status());
+  const knows = !frame.tooOldFor.includes('recording');
+  const { data: recording } = useAnswer(knows ? `recording ${turned} ${Math.floor(now / 300_000)}` : null, online, () =>
+    connection.recording(),
+  );
 
-  if (charts.length === 0) {
-    return (
-      <Notice
-        icon="history"
-        title="Nothing was recorded"
-        text="Pocketop did not run on the machine in this time, or the data has expired."
+  const { span, end } = view;
+  const turn = span !== 'Year' && end === null ? Math.floor(now / Math.max(60_000, SPAN_MS[span] / 480)) : 0;
+  const { data, error } = useAnswer(
+    span === 'Year' ? null : `history ${span} ${end} ${turn} ${turned}`,
+    online,
+    async (): Promise<Recorded> => {
+      const past = span as Past;
+      const range = windowOf(past, end, Date.now());
+      const [series, events] = await Promise.all([
+        connection.history({ range, points: POINTS[past], metrics: METRICS }),
+        connection.events(range, 2000),
+      ]);
+      return { span: past, live: end === null, range, series, events };
+    },
+  );
+
+  // An older agent only says it when it is asked for values.
+  const off = recording ? !recording.values.history : /history is turned off/i.test(error ?? '');
+  if (off) return <Off recording={recording} onTurnedOn={() => setTurned((before) => before + 1)} />;
+
+  const oldest = status?.oldest ?? null;
+  const spans = (
+    <View style={styles.spans}>
+      <Segments
+        label="Span"
+        options={PAST_SPANS}
+        value={span}
+        onChange={(next) => setView({ span: next, end: null, moment: null })}
       />
+    </View>
+  );
+
+  if (span === 'Year') {
+    return (
+      <>
+        {spans}
+        <Year
+          oldest={oldest}
+          onDay={(chosen) => {
+            const next = new Date(chosen);
+            next.setDate(next.getDate() + 1);
+            setView({ span: 'Day', end: next.getTime() > now ? null : next.getTime(), moment: null });
+          }}
+        />
+      </>
     );
   }
 
+  const shown = data?.span === span ? data : null;
+  if (!shown) {
+    if (frame.status === 'refused' || (!online && frame.live.time === 0)) return <Waiting state={frame} />;
+    // Nothing comes while the connection is lost, so no places stand there for it.
+    if (lost) {
+      return (
+        <>
+          <AlertLine severity="connection" text="Connection lost" />
+          {spans}
+          <Says text="The history cannot be read without a connection." />
+        </>
+      );
+    }
+    return (
+      <>
+        {spans}
+        {error ? <Says text={error} /> : <Reading />}
+      </>
+    );
+  }
+
+  const curves = curvesOf(shown.series);
+  const step = stepOf(curves);
+  const breaks = gaps(shown.events, curves.cpu);
+  const { range } = shown;
+  const moment = view.moment !== null && view.moment >= range.from && view.moment <= range.to ? view.moment : null;
+  const young = oldest !== null && now - oldest < 7_200_000;
+  const last = curves.cpu.at(-1)?.time;
+  const foot = !recording
+    ? null
+    : span === 'Day'
+      ? `Recorded every ${period(recording.values.everySystem)}, processes every ${period(recording.values.everyProcesses)}`
+      : span === 'Week'
+        ? `Older than ${period(recording.values.keepRaw)}: averages of one minute`
+        : null;
+
   return (
     <>
-      <Text size="small" color="muted" style={styles.title}>
-        The line is the average, the shade above it the peak. Tap a chart to see what ran at that moment.
-      </Text>
-      <Card>
-        {charts.map(({ title, scale, format, lines }) => (
-          <Chart
-            key={title}
-            title={title}
-            lines={lines}
-            range={range}
-            scale={scale}
-            format={format}
-            selected={selected}
-            onSelect={onSelect}
-          />
-        ))}
-        <View style={shared.between}>
-          <Text size="small" color="muted">
-            {moment(range.from, now)}
+      {lost && last !== undefined ? (
+        <AlertLine severity="connection" text={lostText(frame)} since={`Recorded until ${clock(last)}`} />
+      ) : null}
+      {spans}
+      <Timeline
+        data={shown}
+        lost={!online}
+        curves={curves}
+        gaps={breaks}
+        moment={moment}
+        since={oldest !== null && oldest > range.from + step ? oldest : null}
+        earlier={oldest === null || oldest < range.from}
+        onRest={(next) => setView({ ...view, moment: next })}
+        onShift={(by) => {
+          const moved = view.moment === null ? null : view.moment + by * SPAN_MS[span];
+          setView({
+            span,
+            end: shifted(span, end, by, Date.now()),
+            moment: moved !== null && moved <= Date.now() ? moved : null,
+          });
+        }}
+        onYear={() => setView({ span: 'Year', end: null, moment: null })}
+      />
+      <Sheet tabs>
+        {curves.cpu.length === 0 ? (
+          <Says text={young ? 'Nothing recorded yet. Recording started a moment ago.' : 'Nothing was recorded in this time.'} />
+        ) : moment === null ? (
+          <Busiest data={shown} curves={curves} onPick={(picked) => setView({ ...view, moment: picked })} />
+        ) : (
+          <RanAt data={shown} curves={curves} gaps={breaks} moment={moment} />
+        )}
+        {young ? null : <UsedMost id={`${span} ${end} ${turn}`} range={range} span={span} />}
+        <EventsPart events={shown.events} range={range} keptFor={recording?.values.keepEvents ?? '90d'} />
+        {foot ? (
+          <Text kind="secondLine" color="textFaint" style={styles.foot}>
+            {foot}
           </Text>
-          <Text size="small" color="muted">
-            {moment(range.to, now)}
-          </Text>
-        </View>
-      </Card>
+        ) : null}
+      </Sheet>
     </>
   );
 }
 
-const TOP = 20;
-
-/** What ran at one moment. Stays at the bottom, in reach of the thumb, while the charts scroll. */
-function Moment({
-  time,
-  times,
-  onSelect,
-}: {
-  time: number;
-  times: number[];
-  onSelect: (time: number | null) => void;
-}) {
-  const { connection } = useEntry();
-  const colors = useColors();
+/** The places are there before the values. */
+function Reading() {
+  const theme = useTheme();
   const now = useNow();
-  const { status } = useMachineState(connection);
-  const { data, error, loading } = useAnswer(String(time), status === 'online', () => connection.processesAt(time));
-  const before = times.findLast((other) => other < time);
-  const after = times.find((other) => other > time);
-
-  const length = data ? Math.max(1, data.range.to - data.range.from) : 1;
-  const usage = (process: ProcessUsage) => (process.cpuMs / length) * 100;
-  const busiest = [...(data?.processes ?? [])].sort((a, b) => b.cpuMs - a.cpuMs || b.memory - a.memory).slice(0, TOP);
-
   return (
-    <View style={[styles.moment, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-      <View style={shared.row}>
-        <IconButton
-          name="chevron_left"
-          label="Earlier"
-          disabled={before === undefined}
-          onPress={() => onSelect(before ?? null)}
-        />
-        <View style={shared.grow} accessible accessibilityLiveRegion="polite">
-          <Text size="title" style={shared.center}>
-            {moment(time, now)}
+    <View accessible accessibilityLabel="Reading the history">
+      <Headline name={day(now)} value={clock(now)} unit="now" />
+      {['CPU', 'Memory', 'Network', 'Disk'].map((name) => (
+        <View key={name} style={styles.lane}>
+          <Text color="textQuiet" style={styles.laneName}>
+            {name}
           </Text>
-          {data && !data.exact ? (
-            <Text size="small" color="muted" style={shared.center}>
-              Average of {Math.max(1, Math.round(length / 60_000))} min, finer data has expired
-            </Text>
-          ) : null}
+          <View style={[styles.block, { backgroundColor: theme.raised }]} />
         </View>
-        <IconButton
-          name="chevron_right"
-          label="Later"
-          disabled={after === undefined}
-          onPress={() => onSelect(after ?? null)}
-        />
-        <IconButton name="close" label="Clear the selected moment" onPress={() => onSelect(null)} />
-      </View>
-      <ScrollView contentContainerStyle={styles.ran}>
-        {error ? (
-          <Text color="muted">{error}</Text>
-        ) : !data ? (
-          <Text color="muted">{loading ? 'Reading what ran…' : 'Not connected.'}</Text>
-        ) : busiest.length === 0 ? (
-          <Text color="muted">No processes were recorded at this moment.</Text>
-        ) : (
-          busiest.map((process) => (
-            <View key={`${process.pid} ${process.started}`} accessible style={[shared.row, loading && styles.old]}>
-              <Text numberOfLines={1} style={shared.grow}>
-                {process.name}
-              </Text>
-              <Text style={styles.number}>{percentage(usage(process))}</Text>
-              <Text color="muted" style={styles.number}>
-                {bytes(process.memory)}
-              </Text>
-            </View>
-          ))
-        )}
-      </ScrollView>
+      ))}
+      <Sheet tabs>
+        <View>
+          <SectionTitle title="Busiest moments" />
+          <WaitingRow />
+          <WaitingRow />
+          <WaitingRow />
+        </View>
+      </Sheet>
     </View>
   );
 }
 
-function AppRow({
-  name,
-  text,
-  share,
-  onPress,
-}: {
-  name: string;
-  text: string;
-  share: number;
-  onPress: () => void;
-}) {
-  const colors = useColors();
+const LINE = 'enabled = true';
+
+/** Nothing is recorded. Turns it on when this phone may, and otherwise says where. */
+function Off({ recording, onTurnedOn }: { recording: Recording | null; onTurnedOn: () => void }) {
+  const { machine, connection } = useEntry();
+  const frame = useFrame(connection);
+  const router = useRouter();
+  const say = useSay();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const may =
+    recording !== null && frame.permissions.settings && !recording.inFile.some((name) => /^history$/i.test(name));
+  const turnOn = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      // The values of now, so that nothing else changes.
+      const { values } = await connection.recording();
+      await connection.setRecording(values, { ...values, history: true });
+      say({ text: 'History is on' });
+      onTurnedOn();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${name}, ${text}`}
-      accessibilityHint="Shows the addresses it talked to"
-      android_ripple={{ color: colors.ripple }}
-      onPress={onPress}
-      style={styles.app}
-    >
-      <View style={shared.between}>
-        <Text numberOfLines={1} style={shared.grow}>
-          {name}
-        </Text>
-        <Text>{text}</Text>
-        <Icon name="chevron_right" size={20} />
-      </View>
-      <Bar percent={share * 100} />
-    </Pressable>
+    <>
+      <StateWord state="off" word="History is off" second="Nothing is recorded. What was recorded before is kept." />
+      <Sheet tabs style={styles.off}>
+        <View style={styles.how}>
+          {may ? (
+            <Button
+              label={busy ? 'Turning it on' : 'Turn it on'}
+              working={busy}
+              off={frame.status !== 'online'}
+              onPress={turnOn}
+            />
+          ) : (
+            <>
+              <Text kind="paragraph" color="textQuiet">
+                To turn it on, set this in the config file of the machine, under [history]:
+              </Text>
+              <LogText>{LINE}</LogText>
+              <Button kind="quiet" label="Copy the line" onPress={() => copy(LINE).then(() => say({ text: 'Copied' }))} />
+            </>
+          )}
+          {problem ? <Says text={problem} /> : null}
+        </View>
+        {recording ? (
+          <ListRow
+            icon="history"
+            title="What it records"
+            second="What it keeps, how long, up to which size"
+            onPress={() => router.push({ pathname: '/machine/[id]/records', params: { id: machine.fingerprint } })}
+          />
+        ) : null}
+      </Sheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { padding: 12, gap: 12 },
-  list: { paddingBottom: 16 },
-  title: { paddingHorizontal: 4 },
-  moment: {
-    maxHeight: 264,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingTop: 4,
-  },
-  ran: { paddingHorizontal: 16, paddingBottom: 16, gap: 8 },
-  number: { minWidth: 64, textAlign: 'right' },
-  old: { opacity: 0.5 },
-  app: { paddingHorizontal: 16, paddingVertical: 8, gap: 6 },
+  spans: { paddingHorizontal: space.margin, paddingTop: space.inner, paddingBottom: 4 },
+  foot: { paddingHorizontal: space.margin },
+  lane: { paddingBottom: 4 },
+  laneName: { paddingHorizontal: space.margin, minHeight: 24 },
+  block: { height: 44 },
+  off: { marginTop: space.margin },
+  how: { paddingHorizontal: space.margin, paddingTop: space.inner, gap: space.mark },
 });

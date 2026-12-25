@@ -14,9 +14,20 @@ export type ReceiverField = {
   lines?: true;
 };
 
-export const RECEIVERS: Record<Kind, { label: string; fields: ReceiverField[] }> = {
+export type ReceiverKind = {
+  label: string;
+  /** Below the label in the list of kinds. */
+  about: string;
+  /** On the button that types the settings again. */
+  replace: string;
+  fields: ReceiverField[];
+};
+
+export const RECEIVERS: Record<Kind, ReceiverKind> = {
   ntfy: {
     label: 'ntfy',
+    about: 'An address with a topic',
+    replace: 'Replace address and token',
     fields: [
       { key: 'url', label: 'Address with the topic', placeholder: 'https://ntfy.sh/my-secret-topic', input: 'url' },
       { key: 'token', label: 'Token, if the topic needs one', optional: true, secret: true },
@@ -24,6 +35,8 @@ export const RECEIVERS: Record<Kind, { label: string; fields: ReceiverField[] }>
   },
   telegram: {
     label: 'Telegram',
+    about: 'A bot and a chat',
+    replace: 'Replace token and chat',
     fields: [
       { key: 'token', label: 'Token of the bot, from @BotFather', secret: true },
       { key: 'chat', label: 'Chat ID. The chat must have written to the bot before', placeholder: '123456789' },
@@ -31,18 +44,24 @@ export const RECEIVERS: Record<Kind, { label: string; fields: ReceiverField[] }>
   },
   discord: {
     label: 'Discord',
+    about: 'A webhook address',
+    replace: 'Replace the webhook address',
     fields: [
       { key: 'url', label: 'Webhook address', placeholder: 'https://discord.com/api/webhooks/…', input: 'url' },
     ],
   },
   slack: {
     label: 'Slack',
+    about: 'A webhook address',
+    replace: 'Replace the webhook address',
     fields: [
       { key: 'url', label: 'Webhook address', placeholder: 'https://hooks.slack.com/services/…', input: 'url' },
     ],
   },
   gotify: {
     label: 'Gotify',
+    about: 'An address and a token',
+    replace: 'Replace address and token',
     fields: [
       { key: 'url', label: 'Address', placeholder: 'https://gotify.example.com', input: 'url' },
       { key: 'token', label: 'Token of an application, not of a client', secret: true },
@@ -50,6 +69,8 @@ export const RECEIVERS: Record<Kind, { label: string; fields: ReceiverField[] }>
   },
   email: {
     label: 'Email',
+    about: 'A mail server',
+    replace: 'Replace the mail server',
     fields: [
       { key: 'host', label: 'Mail server', placeholder: 'smtp.example.com', input: 'url' },
       { key: 'port', label: 'Port, if it is not the usual one', placeholder: '587', optional: true, input: 'numeric' },
@@ -61,6 +82,8 @@ export const RECEIVERS: Record<Kind, { label: string; fields: ReceiverField[] }>
   },
   webhook: {
     label: 'Webhook',
+    about: 'Any address, JSON or text',
+    replace: 'Replace address and body',
     fields: [
       { key: 'url', label: 'Address', placeholder: 'https://example.com/hook', input: 'url' },
       { key: 'body', label: 'Body, if it is not the usual JSON', placeholder: '{"text": "{message}"}', optional: true, lines: true },

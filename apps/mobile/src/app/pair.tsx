@@ -1,148 +1,389 @@
+// Pairing: scanning the code, pasting the link, or a link that another app has opened.
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { AppState, Linking, StyleSheet, ToastAndroid, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { parsePairingLink, type PairingLink } from '@/lib/link';
+import { parsePairingLink, splitHost, type PairingLink } from '@/lib/link';
+import { explain } from '@/lib/reasons';
+import { useLocked } from '@/locking';
 import { add, paired } from '@/machines';
-import { Button, Card, Fact, Field, Notice, Problem, styles as shared, Text } from '@/ui/kit';
+import { askWhenOpen } from '@/open';
+import { getSettings } from '@/settings';
+import { Field } from '@/ui/alerts';
+import { TopBar } from '@/ui/bars';
+import { Button } from '@/ui/button';
+import { CodeBecomesGauge, Viewfinder } from '@/ui/first-run';
+import { Page } from '@/ui/page';
+import { FactRow } from '@/ui/rows';
+import { Question, Sheet, SheetOverPage } from '@/ui/sheet';
+import { Text } from '@/ui/text';
+import { space, useTheme } from '@/ui/theme';
+
+import phone from '../../modules/pocketop-phone';
+
+import { MachineList } from './index';
+
+/** How long the gauge waits for the first value of the new machine. */
+const PATIENCE_MS = 10_000;
 
 export default function Pair() {
+  const { link, mode } = useLocalSearchParams<{ link?: string; mode?: string }>();
   // Another link can be opened while this screen is there.
-  const { link } = useLocalSearchParams<{ link?: string }>();
-  return <Steps key={link} opened={link ?? null} />;
+  return <Steps key={link} opened={link ?? null} paste={mode === 'paste'} />;
 }
 
-function Steps({ opened }: { opened: string | null }) {
-  const first = opened === null ? null : parsePairingLink(opened);
-  const [link, setLink] = useState<PairingLink | null>(typeof first === 'object' ? first : null);
-  const [problem, setProblem] = useState<string | null>(typeof first === 'string' ? first : null);
+type Attempt = { link: PairingLink; done: Promise<void> };
 
-  const read = (text: string) => {
-    const result = parsePairingLink(text);
-    setLink(typeof result === 'object' ? result : null);
-    setProblem(typeof result === 'string' ? result : null);
-    return typeof result === 'object';
+type Trouble =
+  | { kind: 'no link'; text: string }
+  | { kind: 'here'; link: PairingLink }
+  | { kind: 'failed'; link: PairingLink; text: string };
+
+function Steps({ opened, paste }: { opened: string | null; paste: boolean }) {
+  const router = useRouter();
+  const [first] = useState(() => (opened === null ? null : parsePairingLink(opened)));
+  const [pasting, setPasting] = useState(paste);
+  /** A link from another app. It waits for an answer. */
+  const [asked, setAsked] = useState(typeof first === 'object' ? first : null);
+  const [fromLink, setFromLink] = useState(opened !== null);
+  const [trouble, setTrouble] = useState<Trouble | null>(
+    typeof first === 'string' ? { kind: 'no link', text: first } : null,
+  );
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  /** The code that was just looked at, so that closing its sheet does not scan it again. */
+  const seen = useRef('');
+
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const pair = (link: PairingLink) => {
+    setTrouble(null);
+    setAsked(null);
+    setAttempt({ link, done: add(link) });
   };
-  if (link) return <Confirm link={link} onCancel={() => setLink(null)} />;
-  return <Enter problem={problem} onText={read} />;
-}
-
-function Enter({ problem, onText }: { problem: string | null; onText: (text: string) => boolean }) {
-  const [text, setText] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const [permission, requestPermission] = useCameraPermissions();
-  const insets = useSafeAreaInsets();
-  const refused = permission !== null && !permission.granted && !permission.canAskAgain;
-
-  const scan = async () => {
-    if (refused) return Linking.openSettings();
-    if (permission?.granted || (await requestPermission()).granted) setScanning(true);
+  const found = (link: PairingLink) => (paired(link) ? setTrouble({ kind: 'here', link }) : pair(link));
+  const scanned = (text: string) => {
+    if (trouble || text === seen.current) return;
+    seen.current = text;
+    const link = parsePairingLink(text);
+    if (typeof link === 'string') return setTrouble({ kind: 'no link', text: link });
+    phone.tick().catch(console.warn);
+    found(link);
+  };
+  const toPaste = (on: boolean) => {
+    seen.current = '';
+    setTrouble(null);
+    setAsked(null);
+    setFromLink(false);
+    setPasting(on);
+  };
+  const again = () => {
+    seen.current = '';
+    setTrouble(null);
   };
 
-  if (scanning && permission?.granted) {
+  if (attempt) {
     return (
-      <View style={[shared.grow, { paddingBottom: insets.bottom + 16 }]}>
-        <CameraView
-          accessibilityLabel="Camera. Point it at the QR code."
-          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={({ data }) => {
-            onText(data);
-            setScanning(false);
-          }}
-          style={shared.grow}
-        />
-        <View style={shared.content}>
-          <Text style={shared.center}>Point the camera at the QR code in the terminal.</Text>
-          <Button label="Cancel" onPress={() => setScanning(false)} />
-        </View>
-      </View>
+      <Arrive
+        attempt={attempt}
+        onFailed={(text) => {
+          setTrouble({ kind: 'failed', link: attempt.link, text });
+          setAttempt(null);
+        }}
+      />
     );
   }
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[shared.content, styles.steps, { paddingBottom: insets.bottom + 16 }]}
-    >
-      {problem ? <Problem text={problem} /> : null}
-      <Text>
-        On the machine, run <Text strong>pocketop pair</Text>. It shows a QR code and a link. Both work once, for
-        five minutes.
-      </Text>
-      <Button
-        kind="filled"
-        icon="qr_code_scanner"
-        label={refused ? 'Allow the camera in the settings' : 'Scan the QR code'}
-        onPress={scan}
-      />
-      {refused ? (
-        <Text size="small" color="muted">
-          Scanning needs the camera. You can also paste the link below.
-        </Text>
+    <View style={styles.fill}>
+      {fromLink ? (
+        <MachineList />
+      ) : pasting ? (
+        <Paste onPair={found} onScan={() => toPaste(false)} />
+      ) : (
+        <Scan onText={scanned} onPaste={() => toPaste(true)} />
+      )}
+      {asked ? <Ask link={asked} onPair={() => pair(asked)} onCancel={leave} /> : null}
+      {trouble ? (
+        <TroubleSheet
+          trouble={trouble}
+          pasting={pasting || fromLink}
+          onClose={fromLink ? leave : () => setTrouble(null)}
+          onAgain={fromLink ? leave : again}
+          onPair={pair}
+          onPaste={() => toPaste(true)}
+        />
       ) : null}
-      <Field
-        label="Or paste the link"
-        value={text}
-        onChangeText={setText}
-        placeholder="pocketop://pair?…"
-        autoCapitalize="none"
-        autoComplete="off"
-        importantForAutofill="no"
-        inputMode="url"
-        onSubmitEditing={() => onText(text)}
+    </View>
+  );
+}
+
+function TroubleSheet({
+  trouble,
+  pasting,
+  onClose,
+  onAgain,
+  onPair,
+  onPaste,
+}: {
+  trouble: Trouble;
+  /** Not in front of the camera. */
+  pasting: boolean;
+  onClose: () => void;
+  onAgain: () => void;
+  onPair: (link: PairingLink) => void;
+  onPaste: () => void;
+}) {
+  const router = useRouter();
+  const scanAgain = { label: pasting ? 'Close' : 'Scan again', kind: 'main' as const, onPress: onAgain };
+
+  let title: string;
+  let content;
+  if (trouble.kind === 'no link') {
+    title = 'The code does not work';
+    content = <Question text={trouble.text} action={scanAgain} cancel="Paste the link" onCancel={onPaste} />;
+  } else if (trouble.kind === 'here') {
+    const known = paired(trouble.link);
+    const name = known?.machine.name ?? trouble.link.name;
+    title = `${name} is here already`;
+    const open = () => {
+      router.dismissTo('/');
+      router.push({ pathname: '/machine/[id]', params: { id: trouble.link.fingerprint } });
+    };
+    const again = () => onPair(trouble.link);
+    // A machine that refused this phone has nothing to open: pairing is what was meant.
+    const refused = known?.connection.state.status === 'refused';
+    content = (
+      <Question
+        text="Pairing again replaces the old pairing and keeps its name and tags."
+        action={{ label: refused ? 'Pair again' : `Open ${name}`, kind: 'main', onPress: refused ? again : open }}
+        cancel={refused ? `Open ${name}` : 'Pair again'}
+        onCancel={refused ? open : again}
       />
-      <Button label="Continue" onPress={() => onText(text)} />
-    </ScrollView>
+    );
+  } else if (trouble.text === explain('code')) {
+    title = 'The code does not work';
+    content = (
+      <Question
+        text="It was already used or is older than five minutes. Run “pocketop pair” on the machine again and scan the new code."
+        action={scanAgain}
+        cancel="Paste the link"
+        onCancel={onPaste}
+      />
+    );
+  } else {
+    const silent = trouble.text === explain('network');
+    title = silent ? `${trouble.link.name} does not answer` : 'Pairing did not work';
+    content = (
+      <Question
+        text={
+          silent
+            ? 'Check that it is on, that Pocketop runs on it, and that this phone is in the same network or Tailscale.'
+            : trouble.text
+        }
+        action={{ label: 'Try again', kind: 'main', onPress: () => onPair(trouble.link) }}
+        onCancel={onClose}
+      />
+    );
+  }
+
+  return (
+    <SheetOverPage visible title={title} onClose={onClose}>
+      {content}
+    </SheetOverPage>
   );
 }
 
 /** A link can come from anywhere, so nothing connects before the user has agreed. */
-function Confirm({ link, onCancel }: { link: PairingLink; onCancel: () => void }) {
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+function Ask({ link, onPair, onCancel }: { link: PairingLink; onPair: () => void; onCancel: () => void }) {
   const known = paired(link);
-
-  const pair = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await add(link);
-      router.replace({ pathname: '/machine/[id]', params: { id: link.fingerprint } });
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-      setBusy(false);
-    }
-  };
-
+  const addresses = link.hosts.map((host) => splitHost(host)?.host ?? host);
   return (
-    <ScrollView contentContainerStyle={[shared.content, styles.steps, { paddingBottom: insets.bottom + 16 }]}>
-      <Notice
-        icon="computer"
-        title={`Pair with ${link.name}?`}
-        text="Go on only if you just ran “pocketop pair” on this machine yourself."
-      />
-      <Card>
-        <Fact name="Machine" value={link.name} />
-        <Fact name={link.hosts.length > 1 ? 'Addresses' : 'Address'} value={link.hosts.join('\n')} />
-        <Fact name="Certificate" value={link.fingerprint.slice(0, 16)} />
-      </Card>
+    <SheetOverPage visible title={`Pair with ${link.name}?`} onClose={onCancel}>
+      <Text kind="paragraph" color="textQuiet" style={styles.text}>
+        {`A link from another app asks for this. Go on only if you just ran “pocketop pair” on ${link.name} yourself.`}
+      </Text>
+      <FactRow name="Name" value={link.name} />
+      <FactRow name={addresses.length > 1 ? 'Addresses' : 'Address'} value={addresses.join(', ')} />
       {known ? (
-        <Text color="muted">
-          This machine is already here as {known.machine.name}. Pairing again replaces the old pairing and keeps
-          its name and tags.
+        <Text kind="paragraph" color="textQuiet" style={styles.text}>
+          {`This machine is already here as ${known.machine.name}. Pairing again replaces the old pairing and keeps its name and tags.`}
         </Text>
       ) : null}
-      {problem ? <Problem text={problem} /> : null}
-      <Button kind="filled" label={busy ? 'Pairing…' : 'Pair'} busy={busy} onPress={pair} />
-      {busy ? null : <Button label="Cancel" onPress={onCancel} />}
-    </ScrollView>
+      <View style={styles.buttons}>
+        <Button label="Pair" onPress={onPair} />
+        <Button kind="quiet" label="Cancel" onPress={onCancel} />
+      </View>
+    </SheetOverPage>
+  );
+}
+
+function Scan({ onText, onPaste }: { onText: (text: string) => void; onPaste: () => void }) {
+  const router = useRouter();
+  const theme = useTheme();
+  const focused = useIsFocused();
+  // Below the lock, the camera must not find a code.
+  const locked = useLocked();
+  const { bottom } = useSafeAreaInsets();
+  const [permission, request, look] = useCameraPermissions();
+  const allowed = permission?.granted === true;
+  const live = allowed && focused && !locked;
+
+  const ask = useEffectEvent(request);
+  useEffect(() => {
+    if (permission?.status === 'undetermined') askWhenOpen(() => ask());
+  }, [permission?.status]);
+  // Back from the settings of Android.
+  const reload = useEffectEvent(look);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') reload();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  return (
+    <View style={[styles.fill, { backgroundColor: theme.stage }]}>
+      <TopBar title="Scan the code" onBack={() => router.back()} />
+      <View style={styles.camera}>
+        {live ? (
+          <CameraView
+            accessibilityLabel="Camera. Point it at the QR code."
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={({ data }) => onText(data)}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        <View pointerEvents="none">
+          <Viewfinder onCamera={live} />
+        </View>
+      </View>
+      <View style={[styles.below, { paddingBottom: bottom + 12 }]}>
+        <Text kind="paragraph" style={styles.center}>
+          Point the camera at the QR code in the terminal.
+        </Text>
+        <Button kind="quiet" label="Paste the link instead" onPress={onPaste} />
+      </View>
+      <SheetOverPage visible={focused && permission !== null && !allowed && permission.status !== 'undetermined'} title="No camera" onClose={() => router.back()}>
+        <Question
+          text="Scanning needs the camera. You can also paste the link."
+          action={{
+            label: permission?.canAskAgain ? 'Allow the camera' : 'Allow the camera in the settings',
+            kind: 'main',
+            onPress: () => (permission?.canAskAgain ? request() : Linking.openSettings()),
+          }}
+          cancel="Paste the link"
+          onCancel={onPaste}
+        />
+      </SheetOverPage>
+    </View>
+  );
+}
+
+function Paste({ onPair, onScan }: { onPair: (link: PairingLink) => void; onScan: () => void }) {
+  const router = useRouter();
+  const [text, setText] = useState('');
+  const link = text.trim() ? parsePairingLink(text) : null;
+  const usable = typeof link === 'object' ? link : null;
+  return (
+    <Page top={<TopBar title="Paste the link" onBack={() => router.back()} />}>
+      <Sheet style={styles.paste}>
+        <Field
+          label="Link"
+          value={text}
+          onChangeText={setText}
+          code
+          multiline
+          autoFocus
+          autoComplete="off"
+          importantForAutofill="no"
+          inputMode="url"
+          maxLength={4200}
+          wrong={typeof link === 'string' ? link : undefined}
+        />
+        {typeof link === 'string' ? null : (
+          <Text kind="secondLine" color="textQuiet" style={styles.text}>
+            It stands below the QR code in the terminal.
+          </Text>
+        )}
+        <View style={styles.buttons}>
+          <Button label="Pair" off={!usable} onPress={() => usable && onPair(usable)} />
+          <Button kind="quiet" icon="scan" label="Scan the QR code instead" onPress={onScan} />
+        </View>
+      </Sheet>
+    </Page>
+  );
+}
+
+/** The code turns into the gauge of the machine while the phone pairs. */
+function Arrive({ attempt, onFailed }: { attempt: Attempt; onFailed: (text: string) => void }) {
+  const router = useRouter();
+  const theme = useTheme();
+  const { link, done } = attempt;
+  const [cpu, setCpu] = useState<number | null>(null);
+  const [isPaired, setPaired] = useState(false);
+
+  const goOn = () => {
+    const { state } = paired(link)!.connection;
+    const only = state.hostName && !Object.values(state.permissions).some(Boolean);
+    // It stays while the page of the machine comes in.
+    ToastAndroid.show(only ? 'Paired. This phone may only look.' : 'Paired', ToastAndroid.LONG);
+    router.dismissTo('/');
+    router.push({ pathname: '/machine/[id]', params: { id: link.fingerprint } });
+    // Android asks once, and now there is something to tell.
+    if (getSettings().tell.on) askWhenOpen(() => phone.askForMessages().catch(console.warn));
+  };
+  const late = useEffectEvent(goOn);
+  const failed = useEffectEvent(onFailed);
+
+  useEffect(() => {
+    let current = true;
+    let stop = () => {};
+    done.then(
+      () => {
+        const connection = paired(link)?.connection;
+        if (!current || !connection) return;
+        setPaired(true);
+        const unwatch = connection.watch({ cpu: true });
+        const unsubscribe = connection.subscribe(() => {
+          const usage = connection.state.live.cpu?.usage;
+          if (usage !== undefined) setCpu((known) => known ?? usage);
+        });
+        const timer = setTimeout(late, PATIENCE_MS);
+        stop = () => {
+          clearTimeout(timer);
+          unsubscribe();
+          unwatch();
+        };
+      },
+      (error: unknown) => {
+        if (current) failed(error instanceof Error ? error.message : String(error));
+      },
+    );
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [done, link]);
+
+  return (
+    <View style={[styles.arrive, { backgroundColor: theme.stage }]}>
+      <CodeBecomesGauge cpu={cpu} onDone={goOn} />
+      <Text kind="section">{link.name}</Text>
+      <Text color="textQuiet" accessibilityLiveRegion="polite">
+        {isPaired ? 'Paired' : 'Pairing'}
+      </Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  steps: { gap: 16 },
+  fill: { flex: 1 },
+  camera: { flex: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  below: { paddingHorizontal: space.margin, paddingTop: 16, gap: 16 },
+  center: { textAlign: 'center' },
+  paste: { gap: 0 },
+  text: { paddingHorizontal: space.margin, paddingVertical: 4 },
+  buttons: { paddingHorizontal: space.margin, paddingTop: 16, gap: 8 },
+  arrive: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
 });

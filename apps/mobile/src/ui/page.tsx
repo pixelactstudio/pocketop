@@ -1,0 +1,224 @@
+// The frame of every page: its bar, what scrolls, and what stands there instead when the machine is
+// too old for it or this phone may not see it.
+import { useRouter } from 'expo-router';
+import { createContext, use, useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import type { Permissions } from '@pocketop/protocol';
+
+import { copy } from '../copy.ts';
+import { allowCommand, asAdministrator } from '../lib/admin.ts';
+import type { State } from '../lib/connection.ts';
+import { clockExactly } from '../lib/format.ts';
+import { AlertLine } from './alerts.tsx';
+import { TopBar, type Live } from './bars.tsx';
+import { Button } from './button.tsx';
+import { useAnswer, useEntry } from './machine.tsx';
+import { NotAllowed, Toast, TooOld } from './notes.tsx';
+import { Sheet } from './sheet.tsx';
+import { Text } from './text.tsx';
+import { space, useTheme } from './theme.ts';
+
+type Said = { text: string; action?: { label: string; onPress: () => void } };
+
+const Say = createContext<(said: Said) => void>(() => {});
+
+// From Android 13 the system says itself that something was copied: ours would stand there twice.
+const systemSays = ({ text }: Said) => text === 'Copied' && Number(Platform.Version) >= 33;
+
+/** Says for a moment that something worked, on the page around it. */
+export const useSay = () => use(Say);
+
+/** The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. */
+export function Page({
+  top,
+  over,
+  toastBottom,
+  scrolls = true,
+  children,
+}: PropsWithChildren<{
+  top: ReactNode;
+  over?: ReactNode;
+  toastBottom?: number;
+  /** False for a page with a list of its own. */
+  scrolls?: boolean;
+}>) {
+  const theme = useTheme();
+  const [said, setSaid] = useState<Said | null>(null);
+  return (
+    <Say value={(next) => (systemSays(next) ? undefined : setSaid(next))}>
+      <View style={[styles.fill, { backgroundColor: theme.stage }]}>
+        {top}
+        {scrolls ? (
+          // The window does not shrink for the keyboard, so the page must.
+          <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
+              {children}
+            </ScrollView>
+          </KeyboardAvoidingView>
+        ) : (
+          children
+        )}
+        {over}
+        {said ? <Toast {...said} bottom={toastBottom} onDone={() => setSaid(null)} /> : null}
+      </View>
+    </Say>
+  );
+}
+
+/** What the mark in the bar says about the values of a page that shows the present. */
+export const liveOf = ({ status }: State): Live =>
+  status === 'online' ? 'live' : status === 'offline' || status === 'refused' ? status : 'connecting';
+
+/** Why the values of a page are old, in the line that says so. */
+export const lostText = ({ status }: State): string =>
+  status === 'refused' ? 'The machine refused this phone' : 'Connection lost';
+
+/** The connection ends whenever the app leaves the screen, and is there again in less than this. */
+const COMES_BACK_MS = 2000;
+
+/** Below the bar while the values are old. Nothing on a page that has none yet. */
+export function LostLine({ state }: { state: State }) {
+  const { status, live } = state;
+  if (status === 'online' || status === 'off' || live.time === 0) return null;
+  if (status === 'refused') return <Refused state={state} />;
+  return <Lost waits={status === 'connecting'} time={live.time} />;
+}
+
+/** It does not come back by itself, so this says why and what to do. */
+function Refused({ state }: { state: State }) {
+  const router = useRouter();
+  return (
+    <View>
+      <AlertLine severity="connection" text={lostText(state)} since={`Values from ${clockExactly(state.live.time)}`} />
+      <View style={styles.why}>
+        <Text kind="paragraph" color="textQuiet">
+          {state.problem}
+        </Text>
+        <Button label="Pair again" kind="quiet" onPress={() => router.push('/add')} />
+      </View>
+    </View>
+  );
+}
+
+function Lost({ waits, time }: { waits: boolean; time: number }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), COMES_BACK_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (waits && !late) return null;
+  return <AlertLine severity="connection" text="Connection lost" since={`Values from ${clockExactly(time)}`} />;
+}
+
+/** A page of a machine that a row or a graph opened: back, its title, and the name of the machine. */
+export function MachinePage({
+  title,
+  state,
+  live = false,
+  actions,
+  scrolls,
+  children,
+}: PropsWithChildren<{
+  title: string;
+  state: State;
+  /** Whether it shows the present. */
+  live?: boolean;
+  actions?: ReactNode;
+  scrolls?: boolean;
+}>) {
+  const router = useRouter();
+  const { machine } = useEntry();
+  return (
+    <Page
+      scrolls={scrolls}
+      top={
+        <>
+          <TopBar
+            title={title}
+            sub={machine.name}
+            onBack={() => router.back()}
+            live={live ? liveOf(state) : undefined}
+            actions={actions}
+          />
+          {live ? <LostLine state={state} /> : null}
+        </>
+      }
+    >
+      {children}
+    </Page>
+  );
+}
+
+const MAY_NOT: Record<keyof Permissions, string> = {
+  kill: 'This phone may not end processes',
+  services: 'This phone may not restart services',
+  alerts: 'This phone may not change alerts',
+  logs: 'This phone may not read logs',
+  settings: 'This phone may not change what is recorded',
+};
+
+/** In place of a button or a page: the command that permits it. */
+export function MayNot({
+  missing,
+  state,
+  title,
+}: {
+  missing: keyof Permissions;
+  state: State;
+  /** When the page is about a part of what the right covers, such as the quiet hours. */
+  title?: string;
+}) {
+  const { machine, connection } = useEntry();
+  const say = useSay();
+  const { data: status } = useAnswer('status', state.status === 'online', () => connection.status());
+  const { where, command } = asAdministrator(
+    allowCommand(machine.device, state.permissions, missing),
+    status?.system ?? '',
+  );
+  return (
+    <NotAllowed
+      title={title ?? MAY_NOT[missing]}
+      text={`Only an administrator can permit it. ${where}`}
+      command={command}
+      onCopy={() => copy(command).then(() => say({ text: 'Copied' }))}
+    />
+  );
+}
+
+export const UPDATE = {
+  unix: 'curl -fsSL https://pocketop.damnlabs.com/install.sh | sh',
+  windows: 'irm https://pocketop.damnlabs.com/install.ps1 | iex',
+};
+/** Of an agent from before rules and receivers could be shown here. */
+export const OLD_RULES =
+  'The version there is too old to show or change alert rules and receivers in this app. Everything else works as before.';
+
+/** The first version that knows what this app can show. */
+const NEEDED = '0.2.0';
+
+/** In place of a page. `says` is what the version there cannot do. */
+export function OldMachine({ says, state }: { says: string; state: State }) {
+  const { machine, connection } = useEntry();
+  const say = useSay();
+  const { data: status } = useAnswer('status', state.status === 'online', () => connection.status());
+  const command = status?.system.startsWith('Windows') ? UPDATE.windows : UPDATE.unix;
+  return (
+    <Sheet style={styles.sheet}>
+      <TooOld
+        machine={machine.name}
+        says={says}
+        needs={NEEDED}
+        has={status?.version ?? '–'}
+        command={command}
+        onCopy={() => copy(command).then(() => say({ text: 'Copied' }))}
+      />
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  grow: { flexGrow: 1 },
+  sheet: { flexGrow: 1, marginTop: space.inner },
+  why: { paddingHorizontal: space.margin, paddingVertical: space.mark, gap: space.mark },
+});

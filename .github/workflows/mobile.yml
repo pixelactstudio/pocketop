@@ -82,9 +82,9 @@ jobs:
       # One run of Gradle, because its start and configuration take a minute each time.
       # Nearly every phone is arm64. Signed with the public debug key of the Expo template, so it is
       # good for testing and not for a store.
-      - name: Test the connection code and build the APK
+      - name: Test the native modules and build the APK
         run: >
-          ./gradlew :pocketop-link:testDebugUnitTest :app:assembleRelease
+          ./gradlew :pocketop-link:testDebugUnitTest :pocketop-phone:testDebugUnitTest :app:assembleRelease
           --build-cache --no-daemon -PreactNativeArchitectures=arm64-v8a
           "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g"
         working-directory: apps/mobile/android
@@ -106,5 +106,5 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-report
-          path: apps/mobile/modules/pocketop-link/android/build/reports/tests/
+          path: apps/mobile/modules/*/android/build/reports/tests/
           if-no-files-found: ignore

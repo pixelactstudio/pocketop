@@ -1,0 +1,31 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.pocketop.phone'
+version = '1.0.0'
+
+android {
+  namespace "app.pocketop.phone"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  testOptions {
+    unitTests.all { test ->
+      test.testLogging.exceptionFormat = 'full'
+    }
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation 'androidx.work:work-runtime:2.11.2'
+  // The version that expo-secure-store uses.
+  implementation 'androidx.biometric:biometric:1.1.0'
+
+  testImplementation 'junit:junit:4.13.2'
+  // The one in android.jar only throws in unit tests.
+  testImplementation 'org.json:json:20250517'
+}

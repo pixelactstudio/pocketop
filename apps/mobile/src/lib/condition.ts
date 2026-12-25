@@ -6,7 +6,17 @@ import type { Needs } from '@pocketop/protocol';
 import type { Live } from './live.ts';
 
 /** What a name in a condition can stand for. */
-export type Thing = 'core' | 'disk' | 'network' | 'sensor' | 'graphics card' | 'battery' | 'process' | 'service';
+export type Thing =
+  | 'core'
+  | 'disk'
+  | 'network'
+  | 'sensor'
+  | 'graphics card'
+  | 'fan'
+  | 'battery'
+  | 'process'
+  | 'service'
+  | 'container';
 
 type Watched = {
   area: string;
@@ -15,38 +25,46 @@ type Watched = {
   name: string;
   /** Null when there is only one. */
   thing: Thing | null;
+  /** The level of the agent that knows it. The first one when missing. */
+  level?: number;
 };
 
 export const WATCHED: readonly Watched[] = [
-  { area: 'CPU', label: 'In use', name: 'cpu.used_percent', thing: null },
-  { area: 'CPU', label: 'One core in use', name: 'cpu.core_used_percent', thing: 'core' },
+  { area: 'CPU', label: 'CPU use', name: 'cpu.used_percent', thing: null },
+  { area: 'CPU', label: 'Busiest core', name: 'cpu.core_used_percent', thing: 'core' },
   { area: 'CPU', label: 'Load', name: 'cpu.load', thing: null },
-  { area: 'Memory', label: 'In use, percent', name: 'memory.used_percent', thing: null },
-  { area: 'Memory', label: 'In use, size', name: 'memory.used_bytes', thing: null },
-  { area: 'Swap', label: 'In use', name: 'swap.used_percent', thing: null },
-  { area: 'Disk', label: 'In use', name: 'disk.used_percent', thing: 'disk' },
-  { area: 'Disk', label: 'Free', name: 'disk.free_bytes', thing: 'disk' },
-  { area: 'Disk', label: 'Read', name: 'disk.read_rate', thing: 'disk' },
-  { area: 'Disk', label: 'Written', name: 'disk.write_rate', thing: 'disk' },
+  { area: 'CPU', label: 'Power', name: 'cpu.watts', thing: null, level: 2 },
+  { area: 'Memory', label: 'Used memory', name: 'memory.used_percent', thing: null },
+  { area: 'Memory', label: 'Used memory, as a size', name: 'memory.used_bytes', thing: null },
+  { area: 'Swap', label: 'Used swap', name: 'swap.used_percent', thing: null },
+  { area: 'Disk', label: 'Used space', name: 'disk.used_percent', thing: 'disk' },
+  { area: 'Disk', label: 'Free space', name: 'disk.free_bytes', thing: 'disk' },
+  { area: 'Disk', label: 'Reading', name: 'disk.read_rate', thing: 'disk' },
+  { area: 'Disk', label: 'Writing', name: 'disk.write_rate', thing: 'disk' },
   { area: 'Network', label: 'Download', name: 'network.down_rate', thing: 'network' },
   { area: 'Network', label: 'Upload', name: 'network.up_rate', thing: 'network' },
-  { area: 'Temperature', label: 'Temperature', name: 'temperature.celsius', thing: 'sensor' },
-  { area: 'Graphics', label: 'In use', name: 'gpu.used_percent', thing: 'graphics card' },
-  { area: 'Graphics', label: 'Memory in use', name: 'gpu.memory_used_percent', thing: 'graphics card' },
+  { area: 'Heat', label: 'Temperature', name: 'temperature.celsius', thing: 'sensor' },
+  { area: 'Heat', label: 'Fan', name: 'fan.rpm', thing: 'fan', level: 2 },
+  { area: 'Graphics', label: 'Use', name: 'gpu.used_percent', thing: 'graphics card' },
+  { area: 'Graphics', label: 'Used memory', name: 'gpu.memory_used_percent', thing: 'graphics card' },
   { area: 'Graphics', label: 'Temperature', name: 'gpu.celsius', thing: 'graphics card' },
   { area: 'Graphics', label: 'Power', name: 'gpu.watts', thing: 'graphics card' },
   { area: 'Battery', label: 'Charge', name: 'battery.percent', thing: 'battery' },
   { area: 'Battery', label: 'Power', name: 'battery.watts', thing: 'battery' },
   { area: 'Battery', label: 'Runs down, 1 or 0', name: 'battery.discharging', thing: 'battery' },
   { area: 'Process', label: 'Stopped', name: 'process stopped', thing: 'process' },
-  { area: 'Process', label: 'CPU', name: 'process.cpu_percent', thing: 'process' },
-  { area: 'Process', label: 'Memory, size', name: 'process.memory_bytes', thing: 'process' },
+  { area: 'Process', label: 'CPU use', name: 'process.cpu_percent', thing: 'process' },
+  { area: 'Process', label: 'Memory, as a size', name: 'process.memory_bytes', thing: 'process' },
   { area: 'Process', label: 'Memory, percent', name: 'process.memory_percent', thing: 'process' },
   { area: 'Service', label: 'Failed', name: 'service failed', thing: 'service' },
   { area: 'Service', label: 'Stopped', name: 'service stopped', thing: 'service' },
+  { area: 'Container', label: 'Stopped', name: 'container stopped', thing: 'container', level: 2 },
 ];
 
-export const AREAS = [...new Set(WATCHED.map(({ area }) => area))];
+/** What an agent of this level can watch. It refuses a rule about anything else. */
+export function watchable(level: number): Watched[] {
+  return WATCHED.filter((watched) => (watched.level ?? 1) <= level);
+}
 
 export const COMPARE = { above: '>', 'at least': '>=', below: '<', 'at most': '<=' } as const;
 export type Compare = (typeof COMPARE)[keyof typeof COMPARE];
@@ -85,6 +103,7 @@ export function meaning(what: string): string {
   if (what === 'process.cpu_percent') return '% of one core';
   if (what.endsWith('percent')) return '%';
   if (what.endsWith('celsius')) return '°C';
+  if (what.endsWith('rpm')) return 'turns a minute';
   return what.endsWith('watts') ? 'watts' : '';
 }
 
@@ -132,7 +151,7 @@ export function problemOf(simple: Simple): string | null {
 }
 
 const NAME = String.raw`(?:\[(?:"([^"]+)"|'([^']+)')\])?`;
-const STATE = new RegExp(String.raw`^(process|service)${NAME}\s+(stopped|failed)$`);
+const STATE = new RegExp(String.raw`^(process|service|container)${NAME}\s+(stopped|failed)$`);
 const VALUE = new RegExp(
   String.raw`^(\w+)${NAME}(\.\w+)${NAME}\s*([<>]=?)\s*(-?\d+(?:\.\d+)?)\s*([A-Za-z%°/]*)$`,
 );
@@ -157,6 +176,63 @@ export function parse(when: string): Simple | null {
   return { what, which: names[0] ?? '', compare: compare as Compare, number: number!, unit };
 }
 
+/** One comparison, with the number in the unit in which the machine measures. */
+export type Test = { what: string; compare: Compare; limit: number };
+
+export type Tests = {
+  /** Which disk, process and so on. Each one on its own when empty. */
+  which: string;
+  /** All of them must hold for the same thing. Empty for a state such as `service failed`. */
+  tests: Test[];
+  state: string | null;
+};
+
+const LONGEST = 2000;
+const AND = /\s+and\s+(?=(?:[^"']|"[^"]*"|'[^']*')*$)/;
+
+/** Also reads conditions with several parts. Null when this app does not understand all of it. */
+export function testsOf(when: string): Tests | null {
+  if (when.length > LONGEST) return null;
+  const parts = when.trim().split(AND).map(parse);
+  let which = '';
+  const tests: Test[] = [];
+  for (const part of parts) {
+    if (!part || (part.which && which && part.which !== which)) return null;
+    which ||= part.which;
+    if (isState(part.what)) return parts.length > 1 ? null : { which, tests, state: part.what };
+    tests.push({ what: part.what, compare: part.compare, limit: limitOf(part) });
+  }
+  return { which, tests, state: null };
+}
+
+/** The number in the unit in which the machine measures, such as bytes. */
+export function limitOf({ number, unit }: Simple): number {
+  return Number(plain(number)) * 1024 ** Math.max(0, SIZES.indexOf(unit));
+}
+
+export function holds({ compare, limit }: Test, value: number): boolean {
+  switch (compare) {
+    case '>':
+      return value > limit;
+    case '>=':
+      return value >= limit;
+    case '<':
+      return value < limit;
+    case '<=':
+      return value <= limit;
+  }
+}
+
+/** The same as in the agent: `nginx` is `nginx.service`, `code` is `code.exe`, and `C:` is `C:\`. */
+export function same(one: string, other: string): boolean {
+  const short = (name: string) =>
+    name
+      .replace(/\.service$/, '')
+      .replace(/\.exe$/, '')
+      .replace(/[/\\]+$/, '');
+  return short(one) === short(other);
+}
+
 function unitOf(what: string, written: string): string | null {
   if (unitsOf(what).length > 0) {
     const size = (what.endsWith('rate') ? written.replace(/\/s$/, '') : written) || 'B';
@@ -168,7 +244,9 @@ function unitOf(what: string, written: string): string | null {
       ? ['', 'C', '°C']
       : what.endsWith('watts')
         ? ['', 'W']
-        : [''];
+        : what.endsWith('rpm')
+          ? ['', 'rpm']
+          : [''];
   return possible.includes(written) ? '' : null;
 }
 
@@ -185,6 +263,8 @@ export const NAMES: Record<Thing, { needs: Partial<Needs>; of: (live: Live) => s
   battery: { needs: { batteries: true }, of: ({ batteries }) => batteries.map((_, index) => String(index)) },
   process: { needs: { processes: true }, of: ({ processes }) => processes.map(({ name }) => name) },
   service: { needs: { services: true }, of: ({ services }) => services.map(({ name }) => name) },
+  fan: { needs: { fans: true }, of: ({ fans }) => fans.map(({ label }) => label) },
+  container: { needs: { containers: true }, of: ({ containers }) => containers.map(({ name }) => name) },
 };
 
 /** A few names that go with what was typed. All of them when there are only a few. */

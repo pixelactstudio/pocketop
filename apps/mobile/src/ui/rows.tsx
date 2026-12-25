@@ -1,0 +1,657 @@
+// Rows of the sheet. They have no card and no line around them.
+import type { PropsWithChildren, ReactNode } from 'react';
+import { Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+
+import { Switch } from './controls.tsx';
+import { Arrow, Icon, type IconName } from './icon.tsx';
+import { Circle, Mark, SystemMark } from './mark.tsx';
+import { Text } from './text.tsx';
+import { space, useTheme, type Color } from './theme.ts';
+
+export type Severity = 'info' | 'warning' | 'critical';
+
+export const SIGNS = {
+  info: { icon: 'info', color: 'textQuiet' },
+  warning: { icon: 'warning', color: 'warning' },
+  critical: { icon: 'critical', color: 'critical' },
+} as const;
+
+/** A row that reads as one thing, and can be pressed when there is something to open. */
+export function RowFrame({
+  label,
+  role,
+  state,
+  onPress,
+  style,
+  children,
+}: PropsWithChildren<{
+  /** Says in words all that the row shows. */
+  label: string;
+  role?: AccessibilityRole;
+  state?: AccessibilityState;
+  onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
+}>) {
+  const theme = useTheme();
+  if (!onPress) {
+    return (
+      <View accessible accessibilityLabel={label} style={[styles.row, style]}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole={role ?? 'button'}
+      accessibilityState={state}
+      accessibilityLabel={label}
+      disabled={state?.disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, style, pressed && { backgroundColor: theme.pressed }]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** The name of a row and its second line. */
+export function Words({
+  title,
+  second,
+  color = 'text',
+  secondColor = 'textQuiet',
+  lines = 1,
+  beside,
+  children,
+}: PropsWithChildren<{
+  title: string;
+  second?: string;
+  color?: Color;
+  secondColor?: Color;
+  /** Of the title. */
+  lines?: number;
+  /** After the title, such as a sign or a tag. */
+  beside?: ReactNode;
+}>) {
+  // With large system text both lines may take one more, not a cut end.
+  const large = useWindowDimensions().fontScale > 1.15;
+  const name = (
+    <Text kind="rowName" color={color} numberOfLines={large ? lines + 1 : lines} style={beside ? styles.shrink : undefined}>
+      {title}
+    </Text>
+  );
+  return (
+    <View style={styles.words}>
+      {beside ? (
+        <View style={styles.nameLine}>
+          {name}
+          {beside}
+        </View>
+      ) : (
+        name
+      )}
+      {second ? (
+        <Text kind="secondLine" color={secondColor} numberOfLines={large ? 2 : 1}>
+          {second}
+        </Text>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
+/** What it is worth at the right, with a second value below it. */
+export function Values({
+  value,
+  other,
+  sign,
+  color = 'text',
+  otherColor = 'textQuiet',
+}: {
+  value: string;
+  other?: string;
+  sign?: Exclude<Severity, 'info'>;
+  color?: Color;
+  otherColor?: Color;
+}) {
+  return (
+    <View style={styles.values}>
+      <View style={styles.signLine}>
+        {sign ? <Icon name={SIGNS[sign].icon} size={16} color={SIGNS[sign].color} /> : null}
+        <Text kind="rowValue" color={color}>
+          {value}
+        </Text>
+      </View>
+      {other === undefined ? null : (
+        <Text kind="secondLine" color={otherColor}>
+          {other}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+const spoken = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(', ');
+
+/** A measurement or a page of the machine. */
+export function ListRow({
+  icon,
+  title,
+  second,
+  value,
+  unit,
+  sign,
+  toggle,
+  iconColor,
+  arrow = true,
+  old = false,
+  danger = false,
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  second?: string;
+  value?: string;
+  /** A quieter word after the value, such as "down". */
+  unit?: string;
+  sign?: Exclude<Severity, 'info'>;
+  /** Instead of the arrow: something that is on or off. With `onPress`, the row and the switch are apart. */
+  toggle?: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
+  /** Of the sign, such as that of a severity. */
+  iconColor?: Color;
+  /** False for a row that does something and does not open a page. */
+  arrow?: boolean;
+  /** The connection was lost. */
+  old?: boolean;
+  /** Takes something away and asks first. */
+  danger?: boolean;
+  onPress?: () => void;
+}) {
+  const color: Color = old ? 'textQuiet' : danger ? 'critical' : 'text';
+  const words = (
+    <>
+      <Circle icon={icon} color={old ? 'textQuiet' : danger ? 'critical' : (iconColor ?? 'text')} />
+      <Words title={title} second={second} color={color} secondColor={old ? 'textFaint' : 'textQuiet'} />
+    </>
+  );
+  if (toggle && onPress) {
+    return (
+      <View>
+        <RowFrame label={spoken(title, second)} onPress={onPress}>
+          {words}
+          <View style={styles.switchRoom} />
+        </RowFrame>
+        <View style={styles.switch} pointerEvents="box-none">
+          <Switch on={toggle.on} label={title} disabled={toggle.disabled} onChange={toggle.onChange} />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <RowFrame
+      label={spoken(title, second, value, unit, sign, old && 'from before the connection was lost')}
+      role={toggle ? 'switch' : undefined}
+      state={toggle ? { checked: toggle.on, disabled: toggle.disabled } : undefined}
+      onPress={toggle ? () => toggle.onChange(!toggle.on) : onPress}
+    >
+      {words}
+      <View style={styles.right}>
+        {sign ? <Icon name={SIGNS[sign].icon} size={16} color={SIGNS[sign].color} /> : null}
+        {value === undefined ? null : (
+          <Text kind="rowValue" color={old ? 'textQuiet' : 'text'}>
+            {value}
+            {unit ? (
+              <Text kind="rowValue" color="textQuiet">
+                {` ${unit}`}
+              </Text>
+            ) : null}
+          </Text>
+        )}
+        {toggle ? <Switch on={toggle.on} /> : onPress && arrow ? <Arrow /> : null}
+      </View>
+    </RowFrame>
+  );
+}
+
+/** A process, a service, a container, or their sum. The first value is the one of the sorting. */
+export function ProcessRow({
+  name,
+  service,
+  title,
+  second,
+  value,
+  other,
+  state,
+  fold,
+  onPress,
+}: {
+  /** Of the program, for its mark. */
+  name: string;
+  service?: boolean;
+  title: string;
+  second?: string;
+  value?: string;
+  other?: string;
+  /** `failed` and `stopped` for a service that does not run, `old` after a lost connection. */
+  state?: 'failed' | 'stopped' | 'old';
+  /** For a group in a list, which folds and unfolds. */
+  fold?: 'folded' | 'open';
+  onPress?: () => void;
+}) {
+  const old = state === 'old';
+  const quiet = old || state === 'stopped';
+  return (
+    <RowFrame
+      label={spoken(title, second, state === 'failed' && 'failed', state === 'stopped' && 'stopped', value, other)}
+      state={fold ? { expanded: fold === 'open' } : undefined}
+      onPress={onPress}
+    >
+      <Mark name={name} service={service} dim={old ? 0.6 : state === 'stopped' ? 0.5 : 1} />
+      <Words
+        title={title}
+        second={second}
+        color={quiet ? 'textQuiet' : 'text'}
+        secondColor={old ? 'textFaint' : 'textQuiet'}
+      />
+      <View style={styles.right}>
+        {value === undefined || state === 'stopped' ? null : (
+          <Values
+            value={value}
+            other={other}
+            sign={state === 'failed' ? 'critical' : undefined}
+            color={state === 'failed' ? 'critical' : old ? 'textQuiet' : 'text'}
+            otherColor={old ? 'textFaint' : 'textQuiet'}
+          />
+        )}
+        {fold ? (
+          <Arrow name={fold === 'open' ? 'fold' : 'unfold'} color="textQuiet" />
+        ) : onPress ? (
+          <Arrow />
+        ) : null}
+      </View>
+    </RowFrame>
+  );
+}
+
+const BRANCH = [
+  { left: 68, line: 36, end: 18 },
+  { left: 96, line: 76, end: 6 },
+  { left: 124, line: 104, end: 6 },
+] as const;
+
+/** A process below the one that started it. Deeper than three levels stays on the third. */
+export function TreeRow({
+  level,
+  chosen = false,
+  more = false,
+  title,
+  second,
+  value,
+  other,
+  onPress,
+}: {
+  level: number;
+  /** The process one came from. */
+  chosen?: boolean;
+  /** Another one follows on the same level, so the line goes on. */
+  more?: boolean;
+  title: string;
+  second?: string;
+  value: string;
+  other?: string;
+  onPress?: () => void;
+}) {
+  const theme = useTheme();
+  const { left, line, end } = BRANCH[Math.min(3, Math.max(1, level)) - 1]!;
+  return (
+    <RowFrame
+      label={spoken(`level ${level}`, chosen && 'the process you came from', title, second, value, other)}
+      onPress={chosen ? undefined : onPress}
+      style={[styles.tree, { paddingLeft: left }]}
+    >
+      {chosen ? <View style={[styles.this, { left: left - 12, backgroundColor: theme.raised }]} /> : null}
+      <View style={[styles.branch, { left: line - 1 }]}>
+        <Svg width={end + 2} height={more ? 56 : 30}>
+          <Path
+            d={`M1 0V21C1 24.9 4.1 28 8 28H${end + 1}${more ? 'M1 21V56' : ''}`}
+            fill="none"
+            stroke={theme.chevron}
+            strokeWidth={1.5}
+            strokeLinecap="round"
+          />
+        </Svg>
+      </View>
+      <Words title={title} second={second} />
+      <View style={styles.right}>
+        <Values value={value} other={other} />
+        {chosen ? <View style={styles.noArrow} /> : <Arrow />}
+      </View>
+    </RowFrame>
+  );
+}
+
+/** An open file: its name first, because the end of a long path says the most. */
+export function FileRow({ name, path }: { name: string; path: string }) {
+  return (
+    <View accessible accessibilityLabel={`${name}, in ${path}`} style={styles.file}>
+      <Text kind="rowName" numberOfLines={1}>
+        {name}
+      </Text>
+      <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle">
+        {path}
+      </Text>
+    </View>
+  );
+}
+
+/** A program that listens on a port. */
+export function PortRow({
+  name,
+  title = name,
+  second,
+  port,
+  protocol,
+  isNew = false,
+  onPress,
+}: {
+  name: string;
+  title?: string;
+  second?: string;
+  port: number;
+  protocol: string;
+  /** Was not there yesterday. */
+  isNew?: boolean;
+  onPress?: () => void;
+}) {
+  return (
+    <RowFrame label={spoken(title, isNew && 'new', `port ${port} ${protocol}`, second)} onPress={onPress}>
+      <Mark name={name} />
+      <Words title={title} second={second} beside={isNew ? <Tag label="New" /> : undefined} />
+      <View style={styles.right}>
+        <Values value={String(port)} other={protocol} />
+        {onPress ? <Arrow /> : null}
+      </View>
+    </RowFrame>
+  );
+}
+
+/** Marks something that was not there yesterday. */
+export function Tag({ label }: { label: string }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.tag, { backgroundColor: theme.chosen }]}>
+      <Text kind="smallMedium" color="onChosen">
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+/** Behind the version of a kernel that gets fixes for years. */
+export function LongtermMark() {
+  const theme = useTheme();
+  return (
+    <View accessible accessibilityLabel="long term support" style={[styles.lts, { backgroundColor: theme.raised }]}>
+      <Text kind="smallMedium" color="textQuiet">
+        LTS
+      </Text>
+    </View>
+  );
+}
+
+/** A container. Its two bars compare it with the others: the largest is as long as the column. */
+export function ContainerRow({
+  name,
+  title = name,
+  status,
+  cores,
+  memory,
+  state,
+  onPress,
+}: {
+  name: string;
+  title?: string;
+  /** In the words of the engine. */
+  status: string;
+  /** `share` is 0 to 1 of the largest one of the list. */
+  /** `says` for TalkBack when the first column shows something else than cores. */
+  cores?: { value: string; share: number; says?: string };
+  memory?: { value: string; share: number };
+  state?: 'unhealthy' | 'stopped';
+  onPress?: () => void;
+}) {
+  const theme = useTheme();
+  const stopped = state === 'stopped';
+  return (
+    <RowFrame
+      label={spoken(
+        title,
+        status,
+        state,
+        !stopped && cores && (cores.says ?? `${cores.value} cores`),
+        !stopped && memory && `${memory.value} of memory`,
+      )}
+      onPress={onPress}
+      style={styles.container}
+    >
+      <Mark name={name} dim={stopped ? 0.5 : 1} />
+      <Words
+        title={title}
+        second={status}
+        color={stopped ? 'textQuiet' : 'text'}
+        secondColor={state === 'unhealthy' ? 'warning' : 'textQuiet'}
+        // Names from one project differ only at their end, which one line would cut off.
+        lines={2}
+        beside={state === 'unhealthy' ? <Icon name="warning" size={16} color="warning" /> : undefined}
+      />
+      <View style={styles.right}>
+        {!stopped && cores && memory ? (
+          <View style={styles.columns}>
+            {(
+              [
+                [cores, theme.accent],
+                [memory, theme.accentSecond],
+              ] as const
+            ).map(([column, color], index) => (
+              <View key={index} style={styles.column}>
+                <Text kind="rowValue" numberOfLines={1} style={styles.toRight}>
+                  {column.value}
+                </Text>
+                <View style={styles.thinPlace}>
+                  <View style={[styles.thin, { width: `${Math.min(1, column.share) * 100}%`, backgroundColor: color }]} />
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {onPress ? <Arrow /> : null}
+      </View>
+    </RowFrame>
+  );
+}
+
+/** The place of a row that is being read. It has the form of the row, so nothing jumps. */
+export function WaitingRow() {
+  const theme = useTheme();
+  const block = (width: number, height: number) => (
+    <View style={{ width, height, borderRadius: height / 2, backgroundColor: theme.raised }} />
+  );
+  return (
+    <View accessible accessibilityLabel="Reading" style={styles.row}>
+      <View style={[styles.waitingMark, { backgroundColor: theme.raised }]} />
+      <View style={styles.waiting}>
+        {block(108, 12)}
+        {block(72, 10)}
+      </View>
+      {block(64, 12)}
+    </View>
+  );
+}
+
+/** Something that happened, with its time. */
+export function EventRow({
+  severity = 'info',
+  icon,
+  title,
+  time,
+  onPress,
+}: {
+  severity?: Severity;
+  /** An event that is only information shows what it is about. */
+  icon?: IconName;
+  title: string;
+  time: string;
+  onPress?: () => void;
+}) {
+  const sign = SIGNS[severity];
+  return (
+    <RowFrame label={spoken(severity !== 'info' && severity, title, time)} onPress={onPress} style={styles.event}>
+      <Circle icon={severity === 'info' && icon ? icon : sign.icon} color={sign.color} />
+      <Words title={title} lines={2} />
+      <Text color="textQuiet">{time}</Text>
+    </RowFrame>
+  );
+}
+
+/** Title of a group on the sheet. */
+export function SectionTitle({
+  title,
+  link,
+  note,
+}: {
+  title: string;
+  /** Opens the whole list, such as "All 412". */
+  link?: { label: string; onPress: () => void };
+  /** Says what the values are, such as "CPU time". */
+  note?: string;
+}) {
+  return (
+    <View style={styles.section}>
+      <Text kind="section" accessibilityRole="header" numberOfLines={1} style={styles.grow}>
+        {title}
+      </Text>
+      {note ? <Text color="textQuiet">{note}</Text> : null}
+      {link ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`${link.label}, ${title}`}
+          onPress={link.onPress}
+          hitSlop={{ left: 12, right: 12 }}
+          style={styles.link}
+        >
+          <Text kind="textMedium" color="accent">
+            {link.label}
+          </Text>
+          <Arrow size={16} color="accent" />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Last line of the Overview: the system, its kernel, and how long it runs. */
+export function FootLine({
+  system,
+  kernel,
+  longterm = false,
+  up,
+}: {
+  system: string;
+  kernel?: string;
+  longterm?: boolean;
+  up?: string;
+}) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={spoken(system, kernel, longterm && 'long term support', up)}
+      style={styles.foot}
+    >
+      <SystemMark system={system} />
+      <Text color="textQuiet">{system}</Text>
+      {kernel ? <Text color="textFaint">{kernel}</Text> : null}
+      {longterm ? <LongtermMark /> : null}
+      <View style={styles.grow} />
+      {up ? <Text color="textQuiet">{up}</Text> : null}
+    </View>
+  );
+}
+
+/** A plain fact. With an arrow it opens the thing it names. */
+export function FactRow({
+  name,
+  value,
+  second,
+  longterm = false,
+  onPress,
+}: {
+  name: string;
+  value: string;
+  second?: string;
+  longterm?: boolean;
+  onPress?: () => void;
+}) {
+  // With large system text the name may take one more line, not a cut end.
+  const large = useWindowDimensions().fontScale > 1.15;
+  return (
+    <RowFrame
+      label={spoken(name, value, longterm && 'long term support', second)}
+      onPress={onPress}
+      style={styles.fact}
+    >
+      {/* A name stays whole and a long value wraps. With a second line the name takes what is left. */}
+      <View style={second ? styles.grow : styles.factName}>
+        <Text kind="paragraph" color="textQuiet" numberOfLines={large ? 2 : 1}>
+          {name}
+        </Text>
+        {second ? (
+          <Text kind="secondLine" color="textQuiet">
+            {second}
+          </Text>
+        ) : null}
+      </View>
+      {longterm ? <LongtermMark /> : null}
+      <Text kind="rowName" style={styles.factValue}>
+        {value}
+      </Text>
+      {onPress ? <Arrow /> : null}
+    </RowFrame>
+  );
+}
+
+const styles = StyleSheet.create({
+  // The room above and below shows only where lines that wrapped make a row taller than its least.
+  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: space.mark, paddingHorizontal: space.margin, paddingVertical: 4 },
+  words: { flex: 1, gap: 1 },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  shrink: { flexShrink: 1 },
+  grow: { flex: 1 },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  values: { alignItems: 'flex-end', gap: 1 },
+  signLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  noArrow: { width: 10 },
+  switchRoom: { width: 44 },
+  switch: { position: 'absolute', right: space.margin, top: 0, bottom: 0, width: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  tree: { minHeight: 56 },
+  this: { position: 'absolute', right: 8, top: 2, bottom: 2, borderRadius: 14 },
+  branch: { position: 'absolute', top: 0, bottom: 0 },
+  file: { minHeight: 48, paddingHorizontal: space.margin, paddingVertical: 3, justifyContent: 'center', gap: 1 },
+  tag: { minHeight: 20, borderRadius: 10, paddingHorizontal: 7, justifyContent: 'center' },
+  lts: { minHeight: 16, borderRadius: 5, paddingHorizontal: 4, justifyContent: 'center' },
+  container: { minHeight: 56 },
+  columns: { flexDirection: 'row', gap: 8 },
+  column: { width: 76, alignItems: 'stretch', height: 41 },
+  toRight: { textAlign: 'right' },
+  thinPlace: { height: 10, marginTop: 6 },
+  thin: { height: 4, borderRadius: 2 },
+  waitingMark: { width: 40, height: 40, borderRadius: 12 },
+  waiting: { flex: 1, gap: 8 },
+  event: { minHeight: 60, paddingVertical: 8 },
+  section: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.margin, gap: 8 },
+  link: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  foot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, paddingHorizontal: space.margin },
+  fact: { minHeight: 44, gap: 6 },
+  factName: { flexGrow: 1, maxWidth: '60%' },
+  factValue: { flexShrink: 1, textAlign: 'right', marginLeft: 'auto' },
+});

@@ -1,0 +1,49 @@
+<resources>
+  <string name="pocketop_all_machines">All machines</string>
+  <string name="pocketop_all_machines_about">CPU of every machine, and which rules fire.</string>
+  <string name="pocketop_one_machine">One machine</string>
+  <string name="pocketop_one_machine_about">CPU of the last 24 hours. Make it wider for memory and disk too.</string>
+  <string name="pocketop_one_graph">One graph</string>
+  <string name="pocketop_one_graph_about">CPU, memory, network or disks of one machine in the last 24 hours.</string>
+  <string name="pocketop_battery">Battery</string>
+  <string name="pocketop_battery_about">The battery of a laptop and how long it lasts.</string>
+  <string name="pocketop_alerts">Alerts</string>
+  <string name="pocketop_alerts_about">How many rules fire on all machines, and the worst one.</string>
+
+  <string name="pocketop_name">Pocketop</string>
+
+  <!-- The widgets: colours of src/ui/theme.ts, the dark ones in values-night. -->
+  <color name="pocketop_widget_sheet">#ffffff</color>
+  <color name="pocketop_widget_track">#d6d6d6</color>
+  <color name="pocketop_widget_text">#161616</color>
+  <color name="pocketop_widget_quiet">#5f5f5f</color>
+  <color name="pocketop_widget_faint">#6a6a6a</color>
+  <color name="pocketop_widget_accent">#1c69d0</color>
+  <color name="pocketop_widget_second">#0f3f80</color>
+  <color name="pocketop_widget_old">#8e8e8e</color>
+  <color name="pocketop_widget_warning">#8a5600</color>
+  <color name="pocketop_widget_warning_fill">#ac6800</color>
+  <color name="pocketop_widget_critical">#b82c23</color>
+  <color name="pocketop_widget_charging">#178347</color>
+  <color name="pocketop_widget_layer1">#1564c7</color>
+  <color name="pocketop_widget_layer2">#3179db</color>
+  <color name="pocketop_widget_layer3">#5591e4</color>
+  <color name="pocketop_widget_layer4">#76a8ed</color>
+  <color name="pocketop_widget_layer5">#99c0f5</color>
+  <color name="pocketop_widget_layer_rest">#c4d9f9</color>
+  <!-- Since Android 12 that of the phone, see values-v31. -->
+  <dimen name="pocketop_corner">28dp</dimen>
+
+  <!-- `stage` and `accent` of src/ui/theme.ts. -->
+  <color name="pocketop_stage">#f2f2f2</color>
+  <color name="pocketop_accent">#3179db</color>
+
+  <!-- Over the whole screen, below the bars of the phone too, and there at once. -->
+  <style name="PocketopCover" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowIsFloating">false</item>
+    <item name="android:windowAnimationStyle">@null</item>
+    <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+  </style>
+</resources>

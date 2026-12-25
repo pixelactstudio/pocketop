@@ -1,0 +1,19 @@
+<!-- Until a widget is drawn for the first time. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+  <ImageView
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY"
+    android:src="@drawable/pocketop_ground" />
+  <ImageView
+    android:layout_width="24dp"
+    android:layout_height="24dp"
+    android:layout_gravity="center"
+    android:contentDescription="@string/pocketop_name"
+    android:src="@drawable/pocketop_sign"
+    android:tint="@color/pocketop_widget_accent" />
+</FrameLayout>

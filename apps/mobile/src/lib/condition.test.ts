@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { EMPTY, parse, problemOf, suggest, unitsOf, watch, WATCHED, write } from './condition.ts';
+import { EMPTY, parse, problemOf, same, suggest, testsOf, unitsOf, watch, watchable, WATCHED, write } from './condition.ts';
 
 const agent = new URL('../../../agent/crates/', import.meta.url);
 
 test('knows everything that the agent can watch', () => {
   const metrics = readFileSync(new URL('core/src/metric.rs', agent), 'utf8').split('metrics! {\n')[1]!;
   const names = [...metrics.split('\n}')[0]!.matchAll(/ = "([\w.]+)"/g)].map(([, name]) => name!);
-  assert.equal(names.length, 20);
+  assert.equal(names.length, 22);
   const processes = ['process.cpu_percent', 'process.memory_bytes', 'process.memory_percent'];
-  const states = ['process stopped', 'service failed', 'service stopped'];
+  const states = ['process stopped', 'service failed', 'service stopped', 'container stopped'];
   assert.deepEqual(WATCHED.map(({ name }) => name).sort(), [...names, ...processes, ...states].sort());
 });
 
@@ -28,6 +28,9 @@ test('reads simple conditions, and writes the same ones', () => {
     ['gpu.watts > 200W', { what: 'gpu.watts', number: '200' }, 'gpu.watts > 200'],
     ['service failed', { what: 'service failed' }],
     ['service["nginx"] failed', { what: 'service failed', which: 'nginx' }],
+    ['container["shop"] stopped', { what: 'container stopped', which: 'shop' }],
+    ['fan.rpm["Case"] < 300 rpm', { what: 'fan.rpm', which: 'Case', compare: '<', number: '300' }, 'fan.rpm["Case"] < 300'],
+    ['cpu.watts > 150W', { what: 'cpu.watts', number: '150' }, 'cpu.watts > 150'],
     ['process["a$&b"] stopped', { what: 'process stopped', which: 'a$&b' }],
   ] as const) {
     const simple = parse(when);
@@ -48,6 +51,7 @@ test('leaves alone what it cannot show', () => {
     'disk.free_bytes < 5GiB',
     'disk.usd > 1',
     'process failed',
+    'container failed',
     'disk.used_percent[/home] > 90',
     'disk.used_percent > 1.2.3',
     'disk.used_percent == 90',
@@ -91,4 +95,36 @@ test('suggests a few names', () => {
   assert.deepEqual(suggest(['b', 'a', 'b', ''], 'x'), ['a', 'b']);
   assert.equal(suggest(names, '').length, 8);
   assert.deepEqual(suggest(names, 'program 7'), ['Program 7']);
+});
+
+test('takes conditions with several parts apart', () => {
+  assert.deepEqual(testsOf('disk.used_percent["/a and b"] > 90 and disk.free_bytes < 10GB'), {
+    which: '/a and b',
+    tests: [
+      { what: 'disk.used_percent', compare: '>', limit: 90 },
+      { what: 'disk.free_bytes', compare: '<', limit: 10 * 1024 ** 3 },
+    ],
+    state: null,
+  });
+  assert.deepEqual(testsOf('service failed'), { which: '', tests: [], state: 'service failed' });
+  for (const when of [
+    'service failed and cpu.load > 1',
+    'disk.used_percent["/"] > 1 and disk.free_bytes["/b"] < 1',
+    'cpu.load > 1 or cpu.load < 0',
+    'cpu.load > 1 and',
+    '',
+  ]) {
+    assert.equal(testsOf(when), null, when);
+  }
+});
+
+test('names are compared as the agent does it', () => {
+  assert.ok(same('nginx', 'nginx.service') && same('C:', 'C:\\') && same('/mnt/a/', '/mnt/a'));
+  assert.ok(!same('nginx', 'nginx2'));
+});
+
+test('an older agent cannot watch everything', () => {
+  const names = watchable(1).map(({ name }) => name);
+  assert.ok(!names.includes('fan.rpm') && names.includes('cpu.load'));
+  assert.equal(watchable(2).length, WATCHED.length);
 });

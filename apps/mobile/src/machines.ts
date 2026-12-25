@@ -6,6 +6,7 @@ import { AppState } from 'react-native';
 import type { Needs } from '@pocketop/protocol';
 
 import PocketopLink from '../modules/pocketop-link/index.ts';
+import { lastFirst } from './lib/addresses.ts';
 import { clean } from './lib/check.ts';
 import { Connection, pair, type State } from './lib/connection.ts';
 import type { PairingLink } from './lib/link.ts';
@@ -18,6 +19,8 @@ export type Machine = {
   tags: string[];
   /** `host:port` */
   hosts: string[];
+  /** The one of them that led to the machine the last time. Missing when an older version saved it. */
+  lastHost?: string | null;
   /** What the machine calls this phone. */
   device: string;
   lastSeen: number | null;
@@ -50,13 +53,18 @@ function read<T>(key: string, otherwise: T): T {
   }
 }
 
+// A declaration, so that `load` above can use it while the module is still being read.
+function addressOf(machine: Machine) {
+  return { ...machine, hosts: lastFirst(machine.hosts, machine.lastHost), key: keyName(machine.fingerprint) };
+}
+
 function entry(machine: Machine): Entry {
-  const connection = new Connection(transport, { ...machine, key: keyName(machine.fingerprint) });
+  const connection = new Connection(transport, addressOf(machine));
   let online = false;
   connection.subscribe(() => {
     const now = connection.state.status === 'online';
     // Once on arrival and once on departure. In between, the screen says that it is online.
-    if (now !== online) change(machine.fingerprint, { lastSeen: Date.now() });
+    if (now !== online) change(machine.fingerprint, { lastSeen: Date.now(), lastHost: connection.state.host });
     online = now;
   });
   return { machine, connection };
@@ -153,6 +161,23 @@ const subscribeToNothing = () => () => {};
 
 export function useMachines(): Entry[] {
   return useSyncExternalStore(subscribe, () => entries);
+}
+
+/** The same without a screen. */
+export const getMachines = (): Entry[] => entries;
+export const subscribeToMachines = subscribe;
+
+/**
+ * A second connection to a machine, for reading it once. It shares nothing with the one of the open
+ * app, so that neither ends the other. All its addresses get a try within `patience`.
+ */
+export function connectionFor(machine: Machine, patience: number): Connection {
+  return new Connection(transport, addressOf(machine), Math.max(5000, patience / Math.max(1, machine.hosts.length)));
+}
+
+/** After a machine answered in the background, at `host`. */
+export function wasSeen(id: string, host: string | null): void {
+  change(id, { lastSeen: Date.now(), ...(host && { lastHost: host }) });
 }
 
 /** The state of a machine. Watches what the screen needs, and rests while the screen is hidden. */

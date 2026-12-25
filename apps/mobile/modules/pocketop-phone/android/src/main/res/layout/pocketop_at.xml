@@ -1,0 +1,11 @@
+<!-- One picture, pixel for pixel. From the left and the top, by the padding of the outer view. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/at"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+  <ImageView
+    android:id="@+id/piece"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:scaleType="matrix" />
+</FrameLayout>
