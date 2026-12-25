@@ -12,7 +12,7 @@
     "android": {
       "package": "app.pocketop",
       "allowBackup": false,
-      "predictiveBackGestureEnabled": true,
+      "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
         "backgroundColor": "#191919",
         "foregroundImage": "./assets/icon-foreground.png",
