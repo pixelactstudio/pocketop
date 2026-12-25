@@ -6,7 +6,7 @@ import appCss from "#/styles/app.css?url";
 
 const TITLE = "Pocketop: the featherweight system monitor with a perfect memory";
 const DESCRIPTION =
-  "A tiny system monitor for Linux and Windows. A year of history, alerts, a terminal interface and an Android app. No accounts, no cloud.";
+  "A tiny system monitor for Linux and Windows. A year of history, alerts, an Android app, and a terminal interface that you can replace. No accounts, no cloud.";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -23,6 +23,7 @@ export const Route = createRootRoute({
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", type: "image/svg+xml", href: "/icon.svg" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
     ],
   }),
   component: Root,

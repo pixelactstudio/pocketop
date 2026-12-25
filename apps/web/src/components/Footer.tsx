@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { Mark } from "#/lib/layout";
 import { GITHUB } from "#/lib/site";
 
 const DOCS = [
@@ -16,7 +17,10 @@ export function Footer() {
     <footer className="mt-auto bg-stage text-sm text-quiet">
       <div className="wrap flex flex-wrap justify-between gap-x-16 gap-y-10 py-14 [&_a:hover]:text-text">
         <div className="max-w-[38ch] space-y-3">
-          <p className="text-base font-semibold text-text">Pocketop</p>
+          <p className="flex items-center gap-2.5 text-base font-semibold text-text">
+            <Mark />
+            Pocketop
+          </p>
           <p>Free software under the GPL-3.0. No accounts, no cloud, and nothing is sent to its authors.</p>
           <p>
             Built by{" "}
@@ -42,6 +46,7 @@ export function Footer() {
           <div className="flex flex-col">
             <p className="py-1.5 font-medium text-text">Open source</p>
             <Link to="/download">Download</Link>
+            <Link to="/frontends">Frontends</Link>
             <a href={GITHUB}>Source</a>
             <a href={`${GITHUB}/releases`}>Releases</a>
             <a href={`${GITHUB}/issues`}>Report a problem</a>
