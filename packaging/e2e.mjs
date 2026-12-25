@@ -298,6 +298,31 @@ async function status() {
   if (!foreground) check("the agent misses nothing", problems.length === 0, problems.join("\n"));
 }
 
+/** What `pocketop frontend new` writes has to run as it is. */
+async function frontends() {
+  const home = mkdtempSync(join(tmpdir(), "pocketop-frontend-"));
+  const env = { ...process.env, [windows ? "APPDATA" : "XDG_CONFIG_HOME"]: home };
+  try {
+    console.log(succeeds(run(paths.program, ["frontend", "new", "mine"], { env })));
+    const starter = spawn(process.execPath, ["main.ts"], {
+      cwd: join(home, "pocketop", "frontends", "mine"),
+      env: { ...env, POCKETOP: paths.program },
+    });
+    let screen = "";
+    for (const stream of [starter.stdout, starter.stderr]) {
+      stream.setEncoding("utf8").on("data", (part) => (screen += part));
+    }
+    await until("the new frontend shows the machine", () => /● agent[^]*Memory[^]* [MG]B/.test(screen)).catch(
+      (error) => failed(`${error.message}\n${screen}`),
+    );
+    const ended = new Promise((done) => starter.on("close", done));
+    starter.stdin.write("q");
+    check("q ends it", (await ended) === 0);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
 const rule = (name, when, more = {}) => ({
   name,
   when,
@@ -404,11 +429,20 @@ async function records() {
     // sudo passes this on.
     other.kill();
 
-    await until("network use per process", async () => {
-      await (await fetch("https://api.github.com/zen")).text();
-      const totals = await ask({ type: "usage", range: recently(), by: "app" });
-      return totals.some((total) => /^node/i.test(total.name) && total.downBytes > 0);
-    });
+    // Over the address of this machine. Some machines of CI send what goes to the internet through
+    // a proxy on loopback, which the agent leaves out.
+    const { hostname } = new URL(`http://${(await ask({ type: "status" })).address}`);
+    const server = createServer((_, response) => response.end("hello"));
+    await new Promise((done) => server.listen(0, done));
+    try {
+      await until("network use per process", async () => {
+        await (await fetch(`http://${hostname}:${server.address().port}`)).text();
+        const totals = await ask({ type: "usage", range: recently(), by: "app" });
+        return totals.some((total) => /^node/i.test(total.name) && total.downBytes > 0);
+      });
+    } finally {
+      server.close();
+    }
   }
   await until("history", async () => {
     const metrics = ["cpu.used_percent", "disk.used_percent"];
@@ -600,6 +634,7 @@ async function useIt() {
   await part("Config and alerts", configAndAlerts);
   await part("What the agent sees and records", records);
   await part("Terminal interface", terminal);
+  await part("A new frontend", frontends);
   await part("A paired device", devices);
 }
 

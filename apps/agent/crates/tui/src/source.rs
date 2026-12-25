@@ -7,10 +7,10 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use pocketop_core::protocol::{Message, Reply, Request, Update};
-use pocketop_core::{Collector, Needs, Snapshot};
+use pocketop_core::{Collector, Container, Needs, Snapshot};
 use pocketop_ipc::Client;
 use tokio::sync::mpsc::UnboundedReceiver;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use crate::Event;
 use crate::app::Source;
@@ -26,6 +26,10 @@ const RETRY: Duration = Duration::from_secs(2);
 /// After this long without a message, ask the agent whether it is still there. After this long
 /// without an answer, say so, and once more, go on without it.
 const SILENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+/// Without containers of its own, look for some again after this long. It means a look at all
+/// processes.
+const NO_CONTAINERS: Duration = Duration::from_secs(10);
 
 /// Nobody listens any more, so the program is about to end.
 struct Closed;
@@ -57,10 +61,21 @@ impl Feed {
     }
 
     async fn run(&mut self) -> Result<(), Closed> {
+        let mut pause = Duration::ZERO;
         loop {
-            let client = self.collect_until_agent().await?;
+            let client = self.collect_until_agent(pause).await?;
+            let connected = Instant::now();
+            // Calls to the agent before have failed for whoever asked, so this one must not do them.
+            while let Ok(ask) = self.asked.try_recv() {
+                if let Ask::Watch(needs) = ask {
+                    self.needs = needs;
+                }
+            }
             self.send(Event::Source(Source::Agent { silent: false }))?;
             self.follow(client).await?;
+            // An agent that hangs up right away does so again. Without a pause, that would keep the
+            // CPU busy on both sides.
+            pause = RETRY.saturating_sub(connected.elapsed());
             // It can be back so soon that nothing else says that the open questions are lost.
             self.send(Event::Source(Source::Starting))?;
             // Free what it holds on to. It starts again from nothing next time.
@@ -68,9 +83,12 @@ impl Feed {
         }
     }
 
-    async fn collect_until_agent(&mut self) -> Result<Client, Closed> {
+    async fn collect_until_agent(&mut self, pause: Duration) -> Result<Client, Closed> {
         let events = self.events.clone();
-        let mut agent = pin!(find_agent(events));
+        let mut agent = pin!(async {
+            sleep(pause).await;
+            find_agent(events).await
+        });
         if let Ok(client) = timeout(HEAD_START, &mut agent).await {
             return Ok(client);
         }
@@ -108,6 +126,7 @@ impl Feed {
     /// Passes on what the agent says until it is gone.
     async fn follow(&mut self, mut client: Client) -> Result<(), Closed> {
         let mut watch = Watch::default();
+        let mut containers = OwnContainers::default();
         // The numbers of our calls, and those that the interface knows them by.
         let mut calls: Vec<(u32, u32)> = Vec::new();
         if watch.start(&mut client, self.needs).await.is_err() {
@@ -119,9 +138,11 @@ impl Feed {
         }
         // Times in a row that nothing came for a while.
         let mut quiet = 0;
+        // Not since the last question: whoever keeps asking has to notice the silence too.
+        let mut heard = Instant::now();
         loop {
             let message = tokio::select! {
-                message = timeout(SILENCE, client.next()) => message,
+                message = timeout_at(heard + SILENCE, client.next()) => message,
                 ask = self.asked.recv() => {
                     let sent = match ask {
                         Some(Ask::Watch(needs)) => {
@@ -140,6 +161,7 @@ impl Feed {
                     continue;
                 }
             };
+            heard = Instant::now();
             let message = match message {
                 Ok(Ok(message)) => message,
                 Ok(Err(_)) => return Ok(()),
@@ -164,11 +186,14 @@ impl Feed {
             quiet = 0;
             match message {
                 Message::Update { update } => {
-                    if let Some(event) = watch.on_update(*update) {
+                    if let Some(mut event) = watch.on_update(*update) {
+                        containers.fill(&mut event);
                         self.send(event)?;
                     }
                 }
                 Message::Alerts { alerts } => self.send(Event::Alerts(alerts))?,
+                // Only `pocketop api` says this.
+                Message::Source { .. } => {}
                 Message::Reply { id, .. } if watch.on_reply(id) => {}
                 Message::Reply { id, reply } => {
                     let known = calls.iter().position(|(own, _)| *own == id);
@@ -180,6 +205,62 @@ impl Feed {
                 }
             }
         }
+    }
+}
+
+/// The agent mostly has no access to Docker, because that amounts to full control of the machine.
+/// The user often has it, so then the containers come from here.
+#[derive(Default)]
+struct OwnContainers {
+    collector: Option<Collector>,
+    /// When to look again. Nothing for with every update.
+    next: Option<Instant>,
+    last: Vec<Container>,
+    /// The agent has some, so it has access.
+    has_agent: bool,
+}
+
+impl OwnContainers {
+    fn fill(&mut self, event: &mut Event) {
+        let of_agent = match event {
+            Event::Snapshot(needs, snapshot) if needs.containers => Some(&snapshot.containers),
+            Event::Update(needs, update) if needs.containers => update.containers.as_ref(),
+            _ => return,
+        };
+        if let Some(containers) = of_agent {
+            self.has_agent = !containers.is_empty();
+        }
+        if self.has_agent {
+            return;
+        }
+        let is_new = self.look();
+        match event {
+            Event::Snapshot(_, snapshot) => snapshot.containers.clone_from(&self.last),
+            Event::Update(_, update) if is_new || update.containers.is_some() => {
+                update.containers = Some(self.last.clone());
+            }
+            _ => {}
+        }
+    }
+
+    /// Returns whether something changed.
+    fn look(&mut self) -> bool {
+        if self.next.is_some_and(|next| Instant::now() < next) {
+            return false;
+        }
+        if self.collector.is_none() {
+            self.collector = Collector::new().ok();
+        }
+        let needs = Needs {
+            containers: true,
+            ..Needs::default()
+        };
+        let collector = self.collector.as_mut();
+        let found = collector.map_or(Vec::new(), |collector| collector.collect(needs).containers);
+        self.next = found.is_empty().then(|| Instant::now() + NO_CONTAINERS);
+        let is_new = found != self.last;
+        self.last = found;
+        is_new
     }
 }
 
@@ -310,6 +391,42 @@ mod tests {
         assert!(matches!(first, Some(Event::Snapshot(_, all)) if all.processes.len() == 2));
         let second = watch.on_update(update(&[4]));
         assert!(matches!(second, Some(Event::Update(..))));
+    }
+
+    #[test]
+    fn containers_that_only_the_user_sees_are_added() {
+        let container = |name: &str| Container {
+            name: name.into(),
+            ..Container::default()
+        };
+        let needs = Needs {
+            containers: true,
+            ..Needs::default()
+        };
+        let mut own = OwnContainers {
+            next: Some(Instant::now() + Duration::from_secs(600)),
+            last: vec![container("mine")],
+            ..OwnContainers::default()
+        };
+        let mut shown = |needs, containers| {
+            let update = Update {
+                containers,
+                ..Update::default()
+            };
+            let mut event = Event::Update(needs, Box::new(update));
+            own.fill(&mut event);
+            let Event::Update(_, update) = event else {
+                unreachable!()
+            };
+            update.containers
+        };
+        assert_eq!(shown(Needs::default(), None), None, "nobody asked");
+        let mine = Some(vec![container("mine")]);
+        assert_eq!(shown(needs, Some(Vec::new())), mine);
+        assert_eq!(shown(needs, None), None, "nothing changed");
+        let agent = Some(vec![container("of the agent")]);
+        assert_eq!(shown(needs, agent.clone()), agent);
+        assert_eq!(shown(needs, None), None);
     }
 
     /// Answers until it is told to be silent, and leaves when it is told to leave.

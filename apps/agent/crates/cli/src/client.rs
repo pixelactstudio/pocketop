@@ -327,11 +327,11 @@ pub fn allowed(permissions: Permissions) -> String {
 }
 
 /// Devices choose their names, so a name could hold codes that control the terminal.
-fn clean(text: &str) -> String {
+pub fn clean(text: &str) -> String {
     text.replace(char::is_control, "?")
 }
 
-fn table<const N: usize>(rows: &[[String; N]]) -> String {
+pub fn table<const N: usize>(rows: &[[String; N]]) -> String {
     let rows: Vec<[String; N]> = rows
         .iter()
         .map(|row| row.each_ref().map(|cell| clean(cell)))

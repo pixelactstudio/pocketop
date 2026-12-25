@@ -33,7 +33,7 @@ fn main() -> io::Result<()> {
     });
     // Until the socket is there.
     thread::sleep(Duration::from_millis(200));
-    pocketop_tui::run()
+    pocketop_tui::run(None)
 }
 
 async fn talk(mut session: Session) {

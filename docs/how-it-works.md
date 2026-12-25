@@ -17,6 +17,7 @@ flowchart TB
     collector -->|live| server
   end
   server <-->|local socket| tui[Interface]
+  tui <-->|JSON lines| frontend[Your own frontend]
   server <-->|TLS| app[Android app]
   notifier --> receivers[ntfy, email<br/>and others]
 ```
@@ -26,6 +27,8 @@ flowchart TB
 - The **interface** asks the agent. When there is none, it reads the machine itself, with the same
   code, and only history, alerts and network use per process are missing. It switches over when the
   agent comes or goes.
+- A **[frontend](frontends.md)** can take the place of the interface. It is any program, and gets the
+  same data and actions from `pocketop api`, which is the interface without its screen.
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 

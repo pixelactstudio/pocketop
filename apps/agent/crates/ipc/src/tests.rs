@@ -89,6 +89,24 @@ async fn replies_and_updates_arrive_in_any_order() {
 }
 
 #[tokio::test]
+async fn an_answer_of_another_version_fails_alone() {
+    let (from_agent, mut agent) = tokio::io::duplex(1 << 10);
+    let mut lines = Lines::new(MAX_MESSAGE);
+    let text = b"{\"type\":\"news\"}\n{\"type\":\"reply\",\"id\":7,\"reply\":{\"type\":\"status\",\"value\":1}}\n\
+                 {\"type\":\"alerts\",\"alerts\":[]}\nhello\n";
+    agent.write_all(text).await.unwrap();
+    let mut from_agent = from_agent;
+    let failed = read_message(&mut lines, &mut from_agent).await.unwrap();
+    assert!(matches!(
+        failed,
+        Message::Reply { id: 7, reply: Reply::Failed(why) } if why.contains("another version")
+    ));
+    let next = read_message(&mut lines, &mut from_agent).await.unwrap();
+    assert_eq!(next, Message::Alerts { alerts: Vec::new() });
+    assert!(read_message(&mut lines, &mut from_agent).await.is_err());
+}
+
+#[tokio::test]
 async fn bad_input_ends_only_that_connection() {
     let (address, mut sessions, _server) = start("bad").await;
     let long = vec![b'x'; 2 * MAX_REQUEST];

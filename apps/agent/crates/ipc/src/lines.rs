@@ -33,14 +33,24 @@ impl Lines {
         &mut self,
         from: &mut (impl AsyncRead + Unpin),
     ) -> io::Result<Option<T>> {
+        let line = self.next_line(from).await?;
+        Ok(line.map(|line| serde_json::from_slice(&line)).transpose()?)
+    }
+
+    /// The same without a look at what is in it.
+    pub async fn next_line(
+        &mut self,
+        from: &mut (impl AsyncRead + Unpin),
+    ) -> io::Result<Option<Vec<u8>>> {
         loop {
             let new = &self.buffer[self.searched..];
             if let Some(end) = new.iter().position(|byte| *byte == b'\n') {
                 let end = self.searched + end;
-                let value = serde_json::from_slice(&self.buffer[..end]);
-                self.buffer.drain(..=end);
+                let rest = self.buffer.split_off(end + 1);
+                let mut line = std::mem::replace(&mut self.buffer, rest);
+                line.pop();
                 self.searched = 0;
-                return Ok(Some(value?));
+                return Ok(Some(line));
             }
             self.searched = self.buffer.len();
             if self.searched > self.limit {

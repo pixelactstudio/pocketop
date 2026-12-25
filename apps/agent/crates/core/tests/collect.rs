@@ -222,6 +222,13 @@ fn reads_the_newest_log_lines() {
                 };
                 let later = logs(&after).unwrap();
                 assert!(later.iter().all(|line| line.time > newest.time));
+                let before = LogQuery {
+                    before: Some(newest.time + 1),
+                    ..query.clone()
+                };
+                let earlier = logs(&before).unwrap();
+                assert!(!earlier.is_empty(), "the newest one is before that");
+                assert!(earlier.iter().all(|line| line.time <= newest.time));
             }
         }
         Err(reason) => println!("no log: {reason}"),

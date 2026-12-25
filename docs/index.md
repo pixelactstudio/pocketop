@@ -28,12 +28,14 @@ There are no accounts, there is no cloud, and nothing is sent anywhere unless yo
 ## Where to read on
 
 - [Terminal interface](tui.md): tabs, keys and themes
+- [Frontends](frontends.md): another interface, or your own in any language
 - [Android app](android.md): how to install and pair it
 - [Alerts](alerts.md): rules, receivers and quiet hours
 - [Commands](commands.md): everything the command line can do
 - [Configuration](configuration.md): every setting, with its default and its limits
 - [How it works](how-it-works.md): the parts of the program and what happens between them
 - [Calculations](calculations.md): what each number means and how it is worked out
+- [Data and requests](api.md): everything your own programs can ask for
 - [Security](security.md): who may do what, and what leaves the machine
 
 ## What each system reports

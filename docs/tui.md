@@ -3,7 +3,7 @@ title: Terminal interface
 description: Tabs, keys, themes and layout
 ---
 
-`pocketop` opens it. With the agent running, it shows what the agent collects. Without it, it reads
+`pocketop` opens it, unless you chose [another frontend](frontends.md). With the agent running, it shows what the agent collects. Without it, it reads
 everything itself, except for history, alerts and network use per process. It switches over by
 itself, and the lower right corner says which one it is: `● agent` or `○ no agent`. With `● agent !`
 it cannot measure everything. A click there tells more.
