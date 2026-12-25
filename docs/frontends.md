@@ -1,6 +1,6 @@
 ---
 title: Frontends
-description: Replace the terminal interface with another one, or make your own in any language
+description: Replace the terminal interface with a ready-made one, or make your own in any language
 ---
 
 Taste differs, so `pocketop` can open any interface you like. The service underneath stays the
@@ -31,6 +31,64 @@ When a frontend cannot start, the built-in interface opens instead and says why.
 A frontend is a program, and it runs with your rights, like anything else you start. Only use one
 that you trust. As root, `pocketop` only opens a frontend when nobody else can change its files or
 the folders above them. So with `sudo pocketop`, you get the built-in interface.
+
+## Ready-made ones
+
+Ten interfaces that differ in taste, not in what they know. All show live numbers, the history,
+processes, services, containers, ports and alerts, and all work with keyboard and mouse. `?` lists the
+keys.
+
+| Name | |
+|---|---|
+| `panels` | Clear panels with your programs in color, for live numbers and for the whole history |
+| `headline` | The processor leads on a large graph, and everything else follows in smaller cards |
+| `split` | The computer on one side and your programs on the other, always both in sight |
+| `tracks` | Every resource and every program as a wide track over the same time, like in a video editor |
+| `columns` | One table: a column for each resource, a row for each program, in the same colors everywhere |
+| `timeline` | Everything on one time axis, so that a peak stands right above the program that caused it |
+| `traces` | Every part of the computer as a fine line, which comes from its last minutes and ends in its number now |
+| `spotlight` | A list tells how the whole computer is, and what you pick in it is shown very large |
+| `tiles` | A home screen of tiles, each with a picture of its own, that open into pages |
+| `blocks` | A map of your memory: every program is a block, and its color says how hard it works |
+
+One download has all of them. Unpack it in the folder for frontends:
+
+**Linux**
+
+```sh
+mkdir -p ~/.config/pocketop/frontends
+curl -fsSL "https://github.com/pixelactstudio/pocketop/releases/latest/download/pocketop-frontends-$(uname -m)-unknown-linux-gnu.tar.gz" |
+  tar -xz --no-same-owner -C ~/.config/pocketop/frontends
+```
+
+**macOS**
+
+```sh
+mkdir -p ~/.config/pocketop/frontends
+curl -fsSL "https://github.com/pixelactstudio/pocketop/releases/latest/download/pocketop-frontends-$(uname -m | sed s/arm64/aarch64/)-apple-darwin.tar.gz" |
+  tar -xz -C ~/.config/pocketop/frontends
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+$system = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+$file = "pocketop-frontends-$system-pc-windows-msvc.zip"
+Invoke-WebRequest "https://github.com/pixelactstudio/pocketop/releases/latest/download/$file" -OutFile "$env:TEMP\$file"
+Expand-Archive "$env:TEMP\$file" "$env:APPDATA\pocketop\frontends" -Force
+```
+
+Then look at one, without changing anything:
+
+```sh
+pocketop --frontend panels
+```
+
+To keep it, name it in your config file, as described above. To update them, do the same again. To
+remove one, delete its folder. For a nightly build of Pocketop, put `download/nightly` in the place of
+`latest/download`.
+
+Their source code is in [apps/frontends](https://github.com/pixelactstudio/pocketop/tree/main/apps/frontends).
 
 ## Make your own
 
