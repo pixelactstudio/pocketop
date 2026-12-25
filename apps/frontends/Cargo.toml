@@ -25,6 +25,8 @@ serde_json = "1.0.157"
 panic = "abort"
 # The tests draw thousands of large pictures.
 opt-level = 1
+# Eleven programs with it take many gigabytes.
+debug = false
 
 [profile.release]
 panic = "abort"
