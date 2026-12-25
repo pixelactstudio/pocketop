@@ -23,6 +23,8 @@ serde_json = "1.0.157"
 # A panic on any thread must give the terminal back and then end the program.
 [profile.dev]
 panic = "abort"
+# The tests draw thousands of large pictures.
+opt-level = 1
 
 [profile.release]
 panic = "abort"

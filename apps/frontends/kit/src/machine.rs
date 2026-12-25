@@ -135,7 +135,7 @@ impl Machine {
         api.watch(&Need::ALL);
         let recent = Recent::ask(&api, now);
         let mut extra = Extra::ask(&api, now);
-        let mut end = Instant::now() + Duration::from_secs(20);
+        let mut end = Instant::now() + Duration::from_secs(60);
         let mut first: Option<Snapshot> = None;
         let first = loop {
             let left = end.saturating_duration_since(Instant::now());

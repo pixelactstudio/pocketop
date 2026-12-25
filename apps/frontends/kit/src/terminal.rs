@@ -1,15 +1,20 @@
-use std::io::{self, stdout};
+use std::io::{self, Write, stdout};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 use std::{panic, thread};
 
+use ratatui::backend::CrosstermBackend;
+use ratatui::crossterm::cursor::Show;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
     Event, KeyEventKind,
 };
 use ratatui::crossterm::execute;
-use ratatui::{DefaultTerminal, Frame};
+use ratatui::crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use ratatui::{DefaultTerminal, Frame, Terminal};
 
 use crate::{Failure, Input, Machine, News, Wake};
 
@@ -58,7 +63,8 @@ pub fn run<A: App>(new: impl FnOnce(Machine) -> A) -> ExitCode {
     match start(new) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
-            eprintln!("{problem}");
+            // Not `eprintln`, which panics when nobody can read it any more.
+            let _ = writeln!(io::stderr(), "{problem}");
             ExitCode::FAILURE
         }
     }
@@ -89,13 +95,14 @@ fn start<A: App>(new: impl FnOnce(Machine) -> A) -> Result<(), Failure> {
 }
 
 fn show(app: &mut impl App, to: Sender<Incoming>, inbox: &Receiver<Incoming>) -> io::Result<()> {
-    let mut terminal = ratatui::try_init()?;
-    // ratatui restores the rest on a panic, but does not know about the mouse and pasting.
-    let restore = panic::take_hook();
+    let say = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
-        give_back_input();
-        restore(info);
+        give_back();
+        say(info);
     }));
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen)?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
     // A pasted text is one event then, and not many keys. Old consoles cannot do that.
     let _ = execute!(stdout(), EnableBracketedPaste);
     let result = execute!(stdout(), EnableMouseCapture).and_then(|()| {
@@ -110,14 +117,17 @@ fn show(app: &mut impl App, to: Sender<Incoming>, inbox: &Receiver<Incoming>) ->
         });
         turn(&mut terminal, app, inbox)
     });
-    give_back_input();
-    ratatui::restore();
+    give_back();
     result
 }
 
-fn give_back_input() {
+/// Not `ratatui::restore`: that prints when something fails, which is a panic of its own when the
+/// window is already closed.
+fn give_back() {
     let _ = execute!(stdout(), DisableBracketedPaste);
     let _ = execute!(stdout(), DisableMouseCapture);
+    let _ = disable_raw_mode();
+    let _ = execute!(stdout(), LeaveAlternateScreen, Show);
 }
 
 /// When someone ends the program from outside, the terminal is given back too.
