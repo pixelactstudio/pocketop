@@ -32,6 +32,31 @@ flowchart TB
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 
+## When you type `pocketop`
+
+```mermaid
+flowchart LR
+  start([pocketop]) -->|frontend = default| builtin[Built-in interface]
+  start -->|another name| yours[Your frontend]
+  yours -.->|cannot start| builtin
+  yours <-->|JSON lines| api[pocketop api]
+  builtin <--> source[Agent, or the<br/>machine without one]
+  api <--> source
+```
+
+- On Linux and macOS, `pocketop` turns into the frontend, so nothing of it stays in memory. On Windows it
+  waits for the frontend and passes on how it ended.
+- Built-in interface and `pocketop api` share the code that finds the agent, collects without it, and
+  switches over. So a frontend knows as much as the built-in interface, always.
+- Ending a process, restarting a service, the log, a close look at a process and names of addresses are done
+  by the interface or `pocketop api` itself, with your rights. The agent is not involved, and refuses all of
+  them but names, because it may see more than you.
+- A paired phone has no other way than the agent. It gets these from there, as far as its
+  [rights](security.md) go, and the helper does what needs full rights.
+
+[The service](service.md) describes the agent from the outside, and [Build a frontend](build-a-frontend.md)
+the other side.
+
 ## Inside the agent
 
 Each job has its own thread, so none of them can hold up another:
@@ -43,9 +68,9 @@ Each job has its own thread, so none of them can hold up another:
 | Notifier | Sends messages. Each one goes out on a thread of its own, one at a time per receiver |
 | Clients | Serves the interface and paired devices |
 
-The log, a close look at one process and names of addresses can take seconds. Each such answer gets
-a thread for as long as it takes, and is given up when the client leaves. A name cannot be given up, so
-each device gets only a few at a time.
+For paired devices, the agent also reads the log, looks closely at one process and asks for names of
+addresses. That can take seconds. Each such answer gets a thread for as long as it takes, and is given up
+when the client leaves. A name cannot be given up, so each device gets only a few at a time.
 
 A disk or server that hangs would stop the collector, because asking for free space can take
 forever. So another thread asks, and gets two seconds. After that, the collector goes on with the

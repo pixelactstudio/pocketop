@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { remarkMdxMermaid } from "fumadocs-core/mdx-plugins/remark-mdx-mermaid";
+import { globSync } from "node:fs";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { defineConfig } from "vite";
 
@@ -24,6 +25,9 @@ export default defineConfig({
         { path: "/docs" },
         { path: "/404", prerender: { outputPath: "/404.html" } },
         { path: "/api/search" },
+        { path: "/llms.txt" },
+        { path: "/llms-full.txt" },
+        ...globSync("*.md", { cwd: "../../docs" }).map((file) => ({ path: `/docs/${file}` })),
       ],
     }),
     react(),
