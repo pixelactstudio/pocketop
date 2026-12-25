@@ -455,6 +455,11 @@ mod tests {
             .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        // The kernel names a new program a moment before it shows its arguments.
+        let arguments = format!("/proc/{}/cmdline", child.id());
+        while std::fs::read(&arguments).unwrap().is_empty() {
+            std::thread::yield_now();
+        }
         let started = started_at(child.id()).unwrap();
         let show = |_: &str, command: &str| command.to_owned();
         let details = process_details_as(child.id(), started, show, &|| true).unwrap();
