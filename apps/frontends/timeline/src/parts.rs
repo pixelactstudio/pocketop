@@ -1009,14 +1009,8 @@ impl Canvas<'_> {
             } else {
                 spot.width.saturating_sub(4)
             };
-            put(
-                self.buf,
-                spot.x,
-                spot.y,
-                name_room,
-                &self.app.model.drives[*at],
-                ink,
-            );
+            let name = short_mount(&self.app.model.drives[*at], name_room);
+            put(self.buf, spot.x, spot.y, name_room, &name, ink);
             if has_bar {
                 let x = spot.x + name_room + 1;
                 let long = spot.right().saturating_sub(x + 5);
@@ -1188,9 +1182,24 @@ impl Canvas<'_> {
     }
 }
 
+/// The last part of a path says which drive it is, where the first ones are often all the same.
+fn short_mount(mount: &str, room: u16) -> String {
+    match mount.rsplit_once('/') {
+        Some((before, last)) if width(mount) > room && !before.is_empty() => format!("…/{last}"),
+        _ => mount.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drives_in_one_folder_keep_apart() {
+        assert_eq!(short_mount("/data/1", 5), "…/1");
+        assert_eq!(short_mount("/data/1", 7), "/data/1");
+        assert_eq!(short_mount("/backup", 5), "/backup");
+    }
 
     #[test]
     fn scales_end_above_the_highest_value() {

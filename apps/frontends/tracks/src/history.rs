@@ -579,7 +579,7 @@ fn filters(app: &mut App, buf: &mut Buffer, x: u16, y: u16) -> u16 {
     let mut x = x;
     for (text, is_on, problems) in [
         ("everything", !only, false),
-        ("o  only problems", only, true),
+        ("o only problems", only, true),
     ] {
         let spot = button(buf, x, y, text, is_on);
         app.hit(spot, Hit::Problems(problems));

@@ -934,8 +934,16 @@ fn graphics(app: &App, buf: &mut Buffer, area: Rect, live: &Live) {
     if let Some((_, first)) = all.first().filter(|_| area.height >= 4) {
         let short = first.name.trim_start_matches("NVIDIA ");
         let short = short.trim_start_matches("AMD ");
-        let text = fit(&format!("{} × {short}", all.len()), 14);
-        right(buf, aside(left).right(), left.y, &text, DIM);
+        let place = aside(left);
+        // A free cell after the title.
+        let room = place.width.saturating_sub(9);
+        let text = format!("{} × {short}", all.len());
+        let text = if width(&text) > room {
+            text.replace("× ", "")
+        } else {
+            text
+        };
+        right(buf, place.right(), left.y, &fit(&text, room), DIM);
     }
     let across = if usize::from(area.height) >= all.len() {
         1
