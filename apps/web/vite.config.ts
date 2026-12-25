@@ -1,3 +1,4 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
@@ -5,6 +6,9 @@ import { remarkMdxMermaid } from "fumadocs-core/mdx-plugins/remark-mdx-mermaid";
 import { globSync } from "node:fs";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { defineConfig } from "vite";
+
+// Prerendering asks its own server, which can be busy for longer than the 250 ms that Node.js waits.
+setDefaultAutoSelectFamilyAttemptTimeout(30_000);
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
