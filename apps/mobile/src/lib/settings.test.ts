@@ -51,13 +51,16 @@ test('says how the widgets are read, and when that is later than chosen', () => 
 });
 
 test('says on the page Widgets what holds the readings back', () => {
-  const now = new Date(2025, 11, 23, 8, 14).getTime();
-  const last = new Date(2025, 11, 23, 5, 10).getTime();
+  const minute = 60_000;
   const why = 'It seems that the phone holds Pocketop back to save battery.';
-  assert.deepEqual(heldWords('late', 15, last, now, true)?.texts[0], `Last read at 05:10, but every 15 minutes is chosen. ${why} Notifications come late too.`);
-  assert.equal(heldWords('late', 60, now - 60_000, now, false)?.texts[0], `Every hour is chosen, but the readings come later. ${why}`);
-  assert.equal(heldWords('restricted', 0, last, now, false)?.title, 'The phone does not let it read');
-  assert.equal(heldWords('late', 0, last, now, true), null);
+  assert.equal(
+    heldWords('late', 15, 250 * minute, true)?.texts[0],
+    `By day, the last readings came up to 4 hours apart, but every 15 minutes is chosen. ${why} Notifications come late too.`,
+  );
+  assert.match(heldWords('late', 15, 50 * minute, true)!.texts[0]!, /up to 50 minutes apart/);
+  assert.equal(heldWords('late', 60, null, false)?.texts[0], `Every hour is chosen, but the readings come later. ${why}`);
+  assert.equal(heldWords('restricted', 0, null, false)?.title, 'The phone does not let it read');
+  assert.equal(heldWords('late', 0, null, true), null);
 });
 
 test('without a price there is no money', () => {

@@ -7,7 +7,8 @@ import { androidMessage, ignoreTapped, messagesToKeep } from './lib/messages.ts'
 import type { Message } from './lib/notifications.ts';
 import { Kept } from './lib/storage.ts';
 import { widgetData } from './lib/widgets.ts';
-import { NEEDS } from './lib/reading.ts';
+import { watchedFor } from './lib/reading.ts';
+import { wantsOf } from './lib/widget-setup.ts';
 import { getMachines, subscribeToMachines, type Entry } from './machines.ts';
 import { changeNotifications, getNotifications, subscribeToNotifications } from './notifications.ts';
 import { askForWidgets, getReading, keepSeen, readMachines, type About } from './reading.ts';
@@ -41,7 +42,7 @@ async function tellAndroid(): Promise<void> {
     reading: getReading(id),
     away: away.get().includes(id),
   }));
-  const text = JSON.stringify(widgetData(settings.theme, sources, state, now));
+  const text = JSON.stringify(widgetData(settings, sources, state, now));
   if (text === written) return;
   await phone.setWidgets(text);
   written = text;
@@ -87,7 +88,7 @@ export function feedWidgetsWhileOpen(): () => void {
     }
     for (const { machine, connection } of wanted) {
       if (followed.has(connection)) continue;
-      const unwatch = connection.watch(NEEDS);
+      const unwatch = connection.watch(watchedFor(wantsOf(phone.widgetsThere(), machine.fingerprint)));
       const stop = connection.subscribe(() => askForWidgets(machine.fingerprint, connection));
       followed.set(connection, () => {
         stop();

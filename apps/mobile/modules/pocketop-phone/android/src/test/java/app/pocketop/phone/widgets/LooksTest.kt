@@ -1,6 +1,7 @@
 package app.pocketop.phone.widgets
 
 import java.util.TimeZone
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,7 +51,7 @@ class LooksTest {
   @Test
   fun `is drawn again only when it shows something else`() {
     fun sign(at: Long, from: WidgetData = data, phone: Phone = Phone()) = Kind.entries.map {
-      Looks(from, at, phone, to = 0).of(it, 7, WidgetSettings.One("id-atlas", "memory")).hashCode()
+      Looks(from, at, phone, to = 0).of(it, 7, WidgetSettings.One("id-atlas", "memory", listOf("service backup.service"))).hashCode()
     }
     val before = sign(read + minute)
     fun changed(now: List<Int>) = Kind.entries.filterIndexed { index, _ -> now[index] != before[index] }
@@ -79,14 +80,14 @@ class LooksTest {
   @Test
   fun `the graphs end now, or with the reading when only the open app reads`() {
     val later = read + 600 * minute
-    fun ends(phone: Phone) = Kind.entries.map {
+    fun ends(phone: Phone) = Kind.entries.mapNotNull {
       when (val look = Looks(data, later, phone).of(it, 7, WidgetSettings.One("id-atlas", "cpu"))) {
         is AllMachines -> look.to
         is OneMachine -> look.to
         is OneGraph -> look.to
         is BatteryLook -> look.to
         is AlertsLook -> look.to
-        is Missing -> 0L
+        else -> null
       }
     }
     assertEquals(List(5) { later }, ends(Phone()))
@@ -153,6 +154,142 @@ class LooksTest {
     val network = look(Kind.GRAPH, shows = "network") as OneGraph
     assertEquals(listOf("Network", "atlas", "8.4"), listOf(network.title, network.name, network.value!!.number))
     assertTrue((look(Kind.GRAPH, "id-drift") as OneGraph).age.isOld)
+  }
+
+  /** What an app from before the new widgets has written. */
+  private val before = WidgetData.parse(
+    JSONObject(text).apply {
+      val all = getJSONArray("machines")
+      for (index in 0 until all.length()) {
+        val one = all.getJSONObject(index)
+        for (name in listOf("missing", "disks", "programs", "services")) one.remove(name)
+        for (name in listOf("heat", "power")) one.getJSONObject("values").remove(name)
+        val alerts = one.getJSONArray("alerts")
+        for (place in 0 until alerts.length()) alerts.getJSONObject(place).run { put("isDisk", remove("disk") == 0) }
+      }
+    }.toString(),
+  )
+
+  @Test
+  fun `after an update of the app the old file still shows all that it has`() {
+    assertEquals(4, before.machines.size)
+    val one = look(Kind.MACHINE, from = before) as OneMachine
+    assertEquals(listOf("34", "91", "warning"), listOf(one.cpu!!.number, one.disk!!.number, one.diskSeverity))
+    assertEquals(listOf("39.0", "91%", "8.4", "–"), one.figures.map { it.number })
+    assertEquals(listOf("/srv/media" to "91%"), (look(Kind.SPACE, from = before) as SpaceLook).disks.map { it.name to it.used })
+    assertEquals("Not read yet", (look(Kind.PROGRAMS, from = before) as ProgramsLook).text)
+    assertEquals("Not read yet", (look(Kind.GRAPH, shows = "heat", from = before) as OneGraph).note)
+  }
+
+  @Test
+  fun `programs, the most first`() {
+    val cpu = look(Kind.PROGRAMS) as ProgramsLook
+    assertEquals(listOf("CPU by program", "CPU", "cores", "atlas", ""), listOf(cpu.title, cpu.short, cpu.unit, cpu.name, cpu.text))
+    assertEquals(listOf("ffmpeg 6.1 cores 6.1", "postgres 1.5 cores 1.5", "node 1.0 cores 1.0"), cpu.rows.map { "${it.name} ${it.value} ${it.short}" })
+    assertEquals("pocketop:///machine/id-atlas/running?part=processes&sort=cpu", cpu.link)
+    assertEquals("pocketop:///machine/id-atlas/app?name=ffmpeg", cpu.rows[0].link)
+    assertTrue(cpu.rows.all { it.mark!!.path.isNotEmpty() })
+    val memory = look(Kind.PROGRAMS, shows = "memory") as ProgramsLook
+    assertEquals(listOf("Memory by program", "GB", "14.2 GB"), listOf(memory.title, memory.unit, memory.rows[0].value))
+    val never = look(Kind.PROGRAMS, "id-new") as ProgramsLook
+    assertEquals(listOf("Not read yet", Looks.READ_AGAIN), listOf(never.text, never.link))
+  }
+
+  private fun services(machine: String, vararg picked: String, at: Long = read + minute, from: WidgetData = data) =
+    Looks(from, at).of(Kind.SERVICES, 7, WidgetSettings.One(machine, "cpu", picked.toList()))
+
+  @Test
+  fun `services that all run are only names`() {
+    val all = services("id-atlas", "service postgresql.service", "container jellyfin") as ServicesLook
+    assertEquals(listOf("All 2 running", "All running", null), listOf(all.title, all.short, all.first))
+    assertEquals(listOf("postgresql", "jellyfin"), all.rest.map { it.name + it.word + it.since })
+    assertEquals(listOf("1 more", ""), listOf(all.more(1), all.more(2)))
+    assertEquals("Running", (services("id-atlas", "container jellyfin") as ServicesLook).title)
+  }
+
+  @Test
+  fun `a service that is down takes the headline, the failed one first`() {
+    val stopped = services("id-atlas", "container jellyfin", "service postgresql.service", "service backup.service") as ServicesLook
+    assertEquals(listOf("backup stopped", "stopped", "stopped at 05:14"), stopped.first!!.run { listOf(stopped.title, state, since) })
+    assertEquals(listOf("jellyfin", "postgresql"), stopped.rest.map { it.name })
+    assertEquals("1 more running", stopped.more(1))
+
+    val picked = arrayOf("container redis", "container shop", "service mariadb.service", "service nginx.service")
+    val failed = services("id-forge", *picked) as ServicesLook
+    assertEquals("nginx failed", failed.title)
+    assertEquals(listOf("shop gone", "redis not known", "mariadb "), failed.rest.map { "${it.name} ${it.word}" })
+    assertEquals(listOf("2 more", "1 more running"), listOf(failed.more(1), failed.more(2)))
+    // 23 December was a Tuesday. A container does not say since when.
+    val day = 24 * 60 * minute
+    fun since(at: Long) = (services("id-forge", *picked, at = at) as ServicesLook).first!!.since
+    assertEquals(listOf("failed at 07:14", "failed on Tue", "failed on 23 Dec"), listOf(since(read), since(read + day), since(read + 8 * day)))
+    assertEquals("gone", failed.rest[0].since)
+  }
+
+  @Test
+  fun `services without data`() {
+    val nothing = services("id-atlas") as Missing
+    assertEquals(listOf("Choose services", "Choose", "pocketop:///widget?id=7&choose=services"), listOf(nothing.text, nothing.short, nothing.link))
+    assertEquals("Not read yet", (services("id-new", "service x") as ServicesLook).text)
+    assertEquals("Not known", (services("id-forge", "container redis") as ServicesLook).title)
+    assertEquals("1 of 2 running", (services("id-forge", "container redis", "service mariadb.service") as ServicesLook).title)
+  }
+
+  @Test
+  fun `disk space, with the colour of its rule`() {
+    val space = look(Kind.SPACE) as SpaceLook
+    assertEquals(
+      listOf("/srv/media 91% 1.4 TB free warning", "/ 72% 512 GB free null", "/backup 33% 5.4 TB free null"),
+      space.disks.map { "${it.name} ${it.used} ${it.free} ${it.severity}" },
+    )
+    assertEquals("pocketop:///machine/id-atlas/disks", space.link)
+    val never = look(Kind.SPACE, "id-new") as SpaceLook
+    assertEquals(listOf("Not read yet", Looks.READ_AGAIN), listOf(never.text, never.link))
+  }
+
+  @Test
+  fun `one number`() {
+    fun of(shows: String, machine: String = "id-atlas") = look(Kind.NUMBER, machine, shows) as NumberLook
+    assertEquals(
+      listOf("CPU 34% null", "Memory 61% null", "Disk 91% warning", "Heat 61 °C null", "Battery 64% null"),
+      listOf("cpu", "memory", "disk", "heat", "battery").map { of(it).run { "$title $value $severity" } },
+    )
+    assertEquals("–", of("battery", "id-forge").value)
+    assertEquals(listOf("–", Looks.READ_AGAIN), of("cpu", "id-new").run { listOf(value, link) })
+    assertEquals("pocketop:///machine/id-atlas", of("cpu").link)
+  }
+
+  @Test
+  fun `the largest widget of a machine, with the battery where no sensor is`() {
+    val figures = (look(Kind.MACHINE) as OneMachine).figures
+    assertEquals(
+      listOf("Memory 39.0 of 64 GB", "/srv/media 91% 1.4 TB free", "Network 8.4 MB/s down", "Heat 61 °C "),
+      figures.map { "${it.title} ${it.number} ${it.beside}" },
+    )
+    assertEquals(listOf(null, "warning", null, null), figures.map { it.severity })
+    assertEquals("pocketop:///machine/id-atlas/heat", figures[3].link)
+    fun without(vararg names: String): List<String> {
+      val machine = with(data.machines[1]) {
+        WidgetData.Machine(id, name, link, isAway, time, seen, alerts, values - names.toSet(), names.associateWith { "No $it" })
+      }
+      return (look(Kind.MACHINE, from = WidgetData("dark", listOf(machine), emptyList())) as OneMachine).figures.map { it.title }
+    }
+    assertEquals(listOf("Memory", "/srv/media", "Network", "Battery"), without("heat"))
+    assertEquals(listOf("Memory", "/srv/media", "Network"), without("heat", "battery"))
+  }
+
+  @Test
+  fun `heat and power say why there is nothing`() {
+    val heat = look(Kind.GRAPH, shows = "heat") as OneGraph
+    assertEquals(listOf("Heat", "61", "Peak 78 °C", ""), listOf(heat.title, heat.value!!.number, heat.value!!.beside, heat.note))
+    assertEquals("pocketop:///machine/id-atlas/power", (look(Kind.GRAPH, shows = "power") as OneGraph).link)
+    assertEquals("the others open the machine", "pocketop:///machine/id-atlas", (look(Kind.GRAPH, shows = "network") as OneGraph).link)
+    val machine = with(data.machines[1]) {
+      WidgetData.Machine(id, name, link, isAway, time, seen, alerts, values - "power", mapOf("power" to "Needs a newer Pocketop"))
+    }
+    val none = look(Kind.GRAPH, shows = "power", from = WidgetData("dark", listOf(machine), emptyList())) as OneGraph
+    assertEquals(listOf(null, "Needs a newer Pocketop"), listOf(none.value, none.note))
+    assertEquals(Looks.READ_AGAIN, (look(Kind.GRAPH, "id-new", "heat") as OneGraph).link)
   }
 
   @Test

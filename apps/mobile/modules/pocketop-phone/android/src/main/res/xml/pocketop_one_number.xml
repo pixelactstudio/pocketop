@@ -1,0 +1,17 @@
+<!-- The preview is only the sign so far, until there is a picture as for the others. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:minWidth="40dp"
+  android:minHeight="40dp"
+  android:minResizeWidth="40dp"
+  android:minResizeHeight="40dp"
+  android:targetCellWidth="1"
+  android:targetCellHeight="1"
+  android:resizeMode="horizontal|vertical"
+  android:updatePeriodMillis="1800000"
+  android:description="@string/pocketop_one_number_about"
+  android:initialLayout="@layout/pocketop_start"
+  android:previewLayout="@layout/pocketop_start"
+  android:previewImage="@drawable/pocketop_sign"
+  android:configure="app.pocketop.phone.widgets.WidgetSetupActivity"
+  android:widgetFeatures="reconfigurable"
+  android:widgetCategory="home_screen" />

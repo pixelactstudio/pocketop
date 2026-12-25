@@ -96,12 +96,14 @@ private class Painter(private val context: Context, private val id: Int, private
   fun views(look: Look, size: SizeF): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.pocketop_widget)
     views.tint(android.R.id.background, Ink.SHEET)
-    views.setOnClickPendingIntent(R.id.widget, Links.open(context, look.link))
+    views.setOnClickPendingIntent(R.id.widget, tap(look.link))
     views.setContentDescription(R.id.widget, says(look))
     views.removeAllViews(R.id.stage)
     for (piece in pieces(look, size.width, size.height, pictures)) views.addView(R.id.stage, view(piece, size))
     return views
   }
+
+  private fun tap(link: String) = if (link == Looks.READ_AGAIN) ReadAgainReceiver.tap(context, id) else Links.open(context, link)
 
   private fun px(dp: Float) = (dp * density).roundToInt()
 
@@ -128,7 +130,7 @@ private class Painter(private val context: Context, private val id: Int, private
     when (draws) {
       is Draws.Tap -> {
         view.setViewPadding(R.id.piece, 0, 0, px(box.w) - 1, px(box.h) - 1)
-        view.setOnClickPendingIntent(R.id.piece, if (draws.link == Looks.READ_AGAIN) ReadAgainReceiver.tap(context, id) else Links.open(context, draws.link))
+        view.setOnClickPendingIntent(R.id.piece, tap(draws.link))
         view.setContentDescription(R.id.piece, draws.says)
       }
       is Draws.Words -> {
@@ -142,20 +144,24 @@ private class Painter(private val context: Context, private val id: Int, private
 
   /** What TalkBack reads for the whole widget. */
   private fun says(look: Look): String {
-    val (words, age) = when (look) {
-      is AllMachines -> listOf(look.title, look.headline.takeIf { look.severity != null }, look.second.takeIf { look.severity != null }) to look.age
+    val words = when (look) {
+      is AllMachines -> listOf(look.title, look.headline.takeIf { look.severity != null }, look.second.takeIf { look.severity != null })
       is OneMachine -> listOf(
         look.name,
         look.cpu?.let { "CPU ${it.number}${it.unit}" },
-        look.memory?.percent?.let { "Memory ${it.toInt()}%" },
+        look.memory?.percent?.let { "Memory ${it.roundToInt()}%" },
         look.disk?.let { "Disk ${it.number}${it.unit}" },
-      ) to look.age
-      is OneGraph -> listOf(look.title, look.name, look.value?.let { "${it.number} ${it.unit}" }, look.value?.beside) to look.age
-      is BatteryLook -> listOf(look.name, look.value?.let { "Battery ${it.number}${it.unit}" }, look.second) to look.age
-      is AlertsLook -> listOf(look.title, look.second) to look.age
-      is Missing -> listOf("Pocketop", look.text) to null
+      )
+      is OneGraph -> listOf(look.title, look.name, look.value?.let { "${it.number} ${it.unit}" }, look.value?.beside, look.note)
+      is BatteryLook -> listOf(look.name, look.value?.let { "Battery ${it.number}${it.unit}" }, look.second)
+      is AlertsLook -> listOf(look.title, look.second)
+      is ProgramsLook -> listOf(look.title, look.name, look.text) + look.rows.take(3).map { "${it.name} ${it.value}" }
+      is ServicesLook -> listOf(look.name, look.title, look.first?.since, look.text)
+      is SpaceLook -> listOf(look.title, look.name, look.text) + look.disks.map { "${it.name} ${it.used}, ${it.free}" }
+      is NumberLook -> listOf(look.name, "${look.title} ${look.value}")
+      is Missing -> listOf("Pocketop", look.text)
     }
-    val read = age?.takeIf { it.time.isNotEmpty() }?.run {
+    val read = look.age?.takeIf { it.time.isNotEmpty() }?.run {
       if (isReading) text else if (isOld) "old, read at $time" else "read at $time"
     }
     return (words + read).filterNot { it.isNullOrEmpty() }.joinToString()

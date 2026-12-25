@@ -116,7 +116,10 @@ internal object Reading {
 
   fun noteLate(context: Context, prefs: Prefs, every: Long, hasCome: Boolean) {
     val wasSaving = Held.isSaving(context) || prefs.savedAt >= prefs.awaited
-    prefs.late = Turns.late(prefs.late, prefs.awaited, every, System.currentTimeMillis(), wasSaving, hasCome)
+    val now = System.currentTimeMillis()
+    val before = prefs.late
+    prefs.late = Turns.late(before, prefs.awaited, every, now, wasSaving, hasCome)
+    if (prefs.late == 0) prefs.gap = 0 else if (prefs.late > before) prefs.gap = maxOf(prefs.gap, Turns.gap(prefs.read, now))
   }
 
   /** A tap on the time of the widget `id`. Another one does nothing until the reading is over. */

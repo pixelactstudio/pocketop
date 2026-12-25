@@ -45,6 +45,11 @@ internal class Prefs(context: Context) {
     get() = prefs.getInt("late", 0)
     set(value) = prefs.edit { putInt("late", value) }
 
+  /** The longest time between two of them: see [Turns.gap]. */
+  var gap: Long
+    get() = prefs.getLong("gap", 0)
+    set(value) = prefs.edit { putLong("gap", value) }
+
   /** When the battery saver was seen the last time. */
   var savedAt: Long
     get() = prefs.getLong("saved", 0)

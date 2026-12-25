@@ -8,7 +8,6 @@ import { EveryChoices, useBackground } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
 import { Icon } from '@/ui/icon';
 import { InSettings } from '@/ui/notes';
-import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
 import { SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
@@ -21,12 +20,11 @@ import phone from '../../../modules/pocketop-phone';
 export default function Widgets() {
   const router = useRouter();
   const { every, tell } = useSettings();
-  const { saver, held, last } = useBackground();
-  const now = useNow();
+  const { saver, held, gap } = useBackground();
   const [allowed, setAllowed] = useState(() => phone.messages().allowed);
   useBack(() => setAllowed(phone.messages().allowed));
   const tells = tell.on && allowed;
-  const why = held ? heldWords(held, every, last, now, tells) : null;
+  const why = held ? heldWords(held, every, gap, tells) : null;
   // It delays nothing when nothing is read by itself.
   const slowed = saver && (every !== 0 || tells);
 

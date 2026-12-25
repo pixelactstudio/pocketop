@@ -55,6 +55,16 @@ internal object Turns {
     else -> count + 1
   }
 
+  /** How long nothing had come at a late reading. Only by day: a night counts from 8 o'clock on. */
+  fun gap(read: Long, now: Long): Long {
+    val morning = Calendar.getInstance().apply {
+      timeInMillis = now
+      set(Calendar.HOUR_OF_DAY, 8)
+      listOf(Calendar.MINUTE, Calendar.SECOND, Calendar.MILLISECOND).forEach { set(it, 0) }
+    }
+    return now - maxOf(read, morning.timeInMillis)
+  }
+
   /** Both between 8 and 22 o'clock of the same day. */
   private fun isOneDay(from: Long, to: Long): Boolean {
     val (one, other) = listOf(from, to).map { Calendar.getInstance().apply { timeInMillis = it } }

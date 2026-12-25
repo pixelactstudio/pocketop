@@ -12,6 +12,15 @@ export function alertLink({ machine, rule, subject, since }: Pick<Note, 'machine
   return `${machineLink(machine)}/alert?${query.join('&')}`;
 }
 
+/**
+ * The page of one disk, program, service or container. A name from a machine can be of any length,
+ * and half a letter in it cannot be encoded.
+ */
+export function thingLink(id: string, page: 'disk' | 'app' | 'service' | 'container', name: string): string {
+  const safe = name.slice(0, 500).replace(/[\ud800-\udfff]/gu, '\ufffd');
+  return `${machineLink(id)}/${page}?${page === 'disk' ? 'mount' : 'name'}=${encodeURIComponent(safe)}`;
+}
+
 /** The latest moment that a date can be. */
 const LAST_TIME = 8.64e15;
 

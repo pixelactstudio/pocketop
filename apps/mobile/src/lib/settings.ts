@@ -117,9 +117,10 @@ export function widgetsRead(every: Every, held: 'restricted' | 'late' | null, la
 
 /**
  * What the page Widgets says above the choices while the readings are held back. Null when nothing is
- * late, because nothing is read by itself. `tells` is whether this phone shows notifications.
+ * late, because nothing is read by itself. `gap` is from `background()` of the phone, and `tells` is
+ * whether this phone shows notifications.
  */
-export function heldWords(held: 'restricted' | 'late', every: Every, last: number | null, now: number, tells: boolean) {
+export function heldWords(held: 'restricted' | 'late', every: Every, gap: number | null, tells: boolean) {
   const what = 'In the settings of the phone, open Battery and choose Unrestricted. On a Samsung, look under Sleeping apps too.';
   if (held === 'restricted') {
     const why =
@@ -127,14 +128,17 @@ export function heldWords(held: 'restricted' | 'late', every: Every, last: numbe
     return { title: 'The phone does not let it read', texts: [why, what] };
   }
   if (every === 0) return null;
-  // The open app reads as well, and then the last time says nothing about the background.
   const since =
-    last !== null && now - last > every * 60_000
-      ? `Last read at ${when(last, now)}, but every ${everyWords(every).every} is chosen.`
+    gap !== null
+      ? `By day, the last readings came up to ${apart(gap)} apart, but every ${everyWords(every).every} is chosen.`
       : `${everyTitle(every)} is chosen, but the readings come later.`;
   const why = `${since} It seems that the phone holds Pocketop back to save battery.${tells ? ' Notifications come late too.' : ''}`;
   return { title: 'Read later than chosen', texts: [why, what] };
 }
+
+/** `50 minutes`, or from an hour and a half on `4 hours`. */
+const apart = (gap: number): string =>
+  gap < 90 * 60_000 ? `${Math.round(gap / 60_000)} minutes` : `${Math.round(gap / 3_600_000)} hours`;
 
 /** When the app is locked again: `After 5 minutes`. */
 export function lockTitle(after: LockAfter): string {

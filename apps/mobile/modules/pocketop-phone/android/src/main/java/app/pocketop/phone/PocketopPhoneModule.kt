@@ -41,7 +41,10 @@ class PocketopPhoneModule : Module() {
       val prefs = Prefs(context)
       val every = minutes * 60_000L
       val isNew = prefs.tells != tells || prefs.hasMachines != hasMachines || prefs.every != every
-      if (prefs.every != every) prefs.late = 0
+      if (prefs.every != every) {
+        prefs.late = 0
+        prefs.gap = 0
+      }
       prefs.tells = tells
       prefs.hasMachines = hasMachines
       prefs.every = every
@@ -61,8 +64,14 @@ class PocketopPhoneModule : Module() {
     }
 
     Function("background") {
-      val read = Prefs(context).read
-      mapOf("saver" to Held.isSaving(context), "held" to Held.by(context), "last" to if (read > 0) read.toDouble() else null)
+      val prefs = Prefs(context)
+      val held = Held.by(context)
+      mapOf(
+        "saver" to Held.isSaving(context),
+        "held" to held,
+        "last" to prefs.read.takeIf { it > 0 }?.toDouble(),
+        "gap" to prefs.gap.takeIf { it > 0 && held == "late" }?.toDouble(),
+      )
     }
 
     Function("openAppSettings") { Held.openAppSettings(context) }
@@ -160,17 +169,22 @@ class PocketopPhoneModule : Module() {
     Function("widget") { id: Int ->
       Widgets.kindOf(context, id)?.let { kind ->
         val settings = WidgetSettings(context)[id]
-        mapOf("kind" to kind.key, "machine" to settings?.machine, "shows" to settings?.shows)
+        mapOf(
+          "kind" to kind.key,
+          "machine" to settings?.machine,
+          "shows" to settings?.shows,
+          "picked" to settings?.picked.orEmpty(),
+        )
       }
     }
 
     Function("hasWidgets") { Widgets.exist(context) }
 
-    Function("memoryWidgets") { Widgets.withMemory(context) }
+    Function("widgetsThere") { Widgets.there(context) }
 
-    AsyncFunction("saveWidget") { id: Int, machine: String, shows: String ->
+    AsyncFunction("saveWidget") { id: Int, machine: String, shows: String, picked: List<String> ->
       if (Widgets.kindOf(context, id) != null) {
-        WidgetSettings(context)[id] = WidgetSettings.One(machine, shows)
+        WidgetSettings(context)[id] = WidgetSettings.One(machine, shows, picked)
         Widgets.update(context)
         Reading.follow(context)
         Reading.soon(context)

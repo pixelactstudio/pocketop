@@ -41,7 +41,7 @@ import type {
   UsageTotal,
 } from '@pocketop/protocol';
 
-import type { Curve, Miss, Reading } from './reading.ts';
+import type { Busy, Curve, Miss, Picked, Reading, Space } from './reading.ts';
 
 export type Check<T> = (value: unknown) => value is T;
 
@@ -473,6 +473,9 @@ const curve: Check<Curve> = array(
 
 export const isMiss = object<Miss>({ count: number, last: number, networks: string });
 
+const isSpace = object<Space>({ mount: string, used: number, total: number });
+const isBusy = object<Busy>({ name: string, inside: optional(string), cpu: number, memory: number });
+
 /** What this phone kept of a machine. */
 export const isReading = object<Reading>({
   time: number,
@@ -482,7 +485,8 @@ export const isReading = object<Reading>({
   cpu: optional(number),
   peak: optional(number),
   memory: optional(object<NonNullable<Reading['memory']>>({ used: number, total: number })),
-  disk: optional(object<NonNullable<Reading['disk']>>({ mount: string, used: number, total: number })),
+  disk: optional(isSpace),
+  otherDisks: optional(array(isSpace, 10)),
   network: optional(object<NonNullable<Reading['network']>>({ down: number, up: number })),
   disks: optional(object<NonNullable<Reading['disks']>>({ read: number, written: number })),
   battery: optional(isBattery),
@@ -495,8 +499,14 @@ export const isReading = object<Reading>({
     read: curve,
     written: curve,
     battery: curve,
+    heat: optional(curve),
+    power: optional(curve),
   }),
   programs: optional(
     array(object<NonNullable<Reading['programs']>[number]>({ name: string, parts: array(number, 1000) }), 10),
   ),
+  heat: optional(object<NonNullable<Reading['heat']>>({ now: optional(number), peak: optional(number) })),
+  power: optional(object<NonNullable<Reading['power']>>({ now: optional(number), peak: optional(number), tooOld: boolean })),
+  busiest: optional(object<NonNullable<Reading['busiest']>>({ cpu: array(isBusy, 20), memory: array(isBusy, 20) })),
+  picked: optional(array(object<Picked>({ pick: string, state: word, since: optional(number), image: optional(string) }), 100)),
 });

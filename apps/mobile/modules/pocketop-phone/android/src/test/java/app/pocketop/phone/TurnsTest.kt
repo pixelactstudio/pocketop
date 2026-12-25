@@ -89,6 +89,14 @@ class TurnsTest {
   }
 
   @Test
+  fun `says how long nothing had come, without the night`() {
+    assertEquals(4 * 60 * minute, Turns.gap(at(9), at(13)))
+    assertEquals("read before 8", 2 * 60 * minute, Turns.gap(at(7), at(10)))
+    assertEquals("read in the evening", 60 * minute, Turns.gap(at(21, day = 22), at(9)))
+    assertEquals("never read", 60 * minute, Turns.gap(0, at(9)))
+  }
+
+  @Test
   fun `a night, another day or the battery saver says nothing`() {
     assertEquals("before 8", 2, late(2, at(7, 50), at(9)))
     assertEquals("after 22", 2, late(2, at(21, 30), at(22, 10)))

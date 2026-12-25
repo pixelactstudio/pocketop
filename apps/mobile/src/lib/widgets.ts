@@ -2,12 +2,16 @@
 // numbers are ready in it. Kotlin only chooses, looks at the age and draws: see WidgetData.kt.
 import { batteryEnd } from './battery.ts';
 import { clean, cleanText } from './check.ts';
-import { capacity, clock, diskName, share, sizeParts, span, speedParts } from './format.ts';
-import { alertLink, machineLink } from './links.ts';
+import { capacity, clock, coresParts, diskName, heat, heatParts, power, share, size, sizeParts, span, speedParts } from './format.ts';
+import type { Scale } from './format.ts';
+import { alertLink, machineLink, thingLink } from './links.ts';
 import { percent } from './live.ts';
+import { widgetMark, type WidgetMark } from './marks.ts';
+import { inUnit } from './measures.ts';
 import { idOf, isIgnored, markOf, type Note, type Notifications } from './notifications.ts';
 import { inOrder } from './order.ts';
-import type { Curve, Reading } from './reading.ts';
+import { pickedOf, type Busy, type Curve, type Picked, type Reading, type Space } from './reading.ts';
+import { shortService } from './running.ts';
 import type { Settings } from './settings.ts';
 
 const DAY = 86_400_000;
@@ -35,6 +39,49 @@ export type WidgetMachine = {
   /** What fires and is not ignored, the worst first. */
   alerts: WidgetAlert[];
   values: Record<Shows, WidgetValue | null>;
+  /** Why the machine has no such value: `No heat sensor`. Only for those that it was asked for. */
+  missing: Partial<Record<Shows, string>>;
+  /** The three fullest, the first one is also `values.disk`. */
+  disks: WidgetDisk[];
+  /** Null when no widget shows them, or nobody has asked yet. The most first. */
+  programs: { cpu: WidgetPrograms; memory: WidgetPrograms } | null;
+  /** What was picked for any widget of this machine. */
+  services: WidgetService[];
+};
+
+export type WidgetDisk = {
+  name: string;
+  link: string;
+  /** `91%`. */
+  used: string;
+  percent: number;
+  /** `1.4 TB free`. */
+  free: string;
+};
+
+export type WidgetPrograms = {
+  /** Of all `short` numbers: `cores`, `GB` or `MB`. */
+  unit: string;
+  rows: {
+    name: string;
+    link: string;
+    /** `6.1 cores`. */
+    value: string;
+    /** `6.1`, where the unit stands in the title. */
+    short: string;
+    mark: WidgetMark | null;
+  }[];
+};
+
+export type WidgetService = {
+  /** As in the settings of the widget: see `pickOf`. */
+  pick: string;
+  name: string;
+  link: string;
+  state: Picked['state'];
+  /** Of the last change, when the machine says it. */
+  since: number | null;
+  mark: WidgetMark | null;
 };
 
 export type WidgetAlert = {
@@ -43,12 +90,12 @@ export type WidgetAlert = {
   link: string;
   severity: Worst;
   message: string;
-  /** It is about the disk under `values.disk`. */
-  isDisk: boolean;
+  /** Which one of `disks` it is about. */
+  disk: number | null;
 };
 
 /** `disk` is how full the fullest one is, `disks` is what all of them read and write. */
-export type Shows = 'cpu' | 'memory' | 'disk' | 'network' | 'disks' | 'battery';
+export type Shows = 'cpu' | 'memory' | 'disk' | 'network' | 'disks' | 'heat' | 'power' | 'battery';
 
 export type WidgetValue = {
   /** Such as `39.0`, `GB` and `of 64 GB`. */
@@ -79,7 +126,7 @@ export type WidgetSource = {
 };
 
 export function widgetData(
-  theme: Settings['theme'],
+  { theme, scale }: Pick<Settings, 'theme' | 'scale'>,
   machines: WidgetSource[],
   notifications: Notifications,
   now: number,
@@ -106,7 +153,7 @@ export function widgetData(
         link: alertLink(note),
         severity: note.severity,
         message: cleanText(note.message, 120),
-        isDisk: note.subject === reading?.disk?.mount,
+        disk: reading ? indexOf(disksOf(reading).map(({ mount }) => mount), note.subject) : null,
       }));
   return {
     theme,
@@ -118,7 +165,9 @@ export function widgetData(
       time: machine.reading && machine.reading.cpu !== null ? machine.reading.time : null,
       seen: machine.lastSeen,
       alerts: alertsOf(machine),
-      values: valuesOf(machine.reading),
+      values: valuesOf(machine.reading, scale),
+      missing: missingOf(machine.reading),
+      ...thingsOf(machine.id, machine.reading),
     })),
     spans: shown
       .filter(({ ended }) => ended === null || ended > now - DAY)
@@ -134,16 +183,76 @@ export function widgetData(
 
 const rank = ({ severity }: { severity: Worst }) => (severity === 'critical' ? 0 : 1);
 
+const indexOf = (names: string[], name: string): number | null => (names.includes(name) ? names.indexOf(name) : null);
+
+const disksOf = ({ disk, otherDisks }: Reading): Space[] => (disk ? [disk, ...(otherDisks ?? [])] : []);
+
+/** Everything with a page of its own: disks, programs and services. */
+function thingsOf(id: string, reading: Reading | null): Pick<WidgetMachine, 'disks' | 'programs' | 'services'> {
+  if (!reading) return { disks: [], programs: null, services: [] };
+  const { busiest, picked } = reading;
+  return {
+    disks: disksOf(reading).map(({ mount, used, total }) => ({
+      // `C:` for `C:\\`.
+      name: clean(mount).replace(/^([A-Za-z]:)\\$/, '$1'),
+      link: thingLink(id, 'disk', mount),
+      used: share(percent(used, total)),
+      percent: percent(used, total),
+      free: `${size(total - used)} free`,
+    })),
+    programs: busiest ? { cpu: programsOf(id, busiest.cpu, 'cpu'), memory: programsOf(id, busiest.memory, 'memory') } : null,
+    services: (picked ?? []).flatMap(({ pick, state, since, image }) => {
+      const { kind, name } = pickedOf(pick) ?? {};
+      if (!kind || !name) return [];
+      const short = shortService(name);
+      const mark = kind === 'service' ? widgetMark(short, null, kind) : widgetMark(image ?? name, name, kind);
+      return [{ pick, name: clean(short), link: thingLink(id, kind, name), state, since, mark }];
+    }),
+  };
+}
+
+function programsOf(id: string, rows: Busy[], by: 'cpu' | 'memory'): WidgetPrograms {
+  // Small machines have programs with much less than a GB.
+  const unit = by === 'cpu' ? 'cores' : (rows[0]?.memory ?? 0) < 1024 ** 3 ? 'MB' : 'GB';
+  return {
+    unit,
+    rows: rows.map(({ name, inside, cpu, memory }) => {
+      const { number } = coresParts(cpu);
+      return {
+        name: clean(name),
+        link: thingLink(id, 'app', name),
+        value: by === 'cpu' ? `${number} ${unit}` : size(memory),
+        short: by === 'cpu' ? number : inUnit(memory, unit),
+        mark: widgetMark(name, inside, 'program'),
+      };
+    }),
+  };
+}
+
+/** What the machine said that it does not have. What nobody has asked for is not here. */
+function missingOf(reading: Reading | null): WidgetMachine['missing'] {
+  if (!reading || reading.cpu === null) return {};
+  const { disk, battery, heat, power } = reading;
+  return {
+    ...(!disk && { disk: 'No disks' }),
+    ...(!battery && { battery: 'No battery' }),
+    ...(heat && heat.now === null && { heat: 'No heat sensor' }),
+    ...(power && power.now === null && { power: power.tooOld ? 'Needs a newer Pocketop' : 'Not measured' }),
+  };
+}
+
 const NO_VALUES: WidgetMachine['values'] = {
   cpu: null,
   memory: null,
   disk: null,
   network: null,
   disks: null,
+  heat: null,
+  power: null,
   battery: null,
 };
 
-export function valuesOf(reading: Reading | null): WidgetMachine['values'] {
+export function valuesOf(reading: Reading | null, scale: Scale = 'C'): WidgetMachine['values'] {
   if (!reading) return NO_VALUES;
   const { cpu, peak, memory, disk, network, disks, battery, day, time } = reading;
   const value = (parts: Partial<WidgetValue> & Pick<WidgetValue, 'number' | 'unit' | 'curves'>): WidgetValue => ({
@@ -163,6 +272,8 @@ export function valuesOf(reading: Reading | null): WidgetMachine['values'] {
     return value({ number, unit: `${unit} ${names[0]}`, beside, curves, top: null });
   };
   const used = memory && sizeParts(memory.used);
+  const [hot, watts] = [reading.heat, reading.power];
+  const peakOf = (value: number | null, words: (value: number) => string) => (value === null ? '' : `Peak ${words(value)}`);
   return {
     cpu: cpu === null ? null : value({ ...ofHundred(cpu), beside: peak === null ? '' : `Peak ${share(peak)}`, curves: [day.cpu] }),
     memory:
@@ -178,6 +289,21 @@ export function valuesOf(reading: Reading | null): WidgetMachine['values'] {
     disk: disk && value({ ...ofHundred(percent(disk.used, disk.total)), beside: diskName(clean(disk.mount)), curves: [day.disk] }),
     network: network && flow(network.down, network.up, ['down', 'up'], [day.down, day.up]),
     disks: disks && flow(disks.read, disks.written, ['read', 'written'], [day.read, day.written]),
+    // The curves stay in °C, because only their form can be seen.
+    heat:
+      typeof hot?.now === 'number'
+        ? value({
+            ...heatParts(hot.now, scale),
+            ...{ beside: peakOf(hot.peak, (celsius) => heat(celsius, scale)), curves: [day.heat ?? []], top: null },
+          })
+        : null,
+    power:
+      typeof watts?.now === 'number'
+        ? value({
+            ...{ number: watts.now.toFixed(0), unit: 'W' },
+            ...{ beside: peakOf(watts.peak, (value) => power(value)), curves: [day.power ?? []], top: null },
+          })
+        : null,
     battery:
       battery &&
       value({

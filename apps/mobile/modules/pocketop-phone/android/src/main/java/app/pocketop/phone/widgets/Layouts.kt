@@ -1,9 +1,11 @@
 package app.pocketop.phone.widgets
 
+import app.pocketop.phone.widgets.WidgetData.Mark
 import app.pocketop.phone.widgets.WidgetData.Point
 import app.pocketop.phone.widgets.WidgetData.Value
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 // Where everything stands, in dp, as in the component sets "Widget, …" of the design. There is no
 // Android in this file, so the tests walk through all sizes. Drawing.kt turns the pieces into views,
@@ -60,6 +62,9 @@ internal sealed interface Draws {
 
   data class Sign(val glyph: Glyph) : Draws
 
+  /** Of a program or service. Nothing when Android cannot read its path. */
+  data class Logo(val mark: Mark) : Draws
+
   /** Rectangles with round corners, all cut to the shape of the box: bars, the strip, a disc. */
   data class Shapes(val shapes: List<Box>, val radius: Float, val outer: Float) : Draws
 
@@ -95,15 +100,25 @@ internal fun pieces(look: Look, width: Float, height: Float, type: Type): List<P
       is AllMachines -> if (height >= HIGH) list(look) else rings(look)
       is OneMachine -> if (width >= WIDE) wide(look) else
         graph(look.name, "CPU", look.age, look.cpu, look.to, isSmall = true)
-      is OneGraph -> graph(look.title, look.name, look.age, look.value, look.to, isSmall = false)
+      is OneGraph -> graph(look.title, look.name, look.age, look.value, look.to, isSmall = false, note = look.note)
       is BatteryLook -> battery(look)
       is AlertsLook -> alerts(look)
+      is ProgramsLook -> plain(look.age, listOf(Plain(look.title), Plain(look.name), Plain(look.text)) +
+        look.rows.map { Plain("${it.name} ${it.value}", it.link, it.mark) })
+      is ServicesLook -> plain(look.age, listOf(Plain(look.title), Plain(look.name), Plain(look.text)) +
+        look.rest.map { Plain("${it.name} ${it.word}", it.link, it.mark) })
+      is SpaceLook -> plain(look.age, listOf(Plain(look.title), Plain(look.name), Plain(look.text)) +
+        look.disks.map { Plain("${it.name} ${it.used} ${it.free}", it.link) })
+      is NumberLook -> plain(look.age.takeIf { width >= 160 }, listOf(Plain(look.title), Plain(look.value), Plain(look.name)))
       is Missing -> missing(look.text)
     }
   }
   // The tap on the time lies on top of all, also of the rows of a list.
   return widget.pieces + listOfNotNull(widget.readAgain)
 }
+
+/** A line of [Layout.plain]. */
+private class Plain(val text: String, val link: String? = null, val mark: Mark? = null)
 
 private const val WIDE = 250f
 private const val HIGH = 230f
@@ -203,6 +218,26 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     return left - 6
   }
 
+  /** shortcut: only the words of a look, one below the other. To be replaced by the layouts of the design. */
+  fun plain(age: Age?, lines: List<Plain>) {
+    val scale = min(type.scale(Style.TEXT), (height - 8) / Style.TEXT.line)
+    val line = Style.TEXT.line * scale
+    var y = 4f
+    if (age != null && age.time.isNotEmpty()) {
+      words(4f, y + line / 2, age.text, Style.TEXT, Ink.QUIET, width - 8, scale)
+      readAgain = Piece(Box(0f, 0f, width, min(max(52f, y + line), height)), Draws.Tap(Looks.READ_AGAIN, age.says), atEnd = true)
+      y += line + 2
+    }
+    for (one in lines.filter { it.text.isNotBlank() }) {
+      if (y + line > height) return
+      val x = if (one.mark == null) 4f else 24f
+      if (one.mark != null) add(Box(4f, y + line / 2 - 8, 16f, 16f), Draws.Logo(one.mark), Ink.QUIET)
+      words(x, y + line / 2, one.text.trim(), Style.TEXT, if (age?.isOld == true) Ink.QUIET else Ink.TEXT, width - x - 4, scale)
+      if (one.link != null) tap(Box(0f, y, width, line), one.link, listOf(one.text))
+      y += line + 2
+    }
+  }
+
   // With large text the time can be higher than the name beside it.
   private val headHigh get() = max(lineOf(Style.SECTION), lineOf(Style.TEXT))
   val headMiddle get() = 19 + headHigh / 2
@@ -255,7 +290,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
   }
 
   /** One value with its 24 hours: one graph, and one machine in the size of 2 by 2. */
-  fun graph(title: String, name: String, age: Age, value: Value?, to: Long, isSmall: Boolean) {
+  fun graph(title: String, name: String, age: Age, value: Value?, to: Long, isSmall: Boolean, note: String = "") {
     val ink = if (age.isOld) Ink.QUIET else Ink.TEXT
     // In the small one the machine is the title and the value's name is left out when it has no room.
     // Where there is no room for both, the machine says more than the title: the unit says the rest.
@@ -266,7 +301,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     val top = headEnds + if (isSmall) 3 else -1
     val isPercent = value?.unit == "%"
     val number = if (value == null) "–" else if (isPercent) value.short else value.number
-    val unit = if (isPercent) "" else value?.unit.orEmpty()
+    val unit = if (value == null) note else if (isPercent) "" else value.unit
     val beside = if (isSmall) "" else value?.beside.orEmpty()
     // Two curves: the last word of each has the colour of its curve.
     val isTwo = value?.curves?.size == 2 && !age.isOld
@@ -692,7 +727,7 @@ private class Layout(val width: Float, val height: Float, val type: Type) {
     }
     // The memory is in GB everywhere else.
     val memory = look.memory?.percent
-    value("Memory", memory?.let { "${it.toInt()}%" } ?: "–", memory, null)
+    value("Memory", memory?.let { "${it.roundToInt()}%" } ?: "–", memory, null)
     value("Disk", look.disk.short, look.disk?.percent, look.diskSeverity)
   }
 

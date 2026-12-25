@@ -80,6 +80,20 @@ battery saver.
 To keep a reading small, it asks for the curves of a day only once an hour, a machine that did not
 answer three times gets longer pauses, and only widgets that show something else are drawn.
 
+Some widgets need more than that. A machine is asked for it only while such a widget shows it
+(`src/lib/widget-setup.ts`), over the same connection:
+
+| Widget | Asked for besides the usual |
+|---|---|
+| Programs, and one graph with the memory | `busiest`. An older agent sends all processes instead |
+| Services | `services` and `containers`, each only when one is picked. For containers, the machine reads all processes |
+| One number with the heat, one machine from 384 dp high | `temperatures` |
+| One graph with the heat | `temperatures`, and once an hour the curves of all sensors |
+| One graph with the power | `gpus`, and once an hour the curves of the watts |
+
+While the app is open, it does not watch programs, services and containers for the widgets. A machine
+with such a widget then gets its next reading when it is due, and not when the app leaves the screen.
+
 To see it at once, use a release build, because a development build needs Metro and its launcher for
 the JavaScript. Close the app. WorkManager refuses to run before its time has come, so on an
 emulator put the clock forward first:
@@ -101,7 +115,11 @@ JavaScript writes everything that the widgets show into `widgets.json`, with the
 | `widgets/WidgetData.kt` | Reads the file |
 | `widgets/Looks.kt` | Decides what each widget says, in every state. Also explains each value |
 | `widgets/Layouts.kt`, `widgets/Drawing.kt`, `widgets/Pictures.kt`, `res` | Place and draw it. Nothing else has to change for another look. All text is drawn into pictures, because widgets cannot use the fonts of an app |
-| `widgets/WidgetSettings.kt` | Which machine and value each widget shows. The page for that is `src/app/widget.tsx` |
+| `widgets/WidgetSettings.kt` | Which machine, value and services each widget shows. The page for that is `src/app/widget.tsx`, and `src/lib/widget-setup.ts` knows what it can offer |
+
+The marks of programs and services are in the file as paths (`src/lib/marks.ts`). After an update of the
+app, the file of the version before is there until the next reading, so a new field has to be allowed to
+be missing in `WidgetData.kt`.
 
 `src/test/resources/widgets.json` is a sample of the file. Both the tests in TypeScript and those in
 Kotlin use it, so change it together with the form.

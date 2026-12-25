@@ -37,6 +37,30 @@
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_alerts" />
     </receiver>
+    <receiver android:name=".widgets.ProgramsWidget" android:exported="false" android:label="@string/pocketop_programs">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_programs" />
+    </receiver>
+    <receiver android:name=".widgets.ServicesWidget" android:exported="false" android:label="@string/pocketop_services">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_services" />
+    </receiver>
+    <receiver android:name=".widgets.DiskSpaceWidget" android:exported="false" android:label="@string/pocketop_disk_space">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_disk_space" />
+    </receiver>
+    <receiver android:name=".widgets.OneNumberWidget" android:exported="false" android:label="@string/pocketop_one_number">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/pocketop_one_number" />
+    </receiver>
 
     <!-- Exported, because some launchers start it themselves. It only opens a page of the app. -->
     <activity

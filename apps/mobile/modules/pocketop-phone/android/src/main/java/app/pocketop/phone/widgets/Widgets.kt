@@ -21,6 +21,10 @@ internal enum class Kind(val key: String, val provider: Class<out Widget>) {
   GRAPH("graph", OneGraphWidget::class.java),
   BATTERY("battery", BatteryWidget::class.java),
   ALERTS("alerts", AlertsWidget::class.java),
+  PROGRAMS("programs", ProgramsWidget::class.java),
+  SERVICES("services", ServicesWidget::class.java),
+  SPACE("space", DiskSpaceWidget::class.java),
+  NUMBER("number", OneNumberWidget::class.java),
 }
 
 /** Android calls these, also while nothing else of the app runs. They never need JavaScript. */
@@ -51,6 +55,10 @@ class OneMachineWidget : Widget()
 class OneGraphWidget : Widget()
 class BatteryWidget : Widget()
 class AlertsWidget : Widget()
+class ProgramsWidget : Widget()
+class ServicesWidget : Widget()
+class DiskSpaceWidget : Widget()
+class OneNumberWidget : Widget()
 
 internal object Widgets {
   private fun file(context: Context) = AtomicFile(File(context.filesDir, "widgets.json"))
@@ -82,10 +90,17 @@ internal object Widgets {
 
   fun exist(context: Context): Boolean = Kind.entries.any { idsOf(context, it).isNotEmpty() }
 
-  /** The machines whose memory a widget shows. */
-  fun withMemory(context: Context): List<String> {
+  /** What each widget with a machine is set to, from which JavaScript knows what to read for it. */
+  fun there(context: Context): List<Map<String, Any>> {
     val settings = WidgetSettings(context)
-    return idsOf(context, Kind.GRAPH).toList().mapNotNull { settings[it] }.filter { it.shows == "memory" }.map { it.machine }.distinct()
+    val manager = AppWidgetManager.getInstance(context) ?: return emptyList()
+    return Kind.entries.flatMap { kind ->
+      idsOf(context, kind).toList().mapNotNull { id ->
+        val one = settings[id] ?: return@mapNotNull null
+        val isLarge = kind == Kind.MACHINE && sizes(manager.getAppWidgetOptions(id)).any { it.height >= OneMachine.LARGE }
+        mapOf("kind" to kind.key, "machine" to one.machine, "shows" to one.shows, "picked" to one.picked, "isLarge" to isLarge)
+      }
+    }
   }
 
   /** Null for a number that belongs to no widget of this app. */

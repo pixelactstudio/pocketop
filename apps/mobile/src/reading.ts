@@ -3,9 +3,21 @@ import phone from '../modules/pocketop-phone/index.ts';
 import { connectionFor, getMachines, wasSeen, type Entry } from './machines.ts';
 import { isMiss, isReading } from './lib/check.ts';
 import type { Connection } from './lib/connection.ts';
-import { missed, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './lib/reading.ts';
+import {
+  missed,
+  NOTHING_MORE,
+  readAll,
+  rests,
+  rowReading,
+  seenReading,
+  type Keeper,
+  type Miss,
+  type Reading,
+  type Wants,
+} from './lib/reading.ts';
 import { Kept } from './lib/storage.ts';
 import { eventsFrom, type Message } from './lib/notifications.ts';
+import { pickable, together, wantsOf, type Pickable } from './lib/widget-setup.ts';
 import { getNotifications, hear } from './notifications.ts';
 import { storage, useKept } from './storage.ts';
 
@@ -70,15 +82,18 @@ export function askForWidgets(id: string, connection: Connection): void {
   if (connection.state.status !== 'online' || (age >= 0 && age < ASK_AGAIN_MS)) return;
   if (now - (askedAll.get(connection) ?? 0) < 60_000) return;
   askedAll.set(connection, now);
-  const wantsPrograms = phone.memoryWidgets().includes(id);
-  readAll([{ machine: id, connection, isOwn: false, wantsValues: true, wantsDay: true, wantsPrograms }], keeper(() => {})).catch(console.warn);
+  const wants = wantsOf(phone.widgetsThere(), id);
+  readAll([{ machine: id, connection, isOwn: false, wantsValues: true, wantsDay: true, wants }], keeper(() => {})).catch(console.warn);
 }
 
 const askedAll = new WeakMap<Connection, number>();
 
-/** Keeps the values that the open app has just shown. False when there are none that are newer. */
+/**
+ * Keeps the values that the open app has just shown. False when there are none that are newer, or not
+ * all that the widgets of this machine show.
+ */
 export function keepSeen(id: string, connection: Connection): boolean {
-  const seen = seenReading(connection.state, getReading(id), Date.now());
+  const seen = seenReading(connection.state, getReading(id), Date.now(), wantsOf(phone.widgetsThere(), id));
   if (seen) kept(id).set(seen);
   return seen !== null;
 }
@@ -106,6 +121,8 @@ export type About = {
   asked: boolean;
   /** Also what the widgets show, and not only the alerts. */
   values: boolean;
+  /** For the page that sets up a widget: also what the machines were not asked for so far. */
+  more?: Wants;
 };
 
 let running: Promise<string[]> | null = null;
@@ -116,6 +133,8 @@ let running: Promise<string[]> | null = null;
  * those were wanted. Also those that rest.
  */
 export function readMachines(show: (messages: Message[]) => void, about: About): Promise<string[]> {
+  // One that runs already does not ask for more.
+  if (running && about.more) return running.then(() => readMachines(show, about));
   running ??= read(show, about).finally(() => (running = null));
   return running;
 }
@@ -123,7 +142,7 @@ export function readMachines(show: (messages: Message[]) => void, about: About):
 async function read(show: (messages: Message[]) => void, about: About): Promise<string[]> {
   const start = Date.now();
   const before = misses.get();
-  const withMemory = phone.memoryWidgets();
+  const widgets = phone.widgetsThere();
   const wantsDay = about.values && phone.hasWidgets();
   const [awake, resting] = [[] as Entry[], [] as string[]];
   for (const entry of getMachines()) {
@@ -140,7 +159,7 @@ async function read(show: (messages: Message[]) => void, about: About): Promise<
       isOwn,
       wantsValues: about.values,
       wantsDay,
-      wantsPrograms: withMemory.includes(machine.fingerprint),
+      wants: together(wantsOf(widgets, machine.fingerprint), about.more ?? NOTHING_MORE),
     };
   });
   const result = await readAll(readers, keeper(show));
@@ -155,4 +174,41 @@ async function read(show: (messages: Message[]) => void, about: About): Promise<
   });
   if (Object.keys({ ...before, ...after }).length > 0) misses.set(after);
   return away.filter(isPaired);
+}
+
+/** An empty list can only be told from a missing one after a while: the machine leaves it out. */
+const SETTLED_MS = 2000;
+
+/**
+ * The services and containers of a machine as they are now, for the page that sets up their widget.
+ * Null when the machine does not answer.
+ */
+export async function askPickable(id: string, patience = CONNECT_MS): Promise<Pickable[] | null> {
+  const connection = getMachines().find(({ machine }) => machine.fingerprint === id)?.connection;
+  if (!connection) return null;
+  // At once, also when the last attempt was in vain and the next one waits.
+  connection.start();
+  const stopWatching = connection.watch({ services: true, containers: true });
+  let from: number | null = null;
+  const found = await new Promise<Pickable[] | null>((resolve) => {
+    const look = () => {
+      const { status, recent, live } = connection.state;
+      if (status !== 'online' && status !== 'connecting') return finish(null);
+      const watched = recent.at(-1)?.watched;
+      if (status !== 'online' || !watched?.services || !watched.containers) return;
+      from ??= live.time;
+      const isAll = live.services.length > 0 && live.containers.length > 0;
+      if (isAll || live.time - from >= SETTLED_MS) finish(pickable(live));
+    };
+    const stop = connection.subscribe(look);
+    const timer = setTimeout(() => finish(null), patience);
+    const finish = (value: Pickable[] | null) => {
+      stop();
+      clearTimeout(timer);
+      resolve(value);
+    };
+    look();
+  });
+  stopWatching();
+  return found;
 }

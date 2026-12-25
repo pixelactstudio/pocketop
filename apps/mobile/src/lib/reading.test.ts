@@ -4,7 +4,7 @@ import { beforeEach, mock, test } from 'node:test';
 import { isReading } from './check.ts';
 import { Connection } from './connection.ts';
 import { EMPTY_NOTIFICATIONS, follow, type Report } from './notifications.ts';
-import { missed, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
+import { missed, needsFor, NOTHING_MORE, pickOf, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
 import { DEFAULTS } from './settings.ts';
 import type { Listener } from './transport.ts';
 
@@ -63,7 +63,7 @@ const reader = (host: string) => ({
   isOwn: true,
   wantsValues: true,
   wantsDay: true,
-  wantsPrograms: false,
+  wants: NOTHING_MORE,
 });
 /** Lets all answers arrive that do not wait for a timer. */
 const settle = async () => {
@@ -256,7 +256,7 @@ const withPrograms = () => {
 
 test('reads the five programs with the most memory for a widget, at the times of the whole', async () => {
   answers = { 'a:1': withPrograms() };
-  const { machines } = await readAll([{ ...reader('a:1'), wantsPrograms: true }], keeper);
+  const { machines } = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, layers: true } }], keeper);
   const { reading } = machines[0]!;
   assert.deepEqual(queries.usageOver!.names, ['p6', 'p5', 'p4', 'p3', 'p2']);
   const steps = ({ range, points }: NonNullable<Asked['query']>) => ({ range, points });
@@ -266,9 +266,114 @@ test('reads the five programs with the most memory for a widget, at the times of
   assert.ok(isReading(JSON.parse(JSON.stringify(reading))));
 });
 
+const heat = (label: string, celsius: number) => ({ label, celsius, critical: null });
+const card = { name: 'x', asleep: false, usage: 1, memoryUsed: 1, memoryTotal: 2, celsius: 50, watts: 60, programs: null };
+const withMore = () => {
+  const machine = withPrograms();
+  const series = (metric: string, label: string, average: number, peak: number) => ({ metric, label, points: [{ time: 1, average, peak }] });
+  machine.replies.history = [
+    ...[series('temperature.celsius', 'cpu', 55, 78), series('temperature.celsius', 'nvme', 40, 45)],
+    ...[series('cpu.watts', '', 30, 100), series('gpu.watts', 'x', 50, 277)],
+  ];
+  const service = { description: '', pid: null, enabled: null, memory: null, restarts: null };
+  const container = { id: 'x', image: 'i', status: '', cpu: null, memory: null };
+  return {
+    ...machine,
+    update: {
+      ...machine.update,
+      cpu: { ...machine.update.cpu, watts: 54 },
+      temperatures: [heat('nvme', 41), heat('cpu', 61)],
+      gpus: [card, { ...card, asleep: true, watts: null }],
+      services: [
+        { ...service, name: 'nginx.service', state: 'failed', since: 7 },
+        { ...service, name: 'cron.service', state: 'changing', since: 8 },
+      ],
+      containers: [{ ...container, name: 'shop', running: false }],
+    },
+  };
+};
+
+test('reads the hottest sensor, the watts, and what was picked', async () => {
+  answers = { 'a:1': withMore() };
+  const picks = [pickOf('service', 'nginx.service'), pickOf('service', 'cron.service'), pickOf('service', 'old'), pickOf('container', 'shop'), pickOf('container', 'old')];
+  const wants = { ...NOTHING_MORE, busiest: true, heat: true, heatDay: true, power: true, picks };
+  const { machines } = await readAll([{ ...reader('a:1'), wants }], keeper);
+  const reading = machines[0]!.reading!;
+  assert.deepEqual([reading.heat, reading.day.heat], [{ now: 61, peak: 78 }, [[1, 55]]]);
+  assert.deepEqual([reading.power, reading.day.power], [{ now: 114, peak: 377, tooOld: false }, [[1, 80]]]);
+  assert.deepEqual(reading.picked!.map(({ state, since }) => [state, since]), [
+    ['failed', 7],
+    ['running', 8],
+    ['gone', null],
+    ['stopped', null],
+    ['gone', null],
+  ]);
+  // Two rows of p5 are one, with the service of the larger one.
+  assert.deepEqual(reading.busiest!.memory.slice(0, 3), [
+    { name: 'p6', inside: null, cpu: 0, memory: 6 },
+    { name: 'p5', inside: null, cpu: 0, memory: 5 },
+    { name: 'p4', inside: null, cpu: 0, memory: 4 },
+  ]);
+  assert.deepEqual(reading.otherDisks, [{ mount: '/', used: 5, total: 10 }]);
+  assert.ok(isReading(JSON.parse(JSON.stringify(reading))), 'it can be saved');
+  assert.ok(['temperature.celsius', 'cpu.watts', 'gpu.watts'].every((metric) => queries.history!.metrics!.includes(metric)));
+});
+
+test('asks for nothing of that without such a widget', async () => {
+  answers = { 'a:1': withMore() };
+  const { machines } = await readAll([reader('a:1')], keeper);
+  const { heat, power, busiest, picked } = machines[0]!.reading!;
+  assert.deepEqual([heat, power, busiest, picked], [undefined, undefined, undefined, undefined]);
+  assert.ok(!queries.history!.metrics!.some((metric) => /celsius|watts/.test(metric)));
+});
+
+test('says when a machine has no such value, is too old for it, or shows no containers', async () => {
+  answers = { 'a:1': good() };
+  const picks = [pickOf('container', 'shop'), pickOf('service', 'nginx.service')];
+  const { machines } = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, heat: true, power: true, picks } }], keeper);
+  const { heat, power, picked } = machines[0]!.reading!;
+  assert.deepEqual([heat, power], [{ now: null, peak: null }, { now: null, peak: null, tooOld: true }]);
+  assert.deepEqual(picked!.map(({ state }) => state), ['unknown', 'unknown']);
+  answers['a:1'] = withMore();
+  const problems = ['Cannot read all containers (/run/docker.sock: denied), so'];
+  answers['a:1'].replies.status = { ...(answers['a:1'].replies.status as object), problems };
+  const again = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, picks: [pickOf('container', 'old')] } }], keeper);
+  assert.equal(again.machines[0]!.reading!.picked![0]!.state, 'unknown', 'another engine cannot be asked');
+});
+
+test('a new widget gets its curve at once, and not after an hour', async () => {
+  mock.timers.setTime(6_000_000);
+  answers = { 'a:1': withMore() };
+  await readAll([reader('a:1')], keeper);
+  const wants = { ...NOTHING_MORE, heat: true, heatDay: true };
+  const read = async () => {
+    const { machines } = await readAll([{ ...reader('a:1'), wants }], keeper);
+    return [asked['a:1']!.includes('history'), machines[0]!.reading!.day.heat!.length];
+  };
+  assert.deepEqual(await read(), [true, 1]);
+  assert.deepEqual(await read(), [false, 2], 'then the value of now stands at its end');
+  answers = { 'a:1': good() };
+  kept.clear();
+  await read();
+  assert.deepEqual(await read(), [false, 0], 'without a sensor it does not ask again each time');
+});
+
+test('the open app keeps nothing when it does not know all that the widgets show', async () => {
+  answers = { 'a:1': withMore() };
+  const { connection } = reader('a:1');
+  connection.start();
+  await settle();
+  const stop = connection.watch(needsFor({ ...NOTHING_MORE, heat: true }));
+  await settle();
+  assert.equal(seenReading(connection.state, null, 1000, { ...NOTHING_MORE, heat: true })?.heat?.now, 61);
+  assert.equal(seenReading(connection.state, null, 1000, { ...NOTHING_MORE, busiest: true }), null);
+  stop();
+  connection.stop();
+});
+
 test('asks for the programs only for such a widget, and only an agent that knows them', async () => {
   answers = { 'a:1': withPrograms(), 'b:1': { ...withPrograms(), level: 1 } };
-  const { machines } = await readAll([reader('a:1'), { ...reader('b:1'), wantsPrograms: true }], keeper);
+  const { machines } = await readAll([reader('a:1'), { ...reader('b:1'), wants: { ...NOTHING_MORE, layers: true } }], keeper);
   assert.deepEqual(machines.map(({ reading }) => [reading!.programs, reading!.day.memory.length]), [[null, 3], [null, 3]]);
   assert.ok(!Object.values(asked).flat().includes('usageOver'));
 });
@@ -277,7 +382,7 @@ test('without the programs in time, there is the whole alone', async () => {
   const slow = withPrograms();
   delete slow.replies.usageOver;
   answers = { 'a:1': slow };
-  const result = readAll([{ ...reader('a:1'), wantsPrograms: true }], keeper);
+  const result = readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, layers: true } }], keeper);
   await settle();
   mock.timers.tick(25_000);
   const { machines } = await result;

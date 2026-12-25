@@ -11,6 +11,7 @@ import { readForWidgets } from '@/phone';
 import { useSettings } from '@/settings';
 import { getReading, useReading } from '@/reading';
 import { clean } from '@/lib/check';
+import { offered, SHOWS_TITLES, wantsToChoose } from '@/lib/widget-setup';
 import { valuesOf, type Shows } from '@/lib/widgets';
 import { OptionRow } from '@/ui/alerts';
 import { EveryChoices } from '@/ui/background';
@@ -24,9 +25,6 @@ import { Says } from '@/ui/waiting';
 import { WidgetPreview } from '@/ui/widget-preview';
 
 import phone, { type WidgetSetup } from '../../modules/pocketop-phone';
-
-const GRAPHS = { CPU: 'cpu', Memory: 'memory', Network: 'network', Disks: 'disks' } as const satisfies Record<string, Shows>;
-type Graph = keyof typeof GRAPHS;
 
 export default function Widget() {
   const router = useRouter();
@@ -93,26 +91,27 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
   const router = useRouter();
   const machines = useMachines();
   const now = useNow();
-  const { every } = useSettings();
+  const { every, scale } = useSettings();
   const { width } = useWindowDimensions();
-  const [graph, setGraph] = useState<Graph>(
-    () => (Object.keys(GRAPHS) as Graph[]).find((name) => GRAPHS[name] === setup.shows) ?? 'CPU',
-  );
+  const [wanted, setWanted] = useState(setup.shows);
   const [chosen, setChosen] = useState(setup.machine);
   const [choosing, setChoosing] = useState(false);
   // The one from before can be removed.
   const machine = (machines.find((entry) => entry.machine.fingerprint === chosen) ?? machines[0]!).machine;
-  const kind = setup.kind === 'graph' || setup.kind === 'battery' ? setup.kind : 'machine';
-  const shows = kind === 'graph' ? GRAPHS[graph] : kind === 'battery' ? 'battery' : 'cpu';
   const reading = useReading(machine.fingerprint);
+  const options = offered(setup.kind, reading, setup.shows);
+  const shows: Shows = setup.kind === 'battery' ? 'battery' : (options.find((one) => one === wanted) ?? 'cpu');
+  // The widgets that came later have no preview of their own yet.
+  const kind = setup.kind === 'graph' || setup.kind === 'battery' ? setup.kind : 'machine';
 
   // Without a widget, no values were read in the background so far.
   useEffect(() => {
-    readForWidgets().catch(console.warn);
-  }, []);
+    const about = { networks: '', asked: true, values: true, more: wantsToChoose(setup.kind) };
+    readForWidgets(about).catch(console.warn);
+  }, [setup.kind]);
 
   const save = async () => {
-    await phone.saveWidget(id, machine.fingerprint, shows);
+    await phone.saveWidget(id, machine.fingerprint, shows, setup.picked);
     leave(router);
   };
 
@@ -121,9 +120,9 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
       above={
         <WidgetPreview
           kind={kind}
-          title={kind === 'battery' ? 'Battery' : kind === 'graph' ? graph : 'CPU'}
+          title={SHOWS_TITLES[shows]}
           name={machine.name}
-          value={valuesOf(reading)[shows]}
+          value={valuesOf(reading, scale)[shows]}
           // The list of machines keeps a reading too, with nothing in it but the curve of its row.
           time={reading && reading.cpu !== null ? reading.time : undefined}
           now={now}
@@ -137,8 +136,15 @@ function Choose({ id, setup }: { id: number; setup: WidgetSetup }) {
         </Text>
         <Text color="textQuiet">The last 24 hours</Text>
       </View>
-      {kind === 'graph' ? (
-        <Chips label="Value" options={Object.keys(GRAPHS) as Graph[]} value={graph} onChange={setGraph} top={0} bottom={8} />
+      {options.length > 0 ? (
+        <Chips
+          label="Value"
+          options={options.map((one) => SHOWS_TITLES[one])}
+          value={SHOWS_TITLES[shows]}
+          onChange={(title) => setWanted(options.find((one) => SHOWS_TITLES[one] === title)!)}
+          top={0}
+          bottom={8}
+        />
       ) : null}
       {machines.map(({ machine: { fingerprint, name } }) => (
         <OptionRow

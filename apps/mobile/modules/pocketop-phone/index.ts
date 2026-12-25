@@ -1,6 +1,7 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
 import type { AndroidMessage, Channel, Tap } from '../../src/lib/messages.ts';
+import type { WidgetKind, WidgetThere } from '../../src/lib/widget-setup.ts';
 
 export type Allowed = {
   /** Messages of this app may be shown. */
@@ -23,14 +24,22 @@ export type Background = {
   held: 'restricted' | 'late' | null;
   /** When all values were read the last time, by the open app or in the background. */
   last: number | null;
+  /**
+   * With `late`: the longest time between two of those late readings, in milliseconds. A night counts
+   * from 8 o'clock on. Otherwise null.
+   */
+  gap: number | null;
 };
 
 export type WidgetSetup = {
-  /** The ones that need a machine. Only `graph` shows one of several values. */
-  kind: 'machine' | 'graph' | 'battery' | 'all' | 'alerts';
+  /** All but `all` and `alerts` need a machine. */
+  kind: WidgetKind;
   /** What was chosen before, or null. */
   machine: string | null;
+  /** One of `Shows`. Only counts for `graph`, `number` and `programs`. */
   shows: string | null;
+  /** The services and containers, in their order: see `pickOf`. Only for `services`. */
+  picked: string[];
 };
 
 type Events = {
@@ -100,9 +109,10 @@ declare class PocketopPhone extends NativeModule<Events> {
   widget(id: number): WidgetSetup | null;
   /** Any of this app is on the home screen. */
   hasWidgets(): boolean;
-  /** The machines whose memory a widget shows. */
-  memoryWidgets(): string[];
-  saveWidget(id: number, machine: string, shows: string): Promise<void>;
+  /** What each widget with a machine is set to. */
+  widgetsThere(): WidgetThere[];
+  /** `picked` stays empty for all but `services`. The widget is read a moment later. */
+  saveWidget(id: number, machine: string, shows: string, picked: string[]): Promise<void>;
   /** Back to where the person came from, such as the home screen. */
   leave(): Promise<void>;
 }

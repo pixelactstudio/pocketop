@@ -32,7 +32,11 @@ class LayoutsTest {
     data.theme,
     List(7) { index ->
       val one = data.machines[index % data.machines.size]
-      with(one) { WidgetData.Machine("$id-$index", "a-very-long-name-of-a-machine-$index", link, isAway, time, seen, alerts, values) }
+      with(one) {
+        WidgetData.Machine(
+          "$id-$index", "a-very-long-name-of-a-machine-$index", link, isAway, time, seen, alerts, values, missing, disks, programs, services,
+        )
+      }
     },
     data.spans,
   )
@@ -40,9 +44,14 @@ class LayoutsTest {
   private fun looks(from: WidgetData, at: Long, phone: Phone = Phone()): Map<Kind, List<Look>> = Kind.entries.associateWith { kind ->
     val looks = Looks(from, at, phone)
     if (kind == Kind.ALL || kind == Kind.ALERTS) return@associateWith listOf(looks.of(kind, 7, null))
-    from.machines.map { it.id }.plus("gone").flatMap { id ->
-      val shows = if (kind == Kind.GRAPH) listOf("cpu", "memory", "network", "disks") else listOf("cpu")
-      shows.map { looks.of(kind, 7, WidgetSettings.One(id, it)) }
+    from.machines.map { it.id to it.services.keys.toList() }.plus("gone" to emptyList()).flatMap { (id, picked) ->
+      val shows = when (kind) {
+        Kind.GRAPH -> listOf("cpu", "memory", "network", "disks", "heat", "power")
+        Kind.PROGRAMS -> listOf("cpu", "memory")
+        Kind.NUMBER -> listOf("cpu", "heat")
+        else -> listOf("cpu")
+      }
+      shows.map { looks.of(kind, 7, WidgetSettings.One(id, it, picked)) }
     }
   }
 
@@ -52,7 +61,8 @@ class LayoutsTest {
   /** The smallest size of each, from res/xml. */
   private val smallest = mapOf(
     Kind.ALL to (250 to 110), Kind.MACHINE to (110 to 110), Kind.GRAPH to (180 to 110),
-    Kind.BATTERY to (110 to 110), Kind.ALERTS to (110 to 40),
+    Kind.BATTERY to (110 to 110), Kind.ALERTS to (110 to 40), Kind.PROGRAMS to (110 to 110),
+    Kind.SERVICES to (110 to 110), Kind.SPACE to (110 to 110), Kind.NUMBER to (40 to 40),
   )
 
   @Test
@@ -128,14 +138,7 @@ class LayoutsTest {
     for ((kind, looks) in looks(data, read + minute)) for (look in looks.filter { it !is Missing }) for (large in listOf(1f, 2f)) {
       val (width, height) = smallest.getValue(kind)
       val pieces = pieces(look, width.toFloat(), height.toFloat(), Fake(large))
-      val age = when (look) {
-        is AllMachines -> look.age
-        is OneMachine -> look.age
-        is OneGraph -> look.age
-        is BatteryLook -> look.age
-        is AlertsLook -> look.age
-        is Missing -> continue
-      }
+      val age = look.age ?: continue
       val time = words(pieces)[age.text] ?: continue
       val tap = pieces.last { (it.draws as? Draws.Tap)?.link == Looks.READ_AGAIN }
       assertTrue("$kind at $large", tap.box.x <= time.x && tap.box.right >= time.right && tap.box.bottom >= time.bottom - 1)
@@ -200,7 +203,7 @@ class LayoutsTest {
 
   @Test
   fun `while it reads, nothing but the corner changes`() {
-    val corner = setOf("08:14", "06:14", "Reading")
+    val corner = setOf("08:14", "06:14", "Reading", "Not read yet")
     fun rest(look: Look, height: Float) = pieces(look, 380f, height, Fake(1f))
       .mapNotNull { piece -> (piece.draws as? Draws.Words)?.takeIf { it.text !in corner }?.let { it.text to piece.box } }
     val reading = looks(data, read + minute, tapped)
