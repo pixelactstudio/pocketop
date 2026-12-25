@@ -1,0 +1,3 @@
+api = 1
+run = ["spotlight"]
+description = "A list tells how the whole computer is, and what you pick in it is shown very large"

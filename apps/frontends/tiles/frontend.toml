@@ -1,0 +1,3 @@
+api = 1
+run = ["tiles"]
+description = "A home screen of tiles, each with a picture of its own, that open into pages"
