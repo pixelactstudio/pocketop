@@ -1,0 +1,3 @@
+api = 1
+run = ["columns"]
+description = "One table: a column for each resource, a row for each program, in the same colors everywhere"
