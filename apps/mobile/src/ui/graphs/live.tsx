@@ -1,16 +1,8 @@
 // The graph on the stage: one value a second, moving evenly to the left, empty at first. It moves by
 // about 18 pixels a second, so it is only drawn when it is one further, and not with every frame.
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { PixelRatio, StyleSheet, View } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  Easing,
-  useAnimatedProps,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedProps, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import Svg, { Path, type PathProps } from 'react-native-svg';
 
 import { useCovered } from '../fold.tsx';
@@ -19,7 +11,7 @@ import { Text } from '../text.tsx';
 import { LAYERS, space, useTheme } from '../theme.ts';
 import { isAway } from '../touched.ts';
 import { Across, Fade, LimitLine, ScaleText } from './frame.tsx';
-import { passes, paths, stack, type Sample } from './path.ts';
+import { inSteps, passes, paths, stack, type Sample } from './path.ts';
 
 export type { Sample };
 
@@ -31,10 +23,11 @@ const partOf = (value: number, bottom: number, top: number) => Math.min(1, Math.
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-function Moving({ all, index, ...look }: PathProps & { all: SharedValue<string[]>; index: number }) {
+// Its path comes from `all`, so it need not render with each value.
+const Moving = memo(function Moving({ all, index, ...look }: PathProps & { all: SharedValue<string[]>; index: number }) {
   const props = useAnimatedProps(() => ({ d: all.get()[index] ?? '' }));
   return <AnimatedPath animatedProps={props} {...look} />;
-}
+});
 
 export function LiveGraph({
   samples,
@@ -104,10 +97,7 @@ export function LiveGraph({
   const covered = useCovered(box);
   useLayoutEffect(() => {
     // Under the sheet nothing moves and nothing is drawn, which spares the battery.
-    if (covered) {
-      cancelAnimation(shift);
-      return;
-    }
+    if (covered) return;
     all.set(drawn.list);
     // When nobody has touched the app for a while, one picture for each value has to do.
     if (still || isAway()) {
@@ -116,7 +106,7 @@ export function LiveGraph({
     }
     const pixels = Math.max(1, Math.round(PixelRatio.getPixelSizeForLayoutSize(drawn.distance)));
     shift.set(0);
-    shift.set(withTiming(drawn.distance, { duration: MS.value, easing: Easing.steps(pixels, false) }));
+    return inSteps(pixels, MS.value, (step) => shift.set((drawn.distance * step) / pixels));
   }, [drawn, still, covered, all, shift]);
   const moving = useAnimatedStyle(() => ({ transform: [{ translateX: -shift.get() }] }));
 

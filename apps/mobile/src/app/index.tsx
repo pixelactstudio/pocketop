@@ -116,6 +116,8 @@ export function MachineList() {
             )
           }
           keyboardShouldPersistTaps="handled"
+          // Each row watches its machine, so no more are kept than one screen above and below.
+          windowSize={3}
           contentContainerStyle={[styles.list, { paddingBottom: Math.max(space.stage, bottom) }]}
           ListFooterComponent={searching ? undefined : <AddMachineRow small={many} onPress={() => router.push('/add')} />}
         />

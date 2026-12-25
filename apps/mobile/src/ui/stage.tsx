@@ -91,7 +91,7 @@ export function Headline({
           {onPress ? <Arrow size={16} /> : null}
         </View>
       ) : null}
-      <View style={styles.number}>
+      <View style={[styles.number, two && styles.centred]}>
         {alert ? (
           <View style={styles.sign}>
             <Icon name={SIGNS[alert].icon} size={32} color={SIGNS[alert].color} />
@@ -102,7 +102,7 @@ export function Headline({
         </Text>
         {unit ? (
           // The line stands at the middle of the word, not at its foot.
-          <View style={[styles.unitAndKey, two && styles.twoLines]}>
+          <View style={styles.unitAndKey}>
             <Text kind={two ? 'textStrong' : 'section'} color="textQuiet" numberOfLines={two ? 2 : 1} maxFontSizeMultiplier={MOST}>
               {two ? unit.replace(' ', '\n') : unit}
             </Text>
@@ -215,7 +215,8 @@ export function NamesAndValues({
   const { wide } = useBeside();
   return (
     <View style={{ width: wide }}>
-      <Text color="textQuiet" numberOfLines={1} maxFontSizeMultiplier={MOST} style={styles.caption}>
+      {/* Two lines where the memory of a graphics card does not fit in one. */}
+      <Text color="textQuiet" numberOfLines={2} maxFontSizeMultiplier={MOST} style={styles.caption}>
         {caption}
       </Text>
       {rows.map(({ name, value, warning }) => (
@@ -306,8 +307,8 @@ const styles = StyleSheet.create({
   number: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   sign: { alignSelf: 'center' },
   unitAndKey: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  // At the middle of the number without making its line higher, so that what is below stays.
-  twoLines: { alignSelf: 'center', height: 0 },
+  // With a unit of two lines. Aligned by baselines, they would make the row higher.
+  centred: { alignItems: 'center' },
   below: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   lineKey: { alignSelf: 'center', width: 14, height: 3, borderRadius: 1.5 },
   figure: { alignItems: 'flex-end' },
