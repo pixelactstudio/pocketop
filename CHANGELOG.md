@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/pixelactstudio/pocketop/compare/v0.1.0...v0.2.0) (2026-12-25)
+
+
+### Features
+
+* add ten ready-made frontends ([#13](https://github.com/pixelactstudio/pocketop/issues/13)) ([9152953](https://github.com/pixelactstudio/pocketop/commit/91529532eb51d56c52f81775ddde20d6d63032eb))
+* improve the Android app after the first test on a phone ([#18](https://github.com/pixelactstudio/pocketop/issues/18)) ([9423f05](https://github.com/pixelactstudio/pocketop/commit/9423f0571746f418a59f1fb76e7b6938581af3ae))
+* let any program take the place of the terminal interface ([#12](https://github.com/pixelactstudio/pocketop/issues/12)) ([792cc79](https://github.com/pixelactstudio/pocketop/commit/792cc79b5d58ace619a3b25d81b00b48edc79abd))
+* rebuild the Android app, with background reading, notifications and widgets ([#16](https://github.com/pixelactstudio/pocketop/issues/16)) ([8eb774d](https://github.com/pixelactstudio/pocketop/commit/8eb774d7e31f4ed61bac88c39dcbe7ed12271601))
+* redesign the website and add the Android download ([#10](https://github.com/pixelactstudio/pocketop/issues/10)) ([a60dce2](https://github.com/pixelactstudio/pocketop/commit/a60dce2bbe4ed9818ec8be670110ed3bd99cd518))
+* show the ready-made frontends on the website ([#14](https://github.com/pixelactstudio/pocketop/issues/14)) ([6a249c5](https://github.com/pixelactstudio/pocketop/commit/6a249c5ba16ff8f29836b346542943a4a0e117d6))
+
 ## 0.1.0 (2026-12-24)
 
 The first release of Pocketop, a system monitor for Linux and Windows, written in Rust.
