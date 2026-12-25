@@ -86,6 +86,7 @@ skip = [] # names of ready-made rules to leave out
 [ui]
 # The terminal interface. Each user can have their own [ui] section, which then replaces this
 # one: ~/.config/pocketop/config.toml, or %APPDATA%\pocketop\config.toml on Windows.
+frontend = "default" # or the name of another one: see docs/frontends.md
 theme = "dark" # dark, light, contrast, catppuccin, gruvbox, terminal or one of your own
 
 [ui.overview]

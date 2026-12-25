@@ -19,22 +19,19 @@ command: string, threads: number | null,
  */
 parents: Array<[number, string]>, 
 /**
- * Paths of open files, without sockets and pipes. At most 1000.
+ * Paths of open files, without sockets and pipes. A device gets at most 1000 of them, and
+ * also of the ports and of the connections.
  */
-files: Array<string> | null, 
+files: Array<string> | null, ports: Array<Port>, connections: Array<Connection>, 
 /**
  * How many there are, which can be more than `files` has.
  */
 fileCount: number | null, 
 /**
- * Path of its control group. Only on Linux.
- */
-group: string | null, 
-/**
- * At most 1000, as with the connections.
- */
-ports: Array<Port>, connections: Array<Connection>, 
-/**
  * How many there are, which can be more than `connections` has.
  */
-connectionCount: number, };
+connectionCount: number, 
+/**
+ * Path of its control group. Only on Linux.
+ */
+group: string | null, };

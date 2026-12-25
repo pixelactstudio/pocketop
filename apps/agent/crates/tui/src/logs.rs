@@ -5,7 +5,7 @@ use pocketop_core::{LogLine, LogQuery};
 use crate::table::Table;
 
 /// Lines to read at first.
-const LIMIT: u32 = 2_000;
+const LIMIT: usize = 2_000;
 /// Lines to keep while following.
 const KEEP: usize = 5_000;
 /// Milliseconds between two looks at the log.

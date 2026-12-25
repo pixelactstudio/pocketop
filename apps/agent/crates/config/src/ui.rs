@@ -4,12 +4,14 @@ use std::{env, fs, io};
 
 use serde::Deserialize;
 
-use crate::Error;
+use crate::{Error, Frontend};
 
 /// The terminal interface.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Ui {
+    /// The program that `pocketop` opens. `default` is the one that is built in.
+    pub frontend: String,
     pub theme: String,
     /// Colors by role, on top of the theme that `base` names.
     pub themes: BTreeMap<String, BTreeMap<String, String>>,
@@ -33,6 +35,7 @@ pub struct Overview {
 impl Default for Ui {
     fn default() -> Self {
         Self {
+            frontend: Frontend::DEFAULT.into(),
             theme: "dark".into(),
             themes: BTreeMap::new(),
             overview: Overview::default(),
@@ -154,6 +157,12 @@ impl Ui {
     }
 
     pub(crate) fn check(&self, problems: &mut Vec<String>) {
+        if !Frontend::is_name(&self.frontend) {
+            problems.push(format!(
+                "ui.frontend: `{}` is no name of a frontend. `pocketop frontend list` shows them",
+                self.frontend
+            ));
+        }
         if !Self::THEMES.contains(&&*self.theme) && !self.themes.contains_key(&self.theme) {
             let known: Vec<&str> = Self::THEMES
                 .iter()
@@ -260,6 +269,10 @@ mod tests {
     #[test]
     fn wrong_names_are_named_with_the_right_ones() {
         for (text, expected) in [
+            (
+                "frontend = \"../mine\"",
+                "`../mine` is no name of a frontend",
+            ),
             ("theme = \"drak\"", "no theme `drak`. Themes: dark, light"),
             ("themes.my.base = \"drak\"", "ui.themes.my.base"),
             ("themes.my.acent = \"1\"", "no color `acent`. Colors: base"),

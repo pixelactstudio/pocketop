@@ -147,6 +147,12 @@ async fn connection(
     };
 }
 
+/// A message that this version does not know. Replies have an ID.
+#[derive(serde::Deserialize)]
+struct Unknown {
+    id: Option<u32>,
+}
+
 /// The other end, for the TUI and the command line.
 pub struct Client {
     stream: system::Client,
@@ -200,12 +206,32 @@ impl Client {
     }
 
     async fn read(&mut self) -> io::Result<Message> {
-        let message = self.lines.next(&mut self.stream).await?;
-        message.ok_or_else(|| {
+        read_message(&mut self.lines, &mut self.stream).await
+    }
+}
+
+async fn read_message(
+    lines: &mut Lines,
+    from: &mut (impl AsyncRead + Unpin),
+) -> io::Result<Message> {
+    loop {
+        let line = lines.next_line(from).await?;
+        let line = line.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "the agent closed the connection",
             )
-        })
+        })?;
+        if let Ok(message) = serde_json::from_slice(&line) {
+            return Ok(message);
+        }
+        // An agent of another version can answer in another form. Only that answer is missing then,
+        // and the connection still works.
+        if let Unknown { id: Some(id) } = serde_json::from_slice(&line)? {
+            let problem = "The agent has another version and answers in another form. \
+                           Run `pocketop install` again to update it.";
+            let reply = Reply::Failed(problem.into());
+            return Ok(Message::Reply { id, reply });
+        }
     }
 }

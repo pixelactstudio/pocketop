@@ -187,7 +187,7 @@ fn looks_closely_at_this_process() {
     let address = server.local_addr().unwrap();
     let _client = std::net::TcpStream::connect(address).unwrap();
 
-    let details = process_details(std::process::id()).unwrap();
+    let details = process_details(std::process::id(), None).unwrap();
     println!("{details:#?}");
     assert!(details.program.unwrap().contains("collect"));
     assert!(details.command.contains("collect"));
@@ -207,7 +207,7 @@ fn looks_closely_at_this_process() {
     if cfg!(target_os = "linux") && std::path::Path::new("/run/systemd/system").exists() {
         assert!(details.group.unwrap().starts_with('/'));
     }
-    assert_eq!(process_details(u32::MAX - 1), None);
+    assert_eq!(process_details(u32::MAX - 1, None), None);
 
     let mut collector = Collector::new().unwrap();
     let processes = collector.collect(EVERYTHING).processes;
@@ -244,6 +244,13 @@ fn reads_the_newest_log_lines() {
                 };
                 let later = logs(&after).unwrap();
                 assert!(later.iter().all(|line| line.time > newest.time));
+                let before = LogQuery {
+                    before: Some(newest.time + 1),
+                    ..query.clone()
+                };
+                let earlier = logs(&before).unwrap();
+                assert!(!earlier.is_empty(), "the newest one is before that");
+                assert!(earlier.iter().all(|line| line.time <= newest.time));
             }
         }
         Err(reason) => println!("no log: {reason}"),

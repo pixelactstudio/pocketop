@@ -117,7 +117,7 @@ that is missing in `permissions` is one that this agent does not know, and count
 | Level | Adds |
 |---|---|
 | 1 | Everything that is not listed below |
-| 2 | The requests `usageOver`, `runs`, `details`, `logs`, `logActivity`, `names`, `recording` and `setRecording`. `fans` and `busiest` in `watch`. The metrics `cpu.watts` and `fan.rpm` |
+| 2 | The requests `usageOver`, `runs`, `processDetails`, `logs`, `logActivity`, `names`, `recording` and `setRecording`. `fans` and `busiest` in `watch`. The metrics `cpu.watts` and `fan.rpm` |
 
 A field that is missing in an answer is one that this agent does not know. So an agent without
 `utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when
@@ -144,14 +144,14 @@ its quiet hours are on another clock.
   seconds. When that is not enough, the answer has the newest lines that were found until then, or
   it fails when there were none. `logActivity` covers at most 24 hours, and fails when it takes
   longer than 8 seconds. A device has one of the two at a time, and the next one waits.
-- `details` lists at most 1000 files, 1000 ports and 1000 connections, and cuts the command line after
-  64 KB. `fileCount` and `connectionCount` say how many there are. A device has one at a time, and the
-  next one waits.
+- `processDetails` needs `started`. It lists at most 1000 files, 1000 ports and 1000 connections, and
+  cuts the command line after 64 KB. `fileCount` and `connectionCount` say how many there are. A
+  device has one at a time, and the next one waits.
 - `names` takes at most 50 addresses and 2 seconds. An address that got no answer until then has no
   name, but asking again later can bring it. The agent remembers an answer for 10 minutes, also that
   there is no name. It looks up at most 8 addresses at a time for one device.
-- `names` only answers for addresses that the agent has given out before, in `details` or in `usage` by
-  remote address. All others have no name, and so has text that is no address, such as `other`.
+- `names` only answers for addresses that the agent has given out before, in `processDetails` or in
+  `usage` by remote address. All others have no name, and so has text that is no address, such as `other`.
 
 ## Changing what is recorded
 
@@ -183,9 +183,10 @@ chose more when pairing. A request that is not permitted gets `denied`, and is r
 
 A `setRecording` that changes both needs both rights.
 
-`details` and `names` need no right. The first shows what belongs to a process that the device sees
-anyway, and the second only names addresses that it could already see. Programs on the machine cannot send `details`, `logs` and `logActivity`:
-the agent sees more than its user may.
+`processDetails` and `names` need no right. The first shows what belongs to a process that the device
+sees anyway, and the second only names addresses that it could already see. Programs on the machine
+cannot send `processDetails`, `logs` and `logActivity`: the agent sees more than its user may. For them,
+[`pocketop api`](api.md#look-closer) answers these itself, with the rights of the user.
 
 When someone changes the permissions of a device on the machine, the agent closes its connections.
 The app connects again and gets the new permissions with `welcome`.

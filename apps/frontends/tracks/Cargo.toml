@@ -1,0 +1,16 @@
+[package]
+name = "tracks"
+description = "Every resource and every program as a wide track over the same time, like in a video editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kit.workspace = true
+ratatui.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+demo.workspace = true

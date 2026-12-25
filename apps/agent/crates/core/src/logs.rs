@@ -21,17 +21,19 @@ wire! {
     pub struct LogQuery {
         /// Only this service.
         pub service: Option<String>,
-        /// At least this severe.
+        /// Only lines after this time, in Unix milliseconds.
+        pub after: Option<i64>,
+        /// Only lines before this time, in Unix milliseconds.
+        pub before: Option<i64>,
+        /// At most this many of the newest lines.
+        pub limit: usize,
+        /// Only lines that are at least this severe.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
         pub severity: Option<Severity>,
         /// Only lines with this text in the message or the source. Upper and lower case are the
         /// same.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
         pub search: Option<String>,
-        /// Only lines after this time, in Unix milliseconds.
-        pub after: Option<i64>,
-        /// Only lines before this time.
-        pub before: Option<i64>,
-        /// At most this many of the newest lines.
-        pub limit: u32,
     }
 }
 
@@ -45,18 +47,28 @@ const TOO_LONG: &str = "This takes too long. Choose a shorter time.";
 #[cfg(any(target_os = "linux", windows, test))]
 const NOT_FOUND_YET: &str = "Nothing found in the newest lines, and the log is too long to search \
      all of it. Choose a service or a level.";
+#[cfg(target_os = "linux")]
+const ONLY_OWN: &str = "You may only read your own log. To see the rest, run `sudo usermod -aG \
+     systemd-journal $USER` and log in again.";
+
+/// For the user who asks, with everything that the user may see.
+const OWN: Reader = Reader {
+    show: &str::to_owned,
+    is_wanted: &|| true,
+    patience: Duration::from_secs(60),
+    longest_message: usize::MAX,
+    most_bytes: usize::MAX,
+    advice: None,
+};
 
 /// Oldest first. Slow, so call it from a thread that may wait.
 pub fn logs(query: &LogQuery) -> Result<Vec<LogLine>, String> {
-    let everything = Reader {
-        show: &str::to_owned,
-        is_wanted: &|| true,
-        patience: Duration::from_secs(60),
-        longest_message: usize::MAX,
-        most_bytes: usize::MAX,
-        advice: None,
-    };
-    everything.logs(query)
+    OWN.logs(query)
+}
+
+/// Lines per minute in a range. As slow as [`logs`].
+pub fn log_activity(range: TimeRange, service: Option<String>) -> Result<Vec<LogMinute>, String> {
+    OWN.activity(range, service)
 }
 
 /// Reads the log for someone who may not have all of it.
@@ -80,7 +92,7 @@ impl Reader<'_> {
     /// Oldest first. When there is no time to look at everything, the newest lines are there.
     pub fn logs(&self, query: &LogQuery) -> Result<Vec<LogLine>, String> {
         check_service(query.service.as_deref())?;
-        let limit = (query.limit as usize).min(MOST_LINES);
+        let limit = query.limit.min(MOST_LINES);
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -219,11 +231,7 @@ fn read(reader: &Reader, query: &LogQuery, limit: usize) -> Result<Vec<LogLine>,
     })?;
     // Someone who follows the log gets nothing new most of the time.
     if collected.lines.is_empty() && query.after.is_none() && end.is_partial {
-        return Err(
-            "You may only read your own log. To see the rest, run `sudo usermod -aG \
-             systemd-journal $USER` and log in again."
-                .into(),
-        );
+        return Err(ONLY_OWN.into());
     }
     collected.finish(end.in_time)
 }
@@ -235,12 +243,18 @@ fn count_lines(
     query: &LogQuery,
     count: &mut (dyn FnMut(i64, Severity) + Send),
 ) -> Result<bool, String> {
+    let mut is_empty = true;
     let end = lines_of(journal(query, "PRIORITY"), reader, |line| {
         if let Some((time, severity)) = parse_time(line) {
             count(time, severity);
+            is_empty = false;
         }
         true
     })?;
+    // It would look as if nothing had happened.
+    if is_empty && end.is_partial {
+        return Err(ONLY_OWN.into());
+    }
     Ok(end.in_time)
 }
 
@@ -344,7 +358,10 @@ fn lines_of(
     if let Some(advice) = reader.advice.filter(|_| is_partial) {
         return Err(advice.into());
     }
-    if result.is_ok() && !status.success() && !is_partial {
+    if result.is_ok() && !status.success() {
+        if is_partial {
+            return Err(ONLY_OWN.into());
+        }
         let reason = text.lines().next().unwrap_or("journalctl gave no reason");
         return Err(format!("The journal could not be read: {reason}"));
     }
@@ -609,8 +626,18 @@ mod event_log {
         }
         // Milliseconds from the event until now, with a second to spare.
         for (compare, age) in [
-            ("<=", query.after.map(|after| now - after + 1_000)),
-            (">=", query.before.map(|before| now - before - 1_000)),
+            (
+                "<=",
+                query
+                    .after
+                    .map(|after| now.saturating_sub(after).saturating_add(1_000)),
+            ),
+            (
+                ">=",
+                query
+                    .before
+                    .map(|before| now.saturating_sub(before).saturating_sub(1_000)),
+            ),
         ] {
             if let Some(age) = age.filter(|age| *age > 0) {
                 conditions.push(format!(
@@ -977,6 +1004,17 @@ mod tests {
             let error = lines_of(shell(hint), &reader(&|| true), |_| true).err();
             assert_eq!(error.as_deref(), Some("Ask an administrator."));
         }
+        // Without advice, whoever may read nothing at all hears that, also when only following.
+        let nothing =
+            "echo 'No journal files were opened due to insufficient permissions.' >&2; exit 1";
+        let own = Reader {
+            advice: None,
+            ..reader(&|| true)
+        };
+        assert_eq!(
+            lines_of(shell(nothing), &own, |_| true).err().as_deref(),
+            Some(ONLY_OWN)
+        );
         let error = lines_of(shell("echo Oops >&2; exit 1"), &reader(&|| true), |_| true);
         assert!(error.err().unwrap().ends_with("Oops"));
     }

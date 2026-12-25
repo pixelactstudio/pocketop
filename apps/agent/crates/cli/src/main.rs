@@ -1,4 +1,5 @@
 mod client;
+mod frontend;
 mod install;
 mod service;
 
@@ -13,8 +14,11 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 /// System monitor for this machine. Run it without arguments to open the terminal interface.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true)]
 struct Cli {
+    /// Open this frontend instead of the one in the config file. `default` is the built-in one
+    #[arg(long, value_name = "NAME")]
+    frontend: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -72,6 +76,11 @@ enum Command {
     /// Paired devices
     #[command(subcommand)]
     Devices(Devices),
+    /// Programs that take the place of the terminal interface
+    #[command(subcommand)]
+    Frontend(Frontends),
+    /// All data and actions for your own programs: one JSON text per line, on stdin and stdout
+    Api,
     /// The config file
     #[command(subcommand)]
     Config(Config),
@@ -120,6 +129,14 @@ enum Devices {
 }
 
 #[derive(Subcommand)]
+enum Frontends {
+    /// List the frontends. The one in use has a star
+    List,
+    /// Make your own: writes a small one that works, to start from
+    New { name: String },
+}
+
+#[derive(Subcommand)]
 enum Config {
     /// Look for mistakes in the config file
     Check,
@@ -160,7 +177,7 @@ fn run(cli: Cli) -> Result {
         if !stdout().is_terminal() {
             return Err("the interface needs a terminal, but the output goes elsewhere".into());
         }
-        return Ok(pocketop_tui::run()?);
+        return frontend::open(cli.frontend);
     };
     // Such as `pocketop status | head -1`: ends quietly instead of with a panic. The agent must
     // not end when a client goes away.
@@ -226,6 +243,9 @@ fn run(cli: Cli) -> Result {
                 format!("{id} may now: {}.", client::allowed(permissions)),
             ))
         }
+        Command::Frontend(Frontends::List) => frontend::list(),
+        Command::Frontend(Frontends::New { name }) => frontend::new(&name),
+        Command::Api => Ok(pocketop_tui::api::run()?),
         Command::Config(Config::Check) => check_config(),
         Command::Config(Config::Path) => {
             println!("{}", pocketop_config::path().display());

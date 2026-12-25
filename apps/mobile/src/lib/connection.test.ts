@@ -416,7 +416,7 @@ test('an agent of level 2 gets everything', async () => {
   });
   assert.deepEqual([...(await names)], [['1.1.1.1', 'one.example']]);
   const details = connection.details(1, 2);
-  machine.reply('details', { type: 'details', value: { command: 'x' } });
+  machine.reply('processDetails', { type: 'processDetails', value: { command: 'x' } });
   await assert.rejects(details);
 
   const some = connection.names(['other', '', 'dead', '::1', '10.0.0.1']);

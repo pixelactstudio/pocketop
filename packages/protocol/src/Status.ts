@@ -26,7 +26,8 @@ oldest: number | null, clients: number,
  */
 address: string | null, 
 /**
- * All addresses of the machine that a device could reach, without ports.
+ * All addresses of the machine that a device could reach, without ports. Empty from an
+ * older agent.
  */
 addresses: Array<string>, 
 /**

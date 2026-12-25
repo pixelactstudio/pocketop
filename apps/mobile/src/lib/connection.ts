@@ -96,7 +96,7 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
   requests: {
     logs: 2,
     logActivity: 2,
-    details: 2,
+    processDetails: 2,
     usageOver: 2,
     runs: 2,
     names: 2,
@@ -416,7 +416,7 @@ export class Connection {
 
   /** A close look at one process. `started` is that of the process, in seconds. */
   async details(pid: number, started: number): Promise<ProcessDetails> {
-    const value = await this.#ask({ type: 'details', pid, started }, 'details');
+    const value = await this.#ask({ type: 'processDetails', pid, started }, 'processDetails');
     if (!isDetails(value)) throw new Error(explain('protocol'));
     return value;
   }

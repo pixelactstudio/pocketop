@@ -7,23 +7,23 @@ export type LogQuery = {
  */
 service: string | null, 
 /**
- * At least this severe.
- */
-severity: Severity | null, 
-/**
- * Only lines with this text in the message or the source. Upper and lower case are the
- * same.
- */
-search: string | null, 
-/**
  * Only lines after this time, in Unix milliseconds.
  */
 after: number | null, 
 /**
- * Only lines before this time.
+ * Only lines before this time, in Unix milliseconds.
  */
 before: number | null, 
 /**
  * At most this many of the newest lines.
  */
-limit: number, };
+limit: number, 
+/**
+ * Only lines that are at least this severe.
+ */
+severity?: Severity | null, 
+/**
+ * Only lines with this text in the message or the source. Upper and lower case are the
+ * same.
+ */
+search?: string | null, };

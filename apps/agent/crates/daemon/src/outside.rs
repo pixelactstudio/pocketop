@@ -18,7 +18,7 @@ use crate::history::Turn;
 
 /// The app waits for 20 seconds, and can ask for the lines and for their number at once.
 const LOG_PATIENCE: Duration = Duration::from_secs(8);
-const MAX_LINES: u32 = 1_000;
+const MAX_LINES: usize = 1_000;
 const LONGEST_MESSAGE: usize = 2_000;
 const MOST_LOG_BYTES: usize = 900_000;
 const LONGEST_ACTIVITY: i64 = 24 * 3_600_000;
@@ -52,9 +52,12 @@ impl Agent {
         answer.unwrap_or_else(Reply::Failed)
     }
 
-    /// The start time guards against a PID that was given to another process. For `turn` see
-    /// [`Agent::log`].
-    pub async fn details(&self, pid: u32, started: u64, turn: Arc<Turn>) -> Reply {
+    /// The start time guards against a PID that was given to another process, so it has to be
+    /// there. For `turn` see [`Agent::log`].
+    pub async fn details(&self, pid: u32, started: Option<u64>, turn: Arc<Turn>) -> Reply {
+        let Some(started) = started else {
+            return Reply::Failed("The start time of the process is missing".into());
+        };
         let commands = *self.shown_commands.borrow();
         let details = aside("details", move |is_wanted| {
             let _turn = turn;
@@ -66,7 +69,7 @@ impl Agent {
                 let remotes = details.connections.iter().map(|one| one.remote.parse());
                 self.names
                     .give(remotes.flatten().map(|remote: SocketAddr| remote.ip()));
-                Reply::Details(Box::new(details))
+                Reply::ProcessDetails(Box::new(details))
             }
             Ok(None) => Reply::Failed(ENDED.into()),
             Err(error) => Reply::Failed(error),

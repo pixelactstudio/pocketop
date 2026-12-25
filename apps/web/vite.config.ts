@@ -20,6 +20,7 @@ export default defineConfig({
       pages: [
         { path: "/" },
         { path: "/download" },
+        { path: "/frontends" },
         { path: "/docs" },
         { path: "/404", prerender: { outputPath: "/404.html" } },
         { path: "/api/search" },

@@ -1,0 +1,3 @@
+api = 1
+run = ["tracks"]
+description = "Every resource and every program as a wide track over the same time, like in a video editor"

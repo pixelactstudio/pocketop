@@ -1,0 +1,39 @@
+# The ready-made frontends. A workspace of its own, so that they neither slow down the build of the
+# agent nor end up in it. See README.md.
+[workspace]
+resolver = "3"
+members = ["*"]
+exclude = ["target"]
+
+[workspace.package]
+# They have no versions of their own. They belong to the release of Pocketop that they come with.
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+demo = { path = "demo" }
+kit = { path = "kit" }
+ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# A panic on any thread must give the terminal back and then end the program.
+[profile.dev]
+panic = "abort"
+# The tests draw thousands of large pictures.
+opt-level = 1
+# Eleven programs with it take many gigabytes.
+debug = false
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = true
+
+# It invents a year for each test.
+[profile.dev.package.demo]
+opt-level = 2

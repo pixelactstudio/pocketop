@@ -794,10 +794,10 @@ impl App {
             // Nothing here asks for these.
             Reply::Pairing(_)
             | Reply::Devices(_)
+            | Reply::ProcessDetails(_)
+            | Reply::Logs(_)
             | Reply::UsageOver(_)
             | Reply::Runs(_)
-            | Reply::Details(_)
-            | Reply::Logs(_)
             | Reply::LogActivity(_)
             | Reply::Names(_)
             | Reply::Recording(_) => {}

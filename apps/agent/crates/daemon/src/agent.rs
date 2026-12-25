@@ -141,11 +141,12 @@ impl Agent {
             Request::Watch { .. }
             | Request::Kill { .. }
             | Request::RestartService { .. }
-            | Request::TestReceiver { .. }
-            | Request::Details { .. }
+            | Request::ForceKill { .. }
+            | Request::ProcessDetails { .. }
             | Request::Logs { .. }
             | Request::LogActivity { .. }
-            | Request::Names { .. } => {
+            | Request::Names { .. }
+            | Request::TestReceiver { .. } => {
                 return Err("This is no question for the history".into());
             }
             Request::Status => Reply::Status(Box::new(self.status(turn).await)),
@@ -402,10 +403,12 @@ impl Agent {
 /// Goes after "asked to". Must not wait for anything.
 fn describe(request: &Request) -> String {
     match request {
-        Request::Kill { pid, started } => match process_name(*pid, *started) {
-            Some(name) => format!("end {name} ({pid})"),
-            None => format!("end the process {pid}"),
-        },
+        Request::Kill { pid, started } | Request::ForceKill { pid, started } => {
+            match process_name(*pid, *started) {
+                Some(name) => format!("end {name} ({pid})"),
+                None => format!("end the process {pid}"),
+            }
+        }
         Request::RestartService { name } => format!("restart {}", shown(name)),
         Request::SetRule { rule, .. } => format!("set the alert rule {}", shown(&rule.name)),
         Request::RemoveRule { name } => format!("remove the alert rule {}", shown(name)),
@@ -424,7 +427,7 @@ fn describe(request: &Request) -> String {
             "change the quiet hours".into()
         }
         Request::SetRecording { .. } => "change what is recorded".into(),
-        Request::Details { pid, .. } => format!("look at the process {pid}"),
+        Request::ProcessDetails { pid, .. } => format!("look at the process {pid}"),
         Request::Logs { .. } | Request::LogActivity { .. } => "read the log".into(),
         Request::Names { .. } => "look up names of addresses".into(),
         Request::Watch { .. }

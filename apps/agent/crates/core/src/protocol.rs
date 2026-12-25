@@ -1,5 +1,6 @@
-//! Messages between the agent and its clients. The local TUI and paired devices use the same
-//! ones: as one JSON text per WebSocket message, or one per line on the local socket.
+//! Messages between the agent and its clients. The local TUI, frontends and paired devices use the
+//! same ones: as one JSON text per WebSocket message, or one per line on the local socket and in
+//! `pocketop api`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,6 +12,7 @@ use crate::{
     UsageTotal,
 };
 
+/// Goes up when something that existed changes or goes away, not when something is added.
 pub const VERSION: u32 = 1;
 
 /// What this agent understands. An agent hangs up when it gets a request that it does not know, so
@@ -67,7 +69,9 @@ wire! {
         pub clients: u32,
         /// Where paired devices connect, when remote access is on.
         pub address: Option<String>,
-        /// All addresses of the machine that a device could reach, without ports.
+        /// All addresses of the machine that a device could reach, without ports. Empty from an
+        /// older agent.
+        #[serde(default)]
         pub addresses: Vec<String>,
         /// What is missing and why, such as network use per process without permission.
         pub problems: Vec<String>,
@@ -272,17 +276,7 @@ pub enum Request {
         app: String,
         limit: u32,
     },
-    /// A close look at one process. The start time guards against a PID that was given to another
-    /// process.
-    Details {
-        pid: u32,
-        started: u64,
-    },
-    /// Oldest first.
-    Logs {
-        query: LogQuery,
-    },
-    /// Lines per minute, for the whole range.
+    /// Lines of the log per minute, for the whole range. `pocketop api` answers this itself.
     LogActivity {
         range: TimeRange,
         service: Option<String>,
@@ -334,6 +328,24 @@ pub enum Request {
     },
     RestartService {
         name: String,
+    },
+    /// Ends a process at once, without a chance to save anything. Only in `pocketop api`.
+    ForceKill {
+        pid: u32,
+        started: u64,
+    },
+    /// Everything the current user may see of one process. `pocketop api` answers this itself. The
+    /// agent only answers devices.
+    ProcessDetails {
+        pid: u32,
+        /// Guards against a PID that was given to another process. Devices have to say it.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        started: Option<u64>,
+    },
+    /// The journal or the event log, oldest first. `pocketop api` answers this itself. The agent
+    /// only answers devices.
+    Logs {
+        query: LogQuery,
     },
 
     TestReceiver {
@@ -402,7 +414,7 @@ pub enum ReceiverSettings {
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Reply {
     Done,
-    // This one, `Details` and `Recording` are much larger than the others.
+    // This one, `ProcessDetails` and `Recording` are much larger than the others.
     Status(Box<Status>),
     History(Vec<Series>),
     ProcessesAt(ProcessesAt),
@@ -413,14 +425,14 @@ pub enum Reply {
     Receivers(Vec<ReceiverInfo>),
     UsageOver(Vec<UsageSeries>),
     Runs(Vec<Run>),
-    Details(Box<ProcessDetails>),
-    Logs(Vec<LogLine>),
     LogActivity(Vec<LogMinute>),
     Names(Vec<HostName>),
     Recording(Box<Recording>),
     Pairing(Pairing),
     Devices(Vec<Device>),
-    /// The device may not do this.
+    ProcessDetails(Box<ProcessDetails>),
+    Logs(Vec<LogLine>),
+    /// The client may not do this.
     Denied,
     Failed(String),
 }
@@ -444,6 +456,14 @@ pub enum Message {
     /// The list of firing alerts changed.
     Alerts {
         alerts: Vec<Alert>,
+    },
+    /// Where the numbers come from. Only in `pocketop api`, at the start and when it changes.
+    Source {
+        /// False when there is no agent. Then there is no history, there are no alerts, and
+        /// network use per process is not measured.
+        agent: bool,
+        /// Why the agent cannot be used, when it is there but does not work.
+        problem: Option<String>,
     },
 }
 
@@ -489,8 +509,9 @@ impl Access {
                 Self::Local { .. } => true,
                 Self::Device { permissions, .. } => permissions.alerts,
             },
-            // The agent sees more than a local user, who can look without it.
-            Request::Details { .. } => matches!(self, Self::Device { .. }),
+            // The agent sees more than a local user. `pocketop api` answers these three itself, with
+            // the rights of the user.
+            Request::ProcessDetails { .. } => matches!(self, Self::Device { .. }),
             Request::Logs { .. } | Request::LogActivity { .. } => {
                 matches!(self, Self::Device { permissions, .. } if permissions.logs)
             }
@@ -515,6 +536,8 @@ impl Access {
             Request::Devices | Request::Revoke { .. } => {
                 matches!(self, Self::Local { .. })
             }
+            // Only `pocketop api` does this, with the rights of the user. The agent never does.
+            Request::ForceKill { .. } => false,
             // Otherwise any program of the user could pair with itself, and end processes and
             // restart services with the rights of the helper.
             Request::Pair { permissions, .. } | Request::SetPermissions { permissions, .. } => {
@@ -748,7 +771,8 @@ mod tests {
         let query = LogQuery::default();
         let range = TimeRange { from: 0, to: 1 };
         let service = None;
-        let details = Request::Details { pid: 1, started: 1 };
+        let started = Some(1);
+        let details = Request::ProcessDetails { pid: 1, started };
         let logs = [
             Request::Logs { query },
             Request::LogActivity { range, service },
@@ -810,9 +834,12 @@ mod tests {
         );
 
         assert!(user.allows(&pair) && user.allows(&revoke) && !user.allows(&raise));
+        let force = Request::ForceKill { pid: 1, started: 1 };
         for local in [user, admin] {
             assert!(!local.allows(&kill) && !local.allows(&restart));
+            assert!(!local.allows(&force));
         }
+        assert!(!device(true, true).allows(&force) && !two.allows(&force));
     }
 
     fn recording() -> RecordingValues {

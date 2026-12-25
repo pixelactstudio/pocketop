@@ -472,24 +472,27 @@ async fn a_close_look_hides_what_the_history_hides() {
     let look = async |started| {
         let turn = Semaphore::new(1);
         let turn = Arc::new(turn).acquire_owned().await.unwrap();
-        agent.details(pid, started, Arc::new(turn)).await
+        agent.details(pid, Some(started), Arc::new(turn)).await
     };
     let now = pocketop_core::now() as u64 / 1000;
     let mut found = None;
     for started in now - 2..=now + 2 {
-        if let Reply::Details(details) = look(started).await {
+        if let Reply::ProcessDetails(details) = look(started).await {
             found = Some((started, details));
         }
     }
     let (started, details) = found.expect("it was just started");
     assert!(details.command.contains("60"), "{details:?}");
     fixture.shown_commands.send_replace(Commands::Name);
-    let Reply::Details(details) = look(started).await else {
+    let Reply::ProcessDetails(details) = look(started).await else {
         panic!("it still runs");
     };
     assert!(!details.command.contains("60"), "{details:?}");
     let other = look(started - 100).await;
     assert!(matches!(other, Reply::Failed(_)), "{other:?}");
+    let turn = agent.turns(&LOCAL).details.acquire_owned().await.unwrap();
+    let any = agent.details(pid, None, Arc::new(turn)).await;
+    assert!(matches!(any, Reply::Failed(_)), "{any:?}");
     child.kill().unwrap();
     child.wait().unwrap();
     let gone = look(started).await;
@@ -524,8 +527,8 @@ async fn names_are_only_for_what_a_client_has_seen() {
         let mut found = false;
         for started in (now - 600..=now + 2).rev() {
             let turn = agent.turns(&LOCAL).details.acquire_owned().await.unwrap();
-            let reply = agent.details(me, started, Arc::new(turn)).await;
-            found = matches!(reply, Reply::Details(_));
+            let reply = agent.details(me, Some(started), Arc::new(turn)).await;
+            found = matches!(reply, Reply::ProcessDetails(_));
             if found {
                 break;
             }
@@ -580,7 +583,8 @@ async fn a_client_that_leaves_ends_the_close_look() {
     for _ in 0..20 {
         let turn = Arc::new(turns().acquire_owned().await.unwrap());
         let agent = agent.clone();
-        let look = tokio::spawn(async move { agent.details(std::process::id(), 0, turn).await });
+        let look =
+            tokio::spawn(async move { agent.details(std::process::id(), Some(0), turn).await });
         tokio::task::yield_now().await;
         // It leaves and comes back at once. The thread has the turn until it is over.
         look.abort();

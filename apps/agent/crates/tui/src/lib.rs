@@ -1,6 +1,7 @@
 //! The terminal interface. This thread draws and never waits for anything but events. One thread
 //! has the data, from the agent or from the system, one reads input, and slow jobs get their own.
 
+pub mod api;
 mod app;
 mod commands;
 /// The machine of `examples/demo`.
@@ -57,8 +58,9 @@ enum Event {
     Failed(io::Error),
 }
 
-/// Runs until the user quits, and always gives the terminal back as it was.
-pub fn run() -> io::Result<()> {
+/// Runs until the user quits, and always gives the terminal back as it was. `frontend` says why this
+/// opens and not the frontend that the user chose.
+pub fn run(frontend: Option<String>) -> io::Result<()> {
     // A mistake in the config file is no reason to show nothing.
     let (config, problem) = match Ui::load() {
         Ok(config) => (config, None),
@@ -66,6 +68,12 @@ pub fn run() -> io::Result<()> {
     };
     let mut app = App::new(pocketop_core::host_name(), config, Depth::detect());
     app.use_views(views::path());
+    if let Some(problem) = frontend {
+        app.message(
+            "This is the built-in interface",
+            format!("The frontend cannot be used: {problem}."),
+        );
+    }
     if let Some(problem) = problem {
         let text = format!("{problem}\n\nUntil that is fixed, this uses the default settings.");
         app.message("The config file has a mistake", text);
@@ -184,7 +192,7 @@ fn read_input(events: &Sender<Event>) {
 
 fn work(job: Job) -> Done {
     match job {
-        Job::Look(pid) => Done::Look(pid, pocketop_core::process_details(pid).map(Box::new)),
+        Job::Look(pid) => Done::Look(pid, pocketop_core::process_details(pid, None).map(Box::new)),
         Job::Logs(query) => {
             let lines = pocketop_core::logs(&query);
             Done::Logs(query, lines)

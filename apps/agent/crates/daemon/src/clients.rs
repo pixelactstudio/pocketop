@@ -175,7 +175,7 @@ pub async fn serve(agent: Arc<Agent>, mut session: Session) {
                             drop(turn);
                         });
                     }
-                    Request::Details { pid, started } => {
+                    Request::ProcessDetails { pid, started } => {
                         let (place, turns) = (reply_place.clone(), turns.details.clone());
                         requests.spawn(async move {
                             let Ok(turn) = turns.acquire_owned().await else { return };

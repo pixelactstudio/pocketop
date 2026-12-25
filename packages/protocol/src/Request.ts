@@ -16,8 +16,12 @@ export type Request = { "type": "watch", needs: Needs, } | { "type": "status" } 
 /**
  * Only this program, such as to see which addresses it talked to.
  */
-app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "usageOver", query: UsageQuery, } | { "type": "runs", range: TimeRange, app: string, limit: number, } | { "type": "details", pid: number, started: number, } | { "type": "logs", query: LogQuery, } | { "type": "logActivity", range: TimeRange, service: string | null, } | { "type": "names", addresses: Array<string>, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "receivers" } | { "type": "recording" } | { "type": "setRecording", 
+app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "usageOver", query: UsageQuery, } | { "type": "runs", range: TimeRange, app: string, limit: number, } | { "type": "logActivity", range: TimeRange, service: string | null, } | { "type": "names", addresses: Array<string>, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "receivers" } | { "type": "recording" } | { "type": "setRecording", 
 /**
  * All values as the client got them.
  */
-from: RecordingValues, values: RecordingValues, } | { "type": "setRule", before: string | null, rule: RuleSettings, } | { "type": "removeRule", name: string, } | { "type": "switchRule", name: string, on: boolean, } | { "type": "setReceiver", name: string, replace: boolean, receiver: ReceiverSettings, } | { "type": "removeReceiver", name: string, } | { "type": "kill", pid: number, started: number, } | { "type": "restartService", name: string, } | { "type": "testReceiver", name: string, } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };
+from: RecordingValues, values: RecordingValues, } | { "type": "setRule", before: string | null, rule: RuleSettings, } | { "type": "removeRule", name: string, } | { "type": "switchRule", name: string, on: boolean, } | { "type": "setReceiver", name: string, replace: boolean, receiver: ReceiverSettings, } | { "type": "removeReceiver", name: string, } | { "type": "kill", pid: number, started: number, } | { "type": "restartService", name: string, } | { "type": "forceKill", pid: number, started: number, } | { "type": "processDetails", pid: number, 
+/**
+ * Guards against a PID that was given to another process. Devices have to say it.
+ */
+started?: number | null, } | { "type": "logs", query: LogQuery, } | { "type": "testReceiver", name: string, } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };

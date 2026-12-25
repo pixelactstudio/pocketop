@@ -5,6 +5,7 @@
     "install",
     "---Use---",
     "tui",
+    "frontends",
     "android",
     "alerts",
     "commands",
@@ -14,6 +15,7 @@
     "calculations",
     "history",
     "security",
+    "api",
     "protocol"
   ]
 }
