@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { ICONS } from '../ui/icons.ts';
+import { logoPath } from '../ui/logos.ts';
+import { listed, logoNames, markOf, SIGN_OF } from './kinds.ts';
+
+test('every name of the table leads to a logo or to a sign that exists', () => {
+  for (const name of listed()) {
+    const token = markOf(name);
+    if (token.startsWith('.')) assert.ok(token.slice(1) in SIGN_OF, `${name}: ${token}`);
+    else assert.ok(token === 'pocketop' || logoPath(token), `${name}: ${token}`);
+  }
+  for (const slug of logoNames()) assert.ok(logoPath(slug), slug);
+  for (const icon of Object.values(SIGN_OF)) assert.ok(ICONS[icon], icon);
+});
+
+test('no name stands in the table twice', () => {
+  const names = listed().map((name) => name.toLowerCase());
+  assert.deepEqual(names.filter((name, place) => names.indexOf(name) !== place), []);
+});
+
+test('other names of the same program', () => {
+  for (const [name, token] of [
+    ['redis-server', 'redis'],
+    ['mariadbd', 'mariadb'],
+    ['tailscaled.service', 'tailscale'],
+    ['app-com.google.Chrome@autostart.service', 'googlechrome'],
+    ['org.kde.dolphin', 'kde'],
+    ['dbus-:1.3-org.kde.powerdevil.backlighthelper@0.service', '.power'],
+    ['chrome-headless-shell', 'googlechrome'],
+    ['zen-bin', 'zenbrowser'],
+    ['(sd-pam)', '.service'],
+    ['tmux: client', 'tmux'],
+    ['npm exec vitest', 'vitest'],
+    ['npm exec @scope/tool', 'npm'],
+    ['2.1.300', 'claude'],
+    ['Sonarr', 'sonarr'],
+    ['pocketop_tui-3f9a1c2b', 'pocketop'],
+    ['getty@tty1.service', '.security'],
+    ['systemd-firstboot.service', '.service'],
+    ['backup.sh', '.shell'],
+  ]) assert.equal(markOf(name!), token, name);
+});
+
+test('names that the kernel cut after 15 letters or gave to its own threads', () => {
+  assert.equal(markOf('next-server (v1'), 'nextdotjs');
+  assert.equal(markOf('systemd-timesyn'), '.time');
+  assert.equal(markOf('systemd-machine-id-commit'), '.service');
+  assert.equal(markOf('kworker/0:1-events'), '.kernel');
+  assert.equal(markOf('irq/61-iwlwifi'), '.kernel');
+});
+
+test('images with registry and tag', () => {
+  assert.equal(markOf('docker.io/library/redis:7-alpine'), 'redis');
+  assert.equal(markOf('postgres:17-alpine'), 'postgresql');
+  assert.equal(markOf('cgr.dev/chainguard/minio-client@sha256:0f1e'), 'minio');
+  // The image says more about a container than its name, and the name more than nothing.
+  assert.equal(markOf('postgres:17', 'jellyfin-db', 'container'), 'postgresql');
+  assert.equal(markOf('me/own:local', 'jellyfin', 'container'), 'jellyfin');
+  assert.equal(markOf('616286de6ef3', 'shop', 'container'), '.container');
+});
+
+test('what it runs in', () => {
+  assert.equal(markOf('postgres', 'shop'), 'postgresql');
+  assert.equal(markOf('worker', 'nginx.service'), 'nginx');
+  assert.equal(markOf('MainThread', 'firefox'), 'firefoxbrowser');
+  assert.equal(markOf('MainThread'), '.runtime');
+  // A terminal runs programs that are not its own.
+  assert.equal(markOf('mine', 'ghostty-surface-transient'), '.program');
+  assert.equal(markOf('mine', 'x-tool.service'), '.program');
+});
+
+test('what nobody knows', () => {
+  assert.equal(markOf('mine'), '.program');
+  assert.equal(markOf('mine', null, 'service'), '.service');
+  assert.equal(markOf('shop', null, 'container'), '.container');
+  assert.equal(markOf('root', null, 'user'), '.user');
+  assert.equal(markOf('+'), '.rest');
+  assert.equal(markOf('constructor'), '.program');
+});

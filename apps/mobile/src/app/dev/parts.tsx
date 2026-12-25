@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { logoNames, SIGN_OF, type Kind as SignKind } from '@/lib/kinds';
 import { AlertDot } from '@/ui/alert-dot';
 import { AlertLine, CheckRow, Field, FiredRow, FoldRow, OptionRow, ReceiverRow, Result, RuleRow, Sentence, Word } from '@/ui/alerts';
 import { Count, LiveMark, Tabs, TopBar, type Tab } from '@/ui/bars';
@@ -21,10 +22,10 @@ import type { Point } from '@/ui/graphs/path';
 import { Moment, RecordedGraph } from '@/ui/graphs/recorded';
 import { Spark } from '@/ui/graphs/spark';
 import { Logo, WordMark } from '@/ui/logo';
-import { PROGRAMS, SYSTEMS } from '@/ui/logos';
+import { SYSTEMS } from '@/ui/logos';
 import { LogLine, LogText, NewLines } from '@/ui/logs';
 import { AddMachineRow, CpuCircle, LineAboveList, MachineRow, MachineRowEmpty, MachineRowSmall } from '@/ui/machine-row';
-import { Mark, SystemMark } from '@/ui/mark';
+import { Circle, Mark, SystemMark } from '@/ui/mark';
 import { NotAllowed, Toast, TooOld } from '@/ui/notes';
 import { IgnoredRow, NotificationRow, StateWord, Swipe, SwipeBack } from '@/ui/notifications';
 import {
@@ -542,7 +543,7 @@ function Rows() {
         <Kind>Process row: normal, old, failed, stopped, group, tree</Kind>
         <ProcessRow name="ffmpeg" title="ffmpeg" second="jellyfin" value="6.1 cores" other="3.9 GB" onPress={nothing} />
         <ProcessRow name="ffmpeg" title="ffmpeg" second="jellyfin" value="6.1 cores" other="3.9 GB" state="old" onPress={nothing} />
-        <ProcessRow name="backup" service title="backup" second="backup.service" value="6.1 cores" other="3.9 GB" state="failed" onPress={nothing} />
+        <ProcessRow name="backup" kind="service" title="backup" second="backup.service" value="6.1 cores" other="3.9 GB" state="failed" onPress={nothing} />
         <ProcessRow name="ffmpeg" title="ffmpeg" second="jellyfin" state="stopped" onPress={nothing} />
         <ProcessRow name="postgresql" title="postgresql" second="service, 6 processes" value="1.5 cores" other="8.6 GB" fold="folded" onPress={nothing} />
         <ProcessRow name="postgresql" title="postgresql" second="service, 6 processes" value="1.5 cores" other="8.6 GB" fold="open" onPress={nothing} />
@@ -575,10 +576,14 @@ function Rows() {
         <NotAllowed title="This phone may not end processes" text="Only an administrator can permit it. On the machine, run:" command="sudo pocketop devices allow 3f9c2a --kill" onCopy={nothing} />
         <Kind>Marks of programs and systems</Kind>
         <View style={styles.wrap}>
-          {[...Object.keys(PROGRAMS), 'pocketop', 'slack', 'gotify', 'email', 'webhook', 'restic'].map((name) => (
+          {[...logoNames(), 'pocketop', 'slack', 'gotify', 'email', 'webhook'].map((name) => (
             <Mark key={name} name={name} />
           ))}
-          <Mark name="cron" service />
+          {Object.keys(SIGN_OF).map((kind) => (
+            <View key={kind}>
+              <Circle icon={SIGN_OF[kind as SignKind]} color="textQuiet" />
+            </View>
+          ))}
           <Mark name="nas" machine />
           {[...Object.keys(SYSTEMS), 'Windows 11'].map((system) => (
             <SystemMark key={system} system={system} />

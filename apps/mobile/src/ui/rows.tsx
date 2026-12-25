@@ -3,6 +3,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import type { Fallback } from '../lib/kinds.ts';
 import { Switch } from './controls.tsx';
 import { Arrow, Icon, type IconName } from './icon.tsx';
 import { Circle, Mark, SystemMark } from './mark.tsx';
@@ -217,7 +218,8 @@ export function ListRow({
 /** A process, a service, a container, or their sum. The first value is the one of the sorting. */
 export function ProcessRow({
   name,
-  service,
+  inside,
+  kind,
   title,
   second,
   value,
@@ -228,7 +230,9 @@ export function ProcessRow({
 }: {
   /** Of the program, for its mark. */
   name: string;
-  service?: boolean;
+  /** See `Mark`. */
+  inside?: string | null;
+  kind?: Fallback;
   title: string;
   second?: string;
   value?: string;
@@ -247,7 +251,7 @@ export function ProcessRow({
       state={fold ? { expanded: fold === 'open' } : undefined}
       onPress={onPress}
     >
-      <Mark name={name} service={service} dim={old ? 0.6 : state === 'stopped' ? 0.5 : 1} />
+      <Mark name={name} inside={inside} kind={kind} dim={old ? 0.6 : state === 'stopped' ? 0.5 : 1} />
       <Words
         title={title}
         second={second}
@@ -348,6 +352,7 @@ export function FileRow({ name, path }: { name: string; path: string }) {
 /** A program that listens on a port. */
 export function PortRow({
   name,
+  inside,
   title = name,
   second,
   port,
@@ -356,6 +361,8 @@ export function PortRow({
   onPress,
 }: {
   name: string;
+  /** See `Mark`. */
+  inside?: string | null;
   title?: string;
   second?: string;
   port: number;
@@ -366,7 +373,7 @@ export function PortRow({
 }) {
   return (
     <RowFrame label={spoken(title, isNew && 'new', `port ${port} ${protocol}`, second)} onPress={onPress}>
-      <Mark name={name} />
+      <Mark name={name} inside={inside} />
       <Words title={title} second={second} beside={isNew ? <Tag label="New" /> : undefined} />
       <View style={styles.right}>
         <Values value={String(port)} other={protocol} />
@@ -403,6 +410,7 @@ export function LongtermMark() {
 /** A container. Its two bars compare it with the others: the largest is as long as the column. */
 export function ContainerRow({
   name,
+  image,
   title = name,
   status,
   cores,
@@ -411,6 +419,8 @@ export function ContainerRow({
   onPress,
 }: {
   name: string;
+  /** Says more about what it is than its name. */
+  image?: string;
   title?: string;
   /** In the words of the engine. */
   status: string;
@@ -435,7 +445,7 @@ export function ContainerRow({
       onPress={onPress}
       style={styles.container}
     >
-      <Mark name={name} dim={stopped ? 0.5 : 1} />
+      <Mark name={image ?? name} inside={name} kind="container" dim={stopped ? 0.5 : 1} />
       <Words
         title={title}
         second={status}

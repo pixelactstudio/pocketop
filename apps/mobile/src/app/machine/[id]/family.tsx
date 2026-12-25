@@ -146,7 +146,8 @@ function Head({ family, chosen, old }: { family: Family; chosen: Measure; old: b
   return (
     <ProcessRow
       name={kind === 'process' ? (starter?.name ?? name) : name}
-      service={kind === 'service'}
+      kind={kind === 'process' ? 'program' : kind}
+      inside={kind === 'container' ? first?.name : (starter?.container ?? starter?.service)}
       title={clean(kind === 'process' ? (starter?.name ?? name) : name)}
       second={
         kind === 'process'

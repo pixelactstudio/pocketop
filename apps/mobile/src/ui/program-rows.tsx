@@ -47,6 +47,7 @@ export function ProgramRows({ programs, old = false }: { programs: Program[]; ol
       <ProcessRow
         key={JSON.stringify([name, user, service, container])}
         name={name}
+        inside={container ?? service}
         title={clean(name)}
         second={ofWhom(program)}
         value={cores(program.cpu)}

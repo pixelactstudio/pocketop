@@ -226,7 +226,7 @@ function Total({
   return (
     <ShareRow
       name={by === 'service' ? shortService(name) : name}
-      service={by === 'service'}
+      kind={by === 'app' ? 'program' : by}
       title={clean(by === 'service' ? shortService(name) : name)}
       part={part}
       value={value}

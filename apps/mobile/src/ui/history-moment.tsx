@@ -73,7 +73,7 @@ type Ran = {
   /** Over how long the values are, or null when they are those of one reading. */
   over: TimeRange | null;
   exact: boolean;
-  rows: { key: string; name: string; where: string; cpu: number; memory: number }[];
+  rows: { key: string; name: string; where: string; inside?: string | null; cpu: number; memory: number }[];
   total: number;
 };
 
@@ -98,6 +98,7 @@ export function RanAt({
     const at = await connection.processesAt(moment);
     const processes = asProcesses(at);
     const whereOf = ({ container, service, user }: Process) => container ?? service ?? user;
+    const insideOf = ({ container, service }: Process) => container ?? service;
     if (!at.exact || step < LONG_STEP) {
       const rows = rowsOfProcesses(processes, 'CPU');
       return {
@@ -109,6 +110,7 @@ export function RanAt({
           key,
           name,
           where: whereOf(first!),
+          inside: insideOf(first!),
           cpu: use.cpu,
           memory: use.memory,
         })),
@@ -128,6 +130,7 @@ export function RanAt({
           key: total.name,
           name: total.name,
           where: found ? whereOf(found) : '',
+          inside: found && insideOf(found),
           cpu: (total.cpuMs / step) * 100,
           memory: total.memoryAverage,
         };
@@ -173,6 +176,7 @@ export function RanAt({
             <ProcessRow
               key={row.key}
               name={row.name}
+              inside={row.inside}
               title={clean(row.name)}
               second={clean(row.where) || undefined}
               value={cores(row.cpu)}

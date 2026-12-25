@@ -1,6 +1,7 @@
 // Shares, columns and facts: things with a limit or a size, and values side by side.
 import { StyleSheet, View } from 'react-native';
 
+import type { Fallback } from '../lib/kinds.ts';
 import { Arrow, Icon } from './icon.tsx';
 import { Mark } from './mark.tsx';
 import { RowFrame, SIGNS, Words } from './rows.tsx';
@@ -132,7 +133,8 @@ export function BarRow({
 /** A program and how much it has of something. */
 export function ShareRow({
   name,
-  service,
+  inside,
+  kind,
   title = name,
   part,
   value,
@@ -143,7 +145,8 @@ export function ShareRow({
 }: {
   name: string;
   /** See `Mark`. */
-  service?: boolean;
+  inside?: string | null;
+  kind?: Fallback;
   title?: string;
   /** Such as "36%". */
   part?: string;
@@ -158,7 +161,7 @@ export function ShareRow({
   const theme = useTheme();
   return (
     <RowFrame label={[title, value, part].filter(Boolean).join(', ')} onPress={onPress}>
-      <Mark name={name} service={service} />
+      <Mark name={name} inside={inside} kind={kind} />
       <View style={styles.share}>
         <View style={styles.line}>
           <View style={styles.left}>
@@ -188,6 +191,8 @@ export function ShareRow({
 /** Two values of the same kind side by side: down and up, read and written. */
 export function TwoValuesRow({
   name,
+  inside,
+  kind,
   title,
   second,
   first,
@@ -197,6 +202,9 @@ export function TwoValuesRow({
 }: {
   /** Of the program, for its mark. None for an address or a port. */
   name?: string;
+  /** See `Mark`. */
+  inside?: string | null;
+  kind?: Fallback;
   title: string;
   second?: string;
   first: string;
@@ -211,7 +219,7 @@ export function TwoValuesRow({
       onPress={onPress}
       style={name ? undefined : styles.plain}
     >
-      {name ? <Mark name={name} /> : null}
+      {name ? <Mark name={name} inside={inside} kind={kind} /> : null}
       <Words title={title} second={second} />
       <View style={styles.right}>
         <View style={styles.two}>

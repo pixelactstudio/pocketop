@@ -93,6 +93,7 @@ function Body({ time }: { time: number }) {
         return (
           <Line
             name={name}
+            inside={container ?? service}
             title={clean(name)}
             second={`${clean(container ?? service ?? user)}${ended ? ', ended since' : ''}`}
             value={value}
@@ -109,6 +110,7 @@ function Body({ time }: { time: number }) {
 
 const Line = memo(function Line({
   name,
+  inside,
   title,
   second,
   value,
@@ -118,6 +120,7 @@ const Line = memo(function Line({
   time,
 }: {
   name: string;
+  inside: string | null;
   title: string;
   second: string;
   value: string;
@@ -131,6 +134,7 @@ const Line = memo(function Line({
   return (
     <ProcessRow
       name={name}
+      inside={inside}
       title={title}
       second={second}
       value={value}
