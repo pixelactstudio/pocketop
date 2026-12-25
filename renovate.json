@@ -1,0 +1,87 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Nothing is merged by itself. Updates come on Mondays, in few pull requests.",
+    "Transitive npm packages have to wait as long, see minimumReleaseAge in pnpm-workspace.yaml."
+  ],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommitTypeAll(chore)",
+    "schedule:weekly"
+  ],
+  "minimumReleaseAge": "7 days",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+  "internalChecksFilter": "strict",
+  "vulnerabilityAlerts": {
+    "minimumReleaseAge": "7 days"
+  },
+  "prConcurrentLimit": 5,
+  "major": {
+    "description": "A major version only gets a pull request after a tick in the dashboard issue.",
+    "dependencyDashboardApproval": true
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm packages"
+    },
+    {
+      "description": "Only work together.",
+      "matchPackageNames": ["fumadocs-**"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Fumadocs"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "Rust crates"
+    },
+    {
+      "description": "Before 1.0, a minor version can break things, so each of those stays on its own.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "!/^0/",
+      "groupName": "Rust crates"
+    },
+    {
+      "description": "Within one SDK. The next SDK needs `npx expo install --fix` and changes by hand.",
+      "matchFileNames": ["apps/mobile/package.json"],
+      "matchPackageNames": ["expo", "expo-**", "eslint-config-expo"],
+      "groupName": "Expo"
+    },
+    {
+      "matchFileNames": ["apps/mobile/package.json"],
+      "matchPackageNames": ["expo", "expo-**", "eslint-config-expo"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The Expo SDK decides which versions of these work.",
+      "matchFileNames": ["apps/mobile/package.json"],
+      "matchPackageNames": ["react", "react-native", "react-native-**", "@types/react", "typescript"],
+      "enabled": false
+    },
+    {
+      "description": "Has to be the version that React Native uses.",
+      "matchPackageNames": ["com.squareup.okhttp3:**"],
+      "enabled": false
+    },
+    {
+      "description": "The Android build needs Java 17.",
+      "matchDatasources": ["java-version"],
+      "enabled": false
+    },
+    {
+      "description": "Android libraries are not on Maven Central.",
+      "matchPackageNames": ["androidx.**"],
+      "registryUrls": ["https://dl.google.com/android/maven2/"]
+    }
+  ]
+}

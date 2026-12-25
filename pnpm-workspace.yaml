@@ -1,3 +1,40 @@
 packages:
   - apps/*
   - packages/*
+# In minutes: a version has to be a week old, also for packages that others bring along.
+# The same as in renovate.json.
+minimumReleaseAge: 10080
+# In the lockfile since before this rule. All of them are old enough on 2026-12-30, then this list can go.
+minimumReleaseAgeExclude:
+  - "@babel/core@7.29.21"
+  - "@babel/generator@7.29.21"
+  - "@babel/parser@7.29.21"
+  - "@shikijs/core@4.8.1"
+  - "@shikijs/engine-javascript@4.8.1"
+  - "@shikijs/engine-oniguruma@4.8.1"
+  - "@shikijs/langs@4.8.1"
+  - "@shikijs/primitive@4.8.1"
+  - "@shikijs/themes@4.8.1"
+  - "@shikijs/types@4.8.1"
+  - "@typescript-eslint/eslint-plugin@8.77.0"
+  - "@typescript-eslint/parser@8.77.0"
+  - "@typescript-eslint/project-service@8.77.0"
+  - "@typescript-eslint/scope-manager@8.77.0"
+  - "@typescript-eslint/tsconfig-utils@8.77.0"
+  - "@typescript-eslint/type-utils@8.77.0"
+  - "@typescript-eslint/types@8.77.0"
+  - "@typescript-eslint/typescript-estree@8.77.0"
+  - "@typescript-eslint/utils@8.77.0"
+  - "@typescript-eslint/visitor-keys@8.77.0"
+  - "baseline-browser-mapping@2.11.46"
+  - "browserslist@4.30.0"
+  - "core-js-compat@3.52.0"
+  - "magic-string@1.5.2"
+  - "minimatch@11.0.20"
+  - "seroval@1.9.5"
+  - "shiki@4.8.1"
+  - "srvx@1.0.11"
+  - "tinyexec@1.6.0"
+  - "vite@8.4.5"
+  - "ws@7.5.16"
+  - "ws@8.23.4"
