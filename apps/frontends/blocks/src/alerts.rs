@@ -544,7 +544,10 @@ mod tests {
             assert!(places.when + 10 < places.after, "{width}");
             assert!(places.after + 8 < places.tells, "{width}");
             // In a small window nothing says whom a rule tells.
-            assert!(places.tells == width || places.tells + 12 < width, "{width}");
+            assert!(
+                places.tells == width || places.tells + 12 < width,
+                "{width}"
+            );
         }
     }
 }
