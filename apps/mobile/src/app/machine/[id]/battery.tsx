@@ -35,12 +35,7 @@ export default function Battery() {
       ) : !has ? (
         <Says text="This machine shows no battery." />
       ) : (
-        <>
-          <Now />
-          <Sheet>
-            <Recorded />
-          </Sheet>
-        </>
+        <Now />
       )}
     </MachinePage>
   );
@@ -62,7 +57,13 @@ function Now() {
       return batterySince(series[0]?.points ?? [], isDischarging);
     },
   );
-  if (!battery) return null;
+  if (!battery) {
+    return (
+      <Sheet>
+        <Recorded />
+      </Sheet>
+    );
+  }
   const old = state.status !== 'online';
   const doing = { charging: 'Charging', discharging: 'On battery', full: 'Full', idle: 'Not charging' }[battery.state];
   const moves = battery.state === 'charging' || isDischarging;
@@ -75,45 +76,50 @@ function Now() {
   const last = state.live.time;
   const { processes, programs } = busiestPrograms(state.live);
   return (
-    <Groups>
-      <View>
-        <Headline
-          value={share(battery.percent)}
-          below={moves && since ? `${doing} since ${clock(since)}` : doing}
-          old={old}
-        >
-          {end === null ? null : (
-            <SmallFigure value={span(end - state.live.time)} label={isCharging ? 'until full' : 'left'} />
+    <>
+      <Groups>
+        <View>
+          <Headline
+            value={share(battery.percent)}
+            below={moves && since ? `${doing} since ${clock(since)}` : doing}
+            old={old}
+          >
+            {end === null ? null : (
+              <SmallFigure value={span(end - state.live.time)} label={isCharging ? 'until full' : 'left'} />
+            )}
+          </Headline>
+          {end === null || old ? null : (
+            <AheadGraph
+              from={battery.percent}
+              to={isCharging ? 100 : 0}
+              charging={isCharging}
+              times={['Now', clock((last + end) / 2), `${isCharging ? 'Full' : 'Empty'} ${clock(end)}`]}
+              label={`${isCharging ? 'Full' : 'Empty'} at ${clock(end)}, now ${share(battery.percent)}`}
+            />
           )}
-        </Headline>
-        {end === null || old ? null : (
-          <AheadGraph
-            from={battery.percent}
-            to={isCharging ? 100 : 0}
-            charging={isCharging}
-            times={['Now', clock((last + end) / 2), `${isCharging ? 'Full' : 'Empty'} ${clock(end)}`]}
-            label={`${isCharging ? 'Full' : 'Empty'} at ${clock(end)}, now ${share(battery.percent)}`}
+        </View>
+        {battery.watts === null ? null : (
+          <Lane
+            range={{ from: last - 60_000, to: last }}
+            lane={{
+              name: isCharging ? 'Going in' : 'Going out',
+              points: watts,
+              top: niceTop(Math.max(1, ...watts.map(({ value }) => value)), 10),
+              value: () => [power(Math.abs(battery.watts!), 1)],
+            }}
           />
         )}
-      </View>
-      {battery.watts === null ? null : (
-        <Lane
-          range={{ from: last - 60_000, to: last }}
-          lane={{
-            name: isCharging ? 'Going in' : 'Going out',
-            points: watts,
-            top: niceTop(Math.max(1, ...watts.map(({ value }) => value)), 10),
-            value: () => [power(Math.abs(battery.watts!), 1)],
-          }}
-        />
-      )}
-      {programs.length > 0 ? (
-        <View>
-          <SectionTitle title="Using it now" link={{ label: `All ${count(processes)}`, onPress: all }} />
-          <ProgramRows programs={byUse(programs, 'cpu').slice(0, 4)} old={old} />
-        </View>
-      ) : null}
-    </Groups>
+      </Groups>
+      <Sheet>
+        {programs.length > 0 ? (
+          <View>
+            <SectionTitle title="Using it now" link={{ label: `All ${count(processes)}`, onPress: all }} />
+            <ProgramRows programs={byUse(programs, 'cpu').slice(0, 4)} old={old} />
+          </View>
+        ) : null}
+        <Recorded />
+      </Sheet>
+    </>
   );
 }
 

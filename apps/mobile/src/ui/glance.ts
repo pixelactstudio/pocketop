@@ -5,7 +5,7 @@ import type { Needs } from '@pocketop/protocol';
 import { clean } from '@/lib/check';
 import { diskName, heat, share, when } from '@/lib/format';
 import { isLongterm, shortKernel } from '@/lib/kernels';
-import { curve, fullest, percent } from '@/lib/live';
+import { curve, fullest, hottest, percent } from '@/lib/live';
 import { inFrontOf, markOf } from '@/lib/notifications';
 import { inOrder, type Listed } from '@/lib/order';
 import type { Connection, Status } from '@/lib/connection';
@@ -65,7 +65,7 @@ export function useGlance({ machine, connection }: Entry, needs: Partial<Needs>)
   const mark = markOf(notifications, id, now);
   const front = inFrontOf(notifications, id, now)[0];
   const disk = online ? fullest(live) : null;
-  const hottest = live.temperatures.length > 0 ? Math.max(...live.temperatures.map(({ celsius }) => celsius)) : null;
+  const celsius = hottest(live);
 
   const state: MachineState =
     status === 'offline' || status === 'refused' ? status : online ? (mark?.severity ?? 'fine') : 'connecting';
@@ -73,6 +73,7 @@ export function useGlance({ machine, connection }: Entry, needs: Partial<Needs>)
   const kernel = reading?.kernel ? clean(reading.kernel) : null;
   const seen = machine.lastSeen === null ? '' : `, seen ${when(machine.lastSeen, now)}`;
   const points = (reading?.day.cpu ?? []).map(([time, value]) => ({ time, value }));
+  const last = points.at(-1)?.time ?? now;
 
   return {
     state,
@@ -83,12 +84,12 @@ export function useGlance({ machine, connection }: Entry, needs: Partial<Needs>)
     longterm: isLongterm(kernel, system ?? ''),
     memory: online && live.memory ? share(percent(live.memory.used, live.memory.total)) : undefined,
     disk: disk ? { name: diskName(clean(disk.mount)), value: share(disk.percent) } : undefined,
-    heat: online && hottest !== null ? heat(hottest, scale) : undefined,
+    heat: online && celsius !== null ? heat(celsius, scale) : undefined,
     words: status === 'offline' ? `Offline${seen}` : status === 'refused' ? `Refused${seen}` : undefined,
     problem: state === 'offline' || state === 'refused' ? (problem ?? undefined) : undefined,
     alert: mark ? { severity: mark.severity, seen: !mark.isNew } : undefined,
     front: online ? front : undefined,
     points,
-    range: { from: now - DAY, to: Math.max(now, points.at(-1)?.time ?? now) },
+    range: { from: now - DAY, to: Math.max(now, last) },
   };
 }

@@ -130,3 +130,24 @@ export function over(
   }
   return { area, spans };
 }
+
+/**
+ * Calls `draw` with 1 to `steps`, evenly over `ms`. With timers, because an animation of Reanimated
+ * works with every frame of the screen, also with those in which nothing moves. Each time is counted
+ * from the start, so that a late step does not delay the ones after it. Returns what ends it.
+ */
+export function inSteps(steps: number, ms: number, draw: (step: number) => void): () => void {
+  const start = performance.now();
+  let timer: ReturnType<typeof setTimeout>;
+  const wait = (step: number) => {
+    timer = setTimeout(
+      () => {
+        draw(step);
+        if (step < steps) wait(step + 1);
+      },
+      Math.max(0, start + (step * ms) / steps - performance.now()),
+    );
+  };
+  wait(1);
+  return () => clearTimeout(timer);
+}

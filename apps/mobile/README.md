@@ -1,7 +1,7 @@
 # Pocketop for Android
 
 Shows the machines that run Pocketop, and connects to them directly. There is no server in between.
-While the app is closed, it reads them every 15 minutes for its notifications and widgets, when there
+While the app is closed, it reads them from time to time for its notifications and widgets, when there
 are any.
 
 ## Run a development build
@@ -45,12 +45,58 @@ The protocol is in [docs/protocol.md](../../docs/protocol.md).
 
 ## While the app is closed
 
-`ReadingWorker.kt` runs every 15 minutes, when the phone has a network and either notifications are on
-or a widget exists. It starts the task in `src/background.ts` in the JavaScript of the app, without a
-screen, and ends it after a minute at the latest. While the app is on the screen, it does nothing.
+With notifications on, `ReadingWorker.kt` asks for the alerts every 15 minutes, which is short. With a
+widget, it reads all values as often as the settings say. When both are due, one turn does both
+(`Turns.kt`). It only runs when the phone has a network. It starts the task in `src/background.ts` in the
+JavaScript of the app, without a screen, and ends it after a minute at the latest. While the app is on
+the screen, it does nothing.
+
+Android can hold that work back, so there are more ways to a reading. Only one runs at a time, and none
+when the values are new enough:
+
+| | |
+|---|---|
+| The work that repeats | Its next turn is counted from the last reading, also from when the app left the screen |
+| The widgets | Android wakes them every half hour. When the values are due, they ask for a reading that also runs while the battery saver is on, since Android 12 |
+| A tap on the time of a widget | At once, whatever the settings say. Only that widget says "Reading" until it is over. When nothing comes of it, that ends after a little more than a minute |
+
+So many turns a day are the most that the phone wakes up for:
+
+| Widgets are read | With notifications | Without |
+|---|---|---|
+| Every 15 minutes | 96, all with the values | 96 |
+| Every 30 minutes | 96, 48 of them with the values | 48 |
+| Every hour | 96, 24 of them with the values | 24 |
+| Every 3 hours | 96, 8 of them with the values | 8 |
+| Only when the app is opened, or without a widget | 96, only for the alerts | 0 |
+
+Taps come on top, and so do the 48 times a day that Android wakes the widgets. Those use no network
+unless something is due.
+
+`Held.kt` finds out what holds the app back, as far as an app can know it. That a reading comes later
+than chosen is a guess: three in a row that took more than twice as long, by day and without the
+battery saver.
+
+To keep a reading small, it asks for the curves of a day only once an hour, a machine that did not
+answer three times gets longer pauses, and only widgets that show something else are drawn.
+
+Some widgets need more than that. A machine is asked for it only while such a widget shows it
+(`src/lib/widget-setup.ts`), over the same connection:
+
+| Widget | Asked for besides the usual |
+|---|---|
+| Programs, and one graph with the memory | `busiest`. An older agent sends all processes instead |
+| Services | `services` and `containers`, each only when one is picked. For containers, the machine reads all processes |
+| One number with the heat, one machine from 384 dp high | `temperatures` |
+| One graph with the heat | `temperatures`, and once an hour the curves of all sensors |
+| One graph with the power | `gpus`, and once an hour the curves of the watts |
+
+While the app is open, it reads what the widgets show every 40 seconds, so that they have it when the
+app leaves the screen. It does not do that with programs, services and containers, or while a page
+lists processes. A machine then gets its next reading when it is due, or right after the app has left.
 
 To see it at once, use a release build, because a development build needs Metro and its launcher for
-the JavaScript. Close the app. WorkManager refuses to run before its 15 minutes are over, so on an
+the JavaScript. Close the app. WorkManager refuses to run before its time has come, so on an
 emulator put the clock forward first:
 
 ```sh
@@ -70,7 +116,11 @@ JavaScript writes everything that the widgets show into `widgets.json`, with the
 | `widgets/WidgetData.kt` | Reads the file |
 | `widgets/Looks.kt` | Decides what each widget says, in every state. Also explains each value |
 | `widgets/Layouts.kt`, `widgets/Drawing.kt`, `widgets/Pictures.kt`, `res` | Place and draw it. Nothing else has to change for another look. All text is drawn into pictures, because widgets cannot use the fonts of an app |
-| `widgets/WidgetSettings.kt` | Which machine and value each widget shows. The page for that is `src/app/widget.tsx` |
+| `widgets/WidgetSettings.kt` | Which machine, value and services each widget shows. The page for that is `src/app/widget.tsx`, and `src/lib/widget-setup.ts` knows what it can offer |
+
+The marks of programs and services are in the file as paths (`src/lib/marks.ts`). After an update of the
+app, the file of the version before is there until the next reading, so a new field has to be allowed to
+be missing in `WidgetData.kt`.
 
 `src/test/resources/widgets.json` is a sample of the file. Both the tests in TypeScript and those in
 Kotlin use it, so change it together with the form.

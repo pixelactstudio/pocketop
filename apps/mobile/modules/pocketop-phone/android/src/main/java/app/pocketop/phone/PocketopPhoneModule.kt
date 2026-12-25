@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PersistableBundle
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import app.pocketop.phone.widgets.WidgetSettings
 import app.pocketop.phone.widgets.Widgets
@@ -36,11 +37,47 @@ class PocketopPhoneModule : Module() {
       if (current === this@PocketopPhoneModule) current = null
     }
 
-    Function("setReading") { tells: Boolean, hasMachines: Boolean ->
+    Function("setReading") { tells: Boolean, hasMachines: Boolean, minutes: Int ->
       val prefs = Prefs(context)
+      val every = minutes * 60_000L
+      val isNew = prefs.tells != tells || prefs.hasMachines != hasMachines || prefs.every != every
+      if (prefs.every != every) {
+        prefs.late = 0
+        prefs.gap = 0
+      }
       prefs.tells = tells
       prefs.hasMachines = hasMachines
+      prefs.every = every
+      // The JavaScript that a turn has just started says the same as before. The turn goes on.
+      if (isNew || !Reading.turn.isLocked) Reading.follow(context)
+    }
+
+    Function("appLeft") { hasValues: Boolean, hasAlerts: Boolean ->
+      val prefs = Prefs(context)
+      val now = System.currentTimeMillis()
+      if (hasValues) prefs.read = now
+      if (hasValues || hasAlerts) {
+        prefs.heard = now
+        prefs.isOffline = false
+      }
       Reading.follow(context)
+    }
+
+    Function("background") {
+      val prefs = Prefs(context)
+      val held = Held.by(context)
+      mapOf(
+        "saver" to Held.isSaving(context),
+        "held" to held,
+        "last" to prefs.read.takeIf { it > 0 }?.toDouble(),
+        "gap" to prefs.gap.takeIf { it > 0 && held == "late" }?.toDouble(),
+      )
+    }
+
+    Function("openAppSettings") { Held.openAppSettings(context) }
+
+    Function("openSecuritySettings") {
+      context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     Function("messages") {
@@ -86,12 +123,14 @@ class PocketopPhoneModule : Module() {
 
     Function("canLock") { Lock.isPossible() }
 
-    Function("startLock") { on: Boolean -> Lock.start(on) }
+    Function("startLock") { on: Boolean, minutes: Int, hides: Boolean -> Lock.start(on, minutes * 60_000L, hides) }
 
     Function("isLocked") { Lock.isLocked }
 
-    AsyncFunction("setLock") { on: Boolean ->
-      Lock.set(on, appContext.currentActivity)
+    Function("hidingForbidsScreenshots") { Lock.HIDING_FORBIDS_SCREENSHOTS }
+
+    AsyncFunction("setLock") { on: Boolean, minutes: Int, hides: Boolean ->
+      Lock.set(on, minutes * 60_000L, hides, appContext.currentActivity)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("lockShown") {
@@ -123,23 +162,29 @@ class PocketopPhoneModule : Module() {
 
     AsyncFunction("setWidgets") { text: String ->
       Widgets.write(context, text)
+      Prefs(context).isOffline = false
       Widgets.update(context)
     }
 
     Function("widget") { id: Int ->
       Widgets.kindOf(context, id)?.let { kind ->
         val settings = WidgetSettings(context)[id]
-        mapOf("kind" to kind.key, "machine" to settings?.machine, "shows" to settings?.shows)
+        mapOf(
+          "kind" to kind.key,
+          "machine" to settings?.machine,
+          "shows" to settings?.shows,
+          "picked" to settings?.picked.orEmpty(),
+        )
       }
     }
 
     Function("hasWidgets") { Widgets.exist(context) }
 
-    Function("memoryWidgets") { Widgets.withMemory(context) }
+    Function("widgetsThere") { Widgets.there(context) }
 
-    AsyncFunction("saveWidget") { id: Int, machine: String, shows: String ->
+    AsyncFunction("saveWidget") { id: Int, machine: String, shows: String, picked: List<String> ->
       if (Widgets.kindOf(context, id) != null) {
-        WidgetSettings(context)[id] = WidgetSettings.One(machine, shows)
+        WidgetSettings(context)[id] = WidgetSettings.One(machine, shows, picked)
         Widgets.update(context)
         Reading.follow(context)
         Reading.soon(context)

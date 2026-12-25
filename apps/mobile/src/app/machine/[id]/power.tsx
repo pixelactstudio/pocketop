@@ -44,13 +44,7 @@ export default function Power() {
       ) : !measured ? (
         <Says text="This machine does not measure its power." />
       ) : (
-        <>
-          <Now />
-          <Sheet>
-            <Recorded />
-            <Month />
-          </Sheet>
-        </>
+        <Now />
       )}
     </MachinePage>
   );
@@ -81,33 +75,39 @@ function Now() {
   ].filter((part) => part.watts !== null);
   const most = Math.max(1, ...parts.map((part) => part.watts!));
   return (
-    <Groups>
-      <View>
-        <Headline value={power(total)} below={`${what}, not the whole computer`} old={state.status !== 'online'} />
-        <LastMinute
-          state={state}
-          what="Power"
-          format={(value) => power(value)}
-          layers
-          samples={samples}
-          top={top}
-          scale={{ upper: power(top) }}
-        />
-      </View>
-      <View>
-        <SectionTitle title="By part" />
-        {parts.map((part) => (
-          <BarRow
-            key={part.name}
-            title={part.name}
-            swatch={part.color}
-            color={part.color}
-            value={power(part.watts!)}
-            share={part.watts! / most}
+    <>
+      <Groups>
+        <View>
+          <Headline value={power(total)} below={`${what}, not the whole computer`} old={state.status !== 'online'} />
+          <LastMinute
+            state={state}
+            what="Power"
+            format={(value) => power(value)}
+            layers
+            samples={samples}
+            top={top}
+            scale={{ upper: power(top) }}
           />
-        ))}
-      </View>
-    </Groups>
+        </View>
+      </Groups>
+      <Sheet>
+        <View>
+          <SectionTitle title="By part" />
+          {parts.map((part) => (
+            <BarRow
+              key={part.name}
+              title={part.name}
+              swatch={part.color}
+              color={part.color}
+              value={power(part.watts!)}
+              share={part.watts! / most}
+            />
+          ))}
+        </View>
+        <Recorded />
+        <Month />
+      </Sheet>
+    </>
   );
 }
 

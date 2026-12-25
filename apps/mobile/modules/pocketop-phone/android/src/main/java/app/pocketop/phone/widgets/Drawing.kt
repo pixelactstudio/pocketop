@@ -9,6 +9,7 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import app.pocketop.phone.Links
 import app.pocketop.phone.R
+import app.pocketop.phone.ReadAgainReceiver
 import kotlin.math.roundToInt
 
 // How the widgets look: this file, Layouts.kt, Pictures.kt and res. As in the design (page The app,
@@ -22,7 +23,7 @@ import kotlin.math.roundToInt
 // - Since Android 12 a widget is drawn once for each size that the launcher names.
 
 /** Upright and sideways, in dp. A launcher that says nothing gets the smallest one. */
-private fun sizes(options: Bundle): List<SizeF> {
+internal fun sizes(options: Bundle): List<SizeF> {
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     @Suppress("DEPRECATION")
     val named = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
@@ -35,8 +36,8 @@ private fun sizes(options: Bundle): List<SizeF> {
   return listOf(upright, sideways).distinct()
 }
 
-internal fun draw(context: Context, look: Look, options: Bundle, theme: String): RemoteViews {
-  val painter = Painter(context, theme)
+internal fun draw(context: Context, id: Int, look: Look, options: Bundle, theme: String): RemoteViews {
+  val painter = Painter(context, id, theme)
   val sizes = sizes(options)
   return when {
     sizes.size == 1 -> painter.views(look, sizes[0])
@@ -46,7 +47,7 @@ internal fun draw(context: Context, look: Look, options: Bundle, theme: String):
 }
 
 /** Turns pieces into views, in the theme of the app, which can differ from that of the phone. */
-private class Painter(private val context: Context, private val theme: String) {
+private class Painter(private val context: Context, private val id: Int, private val theme: String) {
   private val pictures = Pictures(context)
   private val density = context.resources.displayMetrics.density
   private val corner = context.resources.getDimension(R.dimen.pocketop_corner) / density
@@ -63,6 +64,8 @@ private class Painter(private val context: Context, private val theme: String) {
     when (ink) {
       Ink.SHEET -> R.color.pocketop_widget_sheet
       Ink.TRACK -> R.color.pocketop_widget_track
+      Ink.RAISED -> R.color.pocketop_widget_raised
+      Ink.MARK -> R.color.pocketop_widget_mark
       Ink.TEXT -> R.color.pocketop_widget_text
       Ink.QUIET -> R.color.pocketop_widget_quiet
       Ink.FAINT -> R.color.pocketop_widget_faint
@@ -95,12 +98,14 @@ private class Painter(private val context: Context, private val theme: String) {
   fun views(look: Look, size: SizeF): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.pocketop_widget)
     views.tint(android.R.id.background, Ink.SHEET)
-    views.setOnClickPendingIntent(R.id.widget, Links.open(context, look.link))
+    views.setOnClickPendingIntent(R.id.widget, tap(look.link))
     views.setContentDescription(R.id.widget, says(look))
     views.removeAllViews(R.id.stage)
     for (piece in pieces(look, size.width, size.height, pictures)) views.addView(R.id.stage, view(piece, size))
     return views
   }
+
+  private fun tap(link: String) = if (link == Looks.READ_AGAIN) ReadAgainReceiver.tap(context, id) else Links.open(context, link)
 
   private fun px(dp: Float) = (dp * density).roundToInt()
 
@@ -127,7 +132,7 @@ private class Painter(private val context: Context, private val theme: String) {
     when (draws) {
       is Draws.Tap -> {
         view.setViewPadding(R.id.piece, 0, 0, px(box.w) - 1, px(box.h) - 1)
-        view.setOnClickPendingIntent(R.id.piece, Links.open(context, draws.link))
+        view.setOnClickPendingIntent(R.id.piece, tap(draws.link))
         view.setContentDescription(R.id.piece, draws.says)
       }
       is Draws.Words -> {
@@ -141,20 +146,26 @@ private class Painter(private val context: Context, private val theme: String) {
 
   /** What TalkBack reads for the whole widget. */
   private fun says(look: Look): String {
-    val (words, age) = when (look) {
-      is AllMachines -> listOf(look.title, look.headline.takeIf { look.severity != null }, look.second.takeIf { look.severity != null }) to look.age
+    val words = when (look) {
+      is AllMachines -> listOf(look.title, look.headline.takeIf { look.severity != null }, look.second.takeIf { look.severity != null })
       is OneMachine -> listOf(
         look.name,
         look.cpu?.let { "CPU ${it.number}${it.unit}" },
-        look.memory?.percent?.let { "Memory ${it.toInt()}%" },
+        look.memory?.percent?.let { "Memory ${it.roundToInt()}%" },
         look.disk?.let { "Disk ${it.number}${it.unit}" },
-      ) to look.age
-      is OneGraph -> listOf(look.title, look.name, look.value?.let { "${it.number} ${it.unit}" }, look.value?.beside) to look.age
-      is BatteryLook -> listOf(look.name, look.value?.let { "Battery ${it.number}${it.unit}" }, look.second) to look.age
-      is AlertsLook -> listOf(look.title, look.second) to look.age
-      is Missing -> listOf("Pocketop", look.text) to null
+      )
+      is OneGraph -> listOf(look.title, look.name, look.value?.let { "${it.number} ${it.unit}" }, look.value?.beside, look.note)
+      is BatteryLook -> listOf(look.name, look.value?.let { "Battery ${it.number}${it.unit}" }, look.second)
+      is AlertsLook -> listOf(look.title, look.second)
+      is ProgramsLook -> listOf(look.title, look.name, look.text) + look.rows.take(3).map { "${it.name} ${it.value}" }
+      is ServicesLook -> listOf(look.name, look.title, look.first?.since, look.text)
+      is SpaceLook -> listOf(look.title, look.name, look.text) + look.disks.map { "${it.name} ${it.used}, ${it.free}" }
+      is NumberLook -> listOf(look.name, "${look.title} ${look.value}")
+      is Missing -> listOf("Pocketop", look.text)
     }
-    val time = age?.time?.takeIf { it.isNotEmpty() }?.let { if (age.isOld) "old, read $it" else "read $it" }
-    return (words + time).filterNot { it.isNullOrEmpty() }.joinToString()
+    val read = look.age?.takeIf { it.time.isNotEmpty() }?.run {
+      if (isReading) text else if (isOld) "old, read at $time" else "read at $time"
+    }
+    return (words + read).filterNot { it.isNullOrEmpty() }.joinToString()
   }
 }

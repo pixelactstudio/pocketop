@@ -42,10 +42,11 @@ internal class LockState(private val now: () -> Long) {
     left = now()
   }
 
-  /** True when it is locked from this moment on. */
-  fun comeBack(asks: Boolean): Boolean {
+  /** True when it is locked from this moment on. `patience` is how long it may be away. */
+  fun comeBack(asks: Boolean, patience: Long): Boolean {
     val away = now() - (left ?: return false)
-    if (isLocked || !asks || away <= PATIENCE_MS) return false
+    left = null
+    if (isLocked || !asks || away < patience) return false
     isLocked = true
     isShown = false
     return true
@@ -55,13 +56,11 @@ internal class LockState(private val now: () -> Long) {
     isShown = isLocked
   }
 
+  /** Also counts as coming back: the question of Android can cover the app like another one. */
   fun unlock() {
     isLocked = false
     isShown = false
-  }
-
-  companion object {
-    const val PATIENCE_MS = 60_000L
+    left = null
   }
 }
 
@@ -97,15 +96,22 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
   /** Whoever took the lock off the phone had to open it for that, so it does not lock them out here. */
   private fun asks(): Boolean = prefs.locks && isPossible()
 
-  fun set(on: Boolean, activity: Activity?) {
+  fun set(on: Boolean, after: Long, hides: Boolean, activity: Activity?) {
+    keep(after, hides)
     prefs.locks = on
     if (!on) state.unlock()
     publish()
-    activity?.let(::hideFromRecents)
+    activity?.let(::hide)
+  }
+
+  private fun keep(after: Long, hides: Boolean) {
+    if (after != prefs.lockAfter) prefs.lockAfter = after
+    if (hides != prefs.hides) prefs.hides = hides
   }
 
   /** At the start of JavaScript. Its settings count, should the two ever differ. */
-  fun start(on: Boolean): Boolean {
+  fun start(on: Boolean, after: Long, hides: Boolean): Boolean {
+    keep(after, hides)
     if (on != prefs.locks) {
       prefs.locks = on
       state.start(asks())
@@ -145,6 +151,13 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
     val answer = asking ?: return
     asking = null
     finish(yes, answer)
+    if (!yes) comeBack()
+  }
+
+  private fun comeBack() {
+    if (!state.comeBack(asks(), prefs.lockAfter)) return
+    publish()
+    PocketopPhoneModule.say("onLock")
   }
 
   private fun finish(yes: Boolean, answer: (Boolean) -> Unit) {
@@ -163,7 +176,7 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
     if (!isRecreated) state.start(asks())
     isRecreated = false
     publish()
-    hideFromRecents(activity)
+    hide(activity)
   }
 
   override fun onActivityStopped(activity: Activity) {
@@ -174,10 +187,8 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
 
   override fun onActivityStarted(activity: Activity) {
     if (activity !is ReactActivity) return
-    if (state.comeBack(asks())) {
-      publish()
-      PocketopPhoneModule.say("onLock")
-    }
+    // Not on the way back from the question itself, whose answer comes next.
+    if (asking == null) comeBack()
     if (!state.isLocked || state.isShown) uncover()
   }
 
@@ -211,12 +222,16 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
     cover = null
   }
 
-  private fun hideFromRecents(activity: Activity) {
+  /** Android 12 and older has only one flag for both. */
+  val HIDING_FORBIDS_SCREENSHOTS = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+
+  /** No picture in the recent apps. */
+  private fun hide(activity: Activity) {
+    val hides = prefs.locks && prefs.hides
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      activity.setRecentsScreenshotEnabled(!prefs.locks)
+      activity.setRecentsScreenshotEnabled(!hides)
     } else {
-      // An older Android has only this, which forbids screenshots too.
-      activity.window.setFlags(if (prefs.locks) FLAG_SECURE else 0, FLAG_SECURE)
+      activity.window.setFlags(if (hides) FLAG_SECURE else 0, FLAG_SECURE)
     }
   }
 }

@@ -34,12 +34,7 @@ export default function Disks() {
       {frame.live.time === 0 ? (
         <Waiting state={frame} />
       ) : (
-        <>
-          <Now />
-          <Sheet>
-            <Recorded />
-          </Sheet>
-        </>
+        <Now />
       )}
     </MachinePage>
   );
@@ -63,62 +58,68 @@ function Now() {
   const { programs } = busiestPrograms(state.live);
   const using = slices(programs, 'disk', 3, 0).slices;
   return (
-    <Groups>
-      <View>
-        <Headline
-          value={read.number}
-          unit={`${read.unit} read`}
-          below={`${speed(sum(disks, (disk) => disk.writeRate))} written`}
-          keys
-          old={state.status !== 'online'}
-        />
-        <LastMinute state={state} what="Reading" format={speed} samples={samples} top={top} scale={{ upper: speed(top) }} />
-      </View>
-      <View>
-        <SectionTitle
-          title={disks.length === 1 ? '1 disk' : `${disks.length} disks`}
-          note={roomy ? undefined : 'fullest first'}
-        />
-        {fullest.map((disk) => {
-          const alert = alerts.find((one) => one.subject === disk.mount);
-          const used = percent(disk.used, disk.total);
-          const does = diskUse(disk.readRate, disk.writeRate);
-          return (
-            <BarRow
-              key={disk.mount}
-              title={clean(disk.mount)}
-              value={share(used)}
-              share={used / 100}
-              sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
-              beside={roomy ? undefined : [free(disk.used, disk.total), does !== 'Idle' && does].filter(Boolean).join(', ')}
-              note={roomy ? free(disk.used, disk.total) : undefined}
-              note2={roomy ? does : undefined}
-              onPress={() => openPage('disk', { mount: disk.mount })}
-            />
-          );
-        })}
-      </View>
-      {using.length > 0 ? (
+    <>
+      <Groups>
         <View>
-          <TitleOfTwoColumns title="Using it now" first="Read" last="Written" />
-          {using.map((slice) => {
-            const program = programs.find((one) => one.name === slice.name)!;
+          <Headline
+            value={read.number}
+            unit={`${read.unit} read`}
+            below={`${speed(sum(disks, (disk) => disk.writeRate))} written`}
+            keys
+            old={state.status !== 'online'}
+          />
+          <LastMinute state={state} what="Reading" format={speed} samples={samples} top={top} scale={{ upper: speed(top) }} />
+        </View>
+      </Groups>
+      <Sheet>
+        <View>
+          <SectionTitle
+            title={disks.length === 1 ? '1 disk' : `${disks.length} disks`}
+            note={roomy ? undefined : 'fullest first'}
+          />
+          {fullest.map((disk) => {
+            const alert = alerts.find((one) => one.subject === disk.mount);
+            const used = percent(disk.used, disk.total);
+            const does = diskUse(disk.readRate, disk.writeRate);
             return (
-              <TwoValuesRow
-                key={slice.name}
-                name={slice.name}
-                title={clean(slice.name)}
-                second={ofWhom(program)}
-                first={speed(slice.readRate)}
-                last={speed(slice.writeRate)}
-                columns={['read', 'written']}
-                onPress={() => openProgram(slice.name)}
+              <BarRow
+                key={disk.mount}
+                title={clean(disk.mount)}
+                value={share(used)}
+                share={used / 100}
+                sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
+                beside={roomy ? undefined : [free(disk.used, disk.total), does !== 'Idle' && does].filter(Boolean).join(', ')}
+                note={roomy ? free(disk.used, disk.total) : undefined}
+                note2={roomy ? does : undefined}
+                onPress={() => openPage('disk', { mount: disk.mount })}
               />
             );
           })}
         </View>
-      ) : null}
-    </Groups>
+        {using.length > 0 ? (
+          <View>
+            <TitleOfTwoColumns title="Using it now" first="Read" last="Written" />
+            {using.map((slice) => {
+              const program = programs.find((one) => one.name === slice.name)!;
+              return (
+                <TwoValuesRow
+                  key={slice.name}
+                  name={slice.name}
+                  inside={program.container ?? program.service}
+                  title={clean(slice.name)}
+                  second={ofWhom(program)}
+                  first={speed(slice.readRate)}
+                  last={speed(slice.writeRate)}
+                  columns={['read', 'written']}
+                  onPress={() => openProgram(slice.name)}
+                />
+              );
+            })}
+          </View>
+        ) : null}
+        <Recorded />
+      </Sheet>
+    </>
   );
 }
 

@@ -367,7 +367,7 @@ function Sources({
             <ShareRow
               key={source}
               name={source.replace(/\.service$/, '')}
-              service={source.endsWith('.service')}
+              kind={source.endsWith('.service') ? 'service' : 'program'}
               title={clean(source)}
               value={count(lines)}
               share={lines / sources[0]!.lines}

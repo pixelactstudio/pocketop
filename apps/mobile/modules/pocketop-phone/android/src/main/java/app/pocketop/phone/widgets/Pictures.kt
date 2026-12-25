@@ -15,7 +15,9 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.TypedValue
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.PathParser
 import app.pocketop.phone.R
+import app.pocketop.phone.widgets.WidgetData.Mark
 import app.pocketop.phone.widgets.WidgetData.Point
 import kotlin.math.ceil
 import kotlin.math.min
@@ -85,6 +87,7 @@ internal class Pictures(private val context: Context) : Type {
     when (draws) {
       is Draws.Words -> words(canvas, box, draws)
       is Draws.Sign -> sign(canvas, bitmap, draws.glyph)
+      is Draws.Logo -> logo(canvas, bitmap, draws.mark)
       is Draws.Shapes -> shapes(canvas, box, draws)
       is Draws.Arc -> arc(canvas, box, draws)
       is Draws.Curve -> {
@@ -115,11 +118,27 @@ internal class Pictures(private val context: Context) : Type {
       Glyph.BATTERY -> R.drawable.pocketop_battery
       Glyph.CHARGING -> R.drawable.pocketop_charging
       Glyph.ASLEEP -> R.drawable.pocketop_asleep
+      Glyph.STOPPED -> R.drawable.pocketop_stopped
+      Glyph.AGAIN -> R.drawable.pocketop_again
       Glyph.LOGO -> R.drawable.pocketop_sign
     }
     val drawable = context.getDrawable(id) ?: return
     drawable.setBounds(0, 0, bitmap.width, bitmap.height)
     drawable.draw(canvas)
+  }
+
+  /** The path comes from src/lib/marks.ts. One that Android cannot read shows nothing. */
+  @SuppressLint("RestrictedApi")
+  private fun logo(canvas: Canvas, bitmap: Bitmap, mark: Mark) {
+    val path: Path? = try {
+      PathParser.createPathFromPathData(mark.path)
+    } catch (_: RuntimeException) {
+      null
+    }
+    if (path == null) return
+    canvas.scale(bitmap.width / 24f, bitmap.height / 24f)
+    // The lines of a sign are 2 wide on its grid.
+    canvas.drawPath(path, if (mark.isFilled) paint() else paint(2 / density))
   }
 
   private fun rounded(box: Box) = RectF(box.x * density, box.y * density, box.right * density, box.bottom * density)

@@ -180,6 +180,11 @@ export function percent(part: number, whole: number): number {
   return whole > 0 ? Math.min(100, (part / whole) * 100) : 0;
 }
 
+/** What the hottest sensor says, in °C. */
+export function hottest({ temperatures }: Live): number | null {
+  return temperatures.length > 0 ? Math.max(...temperatures.map(({ celsius }) => celsius)) : null;
+}
+
 /** The disk that will be full first. */
 export function fullest(live: Live): { mount: string; percent: number } | null {
   let result = null;

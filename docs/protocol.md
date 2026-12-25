@@ -117,7 +117,7 @@ that is missing in `permissions` is one that this agent does not know, and count
 | Level | Adds |
 |---|---|
 | 1 | Everything that is not listed below |
-| 2 | The requests `usageOver`, `runs`, `processDetails`, `logs`, `logActivity`, `names`, `recording` and `setRecording`. `fans` and `busiest` in `watch`. The metrics `cpu.watts` and `fan.rpm` |
+| 2 | The requests `usageOver`, `runs`, `processDetails`, `logs`, `logActivity`, `names`, `recording` and `setRecording`. `fans`, `busiest` and the names of `services` in `watch`. The metrics `cpu.watts` and `fan.rpm` |
 
 A field that is missing in an answer is one that this agent does not know. So an agent without
 `utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when
@@ -165,6 +165,9 @@ Otherwise an old screen could undo a longer time, which deletes history.
 `watch` says what the current screen shows. The agent then sends `update` messages with only what
 changed. The first one after each `watch` has everything the screen needs. `watch` with nothing
 in it stops them.
+
+`watch` can also name up to 50 `services`. The updates then have only those, and a change of another one
+does not send them. A named one that is not there is missing. An older agent ignores the names and sends all.
 
 `busiest` is for a screen that does not list all processes: the six programs that use the most CPU,
 memory, disk and network, each of them once. While nobody watches `processes`, it is read at most

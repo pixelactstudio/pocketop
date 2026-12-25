@@ -52,10 +52,11 @@ fn records_serves_and_continues_after_a_restart() {
             ..Needs::default()
         };
         let mut screen = Snapshot::default();
-        assert_eq!(
-            client.call(Request::Watch { needs }).await.unwrap(),
-            Reply::Done
-        );
+        let watch = Request::Watch {
+            needs,
+            services: Vec::new(),
+        };
+        assert_eq!(client.call(watch).await.unwrap(), Reply::Done);
         for _ in 0..3 {
             if let Message::Update { update } = client.next().await.unwrap() {
                 update.apply(&mut screen);
@@ -74,10 +75,11 @@ fn records_serves_and_continues_after_a_restart() {
             busiest: true,
             ..Needs::default()
         };
-        assert_eq!(
-            client.call(Request::Watch { needs }).await.unwrap(),
-            Reply::Done
-        );
+        let watch = Request::Watch {
+            needs,
+            services: Vec::new(),
+        };
+        assert_eq!(client.call(watch).await.unwrap(), Reply::Done);
         let busiest = loop {
             if let Message::Update { update } = client.next().await.unwrap()
                 && let Some(busiest) = update.busiest
@@ -90,6 +92,7 @@ fn records_serves_and_continues_after_a_restart() {
         assert!((1..=24).contains(&busiest.programs.len()));
         let stop = Request::Watch {
             needs: Needs::default(),
+            services: Vec::new(),
         };
         assert_eq!(client.call(stop).await.unwrap(), Reply::Done);
 

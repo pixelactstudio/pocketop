@@ -11,6 +11,7 @@ import { needsOf } from '@/lib/readings';
 import { limitText, nowText } from '@/lib/sentence';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
+import { Stage } from '@/ui/fold';
 import { KeyLine } from '@/ui/graphs/frame';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
@@ -66,14 +67,16 @@ function List({ rules }: { rules: AlertRule[] }) {
   if (all.length === 0) return <Says text="No rule is on. Turn one on in the tab Alerts." />;
   return (
     <>
-      <Headline
-        value={String(fine(all))}
-        unit={`of ${all.length} fine`}
-        below={
-          firing ? `${clean(firing.rule.settings.name)} fires ${since(firing.alert!.since, now)}` : 'Nothing fires'
-        }
-        old={state.status !== 'online'}
-      />
+      <Stage>
+        <Headline
+          value={String(fine(all))}
+          unit={`of ${all.length} fine`}
+          below={
+            firing ? `${clean(firing.rule.settings.name)} fires ${since(firing.alert!.since, now)}` : 'Nothing fires'
+          }
+          old={state.status !== 'online'}
+        />
+      </Stage>
       <Sheet>
         <View>
           <SectionTitle title="Nearest to its limit first" />

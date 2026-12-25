@@ -5,6 +5,7 @@ import { memo, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { clean } from '../lib/check.ts';
+import type { Fallback } from '../lib/kinds.ts';
 import { count, plural } from '../lib/format.ts';
 import { finds } from '../lib/programs.ts';
 import { inHeldRows, rowsOfFamilies, rowsOfProcesses, shownValues, SORTS, type Row, type Sort } from '../lib/running.ts';
@@ -130,7 +131,9 @@ export function ProcessList({
             <FamilyLine
               id={row.key}
               mark={row.name}
-              service={row.kind === 'service'}
+              kind={row.kind === 'service' || row.kind === 'container' ? row.kind : 'program'}
+              // A container can have any name, what runs in it says more.
+              inside={row.kind === 'container' ? first.name : (first.container ?? first.service)}
               title={clean(row.name)}
               second={[row.kind === 'process' ? null : row.kind, plural(row.processes.length, 'process', 'processes')]
                 .filter(Boolean)
@@ -148,6 +151,7 @@ export function ProcessList({
             pid={first.pid}
             started={first.started}
             mark={first.name}
+            inside={first.container ?? first.service}
             title={clean(first.name)}
             second={clean(first.container ?? first.service ?? first.user)}
             value={value}
@@ -168,6 +172,7 @@ const ProcessLine = memo(function ProcessLine({
   pid,
   started,
   mark,
+  inside,
   title,
   second,
   value,
@@ -178,6 +183,7 @@ const ProcessLine = memo(function ProcessLine({
   pid: number;
   started: number;
   mark: string;
+  inside: string | null;
   title: string;
   second: string;
   value: string;
@@ -190,6 +196,7 @@ const ProcessLine = memo(function ProcessLine({
   return (
     <ProcessRow
       name={mark}
+      inside={inside}
       title={title}
       second={second}
       value={value}
@@ -203,7 +210,8 @@ const ProcessLine = memo(function ProcessLine({
 const FamilyLine = memo(function FamilyLine({
   id,
   mark,
-  service,
+  kind,
+  inside,
   title,
   second,
   value,
@@ -214,7 +222,8 @@ const FamilyLine = memo(function FamilyLine({
 }: {
   id: string;
   mark: string;
-  service: boolean;
+  kind: Fallback;
+  inside: string | null;
   title: string;
   second: string;
   value: string;
@@ -226,7 +235,8 @@ const FamilyLine = memo(function FamilyLine({
   return (
     <ProcessRow
       name={mark}
-      service={service}
+      kind={kind}
+      inside={inside}
       title={title}
       second={second}
       value={value}

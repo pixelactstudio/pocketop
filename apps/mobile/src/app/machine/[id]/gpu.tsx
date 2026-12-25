@@ -1,5 +1,5 @@
 // The graphics card: its use, heat and power now, its memory by program, and what was recorded.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import type { Gpu } from '@pocketop/protocol';
 
@@ -12,6 +12,7 @@ import { niceTop } from '@/lib/series';
 import { useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { Chips } from '@/ui/button';
+import { Stage } from '@/ui/fold';
 import { Lane } from '@/ui/graphs/lanes';
 import { LastMinute } from '@/ui/last-minute';
 import { useEntry } from '@/ui/machine';
@@ -45,35 +46,30 @@ export default function GraphicsCard() {
     <MachinePage title="Graphics card" state={frame} live>
       {frame.live.time === 0 ? (
         <Waiting state={frame} />
+      ) : cards.length === 0 ? (
+        <Says text="This machine shows no graphics card." />
       ) : (
-        <>
-          {cards.length > 1 ? (
-            <Chips
-              label="Graphics card"
-              options={labels}
-              value={labels[chosen] ?? labels[0]!}
-              onChange={(label) => setChosen(labels.indexOf(label))}
-              top={8}
-              bottom={8}
-            />
-          ) : null}
-          {cards.length === 0 ? (
-            <Says text="This machine shows no graphics card." />
-          ) : (
-            <>
-              <Now index={chosen} />
-              <Sheet>
-                <Recorded index={chosen} />
-              </Sheet>
-            </>
-          )}
-        </>
+        <Now
+          index={chosen}
+          cards={
+            cards.length > 1 ? (
+              <Chips
+                label="Graphics card"
+                options={labels}
+                value={labels[chosen] ?? labels[0]!}
+                onChange={(label) => setChosen(labels.indexOf(label))}
+                top={8}
+                bottom={8}
+              />
+            ) : null
+          }
+        />
       )}
     </MachinePage>
   );
 }
 
-function Now({ index }: { index: number }) {
+function Now({ index, cards }: { index: number; /** The cards to choose from, when there are several. */ cards: ReactNode }) {
   const { connection } = useEntry();
   const state = useMachineState(connection);
   const { scale } = useSettings();
@@ -82,7 +78,17 @@ function Now({ index }: { index: number }) {
   if (!gpu) return null;
   const old = state.status !== 'online';
   if (gpu.asleep) {
-    return <StateWord state="asleep" word="Asleep" second={`${clean(gpu.name)}. Reading it would wake it.`} />;
+    return (
+      <>
+        <Stage>
+          {cards}
+          <StateWord state="asleep" word="Asleep" second={`${clean(gpu.name)}. Reading it would wake it.`} />
+        </Stage>
+        <Sheet>
+          <Recorded index={index} />
+        </Sheet>
+      </>
+    );
   }
   const own = samplesOf(state.recent, 'gpus', (live) => {
     const found = live.gpus.find((one) => one.name === gpu.name);
@@ -97,67 +103,73 @@ function Now({ index }: { index: number }) {
   const programs = gpu.programs ?? [];
   const most = programs[0]?.memory || 1;
   return (
-    <Groups>
-      <View>
-        <Headline value={gpu.usage === null ? '–' : share(gpu.usage)} below={clean(gpu.name)} old={old} />
-        <LastMinute
-          state={state}
-          what="Use of the card"
-          format={share}
-          samples={own.map(({ time, values }) => ({ time, values: [values[0]!] }))}
-          top={100}
-          scale={{ upper: '100%' }}
-        />
-      </View>
-      <View>
-        {gpu.celsius === null ? null : (
-          <Lane
-            range={range}
-            lane={{
-              name: 'Heat',
-              points: points(1),
-              top: limit ?? 100,
-              value: () => [heat(gpu.celsius!, scale), limit ? `of ${heat(limit, scale)}` : undefined],
-            }}
-          />
-        )}
-        {gpu.watts === null ? null : (
-          <Lane
-            range={range}
-            lane={{
-              name: 'Power',
-              points: points(2),
-              top: niceTop(Math.max(1, ...points(2).map(({ value }) => value)), 10),
-              value: () => [power(gpu.watts!)],
-            }}
-          />
-        )}
-      </View>
-      {memoryUsed === null ? null : (
+    <>
+      <Groups>
         <View>
-          <SectionTitle
-            title="Memory of the card"
-            note={memoryTotal === null ? size(memoryUsed) : partOf(memoryUsed, memoryTotal)}
+          {cards}
+          <Headline value={gpu.usage === null ? '–' : share(gpu.usage)} below={clean(gpu.name)} lines={1} old={old} />
+          <LastMinute
+            state={state}
+            what="Use of the card"
+            format={share}
+            samples={own.map(({ time, values }) => ({ time, values: [values[0]!] }))}
+            top={100}
+            scale={{ upper: '100%' }}
           />
-          <PartsBar
-            parts={programs.length ? programs.map((program) => program.memory) : [memoryUsed]}
-            whole={memoryTotal ?? memoryUsed}
-          />
-          {programs.map((program, place) => (
-            <ShareRow
-              key={program.name}
-              name={program.name}
-              title={clean(program.name)}
-              part={memoryTotal === null ? undefined : share(percent(program.memory, memoryTotal))}
-              value={size(program.memory)}
-              share={program.memory / most}
-              color={LAYERS[Math.min(place, 5)]}
-              onPress={() => open(program.name)}
-            />
-          ))}
         </View>
-      )}
-    </Groups>
+        <View>
+          {gpu.celsius === null ? null : (
+            <Lane
+              range={range}
+              lane={{
+                name: 'Heat',
+                points: points(1),
+                top: limit ?? 100,
+                value: () => [heat(gpu.celsius!, scale), limit ? `of ${heat(limit, scale)}` : undefined],
+              }}
+            />
+          )}
+          {gpu.watts === null ? null : (
+            <Lane
+              range={range}
+              lane={{
+                name: 'Power',
+                points: points(2),
+                top: niceTop(Math.max(1, ...points(2).map(({ value }) => value)), 10),
+                value: () => [power(gpu.watts!)],
+              }}
+            />
+          )}
+        </View>
+      </Groups>
+      <Sheet>
+        {memoryUsed === null ? null : (
+          <View>
+            <SectionTitle
+              title="Memory of the card"
+              note={memoryTotal === null ? size(memoryUsed) : partOf(memoryUsed, memoryTotal)}
+            />
+            <PartsBar
+              parts={programs.length ? programs.map((program) => program.memory) : [memoryUsed]}
+              whole={memoryTotal ?? memoryUsed}
+            />
+            {programs.map((program, place) => (
+              <ShareRow
+                key={program.name}
+                name={program.name}
+                title={clean(program.name)}
+                part={memoryTotal === null ? undefined : share(percent(program.memory, memoryTotal))}
+                value={size(program.memory)}
+                share={program.memory / most}
+                color={LAYERS[Math.min(place, 5)]}
+                onPress={() => open(program.name)}
+              />
+            ))}
+          </View>
+        )}
+        <Recorded index={index} />
+      </Sheet>
+    </>
   );
 }
 

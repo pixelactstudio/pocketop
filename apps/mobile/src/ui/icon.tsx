@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -30,8 +30,11 @@ export function Icon({ name, size = 20, color = 'text' }: { name: IconName; size
   );
 }
 
-/** The chevron at the end of a row. It takes less room than its sign. */
-export function Arrow({
+/**
+ * The chevron at the end of a row. It takes less room than its sign. Kept, because a row makes a new
+ * one with each value.
+ */
+export const Arrow = memo(function Arrow({
   name = 'next',
   color = 'chevron',
   size = 20,
@@ -47,7 +50,7 @@ export function Arrow({
       </View>
     </View>
   );
-}
+});
 
 /** Turns while the machine works. */
 export function Spinner({ size = 20, color = 'text' }: { size?: number; color?: Color }) {

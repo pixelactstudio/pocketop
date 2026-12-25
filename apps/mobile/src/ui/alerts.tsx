@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, TextInput, useWindowDimensions, View, type TextInputProps } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 
+import type { Fallback } from '../lib/kinds.ts';
 import { CheckBox, Switch } from './controls.tsx';
 import { Arrow, Icon, Spinner, type IconName } from './icon.tsx';
 import { Circle, Mark } from './mark.tsx';
@@ -305,29 +306,38 @@ export function OptionRow({
   );
 }
 
-/** Several can be chosen: who gets a message. */
+/** Several can be chosen: who gets a message, or what a widget shows. */
 export function CheckRow({
   name,
+  inside,
+  kind,
   title,
   second,
   checked,
+  off = false,
   onChange,
 }: {
   /** Of the service, for its mark. */
   name: string;
+  /** For the mark, see there. */
+  inside?: string;
+  kind?: Fallback;
   title: string;
   second?: string;
   checked: boolean;
+  /** Cannot be chosen now, such as when there are enough. */
+  off?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <RowFrame
       label={[title, second].filter(Boolean).join(', ')}
       role="checkbox"
-      state={{ checked }}
+      state={{ checked, disabled: off }}
       onPress={() => onChange(!checked)}
+      style={off && styles.off}
     >
-      <Mark name={name} />
+      <Mark name={name} inside={inside} kind={kind} />
       <Words title={title} second={second} />
       <CheckBox checked={checked} />
     </RowFrame>
@@ -502,6 +512,7 @@ const styles = StyleSheet.create({
   input: { padding: 0 },
   note: { flexDirection: 'row', gap: 6 },
   option: { minHeight: 56 },
+  off: { opacity: 0.5 },
   checkRoom: { width: 20, height: 20 },
   receiver: { paddingVertical: 10 },
   problem: { flexDirection: 'row', gap: 5 },

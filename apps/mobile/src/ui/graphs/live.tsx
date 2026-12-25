@@ -1,33 +1,33 @@
-// The graph on the stage: one value a second, moving evenly to the left, empty at first.
-import { useLayoutEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedProps,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from 'react-native-reanimated';
+// The graph on the stage: one value a second, moving evenly to the left, empty at first. It moves by
+// about 18 pixels a second, so it is only drawn when it is one further, and not with every frame.
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { PixelRatio, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedProps, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import Svg, { Path, type PathProps } from 'react-native-svg';
 
+import { useCovered } from '../fold.tsx';
 import { MS, useReducedMotion } from '../motion.ts';
 import { Text } from '../text.tsx';
 import { LAYERS, space, useTheme } from '../theme.ts';
+import { isAway } from '../touched.ts';
 import { Across, Fade, LimitLine, ScaleText } from './frame.tsx';
-import { passes, paths, stack, type Sample } from './path.ts';
+import { inSteps, passes, paths, stack, type Sample } from './path.ts';
 
 export type { Sample };
 
 /** The values of the last minute fill the width. */
 const SPAN = 60_000;
 
+/** How high a value stands between the foot and the upper line. */
+const partOf = (value: number, bottom: number, top: number) => Math.min(1, Math.max(0, (value - bottom) / (top - bottom || 1)));
+
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-function Moving({ all, index, ...look }: PathProps & { all: SharedValue<string[]>; index: number }) {
+// Its path comes from `all`, so it need not render with each value.
+const Moving = memo(function Moving({ all, index, ...look }: PathProps & { all: SharedValue<string[]>; index: number }) {
   const props = useAnimatedProps(() => ({ d: all.get()[index] ?? '' }));
   return <AnimatedPath animatedProps={props} {...look} />;
-}
+});
 
 export function LiveGraph({
   samples,
@@ -69,7 +69,6 @@ export function LiveGraph({
   const [width, setWidth] = useState(0);
   const height = tall ? 264 : 176;
   const upper = 22;
-  const part = (value: number) => Math.min(1, Math.max(0, (value - bottom) / (top - bottom || 1)));
 
   const drawn = useMemo(() => {
     const last = samples.at(-1)?.time ?? 0;
@@ -82,7 +81,7 @@ export function LiveGraph({
     const count = Math.max(0, ...shown.map((sample) => sample.values.length));
     const parts = Array.from({ length: count }, (_, part) => shown.map((sample) => sample.values[part] ?? null));
     const lines = (layers ? stack(parts) : parts).map((values) =>
-      values.map((value) => (value === null ? null : height - part(value) * height)),
+      values.map((value) => (value === null ? null : height - partOf(value, bottom, top) * height)),
     );
     const list = lines.map((ys) => paths(times, xs, ys, height, 2500));
     // The word of the middle line stands at the right, above it, and gives way to a line.
@@ -90,26 +89,31 @@ export function LiveGraph({
       passes(xs, ys, [width - 52, width + distance], [height / 2 - 22, height / 2 - 2]),
     );
     return { count, distance, list: list.flatMap(({ line, area }) => [line, area]), last, covered };
-    // `part` only depends on these.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [samples, top, bottom, layers, width, height]);
 
   const all = useSharedValue<string[]>([]);
   const shift = useSharedValue(0);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const covered = useCovered(box);
   useLayoutEffect(() => {
+    // Under the sheet nothing moves and nothing is drawn, which spares the battery.
+    if (covered) return;
     all.set(drawn.list);
-    if (still) {
+    // When nobody has touched the app for a while, one picture for each value has to do.
+    if (still || isAway()) {
       shift.set(drawn.distance);
       return;
     }
+    const pixels = Math.max(1, Math.round(PixelRatio.getPixelSizeForLayoutSize(drawn.distance)));
     shift.set(0);
-    shift.set(withTiming(drawn.distance, { duration: MS.value, easing: Easing.linear }));
-  }, [drawn, still, all, shift]);
+    return inSteps(pixels, MS.value, (step) => shift.set((drawn.distance * step) / pixels));
+  }, [drawn, still, covered, all, shift]);
   const moving = useAnimatedStyle(() => ({ transform: [{ translateX: -shift.get() }] }));
 
   const color = old ? 'old' : 'accent';
   return (
     <View
+      ref={box}
       accessible
       accessibilityRole="image"
       accessibilityLabel={label}
@@ -155,7 +159,7 @@ export function LiveGraph({
             </Animated.View>
           ) : null}
         </View>
-        {limit ? <LimitLine y={upper + height - part(limit.value) * height} label={limit.label} /> : null}
+        {limit ? <LimitLine y={upper + height - partOf(limit.value, bottom, top) * height} label={limit.label} /> : null}
         {scale ? <ScaleText text={scale.upper} y={2} /> : null}
         {scale?.middle && !drawn.covered ? <ScaleText text={scale.middle} y={upper + height / 2 - 20} /> : null}
         {scale?.lower ? <ScaleText text={scale.lower} y={upper + height - 20} /> : null}

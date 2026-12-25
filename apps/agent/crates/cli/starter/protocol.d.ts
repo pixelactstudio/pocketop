@@ -526,7 +526,12 @@ export type Reply =
   | { type: "failed"; value: string };
 
 export type Request =
-  | { type: "watch"; needs: Needs }
+  | {
+      type: "watch";
+      needs: Needs;
+      /** The only services that are wanted, by name, at most 50. All of them when left out. */
+      services?: Array<string>;
+    }
   | { type: "status" }
   | { type: "history"; query: HistoryQuery }
   | { type: "processesAt"; time: number }

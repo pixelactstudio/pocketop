@@ -2,6 +2,8 @@
   <color name="pocketop_stage">#141414</color>
   <color name="pocketop_widget_sheet">#1f1f1f</color>
   <color name="pocketop_widget_track">#353535</color>
+  <color name="pocketop_widget_raised">#2d2d2d</color>
+  <color name="pocketop_widget_mark">#d2d2d2</color>
   <color name="pocketop_widget_text">#fafafa</color>
   <color name="pocketop_widget_quiet">#a9a9a9</color>
   <color name="pocketop_widget_faint">#939393</color>

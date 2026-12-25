@@ -2,10 +2,27 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { Stage } from './fold.tsx';
 import { Arrow, Icon } from './icon.tsx';
 import { SIGNS } from './rows.tsx';
 import { Text } from './text.tsx';
 import { LAYERS, space, useTheme, type Color } from './theme.ts';
+
+/**
+ * What stands beside a number never goes below it, and no text there grows past this, so that the
+ * stage keeps one height whatever the values, units and names are.
+ */
+const MOST = 1.5;
+
+/** How wide a list beside the number may be, and whether the two have to move together. */
+function useBeside() {
+  const { width, fontScale } = useWindowDimensions();
+  const content = width - 2 * space.margin;
+  const wide = Math.min(148, Math.round(content * 0.4));
+  // No room left of it for a number with "MB/s down" behind it in one line.
+  const tight = content - space.margin - wide < 200 * Math.min(fontScale, 1.3);
+  return { wide, tight, scale: Math.min(fontScale, MOST) };
+}
 
 /** Which line of the graph a word belongs to. */
 function LineKey({ color }: { color: Color }) {
@@ -13,9 +30,13 @@ function LineKey({ color }: { color: Color }) {
   return <View style={[styles.lineKey, { backgroundColor: theme[color] }]} />;
 }
 
-/** The groups of a page above its sheet: the number with its graph, and what is so now. */
+/** The stage of a page with graphs: each with its number. It stays while the sheet comes over it. */
 export function Groups({ children }: { children: ReactNode }) {
-  return <View style={styles.groupsOfPage}>{children}</View>;
+  return (
+    <Stage>
+      <View style={styles.groupsOfPage}>{children}</View>
+    </Stage>
+  );
 }
 
 /**
@@ -32,6 +53,7 @@ export function Headline({
   keys = false,
   onPress,
   children,
+  lines: most,
 }: {
   /** None where the top bar already says it. */
   name?: string;
@@ -46,20 +68,30 @@ export function Headline({
   keys?: boolean;
   onPress?: () => void;
   children?: ReactNode;
+  /**
+   * Of `below`. One where something stands beside the number, also while that is not read yet, so
+   * that nothing moves. Two for what never changes, such as the name of a processor.
+   */
+  lines?: 1 | 2;
 }) {
+  const { tight, scale } = useBeside();
+  // Not as a default above: the React Compiler leaves such a component out.
+  const lines = most ?? (children === undefined ? 2 : 1);
+  // "MB/s" above "down" takes the width of one word.
+  const two = tight && unit !== undefined && unit.includes('/s ');
   const color: Color = old ? 'textQuiet' : alert ? SIGNS[alert].color : 'text';
   const label = [name, value, unit, alert, below, old && 'from before the connection was lost'].filter(Boolean).join(', ');
   const left = (
     <>
       {name ? (
         <View style={styles.title}>
-          <Text kind="headlineName" color="textQuiet">
+          <Text kind="headlineName" color="textQuiet" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={MOST} style={styles.shrink}>
             {name}
           </Text>
           {onPress ? <Arrow size={16} /> : null}
         </View>
       ) : null}
-      <View style={styles.number}>
+      <View style={[styles.number, two && styles.centred]}>
         {alert ? (
           <View style={styles.sign}>
             <Icon name={SIGNS[alert].icon} size={32} color={SIGNS[alert].color} />
@@ -71,8 +103,8 @@ export function Headline({
         {unit ? (
           // The line stands at the middle of the word, not at its foot.
           <View style={styles.unitAndKey}>
-            <Text kind="section" color="textQuiet">
-              {unit}
+            <Text kind={two ? 'textStrong' : 'section'} color="textQuiet" numberOfLines={two ? 2 : 1} maxFontSizeMultiplier={MOST}>
+              {two ? unit.replace(' ', '\n') : unit}
             </Text>
             {keys ? <LineKey color="accent" /> : null}
           </View>
@@ -80,7 +112,14 @@ export function Headline({
       </View>
       {below ? (
         <View style={styles.below}>
-          <Text color={old ? 'textFaint' : 'textQuiet'} numberOfLines={2} style={styles.shrink}>
+          <Text
+            color={old ? 'textFaint' : 'textQuiet'}
+            numberOfLines={lines}
+            adjustsFontSizeToFit={lines === 1}
+            minimumFontScale={0.75}
+            maxFontSizeMultiplier={MOST}
+            style={styles.shrink}
+          >
             {below}
           </Text>
           {keys ? <LineKey color="accentSecond" /> : null}
@@ -89,7 +128,8 @@ export function Headline({
     </>
   );
   return (
-    <View style={styles.headline}>
+    // With a name and a line below, as high as the highest list beside it can be: a legend of six rows.
+    <View style={[styles.headline, name && below && children !== undefined ? { minHeight: 18 + Math.round(98 * scale) } : null]}>
       {onPress ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.left}>
           {left}
@@ -99,22 +139,25 @@ export function Headline({
           {left}
         </View>
       )}
-      {children ? <View style={styles.side}>{children}</View> : null}
+      {children ? <View style={[styles.side, tight && styles.near]}>{children}</View> : null}
     </View>
   );
 }
 
 /** A second figure at the right of a headline, on the same line as the large number. */
 export function Figure({ name, value, unit, start = false }: { name: string; value: string; unit?: string; /** At the left, on a sheet. */ start?: boolean }) {
+  const { tight } = useBeside();
+  // Beside a number on a narrow screen, the unit stands below the value and not after it.
+  const under = tight && !start;
   return (
     <View accessible accessibilityLabel={[name, value, unit].filter(Boolean).join(' ')} style={start ? undefined : styles.figure}>
-      <Text color="textQuiet" style={styles.figureName}>
+      <Text color="textQuiet" numberOfLines={start ? undefined : 1} maxFontSizeMultiplier={MOST} style={styles.figureName}>
         {name}
       </Text>
-      <View style={styles.figureRow}>
+      <View style={under ? styles.figure : styles.figureRow}>
         <Text kind="figure">{value}</Text>
         {unit ? (
-          <Text color="textQuiet" style={styles.unit}>
+          <Text color="textQuiet" maxFontSizeMultiplier={MOST} style={under ? undefined : styles.unit}>
             {unit}
           </Text>
         ) : null}
@@ -127,8 +170,10 @@ export function Figure({ name, value, unit, start = false }: { name: string; val
 export function SmallFigure({ value, label }: { value: string; label: string }) {
   return (
     <View accessible accessibilityLabel={`${label} ${value}`} style={styles.smallFigure}>
-      <Text kind="rowValue">{value}</Text>
-      <Text kind="secondLine" color="textQuiet">
+      <Text kind="rowValue" numberOfLines={1} maxFontSizeMultiplier={MOST}>
+        {value}
+      </Text>
+      <Text kind="secondLine" color="textQuiet" numberOfLines={2} maxFontSizeMultiplier={MOST} style={styles.labelRight}>
         {label}
       </Text>
     </View>
@@ -138,17 +183,21 @@ export function SmallFigure({ value, label }: { value: string; label: string }) 
 /** Parts of a whole beside their graph, in the order of the layers, five at most and the rest. */
 export function Legend({ parts, rest }: { parts: readonly { name: string; value: string }[]; rest?: { name: string; value: string } }) {
   const theme = useTheme();
+  const { wide } = useBeside();
+  const { fontScale } = useWindowDimensions();
   const rows = parts.slice(0, 5).map((part, index) => ({ ...part, color: theme[LAYERS[index]!] }));
   if (rest) rows.push({ ...rest, color: theme.layerRest });
   return (
-    <View style={styles.legend}>
+    <View style={{ width: Math.min(wide, Math.round(116 * Math.min(fontScale, MOST))) }}>
       {rows.map(({ name, value, color }) => (
         <View key={name} accessible accessibilityLabel={`${name} ${value}`} style={styles.legendRow}>
           <View style={[styles.key, { backgroundColor: color }]} />
-          <Text kind="small" color="textQuiet" numberOfLines={1} style={styles.grow}>
+          <Text kind="small" color="textQuiet" numberOfLines={1} maxFontSizeMultiplier={MOST} style={styles.grow}>
             {name}
           </Text>
-          <Text kind="smallMedium">{value}</Text>
+          <Text kind="smallMedium" numberOfLines={1} maxFontSizeMultiplier={MOST}>
+            {value}
+          </Text>
         </View>
       ))}
     </View>
@@ -163,18 +212,20 @@ export function NamesAndValues({
   caption: string;
   rows: readonly { name: string; value: string; warning?: boolean }[];
 }) {
+  const { wide } = useBeside();
   return (
-    <View style={styles.names}>
-      <Text color="textQuiet" numberOfLines={1} style={styles.caption}>
+    <View style={{ width: wide }}>
+      {/* Two lines where the memory of a graphics card does not fit in one. */}
+      <Text color="textQuiet" numberOfLines={2} maxFontSizeMultiplier={MOST} style={styles.caption}>
         {caption}
       </Text>
       {rows.map(({ name, value, warning }) => (
         <View key={name} accessible accessibilityLabel={[name, value, warning && 'warning'].filter(Boolean).join(' ')} style={styles.nameRow}>
-          <Text kind="secondLine" color="textQuiet" numberOfLines={1} style={styles.grow}>
+          <Text kind="secondLine" color="textQuiet" numberOfLines={1} maxFontSizeMultiplier={MOST} style={styles.grow}>
             {name}
           </Text>
           {warning ? <Icon name="warning" size={14} color="warning" /> : null}
-          <Text kind="secondLineMedium" color={warning ? 'warning' : 'text'}>
+          <Text kind="secondLineMedium" color={warning ? 'warning' : 'text'} numberOfLines={1} maxFontSizeMultiplier={MOST}>
             {value}
           </Text>
         </View>
@@ -247,25 +298,27 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   shrink: { flexShrink: 1 },
   groupsOfPage: { gap: space.stage, paddingBottom: space.stage },
-  // What stands at the right goes below the number when there is no room beside it.
-  headline: { flexDirection: 'row', flexWrap: 'wrap', gap: space.margin, paddingTop: 12, paddingBottom: 6, paddingHorizontal: space.margin },
-  left: { flexGrow: 1 },
-  side: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space.margin, marginLeft: 'auto' },
+  headline: { flexDirection: 'row', gap: space.margin, paddingTop: 12, paddingBottom: 6, paddingHorizontal: space.margin },
+  left: { flex: 1 },
+  side: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.margin, maxWidth: '58%' },
+  // Three figures stand closer on a narrow screen.
+  near: { gap: 10 },
   title: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   number: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   sign: { alignSelf: 'center' },
   unitAndKey: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // With a unit of two lines. Aligned by baselines, they would make the row higher.
+  centred: { alignItems: 'center' },
   below: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   lineKey: { alignSelf: 'center', width: 14, height: 3, borderRadius: 1.5 },
   figure: { alignItems: 'flex-end' },
   figureName: { minHeight: 22 },
   figureRow: { minHeight: 56, flexDirection: 'row', alignItems: 'flex-end', gap: 4, paddingBottom: 10 },
   unit: { paddingBottom: 3 },
-  smallFigure: { alignItems: 'flex-end', paddingTop: 9 },
-  legend: { width: 116 },
+  smallFigure: { flexShrink: 1, alignItems: 'flex-end', paddingTop: 9 },
+  labelRight: { textAlign: 'right' },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   key: { width: 10, height: 10, borderRadius: 3 },
-  names: { width: 148 },
   caption: { minHeight: 22 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   threads: { gap: 12, paddingTop: 2, paddingBottom: 6, paddingHorizontal: space.margin },

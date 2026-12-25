@@ -1,10 +1,10 @@
 // What runs on a machine: processes, services and containers, each as a list that can be searched.
-import { useIsFocused } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { Sort } from '@/lib/running';
+import { SORTS, type Sort } from '@/lib/running';
 import { TopBar } from '@/ui/bars';
 import { Segments } from '@/ui/button';
 import { useEntry } from '@/ui/machine';
@@ -24,9 +24,11 @@ export default function Running() {
   const frame = useFrame(connection);
   const focused = useIsFocused();
   const { bottom } = useSafeAreaInsets();
-  const [part, setPart] = useState<Part>('Processes');
+  // The link of a widget can name the list and its order. It opens the page anew each time.
+  const asked = useLocalSearchParams<{ part?: string; sort?: string }>();
+  const [part, setPart] = useState<Part>(() => PARTS.find((one) => one.toLowerCase() === asked.part) ?? 'Processes');
   const [search, setSearch] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>('CPU');
+  const [sort, setSort] = useState<Sort>(() => SORTS.find((one) => one.toLowerCase() === asked.sort) ?? 'CPU');
   const [tree, setTree] = useState(false);
 
   const searching = search !== null;

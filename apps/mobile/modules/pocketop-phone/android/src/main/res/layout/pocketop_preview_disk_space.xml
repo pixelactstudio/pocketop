@@ -1,0 +1,11 @@
+<!-- For the list of widgets of the phone, as the design draws it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+  <ImageView
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:contentDescription="@string/pocketop_disk_space"
+    android:scaleType="fitCenter"
+    android:src="@drawable/pocketop_preview_disk_space" />
+</FrameLayout>

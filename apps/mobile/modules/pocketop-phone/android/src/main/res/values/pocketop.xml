@@ -2,19 +2,29 @@
   <string name="pocketop_all_machines">All machines</string>
   <string name="pocketop_all_machines_about">CPU of every machine, and which rules fire.</string>
   <string name="pocketop_one_machine">One machine</string>
-  <string name="pocketop_one_machine_about">CPU of the last 24 hours. Make it wider for memory and disk too.</string>
+  <string name="pocketop_one_machine_about">CPU of the last 24 hours. Make it wider for memory and disk, and higher for network and heat too.</string>
   <string name="pocketop_one_graph">One graph</string>
-  <string name="pocketop_one_graph_about">CPU, memory, network or disks of one machine in the last 24 hours.</string>
+  <string name="pocketop_one_graph_about">CPU, memory, network, disks, heat or power of one machine in the last 24 hours.</string>
   <string name="pocketop_battery">Battery</string>
   <string name="pocketop_battery_about">The battery of a laptop and how long it lasts.</string>
   <string name="pocketop_alerts">Alerts</string>
   <string name="pocketop_alerts_about">How many rules fire on all machines, and the worst one.</string>
+  <string name="pocketop_programs">Programs</string>
+  <string name="pocketop_programs_about">The programs of one machine that use the most CPU or memory.</string>
+  <string name="pocketop_services">Services</string>
+  <string name="pocketop_services_about">Whether the services and containers that you pick are running.</string>
+  <string name="pocketop_disk_space">Disk space</string>
+  <string name="pocketop_disk_space_about">How full the disks of one machine are.</string>
+  <string name="pocketop_one_number">One number</string>
+  <string name="pocketop_one_number_about">CPU, memory, disk, heat or battery of one machine.</string>
 
   <string name="pocketop_name">Pocketop</string>
 
   <!-- The widgets: colours of src/ui/theme.ts, the dark ones in values-night. -->
   <color name="pocketop_widget_sheet">#ffffff</color>
   <color name="pocketop_widget_track">#d6d6d6</color>
+  <color name="pocketop_widget_raised">#e2e2e2</color>
+  <color name="pocketop_widget_mark">#3c3c3c</color>
   <color name="pocketop_widget_text">#161616</color>
   <color name="pocketop_widget_quiet">#5f5f5f</color>
   <color name="pocketop_widget_faint">#6a6a6a</color>

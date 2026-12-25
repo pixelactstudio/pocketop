@@ -6,12 +6,14 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { energy, midnight, money } from '@/lib/format';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
 import { inSteps } from '@/lib/fired';
-import { CURRENCIES, priceOf, tellsWhat } from '@/lib/settings';
+import { CURRENCIES, locksWhen, priceOf, tellsWhat, widgetsRead } from '@/lib/settings';
 import { getMachines } from '@/machines';
 import { changeSettings, useSettings } from '@/settings';
 import { Field, OptionRow } from '@/ui/alerts';
+import { useBackground } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
 import { Button, Chips } from '@/ui/button';
+import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
 import { useBack } from '@/ui/use-back';
 import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
@@ -29,7 +31,9 @@ type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
 export default function Settings() {
   const router = useRouter();
   const settings = useSettings();
-  const { theme, scale, cost, lock } = settings;
+  const { theme, scale, cost, every } = settings;
+  const { held, last } = useBackground();
+  const now = useNow();
   const [open, setOpen] = useState<Open>(null);
   const [android, setAndroid] = useState(lookAtAndroid);
   useBack(() => setAndroid(lookAtAndroid()));
@@ -48,13 +52,6 @@ export default function Settings() {
         ? `${cost.price} ${cost.currency}`
         : money(cost.price, cost.currency);
 
-  /** Turning it on asks once, so that it surely can be opened again. */
-  const changeLock = async (on: boolean) => {
-    if (on && !(await phone.unlock('Lock with fingerprint'))) return;
-    changeSettings({ lock: on });
-    await phone.setLock(on);
-  };
-
   return (
     <Page top={<TopBar title="Settings" onBack={() => router.back()} />}>
       <Sheet>
@@ -64,6 +61,13 @@ export default function Settings() {
             title="Notifications"
             second={tellsWhat({ ...settings.tell, on: settings.tell.on && android.allowed })}
             onPress={() => router.push('/settings/notifications')}
+          />
+          <ListRow
+            icon="widgets"
+            title="Widgets"
+            second={widgetsRead(every, held, last, now)}
+            sign={held && every !== 0 ? 'warning' : undefined}
+            onPress={() => router.push('/settings/widgets')}
           />
           <ListRow icon="theme" title="Theme" value={THEMES[theme]} onPress={() => setOpen('theme')} />
           <ListRow icon="heat" title="Temperature" value={`°${scale}`} onPress={() => setOpen('scale')} />
@@ -80,10 +84,8 @@ export default function Settings() {
           <ListRow
             icon="lock"
             title="Lock with fingerprint"
-            second={
-              android.canLock ? 'At the start. Widgets stay visible.' : 'This phone has no screen lock'
-            }
-            toggle={{ on: lock && android.canLock, onChange: changeLock, disabled: !android.canLock }}
+            second={locksWhen(settings, android.canLock)}
+            onPress={() => router.push('/settings/lock')}
           />
         </View>
         <View>
@@ -91,6 +93,11 @@ export default function Settings() {
           <FactRow name="Version" value={Constants.expoConfig?.version ?? '–'} />
           <FactRow name="Source code" value="GitHub" onPress={() => Linking.openURL(REPOSITORY)} />
           <FactRow name="Licence" value="GPL-3.0" onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/LICENSE`)} />
+          <FactRow
+            name="Logos and icons"
+            value="Simple Icons, Lucide"
+            onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/apps/mobile/src/ui/logos.ts`)}
+          />
           <Text kind="secondLine" color="textQuiet" style={styles.note}>
             No account and no server. This app talks only to your machines.
           </Text>

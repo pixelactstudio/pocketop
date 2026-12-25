@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { nearest, over, passes, paths, runs, stack } from './path.ts';
+import { inSteps, nearest, over, passes, paths, runs, stack } from './path.ts';
 
 test('a gap or a missing value splits the line', () => {
   assert.deepEqual(runs([0, 1, 2, 10, 11], [1, 1, 1, 1, 1], 2.5), [[0, 1, 2], [3, 4]]);
@@ -39,4 +39,31 @@ test('a line through the place of a word', () => {
   assert.equal(passes(xs, [80, 100, 40], box, [60, 70]), true, 'on its way from one value to the next');
   assert.equal(passes(xs, [80, 10, 10], box, [60, 90]), false, 'left of the word');
   assert.equal(passes(xs, [80, null, 80], box, [70, 90]), false);
+});
+
+test('steps come one after the other, and end when told', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const run = (ms: number) => {
+    for (let i = 0; i < ms; i++) {
+      now++;
+      t.mock.timers.tick(1);
+    }
+  };
+  const seen: number[] = [];
+  inSteps(4, 100, (step) => seen.push(step));
+  run(24);
+  assert.deepEqual(seen, []);
+  run(1);
+  assert.deepEqual(seen, [1]);
+  run(1000);
+  assert.deepEqual(seen, [1, 2, 3, 4]);
+
+  const cut: number[] = [];
+  const stop = inSteps(4, 100, (step) => cut.push(step));
+  run(60);
+  stop();
+  run(1000);
+  assert.deepEqual(cut, [1, 2]);
 });

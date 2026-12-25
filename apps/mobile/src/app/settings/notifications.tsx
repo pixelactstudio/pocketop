@@ -75,7 +75,8 @@ export default function TellMe() {
         <View style={styles.notes}>
           <Text kind="paragraph" color="textQuiet">
             The phone reads your machines every 15 minutes in the background, so an alert arrives up to 15 minutes
-            late, and only from a machine that the phone can reach.
+            late, and only from a machine that the phone can reach. While the phone lies still with its screen off,
+            Android can make it later.
           </Text>
           <Text kind="secondLine" color="textQuiet">
             A receiver is faster: the machine sends its messages itself, at once. You find it under Alerts of a

@@ -1,6 +1,7 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
 import type { AndroidMessage, Channel, Tap } from '../../src/lib/messages.ts';
+import type { WidgetKind, WidgetThere } from '../../src/lib/widget-setup.ts';
 
 export type Allowed = {
   /** Messages of this app may be shown. */
@@ -11,12 +12,34 @@ export type Allowed = {
   blocked: Channel[];
 };
 
+export type Background = {
+  /** The battery saver is on and counts for this app. Then readings come late or not at all. */
+  saver: boolean;
+  /**
+   * What else holds the readings back. `restricted`: the person has forbidden it in Android, which
+   * also stops the notifications. `late`: three readings for the widgets in a row came more than
+   * twice as late as chosen, by day and without the battery saver. Never `late` without a widget,
+   * with zero minutes, or while the battery saver is on.
+   */
+  held: 'restricted' | 'late' | null;
+  /** When all values were read the last time, by the open app or in the background. */
+  last: number | null;
+  /**
+   * With `late`: the longest time between two of those late readings, in milliseconds. A night counts
+   * from 8 o'clock on. Otherwise null.
+   */
+  gap: number | null;
+};
+
 export type WidgetSetup = {
-  /** The ones that need a machine. Only `graph` shows one of several values. */
-  kind: 'machine' | 'graph' | 'battery' | 'all' | 'alerts';
+  /** All but `all` and `alerts` need a machine. */
+  kind: WidgetKind;
   /** What was chosen before, or null. */
   machine: string | null;
+  /** One of `Shows`. Only counts for `graph`, `number` and `programs`. */
   shows: string | null;
+  /** The services and containers, in their order: see `pickOf`. Only for `services`. */
+  picked: string[];
 };
 
 type Events = {
@@ -29,10 +52,21 @@ type Events = {
 /** Everything here also works without a screen, except for what needs the person. */
 declare class PocketopPhone extends NativeModule<Events> {
   /**
-   * Whether this phone wants messages, and has machines at all. With one of these and a widget,
-   * Android starts the task `PocketopReading` every 15 minutes while the app is not on the screen.
+   * Whether this phone wants messages, and has machines at all. Then Android starts the task
+   * `PocketopReading` while the app is not on the screen: for the alerts every 15 minutes, and for
+   * the values of the widgets every so many `minutes`, in the same turn when both are due. With zero,
+   * the values are only read after a tap on the time of a widget.
    */
-  setReading(tells: boolean, hasMachines: boolean): void;
+  setReading(tells: boolean, hasMachines: boolean, minutes: number): void;
+  /**
+   * The app has left the screen. What was just seen of all machines, the values of the widgets or
+   * only the alerts, is not read again before its next turn.
+   */
+  appLeft(hasValues: boolean, hasAlerts: boolean): void;
+  /** Can change while the app is not on the screen. */
+  background(): Background;
+  /** The page of this app in the settings of Android, where its battery is. For `held`. */
+  openAppSettings(): void;
 
   messages(): Allowed;
   /** Asks, unless it was asked before. Says whether messages are allowed then. */
@@ -48,10 +82,18 @@ declare class PocketopPhone extends NativeModule<Events> {
 
   /** The phone has a screen lock. Without one, there is nothing to ask for. */
   canLock(): boolean;
+  /** Where the person can set one up. */
+  openSecuritySettings(): void;
   /** For the start, with what the settings say. The same answer as `isLocked`. */
-  startLock(on: boolean): boolean;
+  startLock(on: boolean, minutes: number, hides: boolean): boolean;
   isLocked(): boolean;
-  setLock(on: boolean): Promise<void>;
+  /**
+   * `minutes` is how long the app may be away. When it was closed, it is always locked. `hides` takes
+   * its picture out of the recent apps, and only counts while the lock is on.
+   */
+  setLock(on: boolean, minutes: number, hides: boolean): Promise<void>;
+  /** On Android 12 and older, `hides` also forbids screenshots. The same all the time. */
+  hidingForbidsScreenshots(): boolean;
   /** The page of the lock is on the screen, so the cover of Android can go. */
   lockShown(): Promise<void>;
   /** Asks for the fingerprint, the face or the lock of the phone. */
@@ -61,15 +103,16 @@ declare class PocketopPhone extends NativeModule<Events> {
   /** A short vibration that says yes. Follows the settings of the phone. */
   tick(): Promise<void>;
 
-  /** A `WidgetData` as text. Draws all widgets again. */
+  /** A `WidgetData` as text. Draws the widgets that show something else then. */
   setWidgets(text: string): Promise<void>;
   /** Null when no widget of this app has that number. */
   widget(id: number): WidgetSetup | null;
   /** Any of this app is on the home screen. */
   hasWidgets(): boolean;
-  /** The machines whose memory a widget shows. */
-  memoryWidgets(): string[];
-  saveWidget(id: number, machine: string, shows: string): Promise<void>;
+  /** What each widget with a machine is set to. */
+  widgetsThere(): WidgetThere[];
+  /** `picked` stays empty for all but `services`. The widget is read a moment later. */
+  saveWidget(id: number, machine: string, shows: string, picked: string[]): Promise<void>;
   /** Back to where the person came from, such as the home screen. */
   leave(): Promise<void>;
 }

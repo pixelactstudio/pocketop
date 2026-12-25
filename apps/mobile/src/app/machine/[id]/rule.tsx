@@ -17,6 +17,7 @@ import { useSettings } from '@/settings';
 import { Field, FoldRow, Result, Sentence } from '@/ui/alerts';
 import { Button } from '@/ui/button';
 import { Switch } from '@/ui/controls';
+import { Stage } from '@/ui/fold';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
 import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
@@ -95,8 +96,10 @@ function ReadOnly({ rule, state }: { rule: AlertRule; state: State }) {
   const recorded = useRecorded(formOf(rule.settings), state);
   return (
     <MachinePage title={clean(rule.settings.name)} state={state}>
-      <LostLine state={state} />
-      <RuleStage form={formOf(rule.settings)} rule={rule} recorded={recorded} />
+      <Stage>
+        <LostLine state={state} />
+        <RuleStage form={formOf(rule.settings)} rule={rule} recorded={recorded} />
+      </Stage>
       <Sheet>
         <View>
           <Facts rule={rule} state={state} />
@@ -237,14 +240,16 @@ function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
         ) : undefined
       }
     >
-      <LostLine state={state} />
-      <RuleStage
-        form={form}
-        rule={rule}
-        recorded={recorded}
-        onLimit={may ? moveLimit : undefined}
-        onHold={setMoving}
-      />
+      <Stage>
+        <LostLine state={state} />
+        <RuleStage
+          form={form}
+          rule={rule}
+          recorded={recorded}
+          onLimit={may ? moveLimit : undefined}
+          onHold={setMoving}
+        />
+      </Stage>
       <Sheet style={styles.sheet}>
         <View>
           {toggle.problem ? <Result kind="wrong" text={toggle.problem} /> : null}

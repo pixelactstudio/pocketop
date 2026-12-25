@@ -1,6 +1,6 @@
 // One container: what it uses, its processes, what was recorded, and when it started and stopped.
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Container, Process } from '@pocketop/protocol';
 
@@ -19,6 +19,7 @@ import { LogText } from '@/ui/logs';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { Members, useMemberPorts } from '@/ui/members';
 import { StateWord } from '@/ui/notifications';
+import { Stage } from '@/ui/fold';
 import { MachinePage, useSay } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { RecordedUse } from '@/ui/recorded-use';
@@ -61,8 +62,8 @@ function Body({ name }: { name: string }) {
     return settled ? <Says text="This container is not there any more." /> : <Waiting state={state} />;
   }
   return (
-    <View style={styles.parts}>
-      <View>
+    <>
+      <Stage>
         <Now container={container} chosen={chosen} />
         {container.running ? (
           <>
@@ -83,13 +84,14 @@ function Body({ name }: { name: string }) {
               value={LABELS[chosen]}
               onChange={(label) => setChosen(CHIPS.find((chip) => LABELS[chip] === label)!)}
             />
-            <Members of={belongs(name, container.id)} measure={chosen} />
           </>
         ) : null}
-      </View>
-      <Facts container={container} />
-      <Recorded container={container} measure={chosen} />
-    </View>
+      </Stage>
+      <Recorded container={container} measure={chosen}>
+        {container.running ? <Members of={belongs(name, container.id)} measure={chosen} /> : null}
+        <Facts container={container} />
+      </Recorded>
+    </>
   );
 }
 
@@ -134,7 +136,8 @@ function Facts({ container }: { container: Container }) {
   );
 }
 
-function Recorded({ container, measure }: { container: Container; measure: Measure }) {
+/** The sheet of the page: what is above the records, and the records. */
+function Recorded({ container, measure, children }: { container: Container; measure: Measure; children: ReactNode }) {
   const { connection } = useEntry();
   const frame = useFrame(connection);
   const older = frame.tooOldFor.includes('usageOver');
@@ -146,6 +149,7 @@ function Recorded({ container, measure }: { container: Container; measure: Measu
   const off = recording && !(recording.values.containers && recording.values.history);
   return (
     <Sheet>
+      {children}
       {older ? null : <RecordedUse by="container" name={container.name} measure={measure} />}
       <Last30Days
         kind="container"
@@ -209,6 +213,5 @@ function NotRecorded({ may, onTurnedOn }: { may: boolean; onTurnedOn: () => void
 }
 
 const styles = StyleSheet.create({
-  parts: { flexGrow: 1, gap: space.stage },
   not: { paddingHorizontal: space.margin, gap: space.mark },
 });

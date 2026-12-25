@@ -44,7 +44,7 @@ async fn talk(mut session: Session) {
         let message = tokio::select! {
             call = session.calls.recv() => {
                 let Some(call) = call else { return };
-                if let pocketop_core::protocol::Request::Watch { needs: wanted } = call.request {
+                if let pocketop_core::protocol::Request::Watch { needs: wanted, .. } = call.request {
                     needs = wanted;
                     before = Snapshot::default();
                     wait = 0;

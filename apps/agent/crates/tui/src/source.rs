@@ -285,7 +285,11 @@ enum State {
 
 impl Watch {
     async fn start(&mut self, client: &mut Client, needs: Needs) -> io::Result<()> {
-        self.call = patiently(client.send(Request::Watch { needs })).await?;
+        self.call = patiently(client.send(Request::Watch {
+            needs,
+            services: Vec::new(),
+        }))
+        .await?;
         self.needs = needs;
         self.state = State::Asked;
         Ok(())
@@ -457,7 +461,7 @@ mod tests {
                         let messages = &open.last().unwrap().messages;
                         let reply = demo::answer(&call.request, now());
                         let _ = messages.send(Message::Reply { id: call.id, reply }).await;
-                        if let Request::Watch { needs } = call.request {
+                        if let Request::Watch { needs, .. } = call.request {
                             let after = demo::snapshot(now());
                             let update = Update::between(&Snapshot::default(), &after, needs);
                             let update = Box::new(update);

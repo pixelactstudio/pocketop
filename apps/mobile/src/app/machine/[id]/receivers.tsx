@@ -46,6 +46,7 @@ function List({ state }: { state: State }) {
   const { tell } = useSettings();
   const [android, setAndroid] = useState(() => phone.messages());
   useBack(() => setAndroid(phone.messages()));
+  // While the app is closed too: the alerts are asked for every 15 minutes.
   const tells = tellsNow(tell, android);
   const forbids = tell.on && !android.allowed;
   const online = state.status === 'online';

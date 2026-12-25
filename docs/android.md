@@ -67,20 +67,33 @@ sudo pocketop devices allow <id> --kill --services  # a phone that is already pa
 
 ## Alerts on the phone
 
-Turn on **Tell me on this phone** under **Settings**, **Notifications**. The app then reads your
-machines every 15 minutes, also when it is closed, and shows new alerts as notifications. **Ignore for
-a day** in a notification silences that alert on this phone only.
+Turn on **Tell me on this phone** under **Settings**, **Notifications**. The app then asks your
+machines for alerts every 15 minutes, also when it is closed, and shows new ones as notifications.
+**Ignore for a day** in a notification silences that alert on this phone only.
 
-Such a notification comes late: up to 15 minutes, or hours while the phone lies still with its screen
-off, and only when the phone can reach the machine. For alerts that must arrive at once, add a
-[receiver](alerts.md#receivers) such as ntfy or Telegram.
+Such a notification comes late: up to 15 minutes, or hours while the phone lies still with its
+screen off, and only when the phone can reach the machine. A machine that did not answer three times is
+asked once an hour, until the phone joins another network or you open the app. For alerts that must
+arrive at once, add a [receiver](alerts.md#receivers) such as ntfy or Telegram.
 
 ## Widgets and lock
 
-- **Widgets:** touch and hold the home screen, choose the widgets of Pocketop, and pick a machine. They
-  show the values of the last reading with its time.
-- **Lock with fingerprint** in the settings asks for your fingerprint or the lock of your phone.
-  [Security](security.md#the-android-app) says what it protects.
+- **Widgets:** touch and hold the home screen, choose the widgets of Pocketop, and pick a machine.
+  There is one for all machines, one machine, one graph, one number, the busiest programs, the
+  services and containers that you pick, the disk space, the battery and the alerts. They show the
+  values of the last reading with its time. Tap the two arrows in the corner to read again.
+  **Widgets** in the settings changes how often all of them are read: every 15 or 30 minutes, every
+  hour, every 3 hours, or only when you open the app. Less often saves battery. Values turn grey when
+  two readings did not come, or when a machine was not reached.
+- **Lock** in the settings asks for your fingerprint or the lock of your phone, and you choose how soon
+  after you left the app. **Hide in recent apps** there takes away its picture in the list of recent apps.
+  On Android 12 and older, that also forbids screenshots. [Security](security.md#the-android-app) says
+  what the lock protects.
+
+**Widgets** in the settings also says when the readings come later than chosen. The battery saver delays
+them, and some phones hold back apps that are rarely used. On a Samsung, open the settings of the phone
+for Pocketop, choose **Battery**, then **Unrestricted**. Also take Pocketop out of the sleeping apps
+under **Settings**, **Battery**, **Background usage limits**.
 
 ## Remove a phone or a machine
 

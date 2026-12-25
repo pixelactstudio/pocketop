@@ -59,7 +59,8 @@ async fn replies_and_updates_arrive_in_any_order() {
         let first = session.calls.recv().await.unwrap();
         let second = session.calls.recv().await.unwrap();
         let needs = Needs::default();
-        assert_eq!(first.request, Request::Watch { needs });
+        let services = Vec::new();
+        assert_eq!(first.request, Request::Watch { needs, services });
         let reply = |id| Message::Reply {
             id,
             reply: Reply::Done,
@@ -71,7 +72,9 @@ async fn replies_and_updates_arrive_in_any_order() {
     };
     let caller = async {
         let needs = Needs::default();
-        let sent = client.send(Request::Watch { needs }).await.unwrap();
+        let services = Vec::new();
+        let watch = Request::Watch { needs, services };
+        let sent = client.send(watch).await.unwrap();
         assert_eq!(client.call(Request::Status).await.unwrap(), Reply::Done);
         assert_eq!(client.next().await.unwrap(), alerts);
         let Message::Reply { id, .. } = client.next().await.unwrap() else {

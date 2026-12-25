@@ -4,16 +4,18 @@ import { beforeEach, mock, test } from 'node:test';
 import { isReading } from './check.ts';
 import { Connection } from './connection.ts';
 import { EMPTY_NOTIFICATIONS, follow, type Report } from './notifications.ts';
-import { readAll, rowReading, seenReading, type Keeper, type Reading } from './reading.ts';
+import { feed, missed, needsFor, NOTHING_MORE, pickOf, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
 import { DEFAULTS } from './settings.ts';
 import type { Listener } from './transport.ts';
 
-type Asked = { type: string; needs?: Record<string, boolean>; query?: { metrics?: string[]; names?: string[]; range: object; points: number } };
+type Asked = { type: string; needs?: Record<string, boolean>; services?: string[]; query?: { metrics?: string[]; names?: string[]; range: object; points: number } };
 
 /** Machines that answer as `answers` says, by address. What is missing there gets no answer. */
 let answers: Record<string, { level?: number; replies: Record<string, unknown>; update?: object }>;
 let asked: Record<string, string[]>;
 let queries: Record<string, Asked['query']>;
+let watched: string[][];
+let named: (string[] | undefined)[];
 let closed: string[];
 let heard: Report[];
 let told: { machine: string; count: number }[];
@@ -30,6 +32,10 @@ const transport = ({ host }: { host: string }, listener: Listener) => {
       const { id, request } = JSON.parse(text) as { id: number; request: Asked };
       asked[host]!.push(request.type);
       if (request.query) queries[request.type] = request.query;
+      if (request.needs) {
+        watched.push(Object.keys(request.needs).filter((need) => request.needs![need]));
+        named.push(request.services);
+      }
       const value = machine!.replies[request.type];
       if (value !== undefined) say({ type: 'reply', id, reply: { type: request.type, value } });
       if (request.type === 'watch' && machine!.update) {
@@ -61,7 +67,9 @@ const reader = (host: string) => ({
   machine: host,
   connection: new Connection(transport, { hosts: [host], fingerprint: 'f', key: 'k', device: 'd' }),
   isOwn: true,
-  wantsPrograms: false,
+  wantsValues: true,
+  wantsDay: true,
+  wants: NOTHING_MORE,
 });
 /** Lets all answers arrive that do not wait for a timer. */
 const settle = async () => {
@@ -96,7 +104,7 @@ const good = () => ({
 beforeEach(() => {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  [answers, asked, queries, closed, heard, told, kept] = [{}, {}, {}, [], [], [], new Map()];
+  [answers, asked, queries, watched, named, closed, heard, told, kept] = [{}, {}, {}, [], [], [], [], [], new Map()];
 });
 
 test('reads the values, the day and the alerts of a machine', async () => {
@@ -168,6 +176,15 @@ test('ends on time without timers, as long as anything arrives', async () => {
   await settle();
   stop();
   assert.ok(isDone);
+});
+
+test('asks only for the alerts when no values are wanted', async () => {
+  answers = { 'a:1': good() };
+  const { machines } = await readAll([{ ...reader('a:1'), wantsValues: false }], keeper);
+  assert.deepEqual(machines, [{ machine: 'a:1', isReached: true, reading: null }]);
+  assert.equal(heard[0]!.alerts.length, 1);
+  assert.deepEqual(asked['a:1']!.filter((type) => ['history', 'status', 'usageOver'].includes(type)), []);
+  assert.deepEqual([kept.size, closed], [0, ['a:1']]);
 });
 
 test('leaves the connection of the open app alone', async () => {
@@ -245,7 +262,7 @@ const withPrograms = () => {
 
 test('reads the five programs with the most memory for a widget, at the times of the whole', async () => {
   answers = { 'a:1': withPrograms() };
-  const { machines } = await readAll([{ ...reader('a:1'), wantsPrograms: true }], keeper);
+  const { machines } = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, layers: true } }], keeper);
   const { reading } = machines[0]!;
   assert.deepEqual(queries.usageOver!.names, ['p6', 'p5', 'p4', 'p3', 'p2']);
   const steps = ({ range, points }: NonNullable<Asked['query']>) => ({ range, points });
@@ -255,9 +272,171 @@ test('reads the five programs with the most memory for a widget, at the times of
   assert.ok(isReading(JSON.parse(JSON.stringify(reading))));
 });
 
+const heat = (label: string, celsius: number) => ({ label, celsius, critical: null });
+const card = { name: 'x', asleep: false, usage: 1, memoryUsed: 1, memoryTotal: 2, celsius: 50, watts: 60, programs: null };
+const withMore = () => {
+  const machine = withPrograms();
+  const series = (metric: string, label: string, average: number, peak: number) => ({ metric, label, points: [{ time: 1, average, peak }] });
+  machine.replies.history = [
+    ...[series('temperature.celsius', 'cpu', 55, 78), series('temperature.celsius', 'nvme', 40, 45)],
+    ...[series('cpu.watts', '', 30, 100), series('gpu.watts', 'x', 50, 277)],
+  ];
+  const service = { description: '', pid: null, enabled: null, memory: null, restarts: null };
+  const container = { id: 'x', image: 'i', status: '', cpu: null, memory: null };
+  return {
+    ...machine,
+    update: {
+      ...machine.update,
+      cpu: { ...machine.update.cpu, watts: 54 },
+      temperatures: [heat('nvme', 41), heat('cpu', 61)],
+      gpus: [card, { ...card, asleep: true, watts: null }],
+      services: [
+        { ...service, name: 'nginx.service', state: 'failed', since: 7 },
+        { ...service, name: 'cron.service', state: 'changing', since: 8 },
+      ],
+      containers: [{ ...container, name: 'shop', running: false }],
+    },
+  };
+};
+
+test('reads the hottest sensor, the watts, and what was picked', async () => {
+  answers = { 'a:1': withMore() };
+  const picks = [pickOf('service', 'nginx.service'), pickOf('service', 'cron.service'), pickOf('service', 'old'), pickOf('container', 'shop'), pickOf('container', 'old')];
+  const wants = { ...NOTHING_MORE, busiest: true, heat: true, heatDay: true, power: true, picks };
+  const { machines } = await readAll([{ ...reader('a:1'), wants }], keeper);
+  const reading = machines[0]!.reading!;
+  assert.deepEqual([reading.heat, reading.day.heat], [{ now: 61, peak: 78 }, [[1, 55]]]);
+  assert.deepEqual([reading.power, reading.day.power], [{ now: 114, peak: 377, tooOld: false }, [[1, 80]]]);
+  assert.deepEqual(reading.picked!.map(({ state, since }) => [state, since]), [
+    ['failed', 7],
+    ['running', 8],
+    ['gone', null],
+    ['stopped', null],
+    ['gone', null],
+  ]);
+  // Two rows of p5 are one, with the service of the larger one.
+  assert.deepEqual(reading.busiest!.memory.slice(0, 3), [
+    { name: 'p6', inside: null, cpu: 0, memory: 6 },
+    { name: 'p5', inside: null, cpu: 0, memory: 5 },
+    { name: 'p4', inside: null, cpu: 0, memory: 4 },
+  ]);
+  assert.deepEqual(reading.otherDisks, [{ mount: '/', used: 5, total: 10 }]);
+  assert.ok(isReading(JSON.parse(JSON.stringify(reading))), 'it can be saved');
+  assert.ok(['temperature.celsius', 'cpu.watts', 'gpu.watts'].every((metric) => queries.history!.metrics!.includes(metric)));
+});
+
+// The machine here sends all services, whatever is named, as an older agent does.
+test('lets the long list of services come only once', async () => {
+  answers = { 'a:1': withMore() };
+  const wants = { ...NOTHING_MORE, picks: [pickOf('service', 'nginx.service'), pickOf('container', 'shop')] };
+  const { machines } = await readAll([{ ...reader('a:1'), wants }], keeper);
+  assert.deepEqual(machines[0]!.reading!.picked!.map(({ state }) => state), ['failed', 'stopped']);
+  assert.equal(machines[0]!.reading!.cpu, 34, 'not from the first update');
+  await settle();
+  assert.deepEqual(watched.map((needs) => [needs.includes('services'), needs.includes('containers')]), [
+    [true, true],
+    [false, true],
+    [false, false],
+  ]);
+  assert.deepEqual(named, [['nginx.service'], undefined, undefined]);
+});
+
+test('says that a named service is gone when the answer has none of them', async () => {
+  const machine = withMore();
+  answers = { 'a:1': { ...machine, update: { ...machine.update, services: [] } } };
+  const picks = [pickOf('service', 'nginx.service')];
+  const { machines } = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, picks } }], keeper);
+  assert.equal(machines[0]!.reading!.picked![0]!.state, 'gone');
+});
+
+test('asks for nothing of that without such a widget', async () => {
+  answers = { 'a:1': withMore() };
+  const { machines } = await readAll([reader('a:1')], keeper);
+  const { heat, power, busiest, picked } = machines[0]!.reading!;
+  assert.deepEqual([heat, power, busiest, picked], [undefined, undefined, undefined, undefined]);
+  assert.ok(!queries.history!.metrics!.some((metric) => /celsius|watts/.test(metric)));
+});
+
+test('says when a machine has no such value, is too old for it, or shows no containers', async () => {
+  answers = { 'a:1': good() };
+  const picks = [pickOf('container', 'shop'), pickOf('service', 'nginx.service')];
+  const { machines } = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, heat: true, power: true, picks } }], keeper);
+  const { heat, power, picked } = machines[0]!.reading!;
+  assert.deepEqual([heat, power], [{ now: null, peak: null }, { now: null, peak: null, tooOld: true }]);
+  assert.deepEqual(picked!.map(({ state }) => state), ['unknown', 'unknown']);
+  answers['a:1'] = withMore();
+  const problems = ['Cannot read all containers (/run/docker.sock: denied), so'];
+  answers['a:1'].replies.status = { ...(answers['a:1'].replies.status as object), problems };
+  const again = await readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, picks: [pickOf('container', 'old')] } }], keeper);
+  assert.equal(again.machines[0]!.reading!.picked![0]!.state, 'unknown', 'another engine cannot be asked');
+});
+
+test('a new widget gets its curve at once, and not after an hour', async () => {
+  mock.timers.setTime(6_000_000);
+  answers = { 'a:1': withMore() };
+  await readAll([reader('a:1')], keeper);
+  const wants = { ...NOTHING_MORE, heat: true, heatDay: true };
+  const read = async () => {
+    const { machines } = await readAll([{ ...reader('a:1'), wants }], keeper);
+    return [asked['a:1']!.includes('history'), machines[0]!.reading!.day.heat!.length];
+  };
+  assert.deepEqual(await read(), [true, 1]);
+  assert.deepEqual(await read(), [false, 2], 'then the value of now stands at its end');
+  answers = { 'a:1': good() };
+  kept.clear();
+  await read();
+  assert.deepEqual(await read(), [false, 0], 'without a sensor it does not ask again each time');
+});
+
+test('the open app keeps nothing when it does not know all that the widgets show', async () => {
+  answers = { 'a:1': withMore() };
+  const { connection } = reader('a:1');
+  connection.start();
+  await settle();
+  const stop = connection.watch(needsFor({ ...NOTHING_MORE, heat: true }));
+  await settle();
+  assert.equal(seenReading(connection.state, null, 1000, { ...NOTHING_MORE, heat: true })?.heat?.now, 61);
+  assert.equal(seenReading(connection.state, null, 1000, { ...NOTHING_MORE, busiest: true }), null);
+  stop();
+  connection.stop();
+});
+
+test('the open app reads for the widgets from time to time, and not on a page with processes', async () => {
+  answers = { 'a:1': good() };
+  const { connection } = reader('a:1');
+  const end = feed(connection, needsFor(NOTHING_MORE));
+  connection.start();
+  await settle();
+  const last = () => watched.at(-1)!.length;
+  assert.deepEqual([watched.length, last()], [2, 0], 'on, and off again');
+  assert.equal(seenReading(connection.state, null, 1000)?.cpu, 34);
+  mock.timers.tick(39_000);
+  await settle();
+  assert.equal(watched.length, 2);
+  // The clock of the machine goes on.
+  Object.assign(answers['a:1']!.update!, { time: 41_005 });
+  mock.timers.tick(1_000);
+  await settle();
+  assert.ok(watched.length > 2, 'the next turn');
+  end();
+  await settle();
+  assert.equal(last(), 0);
+
+  const stop = connection.watch({ processes: true });
+  await settle();
+  const count = watched.length;
+  const endOther = feed(connection, needsFor(NOTHING_MORE));
+  mock.timers.tick(80_000);
+  await settle();
+  assert.equal(watched.length, count);
+  endOther();
+  stop();
+  connection.stop();
+});
+
 test('asks for the programs only for such a widget, and only an agent that knows them', async () => {
   answers = { 'a:1': withPrograms(), 'b:1': { ...withPrograms(), level: 1 } };
-  const { machines } = await readAll([reader('a:1'), { ...reader('b:1'), wantsPrograms: true }], keeper);
+  const { machines } = await readAll([reader('a:1'), { ...reader('b:1'), wants: { ...NOTHING_MORE, layers: true } }], keeper);
   assert.deepEqual(machines.map(({ reading }) => [reading!.programs, reading!.day.memory.length]), [[null, 3], [null, 3]]);
   assert.ok(!Object.values(asked).flat().includes('usageOver'));
 });
@@ -266,11 +445,51 @@ test('without the programs in time, there is the whole alone', async () => {
   const slow = withPrograms();
   delete slow.replies.usageOver;
   answers = { 'a:1': slow };
-  const result = readAll([{ ...reader('a:1'), wantsPrograms: true }], keeper);
+  const result = readAll([{ ...reader('a:1'), wants: { ...NOTHING_MORE, layers: true } }], keeper);
   await settle();
   mock.timers.tick(25_000);
   const { machines } = await result;
   assert.deepEqual([machines[0]!.reading!.programs, machines[0]!.reading!.day.memory.length], [null, 3]);
+});
+
+test('asks for the whole day only once an hour, and adds its own values until then', async () => {
+  const minute = 60_000;
+  mock.timers.setTime(100 * minute);
+  answers = { 'a:1': good() };
+  const read = async (parts = {}) => {
+    const { machines } = await readAll([{ ...reader('a:1'), ...parts }], keeper);
+    return { asks: asked['a:1']!.includes('history'), reading: machines[0]!.reading! };
+  };
+  assert.ok((await read()).asks, 'the first time');
+  kept.set('a:1', { ...kept.get('a:1')!, day: { ...kept.get('a:1')!.day, cpu: [[1, 20]] } });
+  mock.timers.setTime(130 * minute);
+  const { asks, reading } = await read();
+  assert.deepEqual([asks, reading.cpu, reading.dayRead], [false, 34, 100 * minute]);
+  assert.deepEqual(reading.day.cpu, [[1, 20], [1005, 34]]);
+  mock.timers.setTime(160 * minute);
+  assert.ok((await read()).asks, 'an hour later');
+  mock.timers.setTime(10 * minute);
+  assert.ok((await read()).asks, 'the clock was set back');
+  kept.clear();
+  assert.equal((await read({ wantsDay: false })).asks, false, 'without a widget');
+});
+
+test('a machine that is away rests longer and longer, but not in another network', () => {
+  const minute = 60_000;
+  let miss: Miss | undefined;
+  const attempts: number[] = [];
+  for (let time = 0; time <= 240 * minute; time += 15 * minute) {
+    if (rests(miss, null, 'home', time)) continue;
+    miss = missed(miss, 'home', time);
+    attempts.push(time / minute);
+  }
+  assert.deepEqual(attempts, [0, 15, 30, 60, 120, 180, 240]);
+  const now = 245 * minute;
+  assert.ok(rests(miss, null, 'home', now));
+  assert.ok(!rests(miss, null, 'mobile', now), 'another network');
+  assert.ok(!rests(miss, 242 * minute, 'home', now), 'the open app has seen it');
+  assert.ok(!rests(miss, null, 'home', 10 * minute), 'the clock was set back');
+  assert.equal(missed(miss, 'mobile', now).count, 1);
 });
 
 test('the open app leaves its newest values to the widgets', async () => {

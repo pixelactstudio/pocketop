@@ -2,7 +2,7 @@
 // place while a finger is on the list.
 import type { Process } from '@pocketop/protocol';
 
-import { cores, size, speed } from './format.ts';
+import { cores, coresParts, size, speed } from './format.ts';
 import { families, MEASURES, rowsOf, sumOf, type Family, type Measure, type Use } from './programs.ts';
 
 export const SORTS = ['CPU', 'Memory', 'Disk', 'Network', 'Name'] as const;
@@ -34,7 +34,7 @@ export const keyOf = ({ name, service, container }: Process): string => JSON.str
 
 /** The values as far as a row shows them. Rows that look the same then keep their places. */
 const STEPS: Record<Measure, (value: number) => number> = {
-  cpu: (percent) => Number(percent.toPrecision(2)),
+  cpu: (percent) => Number(coresParts(percent).number),
   memory: (bytes) => Math.round(bytes / 1024 ** 2),
   disk: (rate) => Math.round(rate / 1024),
   network: (rate) => Math.round(rate / 1024),
@@ -46,13 +46,14 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** The most first, or by name. Equal ones by name and then by key, so idle rows stand still. */
 export function sorted<T extends { name: string; key: string; use: Use }>(items: T[], sort: Sort): T[] {
   const measure = MEASURE_OF[sort];
-  const value = (item: T) => STEPS[measure](MEASURES[measure](item.use));
-  return [...items].sort(
-    (a, b) =>
-      (sort === 'Name' ? byText(a.name.toLowerCase(), b.name.toLowerCase()) : value(b) - value(a)) ||
-      byText(a.name.toLowerCase(), b.name.toLowerCase()) ||
-      byText(a.key, b.key),
-  );
+  // Once for each item, and not for each comparison.
+  const rows = items.map((item) => ({
+    item,
+    name: item.name.toLowerCase(),
+    value: sort === 'Name' ? 0 : STEPS[measure](MEASURES[measure](item.use)),
+  }));
+  rows.sort((a, b) => b.value - a.value || byText(a.name, b.name) || byText(a.item.key, b.item.key));
+  return rows.map(({ item }) => item);
 }
 
 /** The one that uses the most first. */

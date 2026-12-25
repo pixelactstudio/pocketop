@@ -49,6 +49,7 @@ import { useSettings } from '@/settings';
 import { AlertLine } from '@/ui/alerts';
 import { TopBar } from '@/ui/bars';
 import { Chips, IconButton } from '@/ui/button';
+import { Stage } from '@/ui/fold';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
@@ -99,11 +100,17 @@ export default function Overview() {
             actions={<IconButton icon="more" label="More" onPress={() => setSheet('menu')} />}
           />
           <LostLine state={frame} />
-          <Firing />
         </>
       }
     >
-      {frame.live.time === 0 ? <Waiting state={frame} /> : <Values />}
+      {frame.live.time === 0 ? (
+        <>
+          <Firing />
+          <Waiting state={frame} />
+        </>
+      ) : (
+        <Values />
+      )}
       <SwitchMachine visible={sheet === 'switch'} onClose={close} />
       <MachineMenu visible={sheet === 'menu'} onClose={close} />
     </Page>
@@ -138,16 +145,21 @@ function Values() {
   const disks = usePick(connection, ({ live }) => live.disks.length > 0);
   const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);
   const has: Record<Chosen, boolean> = { CPU: true, Memory: true, Network: network, Disks: disks, 'Graphics card': gpu };
+  // What the chosen one showed can be gone, such as a card that was taken out.
+  const shown = has[chosen] ? chosen : 'CPU';
   return (
     <>
-      {chosen === 'CPU' ? <CpuStage /> : null}
-      {chosen === 'Memory' ? <MemoryStage /> : null}
-      {chosen === 'Network' ? <NetworkStage /> : null}
-      {chosen === 'Disks' ? <DisksStage /> : null}
-      {chosen === 'Graphics card' ? <GpuStage /> : null}
-      <Chips label="What the graph shows" options={CHIPS.filter((chip) => has[chip])} value={chosen} onChange={setChosen} />
+      <Stage>
+        <Firing />
+        {shown === 'CPU' ? <CpuStage /> : null}
+        {shown === 'Memory' ? <MemoryStage /> : null}
+        {shown === 'Network' ? <NetworkStage /> : null}
+        {shown === 'Disks' ? <DisksStage /> : null}
+        {shown === 'Graphics card' ? <GpuStage /> : null}
+        <Chips label="What the graph shows" options={CHIPS.filter((chip) => has[chip])} value={shown} onChange={setChosen} />
+      </Stage>
       <Sheet tabs>
-        <Measures chosen={chosen} />
+        <Measures chosen={shown} />
         <Busiest />
         <More />
         <Foot />
@@ -174,7 +186,6 @@ function CpuStage() {
     return series[0]?.points ?? [];
   });
   const { cpu } = state.live;
-  if (!cpu) return null;
   // The record is behind by up to a minute, so what was just seen counts as well.
   const seen = curve(state.recent, 'cpu', (live) => live.cpu?.usage);
   const highest =
@@ -184,8 +195,8 @@ function CpuStage() {
     <>
       <Headline
         name="CPU"
-        value={share(cpu.usage)}
-        below={cpu.load ? `Load ${cpu.load.map(loadText).join('   ')}` : clean(processorName(cpu.model))}
+        value={cpu ? share(cpu.usage) : '–'}
+        below={!cpu ? 'No values yet' : cpu.load ? `Load ${cpu.load.map(loadText).join('   ')}` : clean(processorName(cpu.model))}
         old={old}
         onPress={open}
       >
@@ -207,24 +218,25 @@ function CpuStage() {
 function MemoryStage() {
   const { state, old, open } = useStage('memory');
   const { memory } = state.live;
-  if (!memory) return null;
-  const { slices: largest, others } = slices(busiestPrograms(state.live).programs, 'memory', 5, memory.used);
+  const { slices: largest, others } = slices(busiestPrograms(state.live).programs, 'memory', 5, memory?.used ?? 0);
   const names = largest.map(({ name }) => name);
-  const used = sizeParts(memory.used);
+  const used = memory ? sizeParts(memory.used) : { number: '–', unit: undefined };
   return (
     <>
       <Headline
         name="Memory"
         value={used.number}
         unit={used.unit}
-        below={`${share(percent(memory.used, memory.total))} of ${capacity(memory.total)}`}
+        below={memory ? `${share(percent(memory.used, memory.total))} of ${capacity(memory.total)}` : 'No values yet'}
         old={old}
         onPress={open}
       >
-        <Legend
-          parts={largest.map((slice) => ({ name: clean(slice.name), value: inUnit(slice.memory, used.unit) }))}
-          rest={{ name: 'others', value: inUnit(others, used.unit) }}
-        />
+        {used.unit === undefined ? null : (
+          <Legend
+            parts={largest.map((slice) => ({ name: clean(slice.name), value: inUnit(slice.memory, used.unit!) }))}
+            rest={{ name: 'others', value: inUnit(others, used.unit) }}
+          />
+        )}
       </Headline>
       <LastMinute
         state={state}
@@ -235,8 +247,8 @@ function MemoryStage() {
         samples={samplesOf(state.recent, 'busiest', (live) =>
           live.memory ? memoryParts(busiestPrograms(live).programs, names, live.memory.used) : null,
         )}
-        top={memory.total}
-        scale={{ upper: capacity(memory.total) }}
+        top={memory?.total ?? 1}
+        scale={memory ? { upper: capacity(memory.total) } : undefined}
       />
     </>
   );
@@ -354,6 +366,7 @@ function DisksStage() {
 function GpuStage() {
   const { state, old, open } = useStage('gpu');
   const { scale } = useSettings();
+  // The chip is only there while there is a card.
   const gpu = state.live.gpus.find((one) => !one.asleep) ?? state.live.gpus[0];
   if (!gpu) return null;
   const { memoryUsed, memoryTotal } = gpu;

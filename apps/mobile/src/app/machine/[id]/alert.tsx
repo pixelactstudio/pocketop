@@ -21,6 +21,7 @@ import { useSettings } from '@/settings';
 import { AlertStage } from '@/ui/alert-stage';
 import { ReceiverRow } from '@/ui/alerts';
 import { FiredList } from '@/ui/fired-list';
+import { Stage } from '@/ui/fold';
 import { LogLine } from '@/ui/logs';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
@@ -70,23 +71,25 @@ export default function AlertPage() {
 
   return (
     <MachinePage title={clean(name)} state={frame}>
-      <LostLine state={frame} />
       {alert && (rules.data || rules.error || frame.old || !online) ? (
         <Shown alert={alert} rule={rule} same={same} events={events.data ?? []} state={frame} />
       ) : (
-        <Sheet>
-          {events.error ? (
-            <Says text={cleanText(events.error, 300)} />
-          ) : events.data && !events.loading && !alert ? (
-            <Says text="This alert is not recorded any more." />
-          ) : (
-            <>
-              <WaitingRow />
-              <WaitingRow />
-              <WaitingRow />
-            </>
-          )}
-        </Sheet>
+        <>
+          <LostLine state={frame} />
+          <Sheet>
+            {events.error ? (
+              <Says text={cleanText(events.error, 300)} />
+            ) : events.data && !events.loading && !alert ? (
+              <Says text="This alert is not recorded any more." />
+            ) : (
+              <>
+                <WaitingRow />
+                <WaitingRow />
+                <WaitingRow />
+              </>
+            )}
+          </Sheet>
+        </>
       )}
     </MachinePage>
   );
@@ -118,7 +121,10 @@ function Shown({
 
   return (
     <>
-      <AlertStage alert={alert} rule={rule} fired={same} old={!online} />
+      <Stage>
+        <LostLine state={state} />
+        <AlertStage alert={alert} rule={rule} fired={same} old={!online} />
+      </Stage>
       <Sheet>
         {what?.startsWith('service ') && alert.subject ? <Said alert={alert} state={state} /> : null}
         <Ran alert={alert} by={byOf(what)} online={online} />

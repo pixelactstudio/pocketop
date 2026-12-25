@@ -124,11 +124,12 @@ export function ContainerList({
         }
         if ('stopped' in item) return <SectionTitle title="Stopped" note={String(item.stopped)} />;
         if ('access' in item) return <Access />;
-        const { name, status: words, running: runs, use } = item.container;
+        const { name, image, status: words, running: runs, use } = item.container;
         const value = column.text(measure(use));
         return (
           <Line
             name={name}
+            image={image}
             status={cleanText(words, 80)}
             state={!runs ? 'stopped' : words.includes('(unhealthy)') ? 'unhealthy' : undefined}
             first={value}
@@ -146,6 +147,7 @@ export function ContainerList({
 
 const Line = memo(function Line({
   name,
+  image,
   status,
   state,
   first,
@@ -155,6 +157,7 @@ const Line = memo(function Line({
   memoryShare,
 }: {
   name: string;
+  image: string;
   status: string;
   state?: 'stopped' | 'unhealthy';
   first: string;
@@ -167,6 +170,7 @@ const Line = memo(function Line({
   return (
     <ContainerRow
       name={name}
+      image={image}
       title={clean(name)}
       status={status}
       state={state}

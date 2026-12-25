@@ -129,7 +129,7 @@ const Line = memo(function Line({
   return (
     <ProcessRow
       name={short}
-      service
+      kind="service"
       title={clean(short)}
       second={description}
       value={value}

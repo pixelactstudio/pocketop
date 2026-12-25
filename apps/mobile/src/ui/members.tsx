@@ -1,4 +1,5 @@
 // The processes of a service or a container, and what they say together.
+import { View } from 'react-native';
 import type { Port, Process } from '@pocketop/protocol';
 
 import { clean } from '../lib/check.ts';
@@ -22,7 +23,7 @@ export function Members({ of, measure }: { of: (process: Process) => boolean; me
   const openIt = (page: 'process' | 'family', { pid, started, name }: Process) =>
     open(page, { pid: String(pid), started: String(started), name });
   return (
-    <>
+    <View>
       <SectionTitle
         title="Processes"
         link={all.length > 1 ? { label: `All ${all.length}, as a tree`, onPress: () => openIt('family', first) } : undefined}
@@ -31,6 +32,7 @@ export function Members({ of, measure }: { of: (process: Process) => boolean; me
         <ProcessRow
           key={process.pid}
           name={process.name}
+          inside={process.container ?? process.service}
           title={clean(process.name)}
           second={String(process.pid)}
           value={cores(process.cpu)}
@@ -39,7 +41,7 @@ export function Members({ of, measure }: { of: (process: Process) => boolean; me
           onPress={() => openIt('process', process)}
         />
       ))}
-    </>
+    </View>
   );
 }
 

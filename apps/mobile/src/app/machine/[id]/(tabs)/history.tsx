@@ -13,6 +13,7 @@ import { numberOf } from '@/lib/links';
 import { opensAt, PAST_SPANS, shifted, SPAN_MS, windowOf, type PastSpan } from '@/lib/past';
 import { AlertLine } from '@/ui/alerts';
 import { Button, Segments } from '@/ui/button';
+import { Stage } from '@/ui/fold';
 import { curvesOf, METRICS, POINTS, stepOf, type Past, type Recorded } from '@/ui/history-data';
 import { Busiest, RanAt } from '@/ui/history-moment';
 import { EventsPart, UsedMost } from '@/ui/history-summary';
@@ -108,8 +109,8 @@ function Body() {
   if (span === 'Year') {
     return (
       <>
-        {spans}
         <Year
+          above={spans}
           oldest={oldest}
           onDay={(chosen) => {
             const next = new Date(chosen);
@@ -159,29 +160,31 @@ function Body() {
 
   return (
     <>
-      {lost && last !== undefined ? (
-        <AlertLine severity="connection" text={lostText(frame)} since={`Recorded until ${clock(last)}`} />
-      ) : null}
-      {spans}
-      <Timeline
-        data={shown}
-        lost={!online}
-        curves={curves}
-        gaps={breaks}
-        moment={moment}
-        since={oldest !== null && oldest > range.from + step ? oldest : null}
-        earlier={oldest === null || oldest < range.from}
-        onRest={(next) => setView({ ...view, moment: next })}
-        onShift={(by) => {
-          const moved = view.moment === null ? null : view.moment + by * SPAN_MS[span];
-          setView({
-            span,
-            end: shifted(span, end, by, Date.now()),
-            moment: moved !== null && moved <= Date.now() ? moved : null,
-          });
-        }}
-        onYear={() => setView({ span: 'Year', end: null, moment: null })}
-      />
+      <Stage>
+        {lost && last !== undefined ? (
+          <AlertLine severity="connection" text={lostText(frame)} since={`Recorded until ${clock(last)}`} />
+        ) : null}
+        {spans}
+        <Timeline
+          data={shown}
+          lost={!online}
+          curves={curves}
+          gaps={breaks}
+          moment={moment}
+          since={oldest !== null && oldest > range.from + step ? oldest : null}
+          earlier={oldest === null || oldest < range.from}
+          onRest={(next) => setView({ ...view, moment: next })}
+          onShift={(by) => {
+            const moved = view.moment === null ? null : view.moment + by * SPAN_MS[span];
+            setView({
+              span,
+              end: shifted(span, end, by, Date.now()),
+              moment: moved !== null && moved <= Date.now() ? moved : null,
+            });
+          }}
+          onYear={() => setView({ span: 'Year', end: null, moment: null })}
+        />
+      </Stage>
       <Sheet tabs>
         {curves.cpu.length === 0 ? (
           <Says text={young ? 'Nothing recorded yet. Recording started a moment ago.' : 'Nothing was recorded in this time.'} />

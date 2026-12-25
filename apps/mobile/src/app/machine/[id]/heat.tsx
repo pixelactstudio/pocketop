@@ -46,12 +46,7 @@ export default function Heat() {
       ) : !measured ? (
         <Says text="This machine shows no temperatures." />
       ) : (
-        <>
-          <Now day={day ?? []} />
-          <Sheet>
-            <Recorded day={day ?? []} />
-          </Sheet>
-        </>
+        <Now day={day ?? []} />
       )}
     </MachinePage>
   );
@@ -92,75 +87,80 @@ function Now({ day }: { day: Series[] }) {
   const limit = sensor?.critical ?? null;
   const scaled = around(limit, own.map(({ values }) => values[0]!));
   return (
-    <Groups>
-      {sensor ? (
-        <View>
-          <Headline
-            value={heat(sensor.celsius, scale)}
-            below={[
-              clean(sensor.label),
-              limit !== null && `${degrees(limit - sensor.celsius, scale)} below its limit`,
-            ]
-              .filter(Boolean)
-              .join(', ')}
-            old={old}
-          >
-            {sensor.left === null ? null : (
-              <SmallFigure
-                value={`${degrees(sensor.left, scale)} left`}
-                label={sensor.at === null ? 'closest, now' : `closest, ${clock(sensor.at)}`}
-              />
-            )}
-          </Headline>
-          <LastMinute
-            state={state}
-            what={clean(sensor.label)}
-            format={(value) => heat(value, scale)}
-            samples={own}
-            {...scaled}
-            scale={words(scaled)}
-            limit={limit === null ? undefined : { value: limit, label: `Limit, ${heat(limit, scale)}` }}
-          />
-        </View>
-      ) : null}
-      {ranked.length > 1 ? (
-        <View>
-          <SectionTitle
-            title="Nearest to their limit"
-            link={
-              ranked.length > SHOWN
-                ? { label: all ? 'Fewer' : `All ${ranked.length}`, onPress: () => setAll(!all) }
-                : undefined
-            }
-          />
-          <KeyLine entries={[{ color: 'limit', name: 'Highest of the last 24 hours' }]} />
-          {ranked.slice(0, all ? undefined : SHOWN).map((one, index) => {
-            const full = one.critical ?? 100;
-            const alert = alerts.find((alert) => alert.subject === one.label);
-            return (
-              <BarRow
-                key={`${one.label} ${index}`}
-                title={clean(one.label)}
-                beside={one.critical === null ? undefined : `limit ${heat(one.critical, scale)}`}
-                value={heat(one.celsius, scale)}
-                share={one.celsius / full}
-                mark={one.highest / full}
-                markSays={`highest ${heat(one.highest, scale)}`}
-                sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
-              />
-            );
-          })}
-        </View>
-      ) : null}
-      {state.live.fans.length > 0 ? (
-        <View>
-          <SectionTitle title="Fans" note="turns a minute" />
-          {state.live.fans.map((fan, index) => (
-            <FactRow key={`${fan.label} ${index}`} name={clean(fan.label)} value={count(fan.rpm)} />
-          ))}
-        </View>
-      ) : null}
-    </Groups>
+    <>
+      <Groups>
+        {sensor ? (
+          <View>
+            <Headline
+              value={heat(sensor.celsius, scale)}
+              below={[
+                clean(sensor.label),
+                limit !== null && `${degrees(limit - sensor.celsius, scale)} below its limit`,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              old={old}
+            >
+              {sensor.left === null ? null : (
+                <SmallFigure
+                  value={`${degrees(sensor.left, scale)} left`}
+                  label={sensor.at === null ? 'closest, now' : `closest, ${clock(sensor.at)}`}
+                />
+              )}
+            </Headline>
+            <LastMinute
+              state={state}
+              what={clean(sensor.label)}
+              format={(value) => heat(value, scale)}
+              samples={own}
+              {...scaled}
+              scale={words(scaled)}
+              limit={limit === null ? undefined : { value: limit, label: `Limit, ${heat(limit, scale)}` }}
+            />
+          </View>
+        ) : null}
+      </Groups>
+      <Sheet>
+        {ranked.length > 1 ? (
+          <View>
+            <SectionTitle
+              title="Nearest to their limit"
+              link={
+                ranked.length > SHOWN
+                  ? { label: all ? 'Fewer' : `All ${ranked.length}`, onPress: () => setAll(!all) }
+                  : undefined
+              }
+            />
+            <KeyLine entries={[{ color: 'limit', name: 'Highest of the last 24 hours' }]} />
+            {ranked.slice(0, all ? undefined : SHOWN).map((one, index) => {
+              const full = one.critical ?? 100;
+              const alert = alerts.find((alert) => alert.subject === one.label);
+              return (
+                <BarRow
+                  key={`${one.label} ${index}`}
+                  title={clean(one.label)}
+                  beside={one.critical === null ? undefined : `limit ${heat(one.critical, scale)}`}
+                  value={heat(one.celsius, scale)}
+                  share={one.celsius / full}
+                  mark={one.highest / full}
+                  markSays={`highest ${heat(one.highest, scale)}`}
+                  sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
+                />
+              );
+            })}
+          </View>
+        ) : null}
+        {state.live.fans.length > 0 ? (
+          <View>
+            <SectionTitle title="Fans" note="turns a minute" />
+            {state.live.fans.map((fan, index) => (
+              <FactRow key={`${fan.label} ${index}`} name={clean(fan.label)} value={count(fan.rpm)} />
+            ))}
+          </View>
+        ) : null}
+        <Recorded day={day} />
+      </Sheet>
+    </>
   );
 }
 

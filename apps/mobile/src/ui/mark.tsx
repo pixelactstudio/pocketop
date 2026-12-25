@@ -2,64 +2,70 @@
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { markOf, SIGN_OF, type Fallback, type Kind } from '../lib/kinds.ts';
 import { Icon, type IconName } from './icon.tsx';
 import { Logo } from './logo.tsx';
-import { PROGRAMS, SYSTEMS } from './logos.ts';
-import { Text } from './text.tsx';
+import { logoPath, SYSTEMS } from './logos.ts';
 import { radius, useTheme, type Color } from './theme.ts';
 
 /** Signs of the design that are not logos: receivers without a free one. */
-const SIGNS: Record<string, IconName> = {
-  slack: 'number',
-  gotify: 'ringing',
-  email: 'email',
-  webhook: 'webhook',
-};
+const SIGNS = new Map<string, IconName>([
+  ['slack', 'number'],
+  ['gotify', 'ringing'],
+  ['email', 'email'],
+  ['webhook', 'webhook'],
+]);
 
-/** Names under which a program with a logo also runs. */
-const ALSO: Record<string, string> = {
-  postgresql: 'postgres',
-  docker: 'dockerd',
-  mariadb: 'mariadbd',
-  'redis-server': 'redis',
-  tailscaled: 'tailscale',
-  'pihole-FTL': 'pihole',
-  'gnome-shell': 'gnome',
-  nodejs: 'node',
-};
+/** The sign for a kind. Quieter than a logo, so that several in a row stay calm. */
+const KIND_SIGN = { size: 20, color: 'textQuiet' } as const;
 
-/** 40 square. A program without a logo shows its first letter. */
+/** Logos that are not 22 large: 20 for one that fills its square, 24 for one that is wide or of thin lines. */
+const SIZES = new Map([
+  ['ffmpeg', 20],
+  ['tailscale', 20],
+  ['docker', 24],
+  ['mariadb', 24],
+  ['minio', 24],
+  ['ollama', 24],
+  ['openjdk', 24],
+  ['php', 24],
+  ['postgresql', 24],
+]);
+
+/** 40 square: the logo of what `name` is, or the sign for its kind. */
 export function Mark({
   name,
-  service = false,
+  inside,
+  kind,
   machine = false,
   dim = 1,
 }: {
   name: string;
-  /** A service of the system without a logo shows the sign for services. */
-  service?: boolean;
+  /** See `markOf`. */
+  inside?: string | null;
+  /** What it is when nothing is known of the name. */
+  kind?: Fallback;
   /** A machine that was seen near this phone. */
   machine?: boolean;
   /** Less for what does not run. */
   dim?: number;
 }) {
   const theme = useTheme();
-  const program = PROGRAMS[name] ?? PROGRAMS[ALSO[name] ?? (name.startsWith('php-fpm') ? 'php-fpm' : '')];
-  const sign = machine ? 'machine' : (SIGNS[name] ?? (!program && service ? 'service' : undefined));
+  const token = markOf(name, inside, kind);
+  const sign = machine ? 'machine' : SIGNS.get(name);
+  const size = SIZES.get(token) ?? 22;
   return (
     <View style={[styles.mark, { backgroundColor: theme.raised, opacity: dim }]}>
-      {name === 'pocketop' ? (
+      {sign ? (
+        <Icon name={sign} {...KIND_SIGN} />
+      ) : token === 'pocketop' ? (
         <Logo size={24} one={theme.mark} />
-      ) : sign ? (
-        <Icon name={sign} color="mark" />
-      ) : program ? (
-        <Svg width={program.size} height={program.size} viewBox="0 0 24 24">
-          <Path d={program.d} fill={theme.mark} />
-        </Svg>
+      ) : token.startsWith('.') ? (
+        <Icon name={SIGN_OF[token.slice(1) as Kind]} {...KIND_SIGN} />
       ) : (
-        <Text kind="rowValue" color="mark" maxFontSizeMultiplier={1.3}>
-          {name.slice(0, 1).toUpperCase()}
-        </Text>
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Path d={logoPath(token)} fill={theme.mark} />
+        </Svg>
       )}
     </View>
   );

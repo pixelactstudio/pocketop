@@ -238,7 +238,7 @@ impl Bridge {
 
     fn on_call(&mut self, Call { id, request }: Call) {
         match request {
-            Request::Watch { needs } => {
+            Request::Watch { needs, .. } => {
                 self.needs = needs;
                 self.is_fresh = needs != Needs::default();
                 self.is_changed = false;

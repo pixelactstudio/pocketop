@@ -150,6 +150,9 @@ Starts the live numbers. Name what is on the screen now, and nothing else:
 What is missing in `needs` counts as `false`. A new `watch` replaces the one before, and one with nothing
 in it stops the numbers.
 
+The agent also takes `services` next to `needs`, with up to 50 names: then `services` in the updates has
+only those. `pocketop api` does not pass the names on, and gives all services.
+
 Then `update` messages arrive, about one per second:
 
 ```json
@@ -1250,7 +1253,12 @@ export type Reply =
   | { type: "failed"; value: string };
 
 export type Request =
-  | { type: "watch"; needs: Needs }
+  | {
+      type: "watch";
+      needs: Needs;
+      /** The only services that are wanted, by name, at most 50. All of them when left out. */
+      services?: Array<string>;
+    }
   | { type: "status" }
   | { type: "history"; query: HistoryQuery }
   | { type: "processesAt"; time: number }
