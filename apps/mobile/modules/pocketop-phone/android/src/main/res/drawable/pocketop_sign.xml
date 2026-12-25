@@ -1,7 +1,7 @@
-<!-- The logo for 24, as in src/ui/logo.tsx. Android takes only its shape. -->
+<!-- The small logo of src/ui/logo.tsx, at 24. Android takes only its shape. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-  android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-  <path android:fillColor="#ffffff" android:pathData="M9 3H12L3 21H0Z" />
-  <path android:fillColor="#ffffff" android:pathData="M14.255 3H17.63L12.005 14.25H8.63Z" />
-  <path android:fillColor="#ffffff" android:pathData="M19.875 3H20.503C20.95 3 21.39 3.114 21.781 3.332C22.172 3.55 22.5 3.864 22.736 4.244C22.971 4.625 23.105 5.06 23.125 5.507C23.145 5.954 23.051 6.398 22.85 6.798L20.368 11.762C19.995 12.51 19.42 13.138 18.709 13.578C17.998 14.017 17.179 14.25 16.343 14.25H14.25Z" />
+  android:width="24dp" android:height="24dp" android:viewportWidth="16" android:viewportHeight="16">
+  <path android:fillColor="#ffffff" android:pathData="M6.036 0.245L0.617 11.082A8 8 0 0 1 6.036 0.245Z" />
+  <path android:fillColor="#ffffff" android:pathData="M8.207 0.003A8 8 0 0 1 11.851 0.988L4.701 15.288A8 8 0 0 1 1.726 12.964Z" />
+  <path android:fillColor="#ffffff" android:pathData="M13.363 2.064A8 8 0 0 1 6.468 15.852Z" />
 </vector>
