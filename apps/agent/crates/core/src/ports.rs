@@ -514,6 +514,11 @@ mod tests {
             assert_eq!(mine.address, "127.0.0.1");
         }
         drop(listener);
-        assert!(ports.read(&me).iter().all(|port| port.port != number));
+        // Another test can be starting a program right now, which holds the port until it runs.
+        let is_gone = (0..500).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            ports.read(&me).iter().all(|port| port.port != number)
+        });
+        assert!(is_gone);
     }
 }
