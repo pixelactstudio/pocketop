@@ -393,14 +393,16 @@ pub fn snapshot(time: i64) -> Snapshot {
     let temperature = value(Metric::Temperature, time);
     let down = value(Metric::NetworkDown, time);
     let up = value(Metric::NetworkUp, time);
-    let network = |name: &str, physical, down_rate, up_rate, down, up| Network {
-        name: name.into(),
-        physical,
-        down_rate,
-        up_rate,
-        down_total: down,
-        up_total: up,
-    };
+    let network =
+        |name: &str, addresses: &[&str], physical, down_rate, up_rate, down, up| Network {
+            name: name.into(),
+            addresses: addresses.iter().map(|address| (*address).into()).collect(),
+            physical,
+            down_rate,
+            up_rate,
+            down_total: down,
+            up_total: up,
+        };
     let disk = |mount: &str, total, used, read, write| Disk {
         mount: mount.into(),
         total: total * GB,
@@ -453,10 +455,34 @@ pub fn snapshot(time: i64) -> Snapshot {
             disk("/media", 7_452, 4_980, 0.0, 0.0),
         ],
         networks: vec![
-            network("enp5s0", true, down, up, 734 * GB, 288 * GB),
-            network("docker0", false, 0.0, 0.0, 3 * GB, 12 * GB),
-            network("lo", false, 0.0, 0.0, 9 * GB, 9 * GB),
-            network("tailscale0", false, 0.0, 0.0, 410 * MB, 2 * GB),
+            network(
+                "enp5s0",
+                &["192.0.2.24", "2001:db8::24"],
+                true,
+                down,
+                up,
+                734 * GB,
+                288 * GB,
+            ),
+            network(
+                "docker0",
+                &["198.51.100.1"],
+                false,
+                0.0,
+                0.0,
+                3 * GB,
+                12 * GB,
+            ),
+            network("lo", &["127.0.0.1", "::1"], false, 0.0, 0.0, 9 * GB, 9 * GB),
+            network(
+                "tailscale0",
+                &["203.0.113.7"],
+                false,
+                0.0,
+                0.0,
+                410 * MB,
+                2 * GB,
+            ),
         ],
         temperatures: vec![
             sensor("k10temp Tctl", temperature, 95.0),

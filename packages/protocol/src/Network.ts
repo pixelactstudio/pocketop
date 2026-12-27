@@ -13,4 +13,8 @@ downRate: number, upRate: number,
 /**
  * Bytes since the interface came up.
  */
-downTotal: number, upTotal: number, };
+downTotal: number, upTotal: number, 
+/**
+ * IP addresses, IPv4 first, without the link-local ones of IPv6.
+ */
+addresses?: Array<string>, };

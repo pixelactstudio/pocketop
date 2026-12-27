@@ -22,7 +22,8 @@ it cannot measure everything. A click there tells more.
 | `8` | Logs | The journal or the event log, of everything or of one service |
 
 On the overview, the list below the network graphs has what each interface receives and sends now,
-and its totals since it came up. In a narrow window the totals are left out first. The fans are below
+and its totals since it came up. In a narrow window the totals are left out first. The IP addresses
+of an interface follow its name where there is room. The fans are below
 the temperatures, in turns per minute. Only Linux tells them.
 
 ## Keys

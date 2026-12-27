@@ -61,6 +61,7 @@ fn snapshot(cores: usize) -> Snapshot {
             up_rate: 1024.0,
             down_total: 700 * GB,
             up_total: GB,
+            addresses: vec!["192.0.2.24".into(), "2001:db8::24".into()],
         }],
         temperatures: (0..20)
             .map(|sensor| Temperature {
@@ -237,8 +238,10 @@ fn each_interface_shows_its_rate_and_the_totals_go_first() {
         &["↓ 1.0M/s ↑ 1.0K/s  total ↓ 700G ↑ 1.0G"],
     );
     let narrow = render(&mut app, 80, 24);
-    assert_shows(&narrow, &["eth0", "↓ 1.0M/s ↑ 1.0K/s"]);
+    assert_shows(&narrow, &["eth0  192.0.2.24", "↓ 1.0M/s ↑ 1.0K/s"]);
     assert!(!narrow.contains("total ↓"), "{narrow}");
+    assert!(!narrow.contains("2001"), "whole or not at all: {narrow}");
+    assert_shows(&render(&mut app, 200, 40), &["192.0.2.24  2001:db8::24"]);
 }
 
 #[test]

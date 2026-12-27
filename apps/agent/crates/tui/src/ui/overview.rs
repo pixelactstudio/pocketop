@@ -359,7 +359,16 @@ fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect)
         if longest + 1 + width <= line.width.into() {
             right.spans.extend(totals);
         }
-        let name = network.name.clone().fg(theme::DIM).into();
+        // Addresses take what is left, each one whole or not at all.
+        let room = usize::from(line.width).saturating_sub(right.width() + 1);
+        let mut name = Line::from(format!("{:longest$}", network.name).fg(theme::DIM));
+        for address in &network.addresses {
+            let address = Span::raw(format!("  {address}")).fg(theme::TEXT);
+            if name.width() + address.width() > room {
+                break;
+            }
+            name.spans.push(address);
+        }
         draw_split(frame, line, name, right);
     }
 }

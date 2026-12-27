@@ -158,6 +158,10 @@ wire! {
         /// Bytes since the interface came up.
         pub down_total: u64,
         pub up_total: u64,
+        /// IP addresses, IPv4 first, without the link-local ones of IPv6.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
+        pub addresses: Vec<String>,
     }
 
     #[derive(Default)]

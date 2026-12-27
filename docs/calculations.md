@@ -128,6 +128,9 @@ programs cannot have it. `df` leaves it out of the percentage, so it can show a 
 goes through one of those, and would count twice. Inside a container, where no interface is
 physical, all but loopback count.
 
+**Addresses** are the IP addresses that the interface has now. The link-local ones of IPv6, which
+start with `fe80`, are left out, because they only work on the cable that the interface is on.
+
 **A process** counts the content that it sent or received over TCP and UDP, which includes QUIC. That
 leaves out the headers of the packets and what had to be sent again, so the interface shows a few
 percent more. Not counted for a process:
