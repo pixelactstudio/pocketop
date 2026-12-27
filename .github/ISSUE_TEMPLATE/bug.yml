@@ -1,0 +1,53 @@
+name: Something is broken
+description: A crash, a wrong number, or anything that does not do what it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this issue. If it is a way to attack a machine,
+        [report it in private](https://github.com/pixelactstudio/pocketop/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: Pictures help when something looks wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it happen?
+      placeholder: |
+        1. Open the tab …
+        2. Press …
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      multiple: true
+      options:
+        - Terminal interface
+        - Agent, history or alerts
+        - Android app
+        - Installing, updating or removing
+        - Website or docs
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `pocketop report`
+      description: |
+        Run `pocketop report` on the machine and paste everything here. **Read it first**, and take out what
+        you do not want to be public. If your version does not know the command, paste the output of
+        `pocketop --version` and `pocketop status`, and name your system.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      description: Only for the Android app.
+      placeholder: Pixel 9, Android 16, Pocketop 0.2.0
