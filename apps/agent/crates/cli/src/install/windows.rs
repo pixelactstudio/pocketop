@@ -666,10 +666,11 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
-/// `list` is what reg.exe prints: `\??\C:\a.exe\0\0\??\C:\b.exe\0\0`.
+/// `list` is what reg.exe prints: `*1\??\C:\a.exe\0*1\??\C:\b.exe`.
 fn is_listed(list: &str, program: &Path) -> bool {
-    let program = format!(r"\??\{}\0", program.display()).to_lowercase();
-    list.to_lowercase().contains(&program)
+    let program = format!(r"\??\{}", program.display()).to_lowercase();
+    let list = list.trim_end().to_lowercase();
+    list.split(r"\0").any(|entry| entry.ends_with(&program))
 }
 
 fn remove_with_restart(directory: &Path) -> Result {
@@ -963,8 +964,11 @@ mod tests {
     #[test]
     fn finds_what_a_restart_deletes() {
         let program = Path::new(r"C:\Program Files\pocketop\pocketop.exe");
-        let list =
-            |name| format!(r"    {PENDING}    REG_MULTI_SZ    \??\C:\a.tmp\0\0\??\C:\{name}\0\0");
+        let list = |name| {
+            format!(r"    {PENDING}    REG_MULTI_SZ    *1\??\C:\a.tmp\0*1\??\C:\{name}\0*1\??\C:\b")
+        };
+        let last = r"*1\??\C:\a.tmp\0*1\??\C:\Program Files\pocketop\pocketop.exe";
+        assert!(is_listed(last, program));
         assert!(is_listed(
             &list(r"Program Files\Pocketop\pocketop.exe"),
             program
