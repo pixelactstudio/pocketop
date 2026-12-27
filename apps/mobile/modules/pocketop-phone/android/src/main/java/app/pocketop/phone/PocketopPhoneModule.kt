@@ -182,6 +182,8 @@ class PocketopPhoneModule : Module() {
 
     Function("widgetsThere") { Widgets.there(context) }
 
+    Function("widgetKinds") { Widgets.kinds(context) }
+
     AsyncFunction("saveWidget") { id: Int, machine: String, shows: String, picked: List<String> ->
       if (Widgets.kindOf(context, id) != null) {
         WidgetSettings(context)[id] = WidgetSettings.One(machine, shows, picked)

@@ -1,28 +1,44 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import {
+  DarkTheme,
+  DefaultTheme,
+  ErrorBoundary as Shown,
+  Stack,
+  ThemeProvider,
+  type ErrorBoundaryProps,
+} from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Lock } from '@/lock';
+import { followMachineTelemetry } from '@/machine-telemetry';
 import { connectWhileOpen, getMachines } from '@/machines';
 import { followWhileOpen } from '@/notifications';
 import { askWhenOpen, pagesAreThere } from '@/open';
 import { feedWidgetsWhileOpen } from '@/phone';
 import { getSettings, useSettings } from '@/settings';
+import { reportCrash, startTelemetry } from '@/telemetry';
+import { Consent } from '@/ui/consent';
 import { useReducedMotion } from '@/ui/motion';
 import { ThemeSetting, useScheme, useTheme } from '@/ui/theme';
 import { touched } from '@/ui/touched';
 
 import phone from '../../modules/pocketop-phone';
 
-export { ErrorBoundary } from 'expo-router';
+/** A page that broke while it was drawn is a crash too, which React catches. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  useEffect(() => reportCrash(props.error), [props.error]);
+  return <Shown {...props} />;
+}
 
 /** Going back from a screen that a link opened leads to the list of machines. */
 export const unstable_settings = { anchor: 'index' };
 
 export default function Layout() {
   useEffect(connectWhileOpen, []);
+  useEffect(followMachineTelemetry, []);
+  useEffect(startTelemetry, []);
   // While the app is open, the bell says it.
   useEffect(() => followWhileOpen(() => {}), []);
   useEffect(feedWidgetsWhileOpen, []);
@@ -58,6 +74,7 @@ function Pages() {
             <Stack.Screen name="dev/parts" />
           </Stack.Protected>
         </Stack>
+        <Consent />
       </Lock>
     </ThemeProvider>
   );

@@ -10,6 +10,7 @@
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=20000 \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@pocketop/telemetry": "workspace:*",
     "expo": "~58.1.4",
     "expo-camera": "~58.0.15",
     "expo-constants": "~58.0.16",
@@ -23,6 +24,7 @@
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "posthog-react-native": "^5.5.0",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "~3.3.0",
