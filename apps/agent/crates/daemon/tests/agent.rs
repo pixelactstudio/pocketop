@@ -151,8 +151,12 @@ fn records_serves_and_continues_after_a_restart() {
             kinds: Vec::new(),
             limit: 10,
         };
-        let Reply::Failed(why) = client.call(events).await.unwrap() else {
-            panic!("the history is off");
+        // The problem of the file is cleared just before the history closes.
+        let why = loop {
+            match client.call(events.clone()).await.unwrap() {
+                Reply::Failed(why) => break why,
+                _ => sleep(Duration::from_millis(200)).await,
+            }
         };
         assert!(why.contains("turned off"), "{why}");
         assert!(fires(client).await, "another file does not touch it");

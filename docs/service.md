@@ -26,7 +26,8 @@ All day, it does seven things:
 | Answers whoever connects: interface, face, scripts, paired phones | At once, and every second while somebody watches |
 
 It only looks, and changes no file of yours. Processes and services are out of its reach too, unless you
-install the [helper](security.md#the-helper) and let a paired phone end or restart them.
+install the [helper](security.md#the-helper) and let a paired phone end or restart them. Windows does not let
+the service look at a few of its services, so those are missing from what it shows and records.
 
 Without the agent, `pocketop` still shows everything live. What is missing is the past, alerts, network use
 per process, and the phone.
@@ -35,6 +36,9 @@ per process, and the phone.
 
 At most 0.5% of one core and 20 MB of memory while nobody watches. Every change to the code is measured
 against these limits. The history has a limit of its own, 500 MB unless you change it.
+
+The limit counts the memory that only Pocketop uses. `pocketop status` can show a little more, because it
+also counts program code that the system can load again at any time.
 
 ```sh
 pocketop status

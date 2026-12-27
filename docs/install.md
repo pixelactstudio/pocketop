@@ -252,6 +252,10 @@ You can also run the install script again, install the new package, or run `inst
 version. Config, history, paired devices and the helper always stay. So does the user who can use the
 agent. To change that user, run `uninstall` and then `install` as the other user.
 
+An older version does not read a history that a newer one has changed. It runs, but records nothing and says
+that the history was written by a newer version of Pocketop. The history stays as it is, and is there again
+after you upgrade.
+
 If you stopped the agent, an update leaves everything as it is, because it would start it again.
 
 To get every new release at night without being asked:

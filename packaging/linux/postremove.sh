@@ -7,3 +7,5 @@ rm -rf /etc/pocketop /var/lib/pocketop
 if id -u pocketop >/dev/null 2>&1; then
 	userdel pocketop
 fi
+# The step before says that they stay, because it cannot know that this one follows.
+echo "The config and history of Pocketop are deleted."
