@@ -6,6 +6,7 @@ use std::mem::take;
 use std::path::PathBuf;
 
 use pocketop_config::Ui;
+use pocketop_core::actions::Signal;
 use pocketop_core::protocol::{
     Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSource, Status, Update,
 };
@@ -118,7 +119,11 @@ pub enum Action {
     Clear,
     Open,
 
+    /// Stops what is shown from changing, or lets it go on.
+    Pause,
     End,
+    /// Chooses another signal in the dialog that ends a process.
+    Signal(isize),
     Restart,
     /// Does what the dialog asks about, by force if true.
     Confirm(bool),
@@ -177,6 +182,7 @@ pub enum Job {
     Look(u32),
     Logs(LogQuery),
     End { target: Target, force: bool },
+    Signal { target: Target, signal: Signal },
     Restart(String),
 }
 
@@ -202,6 +208,8 @@ pub enum Confirm {
         target: Target,
         /// It ended while the dialog was open.
         gone: bool,
+        /// Chosen instead of ending it. Only where the system has signals.
+        signal: Option<Signal>,
     },
     Restart(String),
     RemoveRule {
@@ -438,6 +446,8 @@ pub struct App {
     /// The first reading has arrived.
     pub ready: bool,
     pub snapshot: Snapshot,
+    /// While the display is paused: what arrived since, to show when it continues.
+    latest: Option<Box<Snapshot>>,
     /// Bytes per second over physical interfaces.
     pub down_rate: f64,
     pub up_rate: f64,
@@ -489,6 +499,7 @@ impl App {
             screen: Screen::Overview,
             ready: false,
             snapshot: Snapshot::default(),
+            latest: None,
             down_rate: 0.0,
             up_rate: 0.0,
             history: VecDeque::new(),
@@ -602,7 +613,7 @@ impl App {
     /// Everything that was collected, instead of what was there before.
     pub fn on_snapshot(&mut self, collected: Needs, mut snapshot: Snapshot) {
         // Keep what the other screens showed, so switching back does not start empty.
-        let old = &mut self.snapshot;
+        let old = self.latest.as_deref_mut().unwrap_or(&mut self.snapshot);
         macro_rules! keep {
             ($($part:ident)*) => {$(
                 if !collected.$part {
@@ -611,14 +622,30 @@ impl App {
             )*};
         }
         keep!(disks temperatures batteries gpus processes services containers ports fans);
-        self.snapshot = snapshot;
-        self.on_data(collected);
+        *old = snapshot;
+        if !self.paused() {
+            self.on_data(collected);
+        }
     }
 
     /// Only what changed.
     pub fn on_update(&mut self, watched: Needs, update: Update) {
-        update.apply(&mut self.snapshot);
-        self.on_data(watched);
+        // An update only has what changed, so none can be left out, also while paused.
+        update.apply(self.latest.as_deref_mut().unwrap_or(&mut self.snapshot));
+        if !self.paused() {
+            self.on_data(watched);
+        }
+    }
+
+    pub fn paused(&self) -> bool {
+        self.latest.is_some()
+    }
+
+    fn resume(&mut self) {
+        if let Some(latest) = self.latest.take() {
+            self.snapshot = *latest;
+            self.on_data(self.needs());
+        }
     }
 
     fn on_data(&mut self, fresh: Needs) {
@@ -657,7 +684,7 @@ impl App {
             }
             self.trends.retain(|_, trend| trend.seen == snapshot.time);
             self.check_details();
-            if let Some(Overlay::Confirm(Confirm::End { target, gone })) = &mut self.overlay {
+            if let Some(Overlay::Confirm(Confirm::End { target, gone, .. })) = &mut self.overlay {
                 let wanted = key(target.pid, target.started);
                 let processes = &self.snapshot.processes;
                 *gone = !processes.iter().any(|process| process.key() == wanted);
@@ -1137,12 +1164,25 @@ impl App {
             Some(Overlay::Help(offset)) if by != 0 => {
                 *offset = offset.saturating_add_signed(by);
             }
-            Some(Overlay::Confirm(_)) => match event.code {
-                KeyCode::Char('y') => return self.act(Action::Confirm(false)),
-                KeyCode::Char('f') => return self.act(Action::Confirm(true)),
-                KeyCode::Char('n' | 'q') => return self.act(Action::Close),
-                _ => return false,
-            },
+            Some(Overlay::Confirm(confirm)) => {
+                let signal = matches!(
+                    confirm,
+                    Confirm::End {
+                        signal: Some(_),
+                        ..
+                    }
+                );
+                match event.code {
+                    KeyCode::Char('y') => return self.act(Action::Confirm(false)),
+                    // Only what the dialog then offers: a chosen signal is not a forced end.
+                    KeyCode::Char('f') if !signal => return self.act(Action::Confirm(true)),
+                    KeyCode::Enter if signal => return self.act(Action::Confirm(false)),
+                    KeyCode::Left => return self.act(Action::Signal(-1)),
+                    KeyCode::Right => return self.act(Action::Signal(1)),
+                    KeyCode::Char('n' | 'q') => return self.act(Action::Close),
+                    _ => return false,
+                }
+            }
             _ => return self.act(Action::Close),
         }
         true
@@ -1223,7 +1263,11 @@ impl App {
             Action::Clear => return self.clear(),
             Action::Open => return self.open(),
 
+            Action::Pause if self.paused() => self.resume(),
+            Action::Pause if self.ready => self.latest = Some(Box::new(self.snapshot.clone())),
+            Action::Pause => return false,
             Action::End => self.ask_to_end(),
+            Action::Signal(by) => return self.choose_signal(by),
             Action::Restart => {
                 if let Some(service) = self.selected_service() {
                     let name = service.name.clone();
@@ -1392,6 +1436,10 @@ impl App {
     }
 
     fn show(&mut self, screen: Screen) {
+        // Another screen can need what a paused display does not have.
+        if screen != self.screen {
+            self.resume();
+        }
         self.screen = screen;
         self.details = None;
         self.filtering = false;
@@ -1642,7 +1690,9 @@ impl App {
             offset: 0,
         });
         // The list can be old on other screens, so wait for the next one there.
-        if self.screen == Screen::Processes {
+        if self.screen != Screen::Processes {
+            self.resume();
+        } else {
             self.check_details();
             self.on_time();
         }
@@ -1834,8 +1884,33 @@ impl App {
             started: process.started,
             name: process.name.clone(),
         };
-        let gone = false;
-        self.overlay = Some(Overlay::Confirm(Confirm::End { target, gone }));
+        let (gone, signal) = (false, None);
+        self.overlay = Some(Overlay::Confirm(Confirm::End {
+            target,
+            gone,
+            signal,
+        }));
+    }
+
+    /// Goes through the signals, with the usual two choices before the first and after the last.
+    fn choose_signal(&mut self, by: isize) -> bool {
+        let Some(Overlay::Confirm(Confirm::End {
+            signal,
+            gone: false,
+            ..
+        })) = &mut self.overlay
+        else {
+            return false;
+        };
+        if !cfg!(unix) {
+            return false;
+        }
+        let choices = Signal::ALL.len() as isize + 1;
+        let now = signal.and_then(|signal| Signal::ALL.iter().position(|one| *one == signal));
+        let now = now.map_or(0, |place| place as isize + 1);
+        let next = (now + by).rem_euclid(choices) as usize;
+        *signal = next.checked_sub(1).map(|place| Signal::ALL[place]);
+        true
     }
 
     fn confirm(&mut self, force: bool) {
@@ -1843,7 +1918,11 @@ impl App {
             Some(Overlay::Confirm(Confirm::End {
                 target,
                 gone: false,
-            })) => self.jobs.push(Job::End { target, force }),
+                signal,
+            })) => self.jobs.push(match signal {
+                Some(signal) => Job::Signal { target, signal },
+                None => Job::End { target, force },
+            }),
             Some(Overlay::Confirm(Confirm::Restart(name))) if !force => {
                 self.notify(format!("Restarting {name}…"), false);
                 self.jobs.push(Job::Restart(name));
@@ -2224,6 +2303,52 @@ mod tests {
         app.on_snapshot(app.needs(), snapshot);
         assert_eq!(app.down_rate, 100.0);
         assert_eq!(app.history[0].down, 100.0);
+    }
+
+    #[test]
+    fn a_paused_screen_keeps_what_it_has_until_it_goes_on() {
+        let mut app = app(&[1, 2]);
+        press(&mut app, KeyCode::Char('z'));
+        update(&mut app, &[3]);
+        update(&mut app, &[3, 4]);
+        assert_eq!(app.snapshot.processes.len(), 2);
+        assert_eq!(app.snapshot.processes[0].pid, 1);
+        press(&mut app, KeyCode::Char('z'));
+        assert_eq!(app.snapshot.processes[0].pid, 3, "the newest, not the next");
+        assert!(!app.paused());
+
+        // Another screen can need more than was paused.
+        press(&mut app, KeyCode::Char('z'));
+        press(&mut app, KeyCode::Char('2'));
+        assert!(app.paused(), "the same screen again");
+        press(&mut app, KeyCode::Char('1'));
+        assert!(!app.paused());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_chosen_signal_is_sent_and_nothing_else() {
+        let mut app = app(&[1]);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('x'));
+        // Before the first signal and after the last one is the usual dialog.
+        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Enter);
+        assert!(app.jobs.is_empty(), "no signal is chosen");
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Right);
+        }
+        press(&mut app, KeyCode::Char('f'));
+        assert!(app.jobs.is_empty(), "a forced end is not offered here");
+        press(&mut app, KeyCode::Char('y'));
+        let target = Target {
+            pid: 1,
+            started: 7,
+            name: "process 1".into(),
+        };
+        let signal = Signal::Stop;
+        assert_eq!(app.jobs, [Job::Signal { target, signal }]);
     }
 
     #[test]

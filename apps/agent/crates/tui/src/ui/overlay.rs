@@ -1,5 +1,6 @@
 //! What lies on top of the screen: the palette, the help and dialogs.
 
+use pocketop_core::actions::Signal;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
@@ -134,7 +135,11 @@ pub fn draw_keys(frame: &mut Frame, targets: &mut Targets, area: Rect, buttons: 
 fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &Confirm) {
     let cancel = ("Esc", "Cancel", Some(Action::Close));
     match confirm {
-        Confirm::End { target, gone } => {
+        Confirm::End {
+            target,
+            gone,
+            signal,
+        } => {
             let name = Line::from(vec![
                 target.name.clone().fg(theme::ACCENT).bold(),
                 format!("  PID {}", target.pid).fg(theme::TEXT).bold(),
@@ -143,6 +148,16 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             if *gone {
                 text.push(Line::from("It has already ended.").fg(theme::GOOD));
                 draw_dialog(frame, targets, area, "End this process?", text, &[cancel]);
+                return;
+            }
+            let others = ("←→", "Signal", Some(Action::Signal(1)));
+            if let Some(signal) = *signal {
+                let (send, about) = words(signal);
+                text.push(Line::from(format!("Signal {}", signal.name())).fg(theme::TEXT));
+                text.push(Line::from(about).fg(theme::DIM));
+                let yes = ("Enter", send, Some(Action::Confirm(false)));
+                let buttons = [yes, others, cancel];
+                draw_dialog(frame, targets, area, "Send a signal?", text, &buttons);
                 return;
             }
             text.push(
@@ -154,8 +169,14 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             let buttons = [
                 ("y", "End", Some(Action::Confirm(false))),
                 ("f", "Force", Some(Action::Confirm(true))),
+                others,
                 cancel,
             ];
+            // Windows has no signals.
+            let buttons: Vec<Button> = buttons
+                .into_iter()
+                .filter(|button| cfg!(unix) || button.2 != others.2)
+                .collect();
             draw_dialog(frame, targets, area, "End this process?", text, &buttons);
         }
         Confirm::Restart(name) => {
@@ -206,6 +227,24 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             let title = "Remove this receiver?";
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
+    }
+}
+
+/// The button for a signal, and what it does for somebody who does not know it by name.
+fn words(signal: Signal) -> (&'static str, &'static str) {
+    let same = "Each program decides what this means. Many end.";
+    match signal {
+        Signal::Hup => (
+            "Send HUP",
+            "Many services read their settings again. Other programs end.",
+        ),
+        Signal::Int => ("Send INT", "The same as Ctrl-C in its terminal."),
+        Signal::Stop => ("Send STOP", "Freezes it until it gets CONT."),
+        Signal::Cont => ("Send CONT", "Lets a frozen process go on."),
+        Signal::Usr1 => ("Send USR1", same),
+        Signal::Usr2 => ("Send USR2", same),
+        Signal::Term => ("Send TERM", "Asks it to close, so it can save its work."),
+        Signal::Kill => ("Send KILL", "Ends it at once, and unsaved work is lost."),
     }
 }
 

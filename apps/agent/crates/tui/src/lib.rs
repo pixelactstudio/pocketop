@@ -209,6 +209,16 @@ fn work(job: Job) -> Done {
                 result,
             )
         }
+        Job::Signal { target, signal } => {
+            let result = actions::send_signal(target.pid, target.started, signal);
+            let what = if result.is_ok() {
+                "Sent"
+            } else {
+                "Could not send"
+            };
+            let (signal, name, pid) = (signal.name(), target.name, target.pid);
+            Done::Acted(format!("{what} {signal} to {name}, PID {pid}"), result)
+        }
         Job::Restart(name) => {
             let result = actions::restart_service(&name);
             let what = match &result {

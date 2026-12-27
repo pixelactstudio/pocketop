@@ -6,6 +6,81 @@
 /// Asks a process to end, or ends it right away with `force`. Does nothing when the PID belongs
 /// to another process by now, which the start time (Unix seconds) shows.
 pub fn end_process(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    check(pid)?;
+    end(pid, started, force)
+}
+
+/// A signal of Linux and macOS that a person can choose to send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    Hup,
+    Int,
+    Stop,
+    Cont,
+    Usr1,
+    Usr2,
+    Term,
+    Kill,
+}
+
+impl Signal {
+    pub const ALL: [Self; 8] = [
+        Self::Hup,
+        Self::Int,
+        Self::Stop,
+        Self::Cont,
+        Self::Usr1,
+        Self::Usr2,
+        Self::Term,
+        Self::Kill,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hup => "HUP",
+            Self::Int => "INT",
+            Self::Stop => "STOP",
+            Self::Cont => "CONT",
+            Self::Usr1 => "USR1",
+            Self::Usr2 => "USR2",
+            Self::Term => "TERM",
+            Self::Kill => "KILL",
+        }
+    }
+}
+
+/// Sends a chosen signal, with the same guards as [`end_process`]. The protocol and the helper
+/// have no way to ask for it: only a program that the user runs does this, with their own rights.
+pub fn send_signal(pid: u32, started: u64, signal: Signal) -> Result<(), String> {
+    check(pid)?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let number = match signal {
+            Signal::Hup => libc::SIGHUP,
+            Signal::Int => libc::SIGINT,
+            Signal::Stop => libc::SIGSTOP,
+            Signal::Cont => libc::SIGCONT,
+            Signal::Usr1 => libc::SIGUSR1,
+            Signal::Usr2 => libc::SIGUSR2,
+            Signal::Term => libc::SIGTERM,
+            Signal::Kill => libc::SIGKILL,
+        };
+        deliver(pid, started, number).map_err(|error| {
+            if error == NOT_PERMITTED {
+                "You do not have permission to send signals to this process.".into()
+            } else {
+                error
+            }
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (started, signal);
+        Err("This system has no signals.".into())
+    }
+}
+
+fn check(pid: u32) -> Result<(), String> {
     // 0 and 4 are the kernel on Windows, 1 starts everything else on the others.
     if pid <= 1 || (cfg!(windows) && pid == 4) {
         return Err("The system cannot run without this process.".into());
@@ -13,7 +88,7 @@ pub fn end_process(pid: u32, started: u64, force: bool) -> Result<(), String> {
     if pid == std::process::id() {
         return Err("Pocketop cannot end itself.".into());
     }
-    end(pid, started, force)
+    Ok(())
 }
 
 /// Restarts a service that [`crate::Service::name`] names. Waits until it runs again.
@@ -46,8 +121,14 @@ pub const ENDED: &str = "This process has already ended.";
 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 const NOT_PERMITTED: &str = "You do not have permission to end this process.";
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+    deliver(pid, started, signal)
+}
+
+#[cfg(target_os = "linux")]
+fn deliver(pid: u32, started: u64, signal: libc::c_int) -> Result<(), String> {
     use std::io::Error;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
@@ -76,7 +157,6 @@ fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
     if stat.kernel {
         return Err("This is a part of the kernel, which cannot be ended.".into());
     }
-    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
     // SAFETY: a missing signal description is allowed.
     let result = unsafe {
         match &process {
@@ -98,7 +178,7 @@ fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
+fn deliver(pid: u32, started: u64, signal: libc::c_int) -> Result<(), String> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
     let id = libc::pid_t::try_from(pid).map_err(|_| ENDED)?;
@@ -113,7 +193,6 @@ fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
         .process(Pid::from_u32(pid))
         .filter(|process| process.start_time() == started)
         .ok_or(ENDED)?;
-    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
     // SAFETY: takes no pointers.
     if unsafe { libc::kill(id, signal) } == 0 {
         Ok(())
@@ -438,5 +517,45 @@ mod tests {
             assert_eq!(child.wait().unwrap().signal(), Some(signal));
             assert_eq!(end_process(child.id(), started, force), Err(ENDED.into()));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sends_a_chosen_signal_to_the_right_process_only() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let id = child.id();
+        let mut buffer = [0; 4096];
+        let stat = crate::procfs::stat(id, &mut buffer).unwrap();
+        let started = crate::procfs::boot_time() + stat.started;
+        // The letter after the name. T means stopped.
+        let is_stopped = |wanted: bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                let stat = std::fs::read_to_string(format!("/proc/{id}/stat")).unwrap();
+                if stat.contains(") T ") == wanted {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "{stat}");
+                std::thread::yield_now();
+            }
+        };
+
+        assert_eq!(
+            send_signal(id, started - 100, Signal::Stop),
+            Err(ENDED.into())
+        );
+        is_stopped(false);
+        send_signal(id, started, Signal::Stop).unwrap();
+        is_stopped(true);
+        send_signal(id, started, Signal::Cont).unwrap();
+        is_stopped(false);
+        send_signal(id, started, Signal::Usr1).unwrap();
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGUSR1));
+        assert!(send_signal(1, 0, Signal::Usr1).is_err());
     }
 }

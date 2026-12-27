@@ -499,6 +499,16 @@ pub fn snapshot(time: i64) -> Snapshot {
             memory_total: Some(16 * GB),
             celsius: Some(48.0),
             watts: Some(31.0),
+            programs: Some(vec![
+                GpuProgram {
+                    name: "blender".into(),
+                    memory: 1_200 * MB,
+                },
+                GpuProgram {
+                    name: "firefox".into(),
+                    memory: 420 * MB,
+                },
+            ]),
             ..Gpu::default()
         }],
         processes: processes(time),

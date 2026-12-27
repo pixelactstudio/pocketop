@@ -141,6 +141,11 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
         let (mark, color) = table::mark(worst);
         format!("{mark}{} ", firing.len()).fg(color).bold()
     });
+    // Clear to see, because nothing else changes on the screen. A click goes on.
+    let paused = app.paused().then(|| {
+        let style = Modifier::BOLD | Modifier::REVERSED;
+        Span::styled(" PAUSED ", Style::new().fg(theme::WARN).add_modifier(style))
+    });
     // With numbers, without them, and only the current one by name.
     let label = |detail: u8, index: usize, tab: Screen| match detail {
         0 => format!(" {} {} ", index + 1, tab.title()),
@@ -153,7 +158,8 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
         let tabs: usize = tabs
             .map(|(index, tab)| label(detail, index, *tab).len())
             .sum();
-        tabs + badge.as_ref().map_or(0, Span::width)
+        let marks = badge.iter().chain(&paused).map(Span::width);
+        tabs + marks.sum::<usize>()
     };
     let free = usize::from(area.width);
     // The numbers have to leave space for the readings on the right.
@@ -164,6 +170,9 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     };
 
     let mut tabs = Vec::new();
+    if let Some(paused) = paused.clone() {
+        tabs.push((paused, Some(Action::Pause)));
+    }
     for (index, tab) in Screen::TABS.into_iter().enumerate() {
         let style = if app.screen == tab {
             Style::new()

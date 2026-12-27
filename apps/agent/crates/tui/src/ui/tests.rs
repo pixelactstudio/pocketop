@@ -3,7 +3,8 @@ use std::mem::take;
 
 use pocketop_config::{Config, Ui};
 use pocketop_core::{
-    Battery, BatteryState, Cpu, Disk, Fan, Gpu, Memory, Network, Process, Snapshot, Temperature,
+    Battery, BatteryState, Cpu, Disk, Fan, Gpu, GpuProgram, Memory, Network, Process, Snapshot,
+    Temperature,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -254,6 +255,53 @@ fn the_processor_says_its_clock_and_only_a_wait_worth_seeing() {
     let screen = render(&mut app, 120, 40);
     assert_shows(&screen, &["4.2 GHz", "disk wait 12%", "Test CPU"]);
     assert!(!screen.contains("steal"), "{screen}");
+}
+
+#[test]
+fn a_card_names_the_programs_that_use_its_memory_where_there_is_room() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    let program = |name: &str| GpuProgram {
+        name: name.into(),
+        memory: 2 * GB,
+    };
+    machine.gpus[0].programs = Some(["first", "second", "third", "fourth"].map(program).into());
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["first", "third", "2.0G", "Laptop GPU"]);
+    assert!(!screen.contains("fourth"), "{screen}");
+    // The temperatures below come first.
+    let small = render(&mut app, 80, 24);
+    assert_shows(&small, &["Busy GPU", "Laptop GPU", "sensor 2"]);
+    assert!(!small.contains("first"), "{small}");
+}
+
+#[test]
+fn a_paused_screen_says_so_and_stands_still() {
+    let mut app = app(4);
+    press(&mut app, KeyCode::Char('z'));
+    let mut machine = snapshot(4);
+    machine.cpu.as_mut().unwrap().usage = 7.0;
+    app.on_snapshot(app.needs(), machine);
+    for width in [80, 120] {
+        assert_shows(&render(&mut app, width, 40), &["PAUSED", "CPU  42%"]);
+    }
+    press(&mut app, KeyCode::Char('z'));
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["CPU   7%"]);
+    assert!(!screen.contains("PAUSED"), "{screen}");
+}
+
+#[test]
+fn a_signal_can_be_chosen_in_the_dialog() {
+    let mut app = look_at_postgres(80, 24);
+    press(&mut app, KeyCode::Char('x'));
+    assert_shows(&render(&mut app, 80, 24), &["←→ Signal"]);
+    press(&mut app, KeyCode::Right);
+    let texts = ["Send a signal?", "Signal HUP", "Enter Send HUP"];
+    let screen = render(&mut app, 80, 24);
+    assert_shows(&screen, &texts);
+    assert!(!screen.contains("f Force"), "{screen}");
 }
 
 #[test]
@@ -526,6 +574,8 @@ fn details_show_files_ports_and_connections() {
         "Open files 6",
         "pg_control",
         "CPU, last 24 hours",
+        "Control group",
+        "/system.slice/postgresql.service",
     ];
     assert_shows(&screen, &texts);
 

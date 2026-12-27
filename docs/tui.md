@@ -26,6 +26,13 @@ and its totals since it came up. In a narrow window the totals are left out firs
 of an interface follow its name where there is room. The fans are below
 the temperatures, in turns per minute. Only Linux tells them.
 
+On Linux, the title of the CPU panel has the clock speed, and from 1% also disk wait and steal, where
+there is room. The disks say how busy they are, and from above 80% how many of their inodes are used.
+Under a graphics card are the programs that use most of its memory, where there is room and the driver
+says. [Calculations](calculations.md) says what each number means.
+
+The details of a process on Linux also show its control group.
+
 ## Keys
 
 `?` lists all keys of the current tab. `:` or `Ctrl-P` searches commands, processes, services,
@@ -42,12 +49,22 @@ themes and views. These are the ones to know:
 | `t` | Processes as a tree or as a list |
 | `p` `l` | Processes of a service, logs of the service of a process |
 | `x` | End a process. A dialog asks first: `y` asks it to end, `f` forces it |
+| `z` | Pause the display, and continue it |
 | `R` | Restart a service. A dialog asks first |
 | `h` | Go back in time |
 | `Esc` | Back, or clear the filter, then the selection |
 | `q` | Quit |
 
-Ending processes and restarting services uses your own rights, never those of the agent. If those are
+`z` stops what is on the screen from changing, so you can read it, and says `PAUSED` at the top. It
+works on the tabs that show what happens now: overview, processes, services, containers, ports and the
+details of a process. Sorting and filtering still work. Going to another tab continues it, and the
+agent goes on recording all the time.
+
+On Linux and macOS, `←` and `→` in the dialog of `x` choose a signal instead: HUP, INT, STOP, CONT,
+USR1, USR2, TERM or KILL. `Enter` or `y` sends it. This only works in the terminal, never from a
+phone.
+
+Ending processes, sending signals and restarting services uses your own rights, never those of the agent. If those are
 not enough, start `sudo pocketop`, or open the terminal as administrator on Windows.
 
 The mouse works everywhere: click tabs, rows, column titles and the hints in the last line. A

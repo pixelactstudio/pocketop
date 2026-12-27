@@ -1,4 +1,4 @@
-use pocketop_core::{BatteryState, Gpu, Process};
+use pocketop_core::{BatteryState, Gpu, GpuProgram, Process};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -99,9 +99,12 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
             (snapshot.disks.len().clamp(1, 3) as u16 + 2, most, most)
         }
         Panel::Gpus if snapshot.gpus.is_empty() => return None,
+        // It likes to show all cards, and can use a line for each of their programs.
         Panel::Gpus => {
-            let most = two_lines_each(snapshot.gpus.len());
-            (two_lines_each(snapshot.gpus.len().min(2)), most, most)
+            let cards = two_lines_each(snapshot.gpus.len());
+            let programs = snapshot.gpus.iter().map(|gpu| programs(gpu).len() as u16);
+            let smallest = two_lines_each(snapshot.gpus.len().min(2));
+            (smallest, cards, cards + programs.sum::<u16>())
         }
         Panel::Temperatures => (3, 8, NO_LIMIT),
         Panel::Processes => (4, 12, NO_LIMIT),
@@ -113,19 +116,27 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
 fn stack(area: Rect, panels: &[(Panel, Heights)]) -> Vec<(Panel, Rect)> {
     let mut spare = area.height;
     let mut placed = Vec::new();
-    for &(panel, (smallest, _, largest)) in panels {
-        if smallest <= spare {
-            spare -= smallest;
-            placed.push((panel, smallest, largest));
+    for &(panel, heights) in panels {
+        if heights.0 <= spare {
+            spare -= heights.0;
+            placed.push((panel, heights));
         }
     }
     let mut y = area.y;
     placed
-        .into_iter()
-        .map(|(panel, smallest, largest)| {
+        .iter()
+        .enumerate()
+        .map(|(index, &(panel, (smallest, liked, largest)))| {
             let extra = match panel {
                 // A second line for each disk, or for none.
                 Panel::Disks if spare < largest - smallest => 0,
+                // Programs only get lines that the panels below do not want.
+                Panel::Gpus => {
+                    let cards = (liked - smallest).min(spare);
+                    let below = placed[index + 1..].iter();
+                    let below: u16 = below.map(|(_, (least, liked, _))| liked - least).sum();
+                    cards + (largest - liked).min((spare - cards).saturating_sub(below))
+                }
                 _ => (largest - smallest).min(spare),
             };
             spare -= extra;
@@ -424,11 +435,19 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
+/// The programs that use the most memory of a card.
+fn programs(gpu: &Gpu) -> &[GpuProgram] {
+    let programs = gpu.programs.as_deref().unwrap_or_default();
+    &programs[..programs.len().min(3)]
+}
+
 fn draw_gpus(frame: &mut Frame, app: &App, area: Rect) {
     let gpus = &app.snapshot.gpus;
     let shown = gpus.len().min((area.height as usize - 2) / 2);
     let inner = draw_panel(frame, area, panel(counted("GPU", shown, gpus.len())));
     let mut rows = inner.rows();
+    // Lines that no card needs for itself.
+    let mut spare = usize::from(inner.height).saturating_sub(shown * 2);
     for gpu in &gpus[..shown] {
         let (Some(first), Some(second)) = (rows.next(), rows.next()) else {
             break;
@@ -442,6 +461,13 @@ fn draw_gpus(frame: &mut Frame, app: &App, area: Rect) {
         }
         draw_split(frame, first, gpu.name.clone().fg(theme::TEXT).into(), right);
         frame.render_widget(gpu_usage(gpu, second.width), second);
+        for program in programs(gpu).iter().take(spare) {
+            spare -= 1;
+            let Some(line) = rows.next() else { break };
+            let name = Line::from(format!("  {}", program.name)).fg(theme::DIM);
+            let memory = Line::from(format::bytes(program.memory)).fg(theme::TEXT);
+            draw_split(frame, line, name, memory);
+        }
     }
 }
 
