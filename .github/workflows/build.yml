@@ -85,15 +85,8 @@ jobs:
         if: matrix.package
         env:
           ARCH: ${{ matrix.package }}
-          NFPM: 2.49.2
         run: |
-          case $ARCH in
-            amd64) file=nfpm_${NFPM}_Linux_x86_64.tar.gz sum=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15 ;;
-            arm64) file=nfpm_${NFPM}_Linux_arm64.tar.gz sum=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde ;;
-          esac
-          curl -fsSLo "$RUNNER_TEMP/$file" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/$file"
-          echo "$sum  $RUNNER_TEMP/$file" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" nfpm
+          packaging/get-nfpm.sh "$RUNNER_TEMP"
           # The packages say that they need glibc 2.34. Anything newer in here breaks that.
           newest=$(objdump -T "$NAME/pocketop" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
           echo "Needs $newest"
