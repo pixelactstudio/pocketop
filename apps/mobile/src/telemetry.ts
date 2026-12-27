@@ -96,7 +96,13 @@ function open(): void {
   running = { client, drop: queue.drop };
   client.capture('app opened');
   client.capture('screen', { screen });
+  // What the last run left, such as the report of a crash. The SDK would wait for half a minute, which
+  // an app that crashes at every start does not live for.
+  client.flush().catch(() => {});
 }
+
+/** The random number of this phone, while something is sent. */
+export const phoneNumber = (): string | null => running?.client.getDistinctId() || null;
 
 /** Ends the client, and throws away what waits to be sent and the random number. */
 function forget(): void {
@@ -118,7 +124,8 @@ function apply(): void {
   } else {
     // What waits for a switch that was turned off must not go out.
     if ((before.usage && !on.usage) || (before.crashes && !on.crashes)) {
-      running?.client.setPersistedProperty(PostHogPersistedProperty.Queue, null);
+      if (running) running.client.setPersistedProperty(PostHogPersistedProperty.Queue, null);
+      else storage.remove(QUEUE);
     }
     const may = allowed(consent, Date.now());
     if (!running && (may.usage || may.crashes)) open();

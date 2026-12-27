@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Telemetry } from '@pocketop/protocol';
 
+import type { Action } from './connection.ts';
 import {
   anyOn,
   checkWishes,
+  follow,
   isOn,
   type Known,
   machineLine,
   offInFile,
   toSend,
+  type Wish,
   wishForAll,
   withWish,
 } from './machine-telemetry.ts';
@@ -41,6 +44,7 @@ test('what a row says', () => {
   assert.equal(says({ telemetry: off }), 'Sends nothing');
   assert.equal(says({ telemetry: { ...off, chosen: false, asks: true } }), 'Not decided yet: sends nothing');
   assert.equal(says({ telemetry: { ...off, chosen: false, asks: null } }), 'Sends nothing yet');
+  assert.equal(says({ telemetry: { ...off, usage: true, chosen: false, asks: true } }), 'Sends usage data');
   assert.equal(says({ old: true, wish: { usage: false } }), 'Sends nothing: this version is older');
   assert.equal(says({ online: false, wish: { usage: false } }), 'Pending');
   assert.equal(says({ online: false, telemetry: null }), 'Cannot be reached');
@@ -63,7 +67,7 @@ test('the switch for all turns off everywhere, and on only where the phone may',
   assert.deepEqual(wishForAll(true, known({ telemetry: off })), { usage: true, crashes: true });
   assert.deepEqual(wishForAll(true, known({ old: true })), {});
   assert.deepEqual(wishForAll(true, known({ may: false })), {});
-  assert.deepEqual(wishForAll(true, known({ may: null })), {});
+  assert.deepEqual(wishForAll(true, known({ telemetry: null, may: null })), { usage: true, crashes: true });
   const file = known({ telemetry: telemetry({ usage: false, inFile: ['usage'] }) });
   assert.equal(offInFile('usage', file), true);
   assert.equal(offInFile('crashes', file), false);
@@ -83,4 +87,55 @@ test('wishes are kept per machine, and go when they are empty', () => {
   assert.deepEqual(withWish(wishes, 'b', {}), { a: { usage: false } });
   assert.deepEqual(checkWishes({ a: { usage: false, other: 1 }, b: { usage: 'yes' }, c: null }), { a: { usage: false } });
   assert.deepEqual(checkWishes(null), {});
+});
+
+test('what is chosen while the machine answers still reaches it, also when it refuses', async () => {
+  for (const refuses of [false, true]) {
+    let wish: Wish | undefined = { usage: true };
+    const listeners = new Set<() => void>();
+    const wishes = {
+      get: () => wish,
+      set(next: Wish | null) {
+        wish = next ?? undefined;
+        for (const listener of listeners) listener();
+      },
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const sent: Action[] = [];
+    let reads = 0;
+    let answer: () => void = () => {};
+    const connection = {
+      state: { status: 'online', tooOldFor: [], permissions: { settings: true } },
+      subscribe: () => () => {},
+      act(action: Action) {
+        sent.push(action);
+        return new Promise<void>((done, fail) => {
+          answer = refuses && sent.length === 1 ? () => fail(new Error('Denied')) : done;
+        });
+      },
+      async telemetry() {
+        reads++;
+        return off;
+      },
+    };
+    const { again, stop } = follow(connection as unknown as Parameters<typeof follow>[0], wishes, () => {});
+    wishes.set({ usage: false });
+    again();
+    answer();
+    await new Promise(setImmediate);
+    assert.deepEqual(sent, [
+      { type: 'setTelemetry', usage: true },
+      { type: 'setTelemetry', usage: false },
+    ]);
+    assert.deepEqual(wish, { usage: false }, 'it waits for the answer');
+    answer();
+    await new Promise(setImmediate);
+    assert.equal(wish, undefined);
+    assert.equal(sent.length, 2);
+    assert.ok(reads > 0);
+    stop();
+  }
 });

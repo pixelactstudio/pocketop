@@ -7,7 +7,7 @@ import { StyleSheet, View } from 'react-native';
 import { anyOn, machineLine, wishForAll } from '@/lib/machine-telemetry';
 import { choose, switches, type Switches } from '@/lib/telemetry';
 import { readMachinesAgain, useMachineSwitches, wishFor } from '@/machine-telemetry';
-import { changeConsent, useConsent } from '@/telemetry';
+import { changeConsent, phoneNumber, useConsent } from '@/telemetry';
 import { TopBar } from '@/ui/bars';
 import { Page } from '@/ui/page';
 import { ListRow, SectionTitle } from '@/ui/rows';
@@ -19,6 +19,7 @@ import { useBack } from '@/ui/use-back';
 export default function Usage() {
   const router = useRouter();
   const on = switches(useConsent());
+  const number = phoneNumber();
   const machines = useMachineSwitches();
   useEffect(readMachinesAgain, []);
   useBack(readMachinesAgain);
@@ -48,6 +49,11 @@ export default function Usage() {
             title="Crash reports"
             toggle={{ on: on.crashes, onChange: (crashes) => turn({ crashes }) }}
           />
+          {number ? (
+            <Text kind="secondLine" color="textQuiet" selectable style={styles.item}>
+              {`The random number of this phone is ${number}. We need it to show or delete what we have. Turning both off throws it away.`}
+            </Text>
+          ) : null}
         </View>
         {machines.length > 0 ? (
           <View>

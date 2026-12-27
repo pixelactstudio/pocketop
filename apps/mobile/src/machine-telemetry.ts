@@ -3,8 +3,7 @@
 import type { Telemetry } from '@pocketop/protocol';
 import { useSyncExternalStore } from 'react';
 
-import { Disconnected } from './lib/connection.ts';
-import { checkWishes, toSend, withWish, type Known, type Wish } from './lib/machine-telemetry.ts';
+import { checkWishes, follow, withWish, type Known, type Wish } from './lib/machine-telemetry.ts';
 import { Kept } from './lib/storage.ts';
 import { getMachines, subscribeToMachines, useMachines, type Entry } from './machines.ts';
 import { storage, useKept } from './storage.ts';
@@ -89,45 +88,21 @@ export function followMachineTelemetry(): () => void {
 
 function followOne({ machine, connection }: Entry): () => void {
   const id = machine.fingerprint;
-  /** The wish that was seen to on this connection. Null before anything was. */
-  let seen: Wish | undefined | null = null;
-  let isBusy = false;
-  const look = async () => {
-    const { status, tooOldFor, permissions } = connection.state;
-    if (status !== 'online') {
-      seen = null;
-      return;
-    }
-    const wish = wishes.get()[id];
-    if (isBusy || wish === seen || tooOldFor.includes('telemetry')) return;
-    isBusy = true;
-    let lost = false;
-    try {
-      const send = wish && toSend(wish, permissions.settings);
-      if (send) await connection.act({ type: 'setTelemetry', ...send });
-      const telemetry = await connection.telemetry();
+  const { again, stop } = follow(
+    connection,
+    {
+      get: () => wishes.get()[id],
+      set: (wish) => wishes.set(withWish(wishes.get(), id, wish)),
+      subscribe: wishes.subscribe,
+    },
+    (telemetry) => {
       answers = { ...answers, [id]: telemetry };
       for (const listener of listeners) listener();
-      // Not when something else was chosen meanwhile.
-      if (wish && wishes.get()[id] === wish) wishes.set(withWish(wishes.get(), id, null));
-    } catch (error) {
-      lost = error instanceof Disconnected;
-      // Refused: turning on is given up, turning off is tried again with the next connection.
-      if (!lost && wish) wishes.set(withWish(wishes.get(), id, toSend(wish, false)));
-    }
-    seen = lost ? null : wishes.get()[id];
-    isBusy = false;
-    void look();
-  };
-  const again = () => {
-    seen = null;
-    void look();
-  };
+    },
+  );
   refreshers.add(again);
-  const stops = [connection.subscribe(() => void look()), wishes.subscribe(() => void look())];
-  void look();
   return () => {
     refreshers.delete(again);
-    stops.forEach((stop) => stop());
+    stop();
   };
 }

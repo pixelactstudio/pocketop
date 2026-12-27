@@ -26,8 +26,10 @@ export function Consent() {
   // Stays what it was while the sheet leaves.
   const [last, setLast] = useState(sheet);
   if (sheet && sheet !== last) setLast(sheet);
-  // Once a machine is paired, on the list of machines, where it is in nobody's way.
-  const visible = !__DEV__ && sheet !== null && !later && machines.length > 0 && pathname === '/';
+  // On the list of machines, where it is in nobody's way. The question has time until there is one, but
+  // the notice has not, because something is sent already.
+  const isTime = sheet === 'notice' || machines.length > 0;
+  const visible = !__DEV__ && sheet !== null && !later && isTime && pathname === '/';
   const isQuestion = last === 'question';
 
   const turn = (on: boolean) => changeConsent((before) => choose(before, { usage: on, crashes: on }));

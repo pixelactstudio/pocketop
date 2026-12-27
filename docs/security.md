@@ -64,8 +64,8 @@ after a tap on the time of a widget. It uses the same key and the same check of 
 
 It has no account. Google is not involved in its notifications, because the phone fetches them
 itself. Besides your machines, it talks only to `pocketop.damnlabs.com`, for
-[usage data and crash reports](telemetry.md): at most once a day it asks in which country the phone
-is, which carries nothing about the phone, and it sends what you allowed. With both switches off, it
+[usage data and crash reports](telemetry.md): once a day it asks in which country the phone is,
+which carries nothing about the phone, and it sends what you allowed. With both switches off, it
 asks and sends nothing.
 
 - What the app keeps of your machines, such as the last values and alerts, is in its private folder

@@ -2,6 +2,7 @@
 // what of a choice is sent to it.
 import type { Telemetry } from '@pocketop/protocol';
 
+import { Disconnected, type Connection } from './connection.ts';
 import type { Switches } from './telemetry.ts';
 
 /** What was chosen for a machine that does not know it yet. */
@@ -46,7 +47,8 @@ export function machineLine({ online, old, telemetry, wish }: Known): string {
   if (wish) return 'Pending';
   if (!telemetry) return online ? 'Reading' : 'Cannot be reached';
   const { usage, crashes, chosen, asks } = telemetry;
-  if (!chosen && asks !== false) return asks ? 'Not decided yet: sends nothing' : 'Sends nothing yet';
+  // One of the two can be on while the other one is not decided.
+  if (!usage && !crashes && !chosen && asks !== false) return asks ? 'Not decided yet: sends nothing' : 'Sends nothing yet';
   if (usage && crashes) return 'Sends usage data and crash reports';
   return usage ? 'Sends usage data' : crashes ? 'Sends crash reports' : 'Sends nothing';
 }
@@ -64,7 +66,8 @@ export const offInFile = (which: keyof Switches, { telemetry }: Known): boolean 
 /** What the switch for all machines wishes for one of them: off for all, on only where the phone may. */
 export function wishForAll(on: boolean, known: Known): Wish {
   if (!on) return { usage: false, crashes: false };
-  if (known.old || !known.may) return {};
+  // Before the first connection nobody knows. Then the machine decides.
+  if (known.old || known.may === false) return {};
   return Object.fromEntries(BOTH.filter((which) => !offInFile(which, known)).map((which) => [which, true]));
 }
 
@@ -72,4 +75,64 @@ export function wishForAll(on: boolean, known: Known): Wish {
 export function toSend(wish: Wish, may: boolean): Wish | null {
   const send = Object.fromEntries(Object.entries(wish).filter(([, on]) => !on || may));
   return Object.keys(send).length > 0 ? send : null;
+}
+
+/**
+ * Reads the switches of a machine whenever it connects, and tells it what was chosen meanwhile. `told`
+ * gets what the machine says.
+ */
+export function follow(
+  connection: Pick<Connection, 'state' | 'subscribe' | 'act' | 'telemetry'>,
+  wishes: {
+    get(): Wish | undefined;
+    set(wish: Wish | null): void;
+    subscribe(listener: () => void): () => void;
+  },
+  told: (telemetry: Telemetry) => void,
+): { again(): void; stop(): void } {
+  /** The wish that was seen to on this connection. Null before anything was. */
+  let handled: Wish | undefined | null = null;
+  let isBusy = false;
+  let isStale = false;
+  const look = async () => {
+    const { status, tooOldFor, permissions } = connection.state;
+    if (status !== 'online') {
+      handled = null;
+      return;
+    }
+    const wish = wishes.get();
+    if (isBusy || wish === handled || tooOldFor.includes('telemetry')) return;
+    isBusy = true;
+    handled = wish;
+    /** Not when something else was chosen meanwhile, which is still to be sent. */
+    const settle = (rest: Wish | null) => {
+      if (!wish || wishes.get() !== wish) return;
+      handled = rest ?? undefined;
+      wishes.set(rest);
+    };
+    try {
+      const send = wish && toSend(wish, permissions.settings);
+      if (send) await connection.act({ type: 'setTelemetry', ...send });
+      told(await connection.telemetry());
+      settle(null);
+    } catch (error) {
+      if (error instanceof Disconnected) handled = null;
+      // Refused: turning on is given up, turning off is tried again with the next connection.
+      else if (wish) settle(toSend(wish, false));
+    }
+    isBusy = false;
+    if (isStale) handled = null;
+    isStale = false;
+    void look();
+  };
+  const stops = [connection.subscribe(() => void look()), wishes.subscribe(() => void look())];
+  void look();
+  return {
+    again() {
+      if (isBusy) isStale = true;
+      else handled = null;
+      void look();
+    },
+    stop: () => stops.forEach((stop) => stop()),
+  };
 }

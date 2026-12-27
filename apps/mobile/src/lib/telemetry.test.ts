@@ -165,19 +165,22 @@ test('a crash report goes without private things', () => {
 });
 
 test('takes private things out of the text of an error', () => {
-  const clean = (text: string) => scrub(text, ['atlas', 'Home Server', 'box.example.com']);
+  const clean = (text: string) => scrub(text, ['atlas', 'Home Server', 'box 7']);
   assert.equal(clean("Cannot read property 'token' of undefined"), 'Cannot read property … of undefined');
   assert.equal(clean('No "nginx.service" and `ollama serve` there'), 'No … and … there');
   assert.equal(clean('It’s “secret” and ‘secret’'), 'It’s … and …');
   assert.equal(clean("can't find the user's 'secret'"), "can't find the user's …");
   assert.equal(clean('Unexpected token "secret'), 'Unexpected token …');
   assert.equal(clean("Unexpected 'secret"), 'Unexpected …');
-  assert.equal(clean('open /home/anna/keys.txt failed'), 'open <path> failed');
-  assert.equal(clean('open C:\\Users\\anna\\key and ./notes/a.txt'), 'open <path> and <path>');
+  assert.equal(clean('open /home/anna/keys.txt failed'), 'open <path>');
+  assert.equal(clean('open /home/anna/My Plans/tax 2026.pdf: denied'), 'open <path>: denied');
+  assert.equal(clean('open C:\\Users\\anna\\key and ./notes/a.txt'), 'open <path>');
   assert.equal(clean('GET https://10.0.0.1:7677/a?token=1 failed'), 'GET <url> failed');
   assert.equal(clean('Mail anna@example.org now'), 'Mail <email> now');
   assert.equal(clean('to 192.168.1.20:7677 and fe80::1%wlan0 and 2001:db8:0:0:0:0:0:1'), 'to <address> and <address> and <address>');
-  assert.equal(clean('Atlas, home server and box.example.com are away'), '<name>, <name> and <name> are away');
+  assert.equal(clean('Atlas, home server and box 7 are away'), '<name>, <name> and <name> are away');
+  assert.equal(clean('to nas.tail1234.ts.net or my-box.local'), 'to <name> or <name>');
+  assert.equal(clean("left 'over\ntwo lines' here"), 'left … here');
   assert.equal(clean('atlases stay'), 'atlases stay');
   assert.equal(clean('TypeError: undefined is not a function'), 'TypeError: undefined is not a function');
   assert.equal(clean('x'.repeat(5000)).length, 500);

@@ -123,11 +123,13 @@ export function scrub(text: string, names: readonly string[]): string {
       // All in quotation marks or backticks, also when the end is cut off.
       .replace(/"[^"]*("|$)|`[^`]*(`|$)|“[^”]*(”|$)|„[^“”]*([“”]|$)|«[^»]*(»|$)|‘[^’]*(’|$)/g, '…')
       // An apostrophe within a word opens nothing.
-      .replace(/(?<![\p{L}\p{N}])'(?:[^'\n]|'(?=\p{L}))*('|$)/gmu, '…')
+      .replace(/(?<![\p{L}\p{N}])'(?:[^']|'(?=\p{L}))*('|$)/gu, '…')
       .replace(/[a-z][a-z\d+.-]*:\/\/\S*/gi, '<url>')
       .replace(/\S+@\S+/g, '<email>')
-      // File paths, also relative ones and those of Windows.
-      .replace(/\S*[/\\]\S*/g, '<path>')
+      // File paths, also relative ones and those of Windows. Names of files can have spaces, so each
+      // goes up to the next colon, or to the end.
+      .replace(/\S*[/\\][\s\S]*?(?=: |$)/g, '<path>')
+      .replace(/(?<![\w.-])[\w-]+(\.[\w-]+)*\.(local|lan|home|internal|ts\.net)(?![\w-])/gi, '<name>')
       .replace(/\d{1,3}(\.\d{1,3}){3}(:\d+)?/g, '<address>')
       .replace(/(?<![\w:])([\da-f]{0,4}:){2,7}[\da-f]{0,4}(%\w+)?(?![\w:])/gi, '<address>')
       .slice(0, 500)
