@@ -19,11 +19,6 @@ on:
       ANDROID_KEYSTORE_PASSWORD:
       # To upload what makes crash reports readable.
       POSTHOG_PERSONAL_API_KEY:
-    outputs:
-      # Not the name: when jobs run again, the run has several with the same one, also old ones.
-      downloads:
-        description: The ID of the artifact `downloads`
-        value: ${{ jobs.downloads.outputs.id }}
 
 permissions:
   contents: read
@@ -212,8 +207,6 @@ jobs:
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      id: ${{ steps.upload.outputs.artifact-id }}
     env:
       VERSION: ${{ inputs.version }}
     steps:
@@ -256,8 +249,7 @@ jobs:
         with:
           name: manifests
           path: manifests/*
-      - id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: downloads
           path: dist/*
