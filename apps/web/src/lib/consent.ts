@@ -68,7 +68,8 @@ const PRIVATE = new RegExp(
   [
     /(?<url>\b(?:[a-z][\w+.-]*:\/\/|data:|blob:)[^\s<>()]+)/,
     /(?<email>[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+)/,
-    /(?<path>(?:\b[A-Za-z]:\\|\\\\|(?<![\w<])(?:~|\.{1,2})?\/)[^\s:()<>]+)/,
+    // Names of files can have spaces, so each path goes up to the next colon, or to the end.
+    /(?<path>(?:\b[A-Za-z]:\\|\\\\|(?<![\w<])(?:~|\.{1,2})?\/)[^]+?(?=: |$))/,
     /(?<address>\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\w:])(?:[\da-fA-F]{0,4}:){2,7}[\da-fA-F]{0,4}(?![\w:]))/,
   ]
     .map((part) => part.source)
