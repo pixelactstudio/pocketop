@@ -22,8 +22,8 @@ chosen: boolean,
  */
 asks: boolean | null, 
 /**
- * `usage` and `crashes`, as far as the config file sets them. What is off there can only be
- * turned on there.
+ * `usage` and `crashes`, as far as the config file turns them off. They can only be turned
+ * on there. With a mistake in the file, it is both.
  */
 inFile: Array<string>, 
 /**
