@@ -57,6 +57,8 @@ if (foreground) {
   process.env.POCKETOP_CONFIG = paths.config;
   process.env.POCKETOP_STATE = paths.state;
   process.env.POCKETOP_SOCKET = paths.socket;
+  // A test is no usage.
+  process.env.POCKETOP_INGEST = "";
 }
 
 // ---- Tools -----------------------------------------------------------------------------------
