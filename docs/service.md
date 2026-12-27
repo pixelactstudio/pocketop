@@ -36,6 +36,9 @@ per process, and the phone.
 At most 0.5% of one core and 20 MB of memory while nobody watches. Every change to the code is measured
 against these limits. The history has a limit of its own, 500 MB unless you change it.
 
+The limit counts the memory that only Pocketop uses. `pocketop status` can show a little more, because it
+also counts program code that the system can load again at any time.
+
 ```sh
 pocketop status
 ```

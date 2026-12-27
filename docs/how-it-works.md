@@ -115,7 +115,8 @@ sequenceDiagram
   see [Calculations](calculations.md#between-two-recordings).
 
 The limits while idle are 0.5% of one core and 20 MB of memory. Every change to the code is measured
-against them. `pocketop status` shows what your agent uses.
+against them. `pocketop status` shows what your agent uses, including program code in memory, which the
+limit [does not count](service.md#what-it-costs).
 
 ## From a reading to the disk
 
