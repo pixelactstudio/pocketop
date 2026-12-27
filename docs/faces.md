@@ -3,9 +3,9 @@ title: Faces
 description: Replace the terminal interface with a ready-made one, or make your own in any language
 ---
 
-Taste differs, so `pocketop` can open any interface you like. The service underneath stays the
-same: it reads the machine, keeps the history and follows the alert rules. A face only shows
-that.
+Taste differs, so `pocketop` can open any interface you like. Such an interface is called a face. The
+service underneath stays the same: it reads the machine, keeps the history and follows the alert
+rules. A face only shows that.
 
 ## Use another one
 

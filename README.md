@@ -77,9 +77,9 @@ Then try it with `pocketop alerts test phone`. The same tab makes and changes ru
 app, if you permit it. [docs/alerts.md](docs/alerts.md) explains rules and
 all receivers. [docs/tui.md](docs/tui.md) is about the interface.
 
-**Your own interface.** `pocketop face new mine` writes a small one that works, to change as you
-like, in one file. Any language can take the place of the built-in one, with all of its data:
-see [docs/faces.md](docs/faces.md).
+**Another interface.** Any program can take the place of the built-in one, with all of its data. That
+is called a face. Ten are ready-made, and `pocketop face new mine` writes a small one that works, to
+change as you like: see [docs/faces.md](docs/faces.md).
 
 **Android app.** Turn on access in the config file, for your [Tailscale](https://tailscale.com)
 network or the local one, then pair the device:

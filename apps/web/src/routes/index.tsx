@@ -233,8 +233,8 @@ function Others() {
       <Reveal className="grid items-end gap-x-24 gap-y-6 lg:grid-cols-2">
         <h2 className="title">Not your taste? Take another one.</h2>
         <p className="lead">
-          There are ten more faces, ready-made. They look very different, and they show
-          the same data. Or make your own, in any language.
+          There are ten more interfaces, ready-made. We call them faces. They look very different, and they
+          show the same data. Or make your own, in any language.
         </p>
       </Reveal>
       <Reveal className="mt-12">
