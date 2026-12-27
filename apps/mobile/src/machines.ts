@@ -8,7 +8,7 @@ import type { Needs } from '@pocketop/protocol';
 import PocketopLink from '../modules/pocketop-link/index.ts';
 import { lastFirst } from './lib/addresses.ts';
 import { clean } from './lib/check.ts';
-import { Connection, pair, type State } from './lib/connection.ts';
+import { Connection, pair, type Action, type State } from './lib/connection.ts';
 import type { PairingLink } from './lib/link.ts';
 import { createTransport } from './lib/transport.ts';
 
@@ -36,6 +36,12 @@ const transport = createTransport(PocketopLink);
 const listeners = new Set<() => void>();
 let entries: Entry[] = load();
 let open = false;
+let done: (what: Action['type'] | 'pair' | 'remove') => void = () => {};
+
+/** For counting what is used. `listener` hears of what was done here and on the machines. */
+export function followActions(listener: typeof done): void {
+  done = listener;
+}
 
 function load(): Entry[] {
   return read<string[]>(INDEX, [])
@@ -60,6 +66,7 @@ function addressOf(machine: Machine) {
 
 function entry(machine: Machine): Entry {
   const connection = new Connection(transport, addressOf(machine));
+  connection.acted = (type) => done(type);
   let online = false;
   connection.subscribe(() => {
     const now = connection.state.status === 'online';
@@ -117,6 +124,7 @@ export async function add(link: PairingLink): Promise<void> {
   publish(next);
   old?.connection.stop();
   if (open) added.connection.start();
+  done('pair');
 }
 
 export function paired(link: PairingLink): Entry | undefined {
@@ -130,6 +138,7 @@ export async function remove(id: string): Promise<void> {
   saveIndex(next);
   publish(next);
   removed.connection.stop();
+  done('remove');
   await PocketopLink.deleteKey(keyName(id));
   await SecureStore.deleteItemAsync(entryName(id));
 }

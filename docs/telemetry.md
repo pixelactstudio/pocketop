@@ -48,23 +48,27 @@ The agent learns the country from our server, which sees it from the connection.
 decided, it asks that server after each start and before it sends something. This request says nothing about
 the machine. After a decision, it is not made any more.
 
-Usage data goes out once a day, as one message. A crash report goes out at the next start, because
+The agent sends its usage data once a day, as one message. A crash report goes out at its next start, because
 after a crash there is no time for it, and there are at most five a day. When the service was stopped by
 force, it says so at its next start.
 
+The Android app asks our server for the country once a day. It sends what is used within about half a minute
+while it is open, and a crash at the latest at its next start.
+
 ## Where it goes
 
-To `pocketop.damnlabs.com/ingest`, our own address. It drops everything that is not in the list and adds the
-country. Then it passes the rest on to [PostHog](https://posthog.com) in the United States, which keeps it for
+To `pocketop.damnlabs.com/ingest`, our own address. From an agent, it drops everything that is not in the
+list, and adds the country. The app and the website do that themselves, before they send anything. Then it passes the rest on to [PostHog](https://posthog.com) in the United States, which keeps it for
 us. Your IP address is not passed on.
 
 Error messages can hold anything. So before a crash report leaves the machine, file paths, addresses, the
 name of the machine and everything in quotation marks are taken out.
 
-The interface tells the agent what it uses, and only the agent sends something. Without an agent, nothing is
-collected.
+On a machine, only the agent sends something, and the interface tells it what is used. Without an agent,
+nothing is collected there.
 
 ## Whom to ask
 
 Pixelact Studio is responsible: [hello@pixelactstudio.com](mailto:hello@pixelactstudio.com). To see or delete
-what we have, send us the `distinct_id` that `pocketop telemetry show` prints. We cannot find it by your name.
+what we have, send us the random number: the `distinct_id` that `pocketop telemetry show` prints, or the one that
+the app shows under **Usage data**, and the website under [Privacy](https://pocketop.damnlabs.com/privacy). We cannot find it by your name.

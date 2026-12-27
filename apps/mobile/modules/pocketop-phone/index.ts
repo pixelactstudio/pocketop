@@ -111,6 +111,8 @@ declare class PocketopPhone extends NativeModule<Events> {
   hasWidgets(): boolean;
   /** What each widget with a machine is set to. */
   widgetsThere(): WidgetThere[];
+  /** The kind of every widget on the home screen. */
+  widgetKinds(): WidgetKind[];
   /** `picked` stays empty for all but `services`. The widget is read a moment later. */
   saveWidget(id: number, machine: string, shows: string, picked: string[]): Promise<void>;
   /** Back to where the person came from, such as the home screen. */

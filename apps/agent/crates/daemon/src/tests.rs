@@ -59,6 +59,7 @@ fn fixture(name: &str) -> Fixture {
         commands: commands.clone(),
         watched: Watched::new(commands),
         remote: Mutex::default(),
+        update: Mutex::default(),
         visitors: Mutex::default(),
         denied: Mutex::default(),
         turns: Mutex::default(),
@@ -730,6 +731,7 @@ fn worker(fixture: &Fixture) -> Worker {
         rules: watch::channel(Vec::new()).0,
         receivers: watch::channel(Vec::new()).0,
         remote: watch::channel(config.remote.clone()).0,
+        updates: watch::channel(config.updates.check).0,
         recording: fixture.recording.clone(),
         commands: fixture.shown_commands.clone(),
     };
@@ -1027,11 +1029,13 @@ fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
     assert!(telemetry.state().usage);
 
     // Whoever turns it off has to know that it will not last. It is off all the same.
-    let _ = fs::remove_dir_all(&directory);
+    let missing = directory.join("missing");
+    let telemetry = Telemetry::open(&missing, &Config::default(), false, "test", 0);
     let problem = telemetry.set(Some(false), Some(false)).unwrap_err();
     assert!(
         problem.contains("a restart of the agent can undo that"),
         "{problem}"
     );
     assert!(!telemetry.state().usage);
+    let _ = fs::remove_dir_all(&directory);
 }

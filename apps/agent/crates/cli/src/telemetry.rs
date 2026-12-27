@@ -85,13 +85,21 @@ impl Command {
     }
 }
 
-/// After the installation, before anything is sent.
-pub fn mention() {
+/// After the installation, before anything is sent. Not again with each update: only as long as
+/// nobody has decided and nothing was sent. An agent that does not answer is no reason to be silent.
+pub async fn mention() -> Result {
+    if let Ok(mut agent) = connect().await
+        && let Ok(Reply::Telemetry(state)) = call(&mut agent, Request::Telemetry).await
+        && (state.chosen || state.last_sent.is_some() || state.in_file.len() == 2)
+    {
+        return Ok(());
+    }
     println!(
         "\nPocketop can send usage data and crash reports to its makers, not linked to your name. \
          Where the\nlaw wants a question first, the interface asks. Elsewhere it begins in an \
          hour.\n`pocketop telemetry` shows what is sent, `pocketop telemetry off` turns it off."
     );
+    Ok(())
 }
 
 fn undecided(asks: Option<bool>) -> &'static str {

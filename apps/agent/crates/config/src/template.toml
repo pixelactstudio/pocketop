@@ -44,6 +44,11 @@ port = 7677
 # usage = false
 # crashes = false
 
+[updates]
+# Ask GitHub once a day for the version of the newest release, and say so when there is a newer one.
+# It asks for nothing else, sends nothing about this machine and never installs anything.
+check = true
+
 [alerting]
 # Ready-made rules: disk almost full, disk full, memory almost full, processor busy for hours,
 # overheating, graphics card overheating, service failed, process keeps cores busy, process fills

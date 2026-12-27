@@ -13,10 +13,12 @@ on:
         description: Such as 0.2.0. It replaces the one in apps/agent/Cargo.toml
         type: string
         required: true
-    # Only for the Android app, with the variable ANDROID_KEY_ALIAS.
     secrets:
+      # Only for the Android app, with the variable ANDROID_KEY_ALIAS.
       ANDROID_KEYSTORE:
       ANDROID_KEYSTORE_PASSWORD:
+      # To upload what makes crash reports readable.
+      POSTHOG_PERSONAL_API_KEY:
     outputs:
       # Not the name: when jobs run again, the run has several with the same one, also old ones.
       downloads:
@@ -188,7 +190,8 @@ jobs:
     uses: ./.github/workflows/mobile.yml
     with:
       ref: ${{ inputs.ref }}
-    secrets: inherit
+    secrets:
+      POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
 
   downloads:
     needs: [build, faces, android]

@@ -33,6 +33,18 @@ const HELPER_UNITS: [(&str, &str); 2] = [
     ),
 ];
 
+/// Only after `pocketop update --automatic on`.
+const UPDATE_UNITS: [(&str, &str); 2] = [
+    (
+        "pocketop-update.timer",
+        include_str!("systemd/pocketop-update.timer"),
+    ),
+    (
+        "pocketop-update.service",
+        include_str!("systemd/pocketop-update.service"),
+    ),
+];
+
 /// One change to the system. `Display` tells the user about it.
 #[derive(Debug, PartialEq)]
 enum Step {
@@ -65,7 +77,10 @@ impl fmt::Display for Step {
 fn install_steps(packaged: bool, owner: u32, helper: bool) -> Vec<Step> {
     let program = if packaged { PACKAGED } else { PROGRAM };
     let mut steps = vec![Step::CreateUser, Step::CreateConfig];
-    if !packaged {
+    if packaged {
+        // One from the install script. It would be found first, and stay old.
+        steps.push(Step::Remove(PROGRAM.into()));
+    } else {
         steps.push(Step::CopyProgram);
     }
     let mut units = UNITS.to_vec();
@@ -88,25 +103,36 @@ fn install_steps(packaged: bool, owner: u32, helper: bool) -> Vec<Step> {
     steps
 }
 
-/// The helper only starts when the agent asks it, so there is nothing to enable or disable.
+/// The helper only starts when the agent asks it, and updates when their timer does, so there is
+/// nothing to enable or disable.
 fn enabled(units: &[&'static str]) -> Vec<&'static str> {
-    let is_enabled = |name: &&str| *name != "pocketop-helper.service";
+    let is_enabled =
+        |name: &&str| !["pocketop-helper.service", "pocketop-update.service"].contains(name);
     units.iter().copied().filter(is_enabled).collect()
 }
 
-fn uninstall_steps(present: &[&'static str], packaged: bool, purge: bool) -> Vec<Step> {
-    let mut steps = Vec::new();
-    if !present.is_empty() {
-        steps.push(Step::Systemctl([&["stop"], present].concat()));
-        let enabled = enabled(present);
-        steps.push(Step::Systemctl([&["disable"], &enabled[..]].concat()));
-        steps.extend(
-            present
-                .iter()
-                .map(|name| Step::Remove(format!("{UNIT_DIR}/{name}"))),
-        );
-        steps.push(Step::Systemctl(vec!["daemon-reload"]));
+/// Those of the units that are there.
+fn present(units: &[(&'static str, &str)]) -> Vec<&'static str> {
+    let names = units.iter().map(|(name, _)| *name);
+    names.filter(|name| unit_exists(name)).collect()
+}
+
+fn remove_units(present: &[&'static str]) -> Vec<Step> {
+    if present.is_empty() {
+        return Vec::new();
     }
+    let mut steps = vec![
+        Step::Systemctl([&["stop"], present].concat()),
+        Step::Systemctl([&["disable"], &enabled(present)[..]].concat()),
+    ];
+    let files = present.iter().map(|name| format!("{UNIT_DIR}/{name}"));
+    steps.extend(files.map(Step::Remove));
+    steps.push(Step::Systemctl(vec!["daemon-reload"]));
+    steps
+}
+
+fn uninstall_steps(present: &[&'static str], packaged: bool, purge: bool) -> Vec<Step> {
+    let mut steps = remove_units(present);
     for directory in ["/run/pocketop", "/run/pocketop-helper"] {
         steps.push(Step::Remove(directory.into()));
     }
@@ -134,7 +160,12 @@ pub fn install(helper: bool) -> Result {
     };
     // Without --helper, an upgrade keeps the helper that is there.
     let helper = helper || has_helper();
-    perform(&install_steps(is_packaged()?, owner, helper))?;
+    let packaged = is_packaged()?;
+    if packaged {
+        // From now on, the package manager does that.
+        perform(&remove_units(&present(&UPDATE_UNITS)))?;
+    }
+    perform(&install_steps(packaged, owner, helper))?;
     client::run(client::wait_for_agent())?;
     println!(
         "\nThe agent is running. {} and root can use it.\n\
@@ -154,12 +185,7 @@ pub fn uninstall(purge: bool) -> Result {
     if purge {
         confirm_purge(&[CONFIG_DIR, STATE_DIR])?;
     }
-    let present: Vec<_> = [UNITS, HELPER_UNITS]
-        .concat()
-        .into_iter()
-        .map(|(name, _)| name)
-        .filter(|name| unit_exists(name))
-        .collect();
+    let present = present(&[UNITS, HELPER_UNITS, UPDATE_UNITS].concat());
     perform(&uninstall_steps(&present, packaged, purge))?;
     if packaged {
         println!("\nRemove the package to delete the program as well.");
@@ -197,6 +223,64 @@ pub fn stop() -> Result {
 
 pub fn installed() -> bool {
     unit_exists("pocketop.service")
+}
+
+/// Whether this program is the one that `install` put there, with the agent.
+pub fn is_installed_one() -> Result<bool> {
+    // Some systems have a link in place of /usr/local.
+    let program = fs::canonicalize(PROGRAM).ok();
+    Ok(installed() && program == Some(fs::read_link("/proc/self/exe")?))
+}
+
+/// The program that the agent runs.
+pub fn program_of_agent() -> Result<String> {
+    let packaged = Path::new(PACKAGED).exists();
+    Ok(if packaged { PACKAGED } else { PROGRAM }.into())
+}
+
+/// Whether somebody stopped or disabled the agent. One that failed is still wanted.
+pub fn is_switched_off() -> bool {
+    let state = |question: &str| {
+        let answer = Command::new("systemctl")
+            .args([question, "pocketop.service"])
+            .env("PATH", "/usr/bin:/bin")
+            .output();
+        // It also ends with an error when the answer is no.
+        answer.map_or(String::new(), |output| {
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        })
+    };
+    ["disabled", "masked"].contains(&&*state("is-enabled")) || state("is-active") == "inactive"
+}
+
+pub fn package_manager(program: &Path) -> Option<&'static str> {
+    if program != PACKAGED {
+        return None;
+    }
+    Some(if Path::new("/var/lib/dpkg/info/pocketop.list").exists() {
+        "sudo apt update && sudo apt install --only-upgrade pocketop"
+    } else if Path::new("/etc/pacman.conf").exists() {
+        "sudo pacman -Syu"
+    } else if Path::new("/usr/bin/zypper").exists() {
+        "sudo zypper refresh && sudo zypper update pocketop"
+    } else {
+        "sudo dnf upgrade --refresh pocketop"
+    })
+}
+
+pub fn set_automatic_updates(on: bool) -> Result {
+    require(if on {
+        "update --automatic on"
+    } else {
+        "update --automatic off"
+    })?;
+    let mut steps = remove_units(&present(&UPDATE_UNITS));
+    if on {
+        steps.extend(UPDATE_UNITS.map(|(name, text)| Step::WriteUnit(name, text.into())));
+        steps.push(Step::Systemctl(vec!["daemon-reload"]));
+        steps.push(Step::Systemctl(vec!["enable", "--now", UPDATE_UNITS[0].0]));
+    }
+    perform(&steps)
 }
 
 pub fn has_helper() -> bool {
@@ -451,6 +535,8 @@ mod tests {
                 );
             }
             assert!(!packaged || step != Step::CopyProgram);
+            let removes = step == Step::Remove(PROGRAM.into());
+            assert!(packaged || !removes, "it was just put there");
         }
     }
 

@@ -17,9 +17,10 @@ overrides:
       - libc6 (>= 2.34)
       - passwd
   rpm:
+    # Fedora and openSUSE have useradd in packages with different names.
     depends:
       - glibc >= 2.34
-      - shadow-utils
+      - /usr/sbin/useradd
   archlinux:
     depends:
       - glibc

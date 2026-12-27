@@ -138,6 +138,13 @@ pub async fn status(json: bool) -> Result {
     ] {
         println!("{name:<14} {value}");
     }
+    if let Some(update) = &status.update {
+        println!(
+            "{:<14} {} is out. `pocketop update` gets it",
+            "update",
+            clean(update)
+        );
+    }
     for problem in &status.problems {
         println!("{:<14} {}", "problem", clean(problem));
     }

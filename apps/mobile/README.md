@@ -2,7 +2,7 @@
 
 Shows the machines that run Pocketop, and connects to them directly. There is no server in between.
 While the app is closed, it reads them from time to time for its notifications and widgets, when there
-are any.
+are any. Only [usage data and crash reports](#usage-data-and-crash-reports) go anywhere else.
 
 ## Run a development build
 
@@ -38,10 +38,26 @@ cd android && ./gradlew :pocketop-link:testDebugUnitTest :pocketop-phone:testDeb
 | `src/lib` | Protocol, live data, formatting. No React, so Node tests it directly |
 | `src/machines.ts` | The paired machines: saved, and connected while the app is open |
 | `src/phone.ts` | Tells Android what to show in messages and widgets, and reads for them in the background |
+| `src/telemetry.ts`, `src/machine-telemetry.ts` | Usage data and crash reports of this app, and the switches of the machines |
 | `src/lock.tsx`, `src/open.ts` | The lock with the fingerprint. What opens by itself, such as the page of a link, goes through `open.ts` and waits there while the app is locked |
 | `src/app`, `src/ui` | Screens and what they share |
 
 The protocol is in [docs/protocol.md](../../docs/protocol.md).
+
+## Usage data and crash reports
+
+[collected.json](../../packages/telemetry/collected.json) lists all that may be sent. The question in
+the app, the page **Usage data** in the settings and the website show it, and `before_send` drops
+everything else (`src/lib/telemetry.ts`).
+
+- `posthog-react-native` sends it to `https://pocketop.damnlabs.com/ingest`. It needs no native module
+  and no permission. It always loads its remote config, so the client lets only events leave the phone.
+- The task in the background never makes a client, and development builds send nothing.
+- Errors of JavaScript are reported. Crashes of the Kotlin code are not: the SDK sends those from
+  native code, past the place where private things are taken out.
+- The **Mobile** workflow uploads the source maps of a release, so that a report shows where in the
+  code it happened. That needs the secret `POSTHOG_PERSONAL_API_KEY` and the variable
+  `POSTHOG_PROJECT_ID`, and `POSTHOG_HOST` when the project is not in the US.
 
 ## While the app is closed
 

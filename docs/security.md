@@ -62,8 +62,11 @@ your machines. For notifications, it asks for alerts every 15 minutes. For widge
 as often as you choose. With **Only when I open the app** and without notifications, it connects only
 after a tap on the time of a widget. It uses the same key and the same check of the certificate then.
 
-It has no account and talks to no server. Google is not involved in its notifications, because the
-phone fetches them itself.
+It has no account. Google is not involved in its notifications, because the phone fetches them
+itself. Besides your machines, it talks only to `pocketop.damnlabs.com`, for
+[usage data and crash reports](telemetry.md): once a day it asks in which country the phone is,
+which carries nothing about the phone, and it sends what you allowed. With both switches off, it
+asks and sends nothing.
 
 - What the app keeps of your machines, such as the last values and alerts, is in its private folder
   on the phone. It is not part of backups, and does not move to a new phone. It is gone when you
@@ -101,7 +104,14 @@ Two things go to the makers of Pocketop, or come from them, and both can be turn
 
 - [Usage data and crash reports](telemetry.md). They never hold names of processes or machines, command
   lines or IP addresses. Where the law wants it, nothing is sent before you agree.
-- The look for a new version.
+- The look for a new version. Once a day, the agent asks GitHub for the version of the newest release. It
+  sends nothing about the machine or about you, not even its own version. As with every website, GitHub
+  sees your internet address. `check = false` under [`[updates]`](configuration.md#updates) turns it off.
+
+The agent cannot install an update, because it may not change the system. `pocketop update` downloads
+the release from GitHub over HTTPS and compares its checksum, the same way as the install script. With
+`--automatic on`, a timer of the system does this every night with full rights. Then whoever can
+publish a release of Pocketop can run programs on your machine, so it is off unless you turn it on.
 
 One thing can go further: when somebody opens a list of remote addresses on a device, the agent asks
 the resolver of the machine for the names of these addresses. It does so only for addresses that this

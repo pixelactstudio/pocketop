@@ -78,10 +78,12 @@ use windows_service::service::{
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 use super::{advice, confirm_purge, search_path};
-use crate::{Result, client};
+use crate::{Result, client, update};
 
 pub const AGENT: &str = "pocketop";
 pub const HELPER: &str = "pocketop-helper";
+/// The scheduled task of `pocketop update --automatic on`.
+const UPDATES: &str = "Pocketop update";
 
 /// `NT SERVICE\pocketop`. Windows derives it from the name of the service, so it is the same
 /// everywhere: `sc showsid pocketop` prints it.
@@ -177,12 +179,29 @@ pub fn install(helper: bool) -> Result {
     // Without --helper, an upgrade keeps the helper that is there.
     let helper = helper || has_helper();
 
+    // First, so that a full disk stops nothing.
+    println!("copy this program to {}", places.program.display());
+    copy_program(&places)?;
     for name in [HELPER, AGENT] {
         stop_service(&manager, name)?;
     }
-    println!("copy this program to {}", places.program.display());
-    copy_program(&places)?;
+    // Now nothing holds on to the program from before, except an interface that is open.
+    update::remove_old(&places.program);
+    set_up(&manager, &places, &owner, helper).inspect_err(|_| {
+        // Better the agent as it was than none.
+        if installed() {
+            let _ = start_service(&manager, AGENT);
+        }
+    })?;
+    client::run(client::wait_for_agent())?;
+    println!(
+        "\nThe agent is running. Your user and administrators can use it.\n\
+         Open a new terminal and run `pocketop` for the interface."
+    );
+    Ok(())
+}
 
+fn set_up(manager: &ServiceManager, places: &Places, owner: &str, helper: bool) -> Result {
     println!("create {}, if it is missing", places.config_dir.display());
     let read = format!("{ONLY_ADMINISTRATORS}(A;OICI;{READ};;;{AGENT_SID})");
     create_directory(&places.config_dir, &read)?;
@@ -192,8 +211,8 @@ pub fn install(helper: bool) -> Result {
 
     println!("create the service {AGENT}");
     create_service(
-        &manager,
-        &places,
+        manager,
+        places,
         AGENT,
         "Pocketop agent",
         "Records what this machine does, sends alerts and serves the Pocketop interface.",
@@ -211,30 +230,25 @@ pub fn install(helper: bool) -> Result {
     forbid_network_events(AGENT_SID)?;
     allow_network_events(AGENT_SID)?;
     grant_debug_privilege(&agent)?;
-    start_service(&manager, AGENT)?;
+    start_service(manager, AGENT)?;
 
     println!("add {} to the search path", places.program_dir.display());
-    change_search_path(search_path::with, &places)?;
+    change_search_path(search_path::with, places)?;
 
     if helper {
         println!("create the service {HELPER}");
         // It ends any process and restarts any service, which takes LocalSystem. It only
         // listens to the account of the agent.
         create_service(
-            &manager,
-            &places,
+            manager,
+            places,
             HELPER,
             "Pocketop helper",
             "Ends processes and restarts services for devices that are permitted to.",
             "LocalSystem",
         )?;
-        start_service(&manager, HELPER)?;
+        start_service(manager, HELPER)?;
     }
-    client::run(client::wait_for_agent())?;
-    println!(
-        "\nThe agent is running. Your user and administrators can use it.\n\
-         Open a new terminal and run `pocketop` for the interface."
-    );
     Ok(())
 }
 
@@ -248,6 +262,7 @@ pub fn uninstall(purge: bool) -> Result {
     if purge {
         confirm_purge(&[&places.config_dir.display().to_string()])?;
     }
+    remove_updates(&places)?;
     for name in [HELPER, AGENT] {
         stop_service(&manager, name)?;
     }
@@ -306,6 +321,69 @@ pub fn stop() -> Result {
 
 pub fn installed() -> bool {
     exists(AGENT)
+}
+
+/// Whether this program is the one that `install` put there, with the agent.
+pub fn is_installed_one() -> Result<bool> {
+    Ok(installed() && Places::find()?.is_running()?)
+}
+
+/// The program that the agent runs.
+pub fn program_of_agent() -> Result<String> {
+    Ok(Places::find()?.program.display().to_string())
+}
+
+/// Whether somebody stopped the agent.
+pub fn is_switched_off() -> bool {
+    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .ok()
+        .and_then(|manager| open(&manager, AGENT, ServiceAccess::QUERY_STATUS).ok()?)
+        .and_then(|service| service.query_status().ok())
+        .is_some_and(|status| status.current_state == ServiceState::Stopped)
+}
+
+pub fn package_manager(_: &Path) -> Option<&'static str> {
+    None
+}
+
+pub fn set_automatic_updates(on: bool) -> Result {
+    manager(if on {
+        "update --automatic on"
+    } else {
+        "update --automatic off"
+    })?;
+    let places = Places::find()?;
+    if !on {
+        return remove_updates(&places);
+    }
+    println!("create the scheduled task {UPDATES}");
+    let program = places.program.display().to_string();
+    let task = include_str!("update-task.xml").replace("{program}", &program);
+    // The only encoding that schtasks.exe reads for sure.
+    let bytes: Vec<u8> = format!("\u{feff}{task}")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let file = places.program_dir.join("update-task.xml");
+    fs::write(&file, bytes)?;
+    let path = file.display().to_string();
+    let created = places.run(
+        "schtasks.exe",
+        &["/Create", "/TN", UPDATES, "/XML", &path, "/F"],
+    );
+    let _ = remove(&file);
+    created.map(drop)
+}
+
+fn remove_updates(places: &Places) -> Result {
+    if places
+        .run("schtasks.exe", &["/Query", "/TN", UPDATES])
+        .is_ok()
+    {
+        println!("remove the scheduled task {UPDATES}");
+        places.run("schtasks.exe", &["/Delete", "/TN", UPDATES, "/F"])?;
+    }
+    Ok(())
 }
 
 pub fn has_helper() -> bool {
@@ -554,24 +632,8 @@ fn copy_program(places: &Places) -> Result {
     if places.is_running()? {
         return Ok(());
     }
-    let program = fs::read(std::env::current_exe()?)?;
     fs::create_dir_all(&places.program_dir)?;
-    let (new, old) = (
-        places.program_dir.join("pocketop.new"),
-        places.program_dir.join("pocketop.old"),
-    );
-    fs::write(&new, program)?;
-    // A program that runs cannot be replaced, but it can be renamed.
-    remove(&old).map_err(|error| {
-        format!("close all windows with an old version of Pocketop, and try again: {error}")
-    })?;
-    if places.program.exists() {
-        fs::rename(&places.program, &old)?;
-    }
-    fs::rename(&new, &places.program)?;
-    // Fails while someone still has the old interface open. The next upgrade removes it.
-    let _ = remove(&old);
-    Ok(())
+    update::replace(&places.program, &fs::read(std::env::current_exe()?)?)
 }
 
 /// Creates a directory that never exists with other rights than these. An existing one is only

@@ -90,6 +90,9 @@ internal object Widgets {
 
   fun exist(context: Context): Boolean = Kind.entries.any { idsOf(context, it).isNotEmpty() }
 
+  /** The kind of every widget on the home screen, also of those without a machine. */
+  fun kinds(context: Context): List<String> = Kind.entries.flatMap { kind -> idsOf(context, kind).map { kind.key } }
+
   /** What each widget with a machine is set to, from which JavaScript knows what to read for it. */
   fun there(context: Context): List<Map<String, Any>> {
     val settings = WidgetSettings(context)

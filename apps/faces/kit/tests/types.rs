@@ -210,6 +210,7 @@ fn answers_fit() {
         kernel: None,
         addresses: Vec::new(),
         utc_offset: None,
+        update: Some("2".into()),
     };
     assert_fits::<Status>(
         status,
@@ -223,6 +224,7 @@ fn answers_fit() {
             "kernel",
             "addresses",
             "utcOffset",
+            "update",
         ],
     );
     let details = core::ProcessDetails {

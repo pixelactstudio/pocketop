@@ -172,9 +172,32 @@ agent. It refuses to touch what the system needs to run.
 
 ## Upgrade
 
-Install the new package, or run `install` of the new version. Config, history, paired devices
-and the helper stay. So does the user who can use the agent. To change that user, run
-`uninstall` and then `install` as the other user.
+The agent looks once a day whether there is a newer release. Then `pocketop status` and the bottom
+line of the interface say so. You can [turn that off](configuration.md#updates).
+
+```sh
+pocketop update   # on Windows, in PowerShell as administrator
+```
+
+This gets the newest release, compares its checksum and installs it. A nightly build gets the newest
+nightly build. If Pocketop came from a package manager, it only prints the command to use instead.
+Version 0.1.0 does not have it yet. There, run the install script again.
+
+You can also run the install script again, install the new package, or run `install` of the new
+version. Config, history, paired devices and the helper always stay. So does the user who can use the
+agent. To change that user, run `uninstall` and then `install` as the other user.
+
+If you stopped the agent, an update leaves everything as it is, because it would start it again.
+
+To get every new release at night without being asked:
+
+```sh
+sudo pocketop update --automatic on   # or off
+```
+
+This makes the timer `pocketop-update.timer`, or the scheduled task `Pocketop update` on Windows. It is
+not there for packages, which come with the updates of the system, and not on macOS.
+[Security](security.md#what-leaves-the-machine) says what to think about before you turn it on.
 
 ## Uninstall
 

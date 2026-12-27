@@ -23,6 +23,7 @@ import type {
   Series,
   Service,
   Status as AgentStatus,
+  Telemetry,
   TimeRange,
   Update,
   UsageQuery,
@@ -46,6 +47,7 @@ import {
   isRun,
   isSeries,
   isStatus,
+  isTelemetry,
   isUsage,
   isUsageSeries,
   isWelcome,
@@ -103,6 +105,8 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
     names: 2,
     recording: 2,
     setRecording: 2,
+    telemetry: 3,
+    setTelemetry: 3,
   },
   metrics: { 'cpu.watts': 2, 'fan.rpm': 2, 'disk.busy_percent': 3, 'disk.inodes_used_percent': 3 },
 };
@@ -135,7 +139,8 @@ export type Feature =
   | 'names'
   | 'recording'
   | 'fans'
-  | 'processorWatts';
+  | 'processorWatts'
+  | 'telemetry';
 
 const FEATURES: Record<Exclude<Feature, 'rules'>, number> = {
   logs: 2,
@@ -146,6 +151,7 @@ const FEATURES: Record<Exclude<Feature, 'rules'>, number> = {
   recording: 2,
   fans: 2,
   processorWatts: 2,
+  telemetry: 3,
 };
 
 function tooOldFor(level: number, old: boolean): Feature[] {
@@ -165,7 +171,8 @@ export type Action = Extract<
       | 'setReceiver'
       | 'removeReceiver'
       | 'testReceiver'
-      | 'setRecording';
+      | 'setRecording'
+      | 'setTelemetry';
   }
 >;
 
@@ -203,6 +210,11 @@ export type Address = { hosts: string[]; fingerprint: string; key: string; devic
 
 /** Not an answer from the machine. Asking again makes sense once it is online. */
 export class Disconnected extends Error {}
+
+/** The words of the machine, which can name its processes. They never go into a crash report. */
+export class MachineSaid extends Error {
+  override name = 'MachineSaid';
+}
 
 /** Somebody else was faster. The screen has to load the values again before it can change them. */
 export class Outdated extends Error {}
@@ -311,6 +323,9 @@ export class Connection {
     recent: [],
     alerts: [],
   };
+
+  /** Told what was done on the machine, after it worked. */
+  acted: ((type: Action['type']) => void) | null = null;
 
   readonly #transport: Transport;
   readonly #address: Address;
@@ -520,6 +535,13 @@ export class Connection {
     return { ...value, addresses: value.addresses ?? [] };
   }
 
+  /** Whether the machine sends usage data and crash reports. */
+  async telemetry(): Promise<Telemetry> {
+    const value = await this.#ask({ type: 'telemetry' }, 'telemetry');
+    if (!isTelemetry(value)) throw new Error(explain('protocol'));
+    return value;
+  }
+
   async rules(): Promise<AlertRule[]> {
     return list(await this.#ask({ type: 'alertRules' }, 'alertRules'), isRule, 1000) ?? [];
   }
@@ -530,9 +552,13 @@ export class Connection {
 
   /** Does something on the machine, or fails with the reason. */
   async act(request: Action): Promise<void> {
-    if (request.type === 'testReceiver') return void (await this.#ask(request, 'done', TEST_MS));
+    if (request.type === 'testReceiver') {
+      await this.#ask(request, 'done', TEST_MS);
+      return this.acted?.(request.type);
+    }
     try {
       await this.#ask(request, 'done');
+      this.acted?.(request.type);
     } finally {
       // Also after an error: the answer can get lost when the change is already made.
       if (NOT_FOR_OLD.includes(request.type)) this.#set({ edits: this.state.edits + 1 });
@@ -685,7 +711,7 @@ export class Connection {
       case 'denied':
         throw new Error('The machine does not permit this phone to do that.');
       case 'failed':
-        throw new Error(String(reply.value).slice(0, 500));
+        throw new MachineSaid(String(reply.value).slice(0, 500));
       default:
         throw new Error(explain('protocol'));
     }
