@@ -24,15 +24,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # macOS is best effort and never blocks a change.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/agent
-    steps:
+    steps: &agent
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -73,6 +71,16 @@ jobs:
       - name: Install, use and uninstall
         if: runner.os != 'macOS'
         run: node ../../packaging/e2e.mjs target/debug/pocketop${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  # Best effort, so `passed` does not wait for it: there are few machines, and the queue is long.
+  macos:
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/agent
+    steps: *agent
 
   # The programs that count traffic in the kernel read registers, which differ on ARM.
   arm:
@@ -189,7 +197,8 @@ jobs:
       - run: pnpm exec turbo run lint test --filter=!@pocketop/agent
       - run: shellcheck packaging/linux/*.sh packaging/*.sh apps/web/public/install.sh
 
-  # The only check that `main` requires, so the jobs above can change without touching that rule.
+  # The only check that `main` requires, so the jobs above can change without touching that rule. A new
+  # job has to be added here.
   passed:
     name: CI passed
     needs: [agent, arm, build, faces, oldest-rust, apps]
