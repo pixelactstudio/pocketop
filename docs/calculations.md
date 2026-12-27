@@ -89,7 +89,8 @@ tells it on Linux only, and free on Linux and macOS. On Linux both come from `/p
 
 **ZFS** keeps a cache of its own (the ARC), which Linux does not count as available. Pocketop counts
 the part above its smallest size (`c_min`) as cache and not as used. `free` and `top` count it as
-used.
+used. In an LXC container that has a `/proc/meminfo` of its own, the ARC is that of the host, so it is
+left out.
 
 **A process:** the part of it that is in memory now, with the libraries it shares with others.
 Adding up all processes therefore gives more than the machine uses.
