@@ -129,13 +129,26 @@ impl Source {
         let traffic = parse_traffic(&stats);
         self.sizes
             .refresh(mounts.iter().map(|mount| &*mount.path).collect());
+        let datasets = match mounts.iter().any(|mount| mount.kind == "zfs") {
+            true => traffic_of_datasets("/proc/spl/kstat/zfs".as_ref()),
+            false => HashMap::new(),
+        };
         let found = mounts.into_iter().filter_map(|mount| {
             let size = *self.sizes.known.get(&mount.path)?;
             let is_device = mount.device.starts_with("/dev/");
             let (devices, counters) = if is_device {
                 counters_of(&mount, &traffic)
             } else {
-                (0, Counters::default())
+                let (read, written) = datasets.get(&mount.device).copied().unwrap_or_default();
+                let busy = Vec::new();
+                (
+                    0,
+                    Counters {
+                        read,
+                        written,
+                        busy,
+                    },
+                )
             };
             Some(Found {
                 size,
@@ -370,6 +383,29 @@ fn counters_of(mount: &Mount, traffic: &HashMap<&str, [u64; 3]>) -> (usize, Coun
     (devices.len(), counters)
 }
 
+/// Bytes that programs read and wrote by the name of the dataset. ZFS has a folder for each pool, with
+/// a file for each dataset that is mounted.
+#[cfg(target_os = "linux")]
+fn traffic_of_datasets(pools: &std::path::Path) -> HashMap<String, (u64, u64)> {
+    let entries = |path: &std::path::Path| std::fs::read_dir(path).into_iter().flatten().flatten();
+    let files = entries(pools).flat_map(|pool| entries(&pool.path()));
+    let datasets = files
+        .filter(|file| file.file_name().to_string_lossy().starts_with("objset-"))
+        .filter_map(|file| {
+            let text = std::fs::read_to_string(file.path()).ok()?;
+            // Lines of `<name> <type> <value>`. A name can have spaces.
+            let value = |name: &str| {
+                let mut lines = text.lines();
+                let line = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))?;
+                Some(line.trim_start().split_once(' ')?.1.trim())
+            };
+            let bytes = |name| value(name)?.parse().ok();
+            let dataset = value("dataset_name")?.to_owned();
+            Some((dataset, (bytes("nread")?, bytes("nwritten")?)))
+        });
+    datasets.collect()
+}
+
 /// Bytes read, bytes written and milliseconds of work by the name of the device, from
 /// `/proc/diskstats`.
 #[cfg(target_os = "linux")]
@@ -570,6 +606,28 @@ broken
                 "nvme0n1p2",
                 [38_943_220 * 512, 462_375_378 * 512, 1_038_904]
             )])
+        );
+    }
+
+    #[test]
+    fn reads_the_traffic_of_zfs() {
+        let pools = std::env::temp_dir().join(format!("pocketop-zfs-{}", std::process::id()));
+        std::fs::create_dir_all(pools.join("tank")).unwrap();
+        let text = "28 1 0x01 7 2160 5214787391 73405468037\n\
+            name                            type data\n\
+            dataset_name                    7    tank/my files\n\
+            writes                          4    3\n\
+            nwritten                        4    7340032\n\
+            reads                           4    2\n\
+            nread                           4    4096\n";
+        std::fs::write(pools.join("tank/objset-0x36"), text).unwrap();
+        std::fs::write(pools.join("tank/iostats"), "name type data\n").unwrap();
+        std::fs::write(pools.join("arcstats"), "size 4 1\n").unwrap();
+        let traffic = traffic_of_datasets(&pools);
+        std::fs::remove_dir_all(&pools).unwrap();
+        assert_eq!(
+            traffic,
+            HashMap::from([("tank/my files".into(), (4096, 7_340_032))])
         );
     }
 

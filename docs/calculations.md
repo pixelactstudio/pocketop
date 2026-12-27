@@ -109,8 +109,8 @@ Linux file systems can keep some space for the administrator. That counts as use
 programs cannot have it. `df` leaves it out of the percentage, so it can show a little less.
 
 - A disk that is mounted several times is listed once.
-- The traffic is that of the partition. Btrfs can use several, and then it is their sum. ZFS does not
-  tell Linux which disks it uses, so there it is zero.
+- The traffic is that of the partition. Btrfs can use several, and then it is their sum. ZFS counts what
+  programs read and write in each dataset, also when it comes from memory.
 - Network drives, images such as snaps, and file systems in memory are left out.
 - A disk that was just attached starts at zero, although its counter has everything since the start.
 - **Busy**, only on Linux, is the time in which the disk had at least one thing to do, from
