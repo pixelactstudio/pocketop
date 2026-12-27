@@ -68,7 +68,8 @@ jobs:
       - run: |
           gh release upload "$TAG" dist/* --clobber
           # When jobs run again to add files, there can be a newer release by now.
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          if [ "$draft" = true ]; then
             gh release edit "$TAG" --draft=false --latest
           fi
         env:
