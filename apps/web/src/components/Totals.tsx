@@ -2,9 +2,12 @@ import { useState } from "react";
 import { Chips } from "#/components/Chips";
 import { Icon } from "#/components/Icon";
 import { Count, Reveal } from "#/components/motion";
-import { type Group, MOSTLY, TOTAL, USAGE } from "#/lib/usage";
+import { ANSWER, type Group, TOTAL, USAGE } from "#/lib/usage";
 
 const GROUPS = (Object.keys(USAGE) as Group[]).map((name) => [name, name] as const);
+
+/** An address or the name of a service may break before a dot, where a narrow phone has no room for it. */
+const breakable = (text: string) => text.replace(/\.(?=\d|service)/g, "\u200b.");
 
 /** An address has the mark of its app. What is no service was started by hand. */
 const mark = (group: Group, name: string, of: string) =>
@@ -21,8 +24,9 @@ export function Totals() {
       <Reveal>
         <h2 className="title">
           Where did <Count to={TOTAL} /> GB go?{" "}
-          <span key={group} className="swap block text-accent">
-            {MOSTLY[group]}
+          {/* Room for two lines on a phone, so that the buttons below stay under the finger. */}
+          <span key={group} className="swap block text-accent max-sm:min-h-[2.06em]">
+            {ANSWER[group]}
           </span>
         </h2>
         <div className="mt-6 flex flex-wrap items-end justify-between gap-x-16 gap-y-6">
@@ -65,9 +69,9 @@ export function Totals() {
         </div>
         <p aria-live="polite" className="text-xl max-md:sticky max-md:top-20 max-md:self-start md:mt-7 md:text-2xl">
           <span key={`${group} ${name}`} className="swap">
-            <strong className="font-semibold max-md:block">{name}</strong> {used} GB,{" "}
+            <strong className="font-semibold max-md:block">{breakable(name)}</strong> {used} GB,{" "}
             {Math.round((used / TOTAL) * 100)}% of all.{" "}
-            <span className="text-pretty text-quiet max-md:mt-3 max-md:block max-md:text-lg">{of}</span>
+            <span className="text-pretty text-quiet max-md:mt-3 max-md:block max-md:text-lg">{breakable(of)}</span>
           </span>
         </p>
       </Reveal>

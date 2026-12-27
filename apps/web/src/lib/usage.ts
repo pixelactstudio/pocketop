@@ -34,9 +34,9 @@ export const USAGE = {
 export type Group = keyof typeof USAGE;
 
 /** The answer to where it all went. */
-export const MOSTLY: Record<Group, string> = {
-  App: "Mostly to steam.",
-  User: "Mostly to ana.",
-  Service: "Mostly to no service.",
-  Address: "Mostly to one address.",
+export const ANSWER: Record<Group, string> = {
+  App: "Steam took the most.",
+  User: "Ana took the most.",
+  Service: "Mostly outside services.",
+  Address: "One address took the most.",
 };
