@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { AlertRule, Event } from '@pocketop/protocol';
 
 import { NOTHING, type Live } from './live.ts';
-import { boundsOf, laneName, nearestTrack, optionValue, presentText, stateFirings, stepOf, thin, typedNumber, withLimit } from './watching.ts';
+import { boundsOf, laneName, nearestTrack, optionValue, presentText, stateFirings, stepOf, thin, typedNumber, unitWord, withLimit } from './watching.ts';
 
 const GB = 1024 ** 3;
 
@@ -113,4 +113,10 @@ test('an alert that fires says the value as it is now', () => {
   assert.equal(said('/srv', 'Disk /srv: 92% used', 'disk.used_percent > 50'), 'Disk /srv: 92% used');
   assert.equal(said('', 'Disk /srv: 92% used', 'disk.used_percent > 50'), 'Disk /srv: 92% used');
   assert.equal(presentText({ subject: '', message: 'Memory: 44% used' }, null, live, 'C'), 'Memory: 44% used');
+});
+
+test('the word behind the number of an alert', () => {
+  assert.equal(unitWord('disk.used_percent'), 'used');
+  assert.equal(unitWord('disk.inodes_used_percent'), 'of inodes');
+  assert.equal(unitWord('disk.busy_percent'), 'busy');
 });

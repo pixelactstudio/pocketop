@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::time::Instant;
 
 #[cfg(not(target_os = "linux"))]
@@ -18,7 +20,8 @@ use crate::{Cpu, Fan, Memory, Needs, Network, Snapshot, Temperature, battery, gp
 pub struct Collector {
     system: System,
     disks: Disks,
-    networks: Networks,
+    /// Bytes received and sent by each interface at the last reading.
+    network_totals: HashMap<String, (u64, u64)>,
     /// Missing when the system exposes no sensors.
     #[cfg(not(target_os = "linux"))]
     components: Option<Components>,
@@ -37,6 +40,9 @@ pub struct Collector {
     /// Also read which programs use the memory of graphics cards. Only for a screen that shows them,
     /// because the history does not have it.
     pub gpu_programs: bool,
+    /// Also read the clock speed of the processor, on Linux. Only for a screen that shows it,
+    /// because the history does not have it.
+    pub clock: bool,
 }
 
 impl Collector {
@@ -44,7 +50,7 @@ impl Collector {
         Ok(Self {
             system: System::new()?,
             disks: Disks::default(),
-            networks: Networks::new()?,
+            network_totals: HashMap::new(),
             #[cfg(not(target_os = "linux"))]
             components: Components::new().ok(),
             #[cfg(target_os = "linux")]
@@ -63,6 +69,7 @@ impl Collector {
             ports: Ports::default(),
             networks_read_at: None,
             gpu_programs: false,
+            clock: false,
         })
     }
 
@@ -90,7 +97,7 @@ impl Collector {
             time,
             uptime_secs: System::uptime().unwrap_or(0),
             cpu: needs.cpu.then(|| self.cpu()),
-            memory: needs.memory.then(|| self.memory()),
+            memory: needs.memory.then(|| self.memory()).flatten(),
             disks: when(needs.disks, || self.disks.read()),
             networks: when(needs.networks, || self.networks()),
             temperatures,
@@ -133,55 +140,73 @@ impl Collector {
         let cores = self.system.cpus();
         let model = cores.first().map(|core| core.brand().trim().to_owned());
         #[cfg(target_os = "linux")]
-        let (usage, cores) = self.cpu_usage.read();
+        let measured = self.cpu_usage.read();
         #[cfg(not(target_os = "linux"))]
-        let (usage, cores) = (
-            self.system.global_cpu_usage(),
-            cores.iter().map(|core| core.usage()).collect(),
-        );
+        let measured = Cpu {
+            usage: self.system.global_cpu_usage(),
+            cores: cores.iter().map(|core| core.usage()).collect(),
+            ..Cpu::default()
+        };
         Cpu {
             model: model.unwrap_or_default(),
-            usage,
-            cores,
             load: (!cfg!(windows))
                 .then(System::load_average)
                 .and_then(Result::ok)
                 .map(|load| [load.one, load.five, load.fifteen]),
             #[cfg(target_os = "linux")]
             watts: self.power.read(),
-            #[cfg(not(target_os = "linux"))]
-            watts: None,
+            #[cfg(target_os = "linux")]
+            clock_mhz: self.clock.then(|| self.cpu_usage.clock()).flatten(),
+            ..measured
         }
     }
 
-    fn memory(&mut self) -> Memory {
+    #[cfg(target_os = "linux")]
+    fn memory(&mut self) -> Option<Memory> {
+        crate::memory::read()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn memory(&mut self) -> Option<Memory> {
         self.system.refresh_memory();
-        Memory {
+        Some(Memory {
             total: self.system.total_memory(),
             used: self.system.used_memory(),
             swap_total: self.system.total_swap(),
             swap_used: self.system.used_swap(),
-        }
+            cache: None,
+            // Windows only says what is available, which includes its cache.
+            free: cfg!(target_os = "macos").then(|| self.system.free_memory()),
+        })
     }
 
     fn networks(&mut self) -> Vec<Network> {
-        self.networks.refresh(true);
+        // A new list every time: sysinfo keeps the addresses of an interface that lost them all.
+        let Ok(list) = Networks::new_with_refreshed_list() else {
+            return Vec::new();
+        };
         let elapsed = elapsed(&mut self.networks_read_at);
-        let mut networks: Vec<_> = self
-            .networks
+        let mut totals = HashMap::new();
+        let mut networks: Vec<_> = list
             .iter()
             .map(|(name, data)| {
                 let name = name.to_string_lossy().into_owned();
+                let now = (data.total_received(), data.total_transmitted());
+                // A new interface has no rate yet.
+                let before = self.network_totals.get(&name).copied().unwrap_or(now);
+                totals.insert(name.clone(), now);
                 Network {
                     physical: is_physical(&name),
-                    down_rate: rate(data.received(), elapsed),
-                    up_rate: rate(data.transmitted(), elapsed),
-                    down_total: data.total_received(),
-                    up_total: data.total_transmitted(),
+                    down_rate: rate(now.0.saturating_sub(before.0), elapsed),
+                    up_rate: rate(now.1.saturating_sub(before.1), elapsed),
+                    down_total: now.0,
+                    up_total: now.1,
+                    addresses: addresses(data.ip_networks().iter().map(|ip| ip.addr)),
                     name,
                 }
             })
             .collect();
+        self.network_totals = totals;
         // Inside a container every interface is virtual, so count all but loopback.
         if !networks.iter().any(|network| network.physical) {
             for network in &mut networks {
@@ -227,6 +252,17 @@ pub(crate) fn when<T>(needed: bool, read: impl FnOnce() -> Vec<T>) -> Vec<T> {
     if needed { read() } else { Vec::new() }
 }
 
+/// The addresses worth showing, IPv4 first. Most interfaces also have a link-local IPv6 one, which
+/// only works on the cable that it is on.
+fn addresses(found: impl Iterator<Item = IpAddr>) -> Vec<String> {
+    let mut found: Vec<IpAddr> = found
+        .filter(|ip| !matches!(ip, IpAddr::V6(ip) if ip.is_unicast_link_local()))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found.iter().map(IpAddr::to_string).collect()
+}
+
 fn is_physical(name: &str) -> bool {
     if cfg!(target_os = "linux") {
         std::path::Path::new("/sys/class/net")
@@ -238,5 +274,26 @@ fn is_physical(name: &str) -> bool {
     } else {
         // sysinfo already leaves out software interfaces on Windows.
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_local_addresses_of_ipv6_are_left_out() {
+        let found = [
+            "2001:db8::7",
+            "fe80::1",
+            "192.0.2.7",
+            "2001:db8::7",
+            "169.254.1.1",
+        ];
+        let found = found.iter().map(|ip| ip.parse().unwrap());
+        assert_eq!(
+            addresses(found),
+            ["169.254.1.1", "192.0.2.7", "2001:db8::7"]
+        );
     }
 }

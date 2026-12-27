@@ -535,7 +535,7 @@ impl Machine {
             processor["watts"] = json!(60.0 + 2.4 * cpu);
             let left = total - used;
             memory["available"] = json!(left as u64);
-            memory["cached"] = json!((left * 0.6) as u64);
+            memory["cache"] = json!((left * 0.6) as u64);
             memory["free"] = json!((left * 0.4) as u64);
         }
         let disks: Vec<Value> = self

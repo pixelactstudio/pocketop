@@ -100,15 +100,33 @@ wire! {
         pub load: Option<[f64; 3]>,
         /// What the processor draws, where it says so.
         pub watts: Option<f32>,
+        /// Mean of the cores that are switched on. Only on Linux, and only read for a screen.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub clock_mhz: Option<u32>,
+        /// Percent of the time in which the cores had nothing to do but wait for a disk. Only
+        /// on Linux.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub io_wait: Option<f32>,
+        /// Percent of the time that the host of a virtual machine took away. Only on Linux.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub steal: Option<f32>,
     }
 
     /// Bytes.
     #[derive(Default)]
     pub struct Memory {
         pub total: u64,
+        /// The total without what is available to programs.
         pub used: u64,
         pub swap_total: u64,
         pub swap_used: u64,
+        /// Files kept in memory and the like, which the system gives back when a program needs
+        /// the room.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub cache: Option<u64>,
+        /// What holds nothing at all.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub free: Option<u64>,
     }
 
     #[derive(Default)]
@@ -119,6 +137,13 @@ wire! {
         /// Bytes per second.
         pub read_rate: f64,
         pub write_rate: f64,
+        /// Percent of the time in which the disk had something to do. Only on Linux.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub busy: Option<f32>,
+        /// Percent used of the files that the file system can hold. Only on Linux, and not
+        /// where there is no fixed number.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub inodes_used_percent: Option<f32>,
     }
 
     #[derive(Default)]
@@ -133,6 +158,10 @@ wire! {
         /// Bytes since the interface came up.
         pub down_total: u64,
         pub up_total: u64,
+        /// IP addresses, IPv4 first, without the link-local ones of IPv6.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional = nullable))]
+        pub addresses: Vec<String>,
     }
 
     #[derive(Default)]

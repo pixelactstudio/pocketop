@@ -821,6 +821,7 @@ fn healthy_machine() -> pocketop_core::Snapshot {
             used: 28 * GB,
             swap_total: 8 * GB,
             swap_used: 8 * GB,
+            ..Memory::default()
         }),
         disks: vec![
             disk("/", 100 * GB, 85 * GB),

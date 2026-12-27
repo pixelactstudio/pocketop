@@ -393,20 +393,24 @@ pub fn snapshot(time: i64) -> Snapshot {
     let temperature = value(Metric::Temperature, time);
     let down = value(Metric::NetworkDown, time);
     let up = value(Metric::NetworkUp, time);
-    let network = |name: &str, physical, down_rate, up_rate, down, up| Network {
-        name: name.into(),
-        physical,
-        down_rate,
-        up_rate,
-        down_total: down,
-        up_total: up,
-    };
+    let network =
+        |name: &str, addresses: &[&str], physical, down_rate, up_rate, down, up| Network {
+            name: name.into(),
+            addresses: addresses.iter().map(|address| (*address).into()).collect(),
+            physical,
+            down_rate,
+            up_rate,
+            down_total: down,
+            up_total: up,
+        };
     let disk = |mount: &str, total, used, read, write| Disk {
         mount: mount.into(),
         total: total * GB,
         used: used * GB,
         read_rate: read,
         write_rate: write,
+        busy: Some(((read + write) / 5.0e6).min(100.0) as f32),
+        inodes_used_percent: None,
     };
     let sensor = |label: &str, celsius: f64, critical| Temperature {
         label: label.into(),
@@ -427,12 +431,17 @@ pub fn snapshot(time: i64) -> Snapshot {
                 .collect(),
             watts: None,
             load: Some([used / 6.0, used / 6.6, used / 7.4]),
+            clock_mhz: Some(3_600 + (used * 10.0) as u32),
+            io_wait: Some(0.2),
+            steal: Some(0.0),
         }),
         memory: Some(Memory {
             total: 32 * GB,
             used: (memory / 100.0 * 32.0 * GB as f64) as u64,
             swap_total: 8 * GB,
             swap_used: 610 * MB,
+            cache: Some(9 * GB),
+            free: Some(3 * GB),
         }),
         disks: vec![
             disk(
@@ -446,10 +455,34 @@ pub fn snapshot(time: i64) -> Snapshot {
             disk("/media", 7_452, 4_980, 0.0, 0.0),
         ],
         networks: vec![
-            network("enp5s0", true, down, up, 734 * GB, 288 * GB),
-            network("docker0", false, 0.0, 0.0, 3 * GB, 12 * GB),
-            network("lo", false, 0.0, 0.0, 9 * GB, 9 * GB),
-            network("tailscale0", false, 0.0, 0.0, 410 * MB, 2 * GB),
+            network(
+                "enp5s0",
+                &["192.0.2.24", "2001:db8::24"],
+                true,
+                down,
+                up,
+                734 * GB,
+                288 * GB,
+            ),
+            network(
+                "docker0",
+                &["198.51.100.1"],
+                false,
+                0.0,
+                0.0,
+                3 * GB,
+                12 * GB,
+            ),
+            network("lo", &["127.0.0.1", "::1"], false, 0.0, 0.0, 9 * GB, 9 * GB),
+            network(
+                "tailscale0",
+                &["203.0.113.7"],
+                false,
+                0.0,
+                0.0,
+                410 * MB,
+                2 * GB,
+            ),
         ],
         temperatures: vec![
             sensor("k10temp Tctl", temperature, 95.0),
@@ -466,13 +499,32 @@ pub fn snapshot(time: i64) -> Snapshot {
             memory_total: Some(16 * GB),
             celsius: Some(48.0),
             watts: Some(31.0),
+            programs: Some(vec![
+                GpuProgram {
+                    name: "blender".into(),
+                    memory: 1_200 * MB,
+                },
+                GpuProgram {
+                    name: "firefox".into(),
+                    memory: 420 * MB,
+                },
+            ]),
             ..Gpu::default()
         }],
         processes: processes(time),
         services: services(time),
         containers: containers(time),
         ports: ports(),
-        fans: Vec::new(),
+        fans: vec![
+            Fan {
+                label: "nct6798 CPU Fan".into(),
+                rpm: 940,
+            },
+            Fan {
+                label: "nct6798 Case Fan".into(),
+                rpm: 610,
+            },
+        ],
         busiest: None,
     }
 }

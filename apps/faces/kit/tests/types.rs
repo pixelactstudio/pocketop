@@ -116,10 +116,20 @@ fn live_numbers_fit() {
         .keys()
         .map(|name| (name.clone(), json!(true)));
     let needs: core::Needs = serde_json::from_value(Value::Object(all.collect())).unwrap();
-    assert_fits::<Snapshot>(snapshot(), &["programs", "fans", "busiest"]);
+    let left_out = [
+        "programs",
+        "fans",
+        "busiest",
+        "clockMhz",
+        "ioWait",
+        "steal",
+        "inodesUsedPercent",
+        "addresses",
+    ];
+    assert_fits::<Snapshot>(snapshot(), &left_out);
     assert_fits::<Update>(
         wire::Update::between(&core::Snapshot::default(), &snapshot(), needs),
-        &["programs", "fans", "busiest"],
+        &left_out,
     );
 }
 

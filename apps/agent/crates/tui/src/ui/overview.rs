@@ -1,4 +1,4 @@
-use pocketop_core::{BatteryState, Gpu, Process};
+use pocketop_core::{BatteryState, Gpu, GpuProgram, Process};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -82,7 +82,12 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
             let height = (core_rows + 2).clamp(6, (area.height / 2).max(6));
             (6, height, height)
         }
-        Panel::Memory => (4, 4, 4),
+        // One more line for what is cache and what is free, where the system says.
+        Panel::Memory => {
+            let memory = snapshot.memory.as_ref();
+            let more = memory.is_some_and(|memory| memory.cache.or(memory.free).is_some());
+            (4, 4 + u16::from(more), 4 + u16::from(more))
+        }
         Panel::Battery if snapshot.batteries.is_empty() => return None,
         Panel::Battery => {
             let height = snapshot.batteries.len() as u16 + 2;
@@ -94,9 +99,12 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
             (snapshot.disks.len().clamp(1, 3) as u16 + 2, most, most)
         }
         Panel::Gpus if snapshot.gpus.is_empty() => return None,
+        // It likes to show all cards, and can use a line for each of their programs.
         Panel::Gpus => {
-            let most = two_lines_each(snapshot.gpus.len());
-            (two_lines_each(snapshot.gpus.len().min(2)), most, most)
+            let cards = two_lines_each(snapshot.gpus.len());
+            let programs = snapshot.gpus.iter().map(|gpu| programs(gpu).len() as u16);
+            let smallest = two_lines_each(snapshot.gpus.len().min(2));
+            (smallest, cards, cards + programs.sum::<u16>())
         }
         Panel::Temperatures => (3, 8, NO_LIMIT),
         Panel::Processes => (4, 12, NO_LIMIT),
@@ -108,19 +116,27 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
 fn stack(area: Rect, panels: &[(Panel, Heights)]) -> Vec<(Panel, Rect)> {
     let mut spare = area.height;
     let mut placed = Vec::new();
-    for &(panel, (smallest, _, largest)) in panels {
-        if smallest <= spare {
-            spare -= smallest;
-            placed.push((panel, smallest, largest));
+    for &(panel, heights) in panels {
+        if heights.0 <= spare {
+            spare -= heights.0;
+            placed.push((panel, heights));
         }
     }
     let mut y = area.y;
     placed
-        .into_iter()
-        .map(|(panel, smallest, largest)| {
+        .iter()
+        .enumerate()
+        .map(|(index, &(panel, (smallest, liked, largest)))| {
             let extra = match panel {
                 // A second line for each disk, or for none.
                 Panel::Disks if spare < largest - smallest => 0,
+                // Programs only get lines that the panels below do not want.
+                Panel::Gpus => {
+                    let cards = (liked - smallest).min(spare);
+                    let below = placed[index + 1..].iter();
+                    let below: u16 = below.map(|(_, (least, liked, _))| liked - least).sum();
+                    cards + (largest - liked).min((spare - cards).saturating_sub(below))
+                }
                 _ => (largest - smallest).min(spare),
             };
             spare -= extra;
@@ -137,14 +153,38 @@ fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
         draw_panel(frame, area, block);
         return;
     };
-    block = block.title(Line::from(format!(" {} ", cpu.model)).fg(theme::DIM));
+    let model = format!(" {} ", cpu.model);
+    // The corners and the title are already there.
+    let room = usize::from(area.width).saturating_sub(2 + " CPU ".len() + model.len());
+    block = block.title(Line::from(model).fg(theme::DIM));
     let watts = cpu.watts.map(|watts| format!(" {watts:.0} W "));
     let load = cpu
         .load
         .map(|[one, five, fifteen]| format!(" load {one:.2} {five:.2} {fifteen:.2} "));
-    if load.is_some() || watts.is_some() {
-        let load = watts.unwrap_or_default() + &load.unwrap_or_default();
-        block = block.title(Line::from(load).fg(theme::DIM).right_aligned());
+    let mut right = watts.unwrap_or_default() + &load.unwrap_or_default();
+    // Under 1% there is nothing to see.
+    let high = |name: &str, percent: Option<f32>| {
+        let percent = percent.filter(|percent| *percent >= 1.0)?;
+        Some(format!(" {name} {percent:.0}% "))
+    };
+    let clock = cpu
+        .clock_mhz
+        .map(|mhz| format!(" {:.1} GHz ", mhz as f32 / 1000.0));
+    // The most telling first. What would cover the name of the processor is left out.
+    for part in [
+        high("disk wait", cpu.io_wait),
+        high("steal", cpu.steal),
+        clock,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if part.len() + right.len() <= room {
+            right.insert_str(0, &part);
+        }
+    }
+    if !right.is_empty() {
+        block = block.title(Line::from(right).fg(theme::DIM).right_aligned());
     }
     let inner = draw_panel(frame, area, block);
     let [graph, cores] = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(3)])
@@ -215,6 +255,13 @@ fn draw_memory(frame: &mut Frame, app: &App, area: Rect) {
             usage(label, used, total, line.width)
         };
         frame.render_widget(widget, line);
+    }
+    let rest = [("cache", memory.cache), ("free", memory.free)]
+        .into_iter()
+        .filter_map(|(name, bytes)| Some(format!("{name} {}", format::bytes(bytes?))))
+        .collect::<Vec<_>>();
+    if let Some(line) = inner.rows().nth(rows.len()) {
+        frame.render_widget(Line::from(rest.join("   ")).fg(theme::DIM), line);
     }
 }
 
@@ -301,20 +348,46 @@ fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect)
         draw_live(frame, app, targets, graph, chart, value, max, |_| color);
     }
 
+    let longest = networks.iter().take(list_height.into());
+    let longest = longest.map(|network| Span::raw(&network.name).width());
+    let longest = longest.max().unwrap_or(0);
+    // The first address of each comes before the totals, so a wider window never shows less.
+    let listed = networks.iter().take(list_height.into());
+    let first = listed.filter_map(|network| network.addresses.first());
+    let first = first.map(|address| address.len() + 2).max().unwrap_or(0);
     for (line, network) in list.rows().zip(&networks) {
-        let right = Line::from(vec![
-            "total ".fg(theme::DIM),
+        let mut right = Line::from(vec![
+            "↓".fg(theme::DOWN),
+            format!("{:>7} ", format::rate(network.down_rate)).fg(theme::TEXT),
+            "↑".fg(theme::UP),
+            format!("{:>7}", format::rate(network.up_rate)).fg(theme::TEXT),
+        ]);
+        let totals = [
+            "  total ".fg(theme::DIM),
             "↓".fg(theme::DOWN),
             format!("{:>5} ", format::bytes(network.down_total)).fg(theme::TEXT),
             "↑".fg(theme::UP),
             format!("{:>5}", format::bytes(network.up_total)).fg(theme::TEXT),
-        ]);
-        draw_split(
-            frame,
-            line,
-            network.name.clone().fg(theme::DIM).into(),
-            right,
-        );
+        ];
+        // The totals go first when the line is too narrow, for all lines, so the rates line up.
+        let width = right.width() + totals.iter().map(Span::width).sum::<usize>();
+        let with_totals = longest + first + 1 + width <= line.width.into();
+        if with_totals {
+            right.spans.extend(totals);
+        }
+        // Addresses take what is left, each one whole or not at all.
+        let room = usize::from(line.width).saturating_sub(right.width() + 1);
+        let mut name = Line::from(format!("{:longest$}", network.name).fg(theme::DIM));
+        // Without the totals only the first, or the others would go again where the totals come.
+        let most = if with_totals { usize::MAX } else { 1 };
+        for address in network.addresses.iter().take(most) {
+            let address = Span::raw(format!("  {address}")).fg(theme::TEXT);
+            if name.width() + address.width() > room {
+                break;
+            }
+            name.spans.push(address);
+        }
+        draw_split(frame, line, name, right);
     }
 }
 
@@ -328,17 +401,51 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
     for disk in disks {
         let Some(line) = rows.next() else { break };
         let label: String = disk.mount.chars().take(line.width as usize / 3).collect();
-        frame.render_widget(usage(&label, disk.used, disk.total, line.width), line);
+        // Only worth the room when they are running out.
+        let inodes = disk
+            .inodes_used_percent
+            .filter(|used| *used > 80.0)
+            .map(|used| format!("inodes {used:.0}%").fg(theme::WARN));
+        match &inodes {
+            Some(inodes) if !with_rates => {
+                let width = line.width.saturating_sub(inodes.width() as u16 + 1);
+                let meter = usage(&label, disk.used, disk.total, width);
+                draw_split(frame, line, meter, Line::from(inodes.clone()));
+            }
+            _ => frame.render_widget(usage(&label, disk.used, disk.total, line.width), line),
+        }
         if with_rates && let Some(line) = rows.next() {
             let rates = Line::from(vec![
                 "read ".fg(theme::DIM),
-                format!("{:<8}", format::rate(disk.read_rate)).fg(theme::TEXT),
+                format!("{:<7}", format::rate(disk.read_rate)).fg(theme::TEXT),
                 " write ".fg(theme::DIM),
                 format::rate(disk.write_rate).fg(theme::TEXT),
             ]);
-            frame.render_widget(rates, line);
+            let mut more = Vec::new();
+            if let Some(busy) = disk.busy {
+                more.push("busy ".fg(theme::DIM));
+                more.push(format!("{busy:.0}%").fg(theme::TEXT));
+            }
+            if let Some(inodes) = inodes.clone() {
+                more.extend([" ".into(), inodes]);
+            }
+            let more = Line::from(more);
+            if rates.width() + 1 + more.width() <= line.width as usize {
+                draw_split(frame, line, rates, more);
+            } else if inodes.is_some() {
+                // Running out of inodes matters more than the traffic of this moment.
+                frame.render_widget(more, line);
+            } else {
+                frame.render_widget(rates, line);
+            }
         }
     }
+}
+
+/// The programs that use the most memory of a card.
+fn programs(gpu: &Gpu) -> &[GpuProgram] {
+    let programs = gpu.programs.as_deref().unwrap_or_default();
+    &programs[..programs.len().min(3)]
 }
 
 fn draw_gpus(frame: &mut Frame, app: &App, area: Rect) {
@@ -346,6 +453,8 @@ fn draw_gpus(frame: &mut Frame, app: &App, area: Rect) {
     let shown = gpus.len().min((area.height as usize - 2) / 2);
     let inner = draw_panel(frame, area, panel(counted("GPU", shown, gpus.len())));
     let mut rows = inner.rows();
+    // Lines that no card needs for itself.
+    let mut spare = usize::from(inner.height).saturating_sub(shown * 2);
     for gpu in &gpus[..shown] {
         let (Some(first), Some(second)) = (rows.next(), rows.next()) else {
             break;
@@ -359,6 +468,13 @@ fn draw_gpus(frame: &mut Frame, app: &App, area: Rect) {
         }
         draw_split(frame, first, gpu.name.clone().fg(theme::TEXT).into(), right);
         frame.render_widget(gpu_usage(gpu, second.width), second);
+        for program in programs(gpu).iter().take(spare) {
+            spare -= 1;
+            let Some(line) = rows.next() else { break };
+            let name = Line::from(format!("  {}", program.name)).fg(theme::DIM);
+            let memory = Line::from(format::bytes(program.memory)).fg(theme::TEXT);
+            draw_split(frame, line, name, memory);
+        }
     }
 }
 
@@ -379,19 +495,37 @@ fn gpu_usage(gpu: &Gpu, width: u16) -> Line<'static> {
     }
 }
 
+/// The temperatures, and the fans below them.
 fn draw_temperatures(frame: &mut Frame, app: &App, area: Rect) {
     let temperatures = &app.snapshot.temperatures;
-    let shown = temperatures.len().min(area.height as usize - 2);
-    let title = counted("Temperatures", shown, temperatures.len());
+    let fans = &app.snapshot.fans;
+    let height = area.height as usize - 2;
+    // Fans are few, so they keep up to a third of the panel when there are many sensors.
+    let spare = height.saturating_sub(temperatures.len());
+    let shown_fans = fans.len().min(spare.max(height / 3));
+    let shown = temperatures.len().min(height - shown_fans);
+    let title = if fans.is_empty() {
+        "Temperatures"
+    } else {
+        "Temperatures and fans"
+    };
+    let total = temperatures.len() + fans.len();
+    let title = counted(title, shown + shown_fans, total);
     let inner = draw_panel(frame, area, panel(title));
-    if temperatures.is_empty() && app.ready {
+    if total == 0 && app.ready {
         let text = Line::from("The system shares none").fg(theme::DIM);
         frame.render_widget(text, inner);
         return;
     }
-    for (line, temperature) in inner.rows().zip(temperatures) {
+    let mut rows = inner.rows();
+    for (temperature, line) in temperatures.iter().take(shown).zip(rows.by_ref()) {
         let value = celsius(temperature.celsius, temperature.critical);
         let label = temperature.label.clone().fg(theme::DIM);
+        draw_split(frame, line, label.into(), value.into());
+    }
+    for (line, fan) in rows.zip(fans) {
+        let value = format!("{} rpm", fan.rpm).fg(theme::TEXT);
+        let label = fan.label.clone().fg(theme::DIM);
         draw_split(frame, line, label.into(), value.into());
     }
 }

@@ -159,8 +159,8 @@ Then `update` messages arrive, about one per second:
 ```json
 { "type": "update", "update": {
   "time": 1767225600000, "uptimeSecs": 515008,
-  "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2], "watts": 42.5 },
-  "memory": { "total": 33554432000, "used": 12884901888, "swapTotal": 8589934592, "swapUsed": 0 },
+  "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2], "watts": 42.5, "clockMhz": 4210, "ioWait": 0.4, "steal": 0 },
+  "memory": { "total": 33554432000, "used": 12884901888, "swapTotal": 8589934592, "swapUsed": 0, "cache": 9663676416, "free": 4294967296 },
   "disks": null, "networks": null, "temperatures": null, "batteries": null, "gpus": null,
   "processes": null, "services": null, "containers": null, "ports": null, "fans": null, "busiest": null
 } }
@@ -286,6 +286,8 @@ Values of one or more metrics over a time, ready for a graph:
 | `swap.used_percent` | 0 to 100 | |
 | `disk.used_percent`, `disk.free_bytes` | 0 to 100, bytes | Where it is mounted |
 | `disk.read_rate`, `disk.write_rate` | Bytes per second | Where it is mounted |
+| `disk.busy_percent` | 0 to 100: the time in which the disk had something to do. Only on Linux | Where it is mounted |
+| `disk.inodes_used_percent` | 0 to 100. Only on Linux, and not where the number of files has no limit | Where it is mounted |
 | `network.down_rate`, `network.up_rate` | Bytes per second | Interface, only physical ones |
 | `temperature.celsius` | °C | Sensor |
 | `fan.rpm` | Turns per minute. Only on Linux | Fan |
@@ -843,6 +845,15 @@ export type Cpu = {
   load: [number, number, number] | null;
   /** What the processor draws, where it says so. */
   watts: number | null;
+  /** Mean of the cores that are switched on. Only on Linux, and only read for a screen. */
+  clockMhz?: number | null;
+  /**
+   * Percent of the time in which the cores had nothing to do but wait for a disk. Only
+   * on Linux.
+   */
+  ioWait?: number | null;
+  /** Percent of the time that the host of a virtual machine took away. Only on Linux. */
+  steal?: number | null;
 };
 
 /**
@@ -885,6 +896,13 @@ export type Disk = {
   /** Bytes per second. */
   readRate: number;
   writeRate: number;
+  /** Percent of the time in which the disk had something to do. Only on Linux. */
+  busy?: number | null;
+  /**
+   * Percent used of the files that the file system can hold. Only on Linux, and not
+   * where there is no fixed number.
+   */
+  inodesUsedPercent?: number | null;
 };
 
 /** Something that happened, as opposed to something that was measured. */
@@ -986,7 +1004,20 @@ export type LogQuery = {
 };
 
 /** Bytes. */
-export type Memory = { total: number; used: number; swapTotal: number; swapUsed: number };
+export type Memory = {
+  total: number;
+  /** The total without what is available to programs. */
+  used: number;
+  swapTotal: number;
+  swapUsed: number;
+  /**
+   * Files kept in memory and the like, which the system gives back when a program needs
+   * the room.
+   */
+  cache?: number | null;
+  /** What holds nothing at all. */
+  free?: number | null;
+};
 
 /** Agent to client. */
 export type Message =
@@ -1017,6 +1048,8 @@ export type Metric =
   | "disk.free_bytes"
   | "disk.read_rate"
   | "disk.write_rate"
+  | "disk.busy_percent"
+  | "disk.inodes_used_percent"
   | "network.down_rate"
   | "network.up_rate"
   | "temperature.celsius"
@@ -1063,6 +1096,8 @@ export type Network = {
   /** Bytes since the interface came up. */
   downTotal: number;
   upTotal: number;
+  /** IP addresses, IPv4 first, without the link-local ones of IPv6. */
+  addresses?: Array<string> | null;
 };
 
 export type Pairing = {

@@ -4,4 +4,13 @@ export type Disk = { mount: string, total: number, used: number,
 /**
  * Bytes per second.
  */
-readRate: number, writeRate: number, };
+readRate: number, writeRate: number, 
+/**
+ * Percent of the time in which the disk had something to do. Only on Linux.
+ */
+busy?: number | null, 
+/**
+ * Percent used of the files that the file system can hold. Only on Linux, and not
+ * where there is no fixed number.
+ */
+inodesUsedPercent?: number | null, };

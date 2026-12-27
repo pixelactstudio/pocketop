@@ -192,7 +192,10 @@ fn read_input(events: &Sender<Event>) {
 
 fn work(job: Job) -> Done {
     match job {
-        Job::Look(pid) => Done::Look(pid, pocketop_core::process_details(pid, None).map(Box::new)),
+        Job::Look(pid, started) => {
+            let more = pocketop_core::process_details(pid, Some(started));
+            Done::Look(pid, more.map(Box::new))
+        }
         Job::Logs(query) => {
             let lines = pocketop_core::logs(&query);
             Done::Logs(query, lines)
@@ -208,6 +211,16 @@ fn work(job: Job) -> Done {
                 format!("{what}: {}, PID {}", target.name, target.pid),
                 result,
             )
+        }
+        Job::Signal { target, signal } => {
+            let result = actions::send_signal(target.pid, target.started, signal);
+            let what = if result.is_ok() {
+                "Sent"
+            } else {
+                "Could not send"
+            };
+            let (signal, name, pid) = (signal.name(), target.name, target.pid);
+            Done::Acted(format!("{what} {signal} to {name}, PID {pid}"), result)
         }
         Job::Restart(name) => {
             let result = actions::restart_service(&name);

@@ -56,6 +56,10 @@ export function valuesOf(live: Live, what: string): Value[] {
       return each(disks, mount, (disk) => disk.readRate);
     case 'disk.write_rate':
       return each(disks, mount, (disk) => disk.writeRate);
+    case 'disk.busy_percent':
+      return each(disks, mount, (disk) => disk.busy ?? null);
+    case 'disk.inodes_used_percent':
+      return each(disks, mount, (disk) => disk.inodesUsedPercent ?? null);
     case 'network.down_rate':
       return each(networks, name, (network) => network.downRate);
     case 'network.up_rate':

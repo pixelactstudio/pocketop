@@ -1,6 +1,7 @@
 mod client;
 mod face;
 mod install;
+mod metrics;
 mod release;
 mod report;
 mod service;
@@ -87,6 +88,8 @@ enum Command {
     Face(Faces),
     /// All data and actions for your own programs: one JSON text per line, on stdin and stdout
     Api,
+    /// Print the current readings once, in the text format of Prometheus
+    Metrics,
     /// The config file
     #[command(subcommand)]
     Config(Config),
@@ -284,6 +287,7 @@ fn run(cli: Cli) -> Result {
         Command::Face(Faces::Remove { name }) => face::remove(&name),
         Command::Face(Faces::New { name }) => face::new(&name),
         Command::Api => Ok(pocketop_tui::api::run()?),
+        Command::Metrics => metrics::print(),
         Command::Config(Config::Check) => check_config(),
         Command::Config(Config::Path) => {
             println!("{}", pocketop_config::path().display());

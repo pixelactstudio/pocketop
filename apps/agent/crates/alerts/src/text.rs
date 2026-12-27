@@ -106,6 +106,8 @@ pub fn amount(quantity: Quantity, value: f64) -> String {
             Metric::DiskFree => " free",
             Metric::DiskRead => " read",
             Metric::DiskWrite => " written",
+            Metric::DiskBusy => " busy",
+            Metric::DiskInodesUsed => " of inodes used",
             Metric::NetworkDown => " down",
             Metric::NetworkUp => " up",
             Metric::GpuMemoryUsed => " of its memory used",
@@ -180,6 +182,8 @@ mod tests {
     fn amounts_say_what_they_mean() {
         let amount = |metric, value| amount(Quantity::Metric(metric), value);
         assert_eq!(amount(Metric::DiskUsed, 99.9), "99% used");
+        assert_eq!(amount(Metric::DiskBusy, 97.0), "97% busy");
+        assert_eq!(amount(Metric::DiskInodesUsed, 91.0), "91% of inodes used");
         assert_eq!(
             amount(Metric::DiskFree, 4.25 * 1024_f64.powi(3)),
             "4.2 GB free"

@@ -11,7 +11,7 @@ import { capacity, clock, since, span, when } from '../lib/format.ts';
 import { ticksOf } from '../lib/measures.ts';
 import { needsOf, valuesOf } from '../lib/readings.ts';
 import { nowText, valueText } from '../lib/sentence.ts';
-import { boundsOf, metricOf, unitWord } from '../lib/watching.ts';
+import { boundsOf, isRoom, metricOf, unitWord } from '../lib/watching.ts';
 import { useSettings } from '../settings.ts';
 import { ThirtyDays } from './graphs/days.tsx';
 import { KeyLine } from './graphs/frame.tsx';
@@ -98,7 +98,7 @@ function ValueStage({
   const isThing = (name: string) => name === '' || same(name, alert.subject);
   const live = usePick(connection, ({ live }) => valuesOf(live, what).find(({ name }) => isThing(name))?.value ?? null);
   const left = usePick(connection, ({ live }) => {
-    const disk = what.startsWith('disk.') ? live.disks.find(({ mount }) => same(mount, alert.subject)) : undefined;
+    const disk = isRoom(what) ? live.disks.find(({ mount }) => same(mount, alert.subject)) : undefined;
     return disk ? Math.max(0, disk.total - disk.used) : null;
   });
   const range = rangeOf(alert, now);

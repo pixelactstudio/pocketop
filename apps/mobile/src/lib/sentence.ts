@@ -29,6 +29,8 @@ const WORDS: Record<string, Words> = {
   'disk.free_bytes': { name: 'free space', after: 'free', any: 'a disk', does: (amount) => `has ${amount} free` },
   'disk.read_rate': { name: 'reading', after: 'read', any: 'a disk', does: (amount) => `reads ${amount}` },
   'disk.write_rate': { name: 'writing', after: 'written', any: 'a disk', does: (amount) => `writes ${amount}` },
+  'disk.busy_percent': { name: 'busy time', any: 'a disk' },
+  'disk.inodes_used_percent': { name: 'used inodes', any: 'a disk' },
   'network.down_rate': { name: 'download', after: 'down', any: 'a network', does: (amount) => `receives ${amount}` },
   'network.up_rate': { name: 'upload', after: 'up', any: 'a network', does: (amount) => `sends ${amount}` },
   'temperature.celsius': { name: 'temperature', any: 'a sensor' },

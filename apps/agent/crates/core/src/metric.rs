@@ -43,6 +43,10 @@ metrics! {
     DiskFree = "disk.free_bytes",
     DiskRead = "disk.read_rate",
     DiskWrite = "disk.write_rate",
+    /// Label: mount point. Percent of the time in which the disk had something to do.
+    DiskBusy = "disk.busy_percent",
+    /// Label: mount point. Percent used of the files that the file system can hold.
+    DiskInodesUsed = "disk.inodes_used_percent",
     /// Label: interface. Only physical ones.
     NetworkDown = "network.down_rate",
     NetworkUp = "network.up_rate",
@@ -136,6 +140,12 @@ impl Snapshot {
             add(Metric::DiskFree, &disk.mount, free as f64);
             add(Metric::DiskRead, &disk.mount, disk.read_rate);
             add(Metric::DiskWrite, &disk.mount, disk.write_rate);
+            if let Some(busy) = disk.busy {
+                add(Metric::DiskBusy, &disk.mount, busy.into());
+            }
+            if let Some(inodes) = disk.inodes_used_percent {
+                add(Metric::DiskInodesUsed, &disk.mount, inodes.into());
+            }
         }
         for network in self.networks.iter().filter(|network| network.physical) {
             add(Metric::NetworkDown, &network.name, network.down_rate);
@@ -203,6 +213,7 @@ mod tests {
                 mount: "/".into(),
                 total: 100,
                 used: 90,
+                busy: Some(12.0),
                 ..Disk::default()
             }],
             networks: vec![Network {
@@ -216,6 +227,8 @@ mod tests {
         assert_eq!(find(Metric::MemoryUsed).unwrap().value, 25.0);
         assert_eq!(find(Metric::DiskUsed).unwrap().value, 90.0);
         assert_eq!(find(Metric::DiskFree).unwrap().value, 10.0);
+        assert_eq!(find(Metric::DiskBusy).unwrap().value, 12.0);
+        assert_eq!(find(Metric::DiskInodesUsed), None, "no fixed number");
         assert_eq!(find(Metric::SwapUsed), None, "there is no swap");
         assert_eq!(find(Metric::NetworkDown), None, "not physical");
         assert_eq!(find(Metric::CpuUsed), None, "not collected");

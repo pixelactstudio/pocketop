@@ -3,7 +3,8 @@ use std::mem::take;
 
 use pocketop_config::{Config, Ui};
 use pocketop_core::{
-    Battery, BatteryState, Cpu, Disk, Gpu, Memory, Network, Process, Snapshot, Temperature,
+    Battery, BatteryState, Cpu, Disk, Fan, Gpu, GpuProgram, Memory, Network, Process, Snapshot,
+    Temperature,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -31,12 +32,17 @@ fn snapshot(cores: usize) -> Snapshot {
             cores: (0..cores).map(|core| (core % 101) as f32).collect(),
             watts: None,
             load: Some([1.0, 2.0, 3.0]),
+            clock_mhz: None,
+            io_wait: None,
+            steal: None,
         }),
         memory: Some(Memory {
             total: 16 * GB,
             used: 12 * GB,
             swap_total: 0,
             swap_used: 0,
+            cache: Some(3 * GB),
+            free: Some(GB),
         }),
         disks: (0..3)
             .map(|disk| Disk {
@@ -45,6 +51,8 @@ fn snapshot(cores: usize) -> Snapshot {
                 used: 95 * GB,
                 read_rate: 2048.0,
                 write_rate: 0.0,
+                busy: None,
+                inodes_used_percent: None,
             })
             .collect(),
         networks: vec![Network {
@@ -54,6 +62,7 @@ fn snapshot(cores: usize) -> Snapshot {
             up_rate: 1024.0,
             down_total: 700 * GB,
             up_total: GB,
+            addresses: vec!["192.0.2.24".into(), "2001:db8::24".into()],
         }],
         temperatures: (0..20)
             .map(|sensor| Temperature {
@@ -167,7 +176,7 @@ fn settle(app: &mut App, width: u16, height: u16) {
         }
         for job in jobs {
             match job {
-                Job::Look(pid) => app.on_done(Done::Look(pid, Some(Box::new(demo::details())))),
+                Job::Look(pid, _) => app.on_done(Done::Look(pid, Some(Box::new(demo::details())))),
                 Job::Logs(query) => app.on_done(Done::Logs(query, Ok(demo::logs(now)))),
                 _ => {}
             }
@@ -203,6 +212,7 @@ fn overview_shows_every_metric() {
             "load 1.00 2.00 3.00",
             "12.0G / 16.0G  75%",
             "Swap none",
+            "cache 3.0G   free 1.0G",
             "50% on battery, 2h 00m left, 12.5 W",
             "eth0",
             "700G",
@@ -219,6 +229,143 @@ fn overview_shows_every_metric() {
             " of 20",
         ],
     );
+}
+
+#[test]
+fn each_interface_shows_its_rate_and_the_totals_go_first() {
+    let mut app = app(4);
+    assert_shows(
+        &render(&mut app, 120, 40),
+        &["↓ 1.0M/s ↑ 1.0K/s  total ↓ 700G ↑ 1.0G"],
+    );
+    let narrow = render(&mut app, 80, 24);
+    assert_shows(&narrow, &["eth0  192.0.2.24", "↓ 1.0M/s ↑ 1.0K/s"]);
+    assert!(!narrow.contains("total ↓"), "{narrow}");
+    assert!(!narrow.contains("2001"), "whole or not at all: {narrow}");
+    assert_shows(&render(&mut app, 200, 40), &["192.0.2.24  2001:db8::24"]);
+}
+
+#[test]
+fn the_processor_says_its_clock_and_only_a_wait_worth_seeing() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    let cpu = machine.cpu.as_mut().unwrap();
+    (cpu.clock_mhz, cpu.io_wait, cpu.steal) = (Some(4_250), Some(12.4), Some(0.9));
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["4.2 GHz", "disk wait 12%", "Test CPU"]);
+    assert!(!screen.contains("steal"), "{screen}");
+}
+
+#[test]
+fn a_card_names_the_programs_that_use_its_memory_where_there_is_room() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    let program = |name: &str| GpuProgram {
+        name: name.into(),
+        memory: 2 * GB,
+    };
+    machine.gpus[0].programs = Some(["first", "second", "third", "fourth"].map(program).into());
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["first", "third", "2.0G", "Laptop GPU"]);
+    assert!(!screen.contains("fourth"), "{screen}");
+    // The temperatures below come first.
+    let small = render(&mut app, 80, 24);
+    assert_shows(&small, &["Busy GPU", "Laptop GPU", "sensor 2"]);
+    assert!(!small.contains("first"), "{small}");
+}
+
+#[test]
+fn a_paused_screen_says_so_and_stands_still() {
+    let mut app = app(4);
+    press(&mut app, KeyCode::Char('z'));
+    let mut machine = snapshot(4);
+    machine.cpu.as_mut().unwrap().usage = 7.0;
+    app.on_snapshot(app.needs(), machine);
+    assert_shows(&render(&mut app, 120, 40), &["PAUSED", "CPU  42%"]);
+    // A shorter mark where the long one would take the names of the tabs away.
+    let texts = ["‖", "Overview", "Processes", "Containers", "Logs", "CPU"];
+    assert_shows(&render(&mut app, 80, 40), &texts);
+    press(&mut app, KeyCode::Char('z'));
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["CPU   7%"]);
+    assert!(!screen.contains("PAUSED"), "{screen}");
+}
+
+#[test]
+fn a_narrow_end_dialog_keeps_all_its_buttons() {
+    let mut app = look_at_postgres(80, 24);
+    press(&mut app, KeyCode::Char('x'));
+    assert_shows(&render(&mut app, 40, 24), &["y End", "Esc Cancel"]);
+    if cfg!(unix) {
+        press(&mut app, KeyCode::Right);
+        assert_shows(&render(&mut app, 40, 24), &["Enter Send HUP", "Esc Cancel"]);
+    }
+}
+
+#[test]
+fn a_wider_window_keeps_the_addresses() {
+    let mut app = app(4);
+    for width in [100, 130, 160] {
+        assert_shows(&render(&mut app, width, 40), &["192.0.2.24"]);
+    }
+    assert_shows(&render(&mut app, 160, 40), &["total ↓"]);
+}
+
+// Windows has no signals.
+#[cfg(unix)]
+#[test]
+fn a_signal_can_be_chosen_in_the_dialog() {
+    let mut app = look_at_postgres(80, 24);
+    press(&mut app, KeyCode::Char('x'));
+    assert_shows(&render(&mut app, 80, 24), &["←→ Signal"]);
+    press(&mut app, KeyCode::Right);
+    let texts = ["Send a signal?", "Signal HUP", "Enter Send HUP"];
+    let screen = render(&mut app, 80, 24);
+    assert_shows(&screen, &texts);
+    assert!(!screen.contains("f Force"), "{screen}");
+}
+
+#[test]
+fn a_disk_says_how_busy_it_is_and_when_its_inodes_run_out() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    machine.disks[0].busy = Some(35.0);
+    machine.disks[0].inodes_used_percent = Some(80.0);
+    machine.disks[1].inodes_used_percent = Some(93.0);
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["busy 35%", "inodes 93%"]);
+    assert!(!screen.contains("inodes 80%"), "{screen}");
+    // Also where there is no second line for each disk.
+    assert_shows(&render(&mut app, 80, 24), &["inodes 93%"]);
+}
+
+#[test]
+fn fans_keep_a_place_below_the_temperatures() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    let fan = |label: &str, rpm| Fan {
+        label: label.into(),
+        rpm,
+    };
+    machine.fans = vec![fan("case fan", 940), fan("pump", 0)];
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(
+        &screen,
+        &[
+            "Temperatures and fans, ",
+            " of 22",
+            "sensor 0",
+            "case fan",
+            "940 rpm",
+            "0 rpm",
+        ],
+    );
+    let after = |text| screen.find(text).unwrap();
+    assert!(after("sensor 0") < after("940 rpm"), "{screen}");
 }
 
 #[test]
@@ -450,6 +597,8 @@ fn details_show_files_ports_and_connections() {
         "Open files 6",
         "pg_control",
         "CPU, last 24 hours",
+        "Control group",
+        "/system.slice/postgresql.service",
     ];
     assert_shows(&screen, &texts);
 
@@ -917,7 +1066,7 @@ fn names_can_not_break_the_screen() {
                     }
                     for job in take(&mut app.jobs) {
                         app.on_done(match job {
-                            Job::Look(pid) => Done::Look(pid, Some(Box::new(details.clone()))),
+                            Job::Look(pid, _) => Done::Look(pid, Some(Box::new(details.clone()))),
                             Job::Logs(query) => Done::Logs(query, Ok(lines.clone())),
                             _ => continue,
                         });

@@ -12,7 +12,7 @@ it cannot measure everything. A click there tells more.
 
 | Key | Tab | Shows |
 |---|---|---|
-| `1` | Overview | CPU, memory, disks, network, GPU, temperatures, battery |
+| `1` | Overview | CPU, memory, disks, network, GPU, temperatures, fans, battery |
 | `2` | Processes | All processes, as a list or a tree |
 | `3` | Services | systemd units or Windows services |
 | `4` | Containers | Docker and Podman |
@@ -20,6 +20,18 @@ it cannot measure everything. A click there tells more.
 | `6` | History | The past of all of it, with what ran at any moment. Needs the agent |
 | `7` | Alerts | What is wrong now, what was before, the rules and the receivers. Needs the agent |
 | `8` | Logs | The journal or the event log, of everything or of one service |
+
+On the overview, the list below the network graphs has what each interface receives and sends now,
+and its totals since it came up. The IP addresses of an interface follow its name where there is
+room. In a narrow window the totals are left out before the first address, and then only that one is
+shown. The fans are below the temperatures, in turns per minute. Only Linux tells them.
+
+On Linux, the title of the CPU panel has the clock speed, and from 1% also disk wait and steal, where
+there is room. The disks say how busy they are, and from above 80% how many of their inodes are used.
+Under a graphics card are the programs that use most of its memory, where there is room and the driver
+says. [Calculations](calculations.md) says what each number means.
+
+The details of a process on Linux also show its control group.
 
 ## Keys
 
@@ -37,12 +49,23 @@ themes and views. These are the ones to know:
 | `t` | Processes as a tree or as a list |
 | `p` `l` | Processes of a service, logs of the service of a process |
 | `x` | End a process. A dialog asks first: `y` asks it to end, `f` forces it |
+| `z` | Pause the display, and continue it |
 | `R` | Restart a service. A dialog asks first |
 | `h` | Go back in time |
 | `Esc` | Back, or clear the filter, then the selection |
 | `q` | Quit |
 
-Ending processes and restarting services uses your own rights, never those of the agent. If those are
+`z` stops what is on the screen from changing, so you can read it, and says `PAUSED` at the top, or
+`‖` in a narrow window. It works on the tabs that show what happens now: overview, processes, services,
+containers, ports and the details of a process. Sorting and filtering still work. Going to another tab
+or opening the details of a process continues it. The live graphs then show the time of the pause as
+well, and the agent goes on recording all the time.
+
+On Linux and macOS, `←` and `→` in the dialog of `x` choose a signal instead: HUP, INT, STOP, CONT,
+USR1, USR2, TERM or KILL. `Enter` or `y` sends it. This only works in the terminal, never from a
+phone.
+
+Ending processes, sending signals and restarting services uses your own rights, never those of the agent. If those are
 not enough, start `sudo pocketop`, or open the terminal as administrator on Windows.
 
 The mouse works everywhere: click tabs, rows, column titles and the hints in the last line. A

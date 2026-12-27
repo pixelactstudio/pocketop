@@ -43,6 +43,8 @@ const fn command(
     }
 }
 
+/// The screens that show what happens now.
+const LIVE: &[Screen] = &[Overview, Processes, Services, Containers, Ports, Details];
 const TABLES: &[Screen] = &[
     Processes, Services, Containers, Ports, History, Alerts, Rules, Receivers, Logs,
 ];
@@ -98,6 +100,7 @@ pub const COMMANDS: &[Command] = &[
     command(&[char('v')], "View", "Switch between firing, history, rules and receivers", Action::NextPane, &[Alerts, Rules, Receivers]),
     command(&[char('a')], "", "Make a rule", Action::NewRule, &[Alerts]),
     command(&[char('m')], "", "Add a receiver, to get messages", Action::NewReceiver, &[Alerts, Rules]),
+    command(&[char('z')], "Pause", "Pause or continue the display", Action::Pause, LIVE),
     command(&[char('h')], "History", "Go back in time", Action::Show(History), &[Overview, Processes]),
     command(&[char('h')], "History", "Look for it in the past", Action::ItsHistory, &[Details]),
 

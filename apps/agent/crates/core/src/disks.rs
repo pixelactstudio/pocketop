@@ -18,8 +18,8 @@ const PATIENCE: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub(crate) struct Disks {
     source: Source,
-    /// Total bytes read and written per disk at the last reading.
-    totals: HashMap<String, (u64, u64)>,
+    /// The counters of each disk at the last reading.
+    totals: HashMap<String, Counters>,
     read_at: Option<Instant>,
 }
 
@@ -29,21 +29,34 @@ struct Found {
     /// The same for everything that is on one disk.
     disk: String,
     size: Size,
-    /// Bytes read and written since the system started.
-    traffic: (u64, u64),
+    counters: Counters,
 }
 
-/// Bytes.
+/// Since the system started.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Counters {
+    /// Bytes read and written.
+    read: u64,
+    written: u64,
+    /// For each device that the file system uses, the milliseconds in which it had something to
+    /// do. Empty where the system does not count them.
+    busy: Vec<u64>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Size {
+    /// Bytes.
     total: u64,
     free: u64,
+    /// Percent of the files that the file system can hold that exist.
+    inodes: Option<f32>,
 }
 
 impl Disks {
     pub(crate) fn read(&mut self) -> Vec<Disk> {
-        let mut found = self.source.read();
+        // Before, because the counters are read first and a slow disk can make the rest wait.
         let elapsed = elapsed(&mut self.read_at);
+        let mut found = self.source.read();
         found.sort_by(|a, b| a.mount.cmp(&b.mount));
         let mut totals = HashMap::new();
         let mut disks = Vec::new();
@@ -52,21 +65,43 @@ impl Disks {
             if found.size.total == 0 || totals.contains_key(&found.disk) {
                 continue;
             }
-            let now = found.traffic;
+            let now = found.counters;
             // A disk that was just attached reports everything since boot, so it starts at zero.
-            let before = self.totals.get(&found.disk).copied().unwrap_or(now);
+            let last = self.totals.get(&found.disk);
+            let before = last.unwrap_or(&now);
             disks.push(Disk {
                 mount: found.mount,
                 total: found.size.total,
                 used: found.size.total.saturating_sub(found.size.free),
-                read_rate: rate(now.0.saturating_sub(before.0), elapsed),
-                write_rate: rate(now.1.saturating_sub(before.1), elapsed),
+                read_rate: rate(now.read.saturating_sub(before.read), elapsed),
+                write_rate: rate(now.written.saturating_sub(before.written), elapsed),
+                busy: last.and_then(|last| busiest(&last.busy, &now.busy, elapsed)),
+                inodes_used_percent: found.size.inodes,
             });
             totals.insert(found.disk, now);
         }
         self.totals = totals;
         disks
     }
+}
+
+/// How much of the time the busiest device of a file system had something to do, in percent.
+/// `None` on the first reading, and for drivers that do not count the time.
+fn busiest(before: &[u64], now: &[u64], seconds: Option<f64>) -> Option<f32> {
+    let seconds = seconds.filter(|seconds| *seconds > 0.0)?;
+    if before.len() != now.len() {
+        return None;
+    }
+    let most = before
+        .iter()
+        .zip(now)
+        // A driver that does not count stays at zero.
+        .filter(|(_, now)| **now > 0)
+        // The kernel starts the count again after 49 days of work.
+        .filter_map(|(before, now)| now.checked_sub(*before))
+        .max()?;
+    // Milliseconds in each second, divided by ten, are percent.
+    Some((most as f64 / seconds / 10.0).min(100.0) as f32)
 }
 
 /// sysinfo asks for the sizes of all mounts in one go, so on Linux this reads the list itself.
@@ -90,21 +125,21 @@ impl Source {
         let text =
             |path| String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()).into_owned();
         let mounts = parse_mounts(&text("/proc/self/mountinfo"));
-        let counters = text("/proc/diskstats");
-        let traffic = parse_traffic(&counters);
+        let stats = text("/proc/diskstats");
+        let traffic = parse_traffic(&stats);
         self.sizes
             .refresh(mounts.iter().map(|mount| &*mount.path).collect());
         let found = mounts.into_iter().filter_map(|mount| {
             let size = *self.sizes.known.get(&mount.path)?;
             let is_device = mount.device.starts_with("/dev/");
-            let (devices, traffic) = if is_device {
-                traffic_of(&mount, &traffic)
+            let (devices, counters) = if is_device {
+                counters_of(&mount, &traffic)
             } else {
-                (0, (0, 0))
+                (0, Counters::default())
             };
             Some(Found {
                 size,
-                traffic,
+                counters,
                 // Anything else has a name that others can have too, such as `mergerfs`.
                 disk: if is_device {
                     // With one more, the sum jumps. So it counts as another disk, and starts at
@@ -227,7 +262,14 @@ fn size_of_mount(mount: &str) -> Option<Size> {
         total: bytes(space.f_blocks),
         // Some of the free space is only for the administrator.
         free: bytes(space.f_bavail),
+        inodes: inodes_used(space.f_files as u64, space.f_favail as u64),
     })
+}
+
+/// Btrfs and others have no fixed number of files, and say that the total is 0.
+#[cfg(target_os = "linux")]
+fn inodes_used(total: u64, free: u64) -> Option<f32> {
+    (total > 0).then(|| (total.saturating_sub(free) as f64 / total as f64 * 100.0) as f32)
 }
 
 #[cfg(target_os = "linux")]
@@ -288,9 +330,9 @@ fn is_disk(kind: &str, path: &str) -> bool {
     is_disk && !of_the_system
 }
 
-/// How many devices the file system uses, and the bytes read and written on all of them.
+/// How many devices the file system uses, and the counters of all of them.
 #[cfg(target_os = "linux")]
-fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (usize, (u64, u64)) {
+fn counters_of(mount: &Mount, traffic: &HashMap<&str, [u64; 3]>) -> (usize, Counters) {
     let name = |path: &str| {
         let path = std::fs::canonicalize(path).ok()?;
         Some(path.file_name()?.to_str()?.to_owned())
@@ -300,7 +342,7 @@ fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (usize, (u6
     let device = name(&mount.device).filter(|name| traffic.contains_key(&**name));
     let device = device.or_else(|| name(&format!("/sys/dev/block/{}", mount.number)));
     let Some(device) = device else {
-        return (0, (0, 0));
+        return (0, Counters::default());
     };
     let mut devices = Vec::new();
     if mount.kind == "btrfs" {
@@ -316,14 +358,22 @@ fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (usize, (u6
     if devices.is_empty() {
         devices.push(device);
     }
+    // The same order every time, so each device is compared with itself.
+    devices.sort_unstable();
+    let mut counters = Counters::default();
     let found = devices.iter().filter_map(|device| traffic.get(&**device));
-    let bytes = found.fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1));
-    (devices.len(), bytes)
+    for [read, written, busy] in found {
+        counters.read += read;
+        counters.written += written;
+        counters.busy.push(*busy);
+    }
+    (devices.len(), counters)
 }
 
-/// Bytes read and written by the name of the device, from `/proc/diskstats`.
+/// Bytes read, bytes written and milliseconds of work by the name of the device, from
+/// `/proc/diskstats`.
 #[cfg(target_os = "linux")]
-fn parse_traffic(text: &str) -> HashMap<&str, (u64, u64)> {
+fn parse_traffic(text: &str) -> HashMap<&str, [u64; 3]> {
     /// The kernel counts in these, whatever the disk itself uses.
     const SECTOR: u64 = 512;
 
@@ -332,7 +382,8 @@ fn parse_traffic(text: &str) -> HashMap<&str, (u64, u64)> {
         let name = fields.next()?;
         let read: u64 = fields.nth(2)?.parse().ok()?;
         let written: u64 = fields.nth(3)?.parse().ok()?;
-        Some((name, (read * SECTOR, written * SECTOR)))
+        let busy: u64 = fields.nth(2)?.parse().ok()?;
+        Some((name, [read * SECTOR, written * SECTOR, busy]))
     });
     lines.collect()
 }
@@ -399,8 +450,13 @@ fn found(disk: &sysinfo::Disk) -> Found {
         size: Size {
             total: disk.total_space(),
             free: disk.available_space(),
+            inodes: None,
         },
-        traffic: (usage.total_read_bytes, usage.total_written_bytes),
+        counters: Counters {
+            read: usage.total_read_bytes,
+            written: usage.total_written_bytes,
+            busy: Vec::new(),
+        },
         mount,
     }
 }
@@ -417,7 +473,11 @@ mod tests {
         static ASKED: AtomicUsize = AtomicUsize::new(0);
 
         fn size(total: u64) -> Size {
-            Size { total, free: 1 }
+            Size {
+                total,
+                free: 1,
+                inodes: None,
+            }
         }
         fn ask(mount: &str) -> Option<Size> {
             if mount == "/dead" {
@@ -506,7 +566,36 @@ broken
         let text = " 259       2 nvme0n1p2 571695 101559 38943220 165643 9824246 1076193 462375378 4140037 0 1038904 4740493 254020 0 1436922320 68519 306875 366293\n 7 0 loop0\n";
         assert_eq!(
             parse_traffic(text),
-            HashMap::from([("nvme0n1p2", (38_943_220 * 512, 462_375_378 * 512))])
+            HashMap::from([(
+                "nvme0n1p2",
+                [38_943_220 * 512, 462_375_378 * 512, 1_038_904]
+            )])
         );
+    }
+
+    #[test]
+    fn says_how_busy_the_busiest_device_was() {
+        let second = Some(2.0);
+        assert_eq!(busiest(&[100, 5000], &[600, 5100], second), Some(25.0));
+        assert_eq!(busiest(&[100], &[100], second), Some(0.0));
+        assert_eq!(busiest(&[0], &[9000], second), Some(100.0), "never more");
+        assert_eq!(
+            busiest(&[0], &[0], second),
+            None,
+            "a driver that does not count"
+        );
+        assert_eq!(
+            busiest(&[500], &[3], second),
+            None,
+            "the count started again"
+        );
+        assert_eq!(busiest(&[1], &[2, 3], second), None, "a device was added");
+        assert_eq!(busiest(&[1], &[2], None), None);
+    }
+
+    #[test]
+    fn inodes_are_only_counted_where_there_is_a_fixed_number() {
+        assert_eq!(inodes_used(1000, 150), Some(85.0));
+        assert_eq!(inodes_used(0, 0), None);
     }
 }

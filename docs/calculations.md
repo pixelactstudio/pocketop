@@ -26,6 +26,15 @@ CPU % = time not idle / all time × 100
 On Linux, waiting for a disk counts as idle, and time that the host of a virtual machine took away
 counts as busy. A core that is switched off keeps its number and shows 0%.
 
+Linux also says both on their own, over all cores: **disk wait**, the time in which a core had
+nothing to do but wait for a disk, and **steal**, the time that the host took away. The terminal shows
+them from 1%.
+
+**Clock speed**, only on Linux, is the mean of the cores that are switched on, from
+`cpufreq/scaling_cur_freq` of each core, or from `/proc/cpuinfo` where there is no such file, as in
+most virtual machines. A processor changes it many times a second, so it is what it was at that
+moment. It is only read while somebody watches, and is not kept in the history.
+
 **A process**, in percent of one core. One that keeps three cores busy has 300%:
 
 ```text
@@ -67,10 +76,21 @@ watts = energy used / time between readings
 ```text
 used   = total − available
 used % = used / total × 100
+cache  = file cache + buffers + reclaimable slab − shared memory
+free   = what holds nothing
 ```
 
 Available is what programs could get without swapping. It includes the file cache, which the system
 gives up when it is needed. So this is lower than tools that count the cache as used.
+
+Cache is what the system keeps to be faster and gives back when a program needs the room. Pocketop
+tells it on Linux only, and free on Linux and macOS. On Linux both come from `/proc/meminfo`. The
+`buff/cache` of `free` includes shared memory, which cannot be given back, so it is a little more.
+
+**ZFS** keeps a cache of its own (the ARC), which Linux does not count as available. Pocketop counts
+the part above its smallest size (`c_min`) as cache and not as used. `free` and `top` count it as
+used. In an LXC container that has a `/proc/meminfo` of its own, the ARC is that of the host, so it is
+left out.
 
 **A process:** the part of it that is in memory now, with the libraries it shares with others.
 Adding up all processes therefore gives more than the machine uses.
@@ -93,6 +113,13 @@ programs cannot have it. `df` leaves it out of the percentage, so it can show a 
   tell Linux which disks it uses, so there it is zero.
 - Network drives, images such as snaps, and file systems in memory are left out.
 - A disk that was just attached starts at zero, although its counter has everything since the start.
+- **Busy**, only on Linux, is the time in which the disk had at least one thing to do, from
+  `/proc/diskstats`, as `iostat` shows it in `%util`. For Btrfs on several disks it is that of the
+  busiest one. A fast disk can do much more than one thing at once, so 100% does not have to mean that
+  it cannot do more.
+- **Inodes**, only on Linux: a file system such as ext4 can name a fixed number of files, and is full
+  when they are used up, even with space left. `used % = (all − free) / all × 100`. Btrfs and others
+  have no fixed number, and show nothing.
 - On Windows, the reads and writes of a process include the network and other programs. Windows does
   not count them apart.
 
@@ -101,6 +128,9 @@ programs cannot have it. `df` leaves it out of the percentage, so it can show a 
 **The machine** counts physical interfaces only. What goes through a VPN, a bridge or a container also
 goes through one of those, and would count twice. Inside a container, where no interface is
 physical, all but loopback count.
+
+**Addresses** are the IP addresses that the interface has now. The link-local ones of IPv6, which
+start with `fe80`, are left out, because they only work on the cable that the interface is on.
 
 **A process** counts the content that it sent or received over TCP and UDP, which includes QUIC. That
 leaves out the headers of the packets and what had to be sent again, so the interface shows a few

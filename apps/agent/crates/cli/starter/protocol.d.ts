@@ -72,6 +72,15 @@ export type Cpu = {
   load: [number, number, number] | null;
   /** What the processor draws, where it says so. */
   watts: number | null;
+  /** Mean of the cores that are switched on. Only on Linux, and only read for a screen. */
+  clockMhz?: number | null;
+  /**
+   * Percent of the time in which the cores had nothing to do but wait for a disk. Only
+   * on Linux.
+   */
+  ioWait?: number | null;
+  /** Percent of the time that the host of a virtual machine took away. Only on Linux. */
+  steal?: number | null;
 };
 
 /**
@@ -114,6 +123,13 @@ export type Disk = {
   /** Bytes per second. */
   readRate: number;
   writeRate: number;
+  /** Percent of the time in which the disk had something to do. Only on Linux. */
+  busy?: number | null;
+  /**
+   * Percent used of the files that the file system can hold. Only on Linux, and not
+   * where there is no fixed number.
+   */
+  inodesUsedPercent?: number | null;
 };
 
 /** Something that happened, as opposed to something that was measured. */
@@ -215,7 +231,20 @@ export type LogQuery = {
 };
 
 /** Bytes. */
-export type Memory = { total: number; used: number; swapTotal: number; swapUsed: number };
+export type Memory = {
+  total: number;
+  /** The total without what is available to programs. */
+  used: number;
+  swapTotal: number;
+  swapUsed: number;
+  /**
+   * Files kept in memory and the like, which the system gives back when a program needs
+   * the room.
+   */
+  cache?: number | null;
+  /** What holds nothing at all. */
+  free?: number | null;
+};
 
 /** Agent to client. */
 export type Message =
@@ -246,6 +275,8 @@ export type Metric =
   | "disk.free_bytes"
   | "disk.read_rate"
   | "disk.write_rate"
+  | "disk.busy_percent"
+  | "disk.inodes_used_percent"
   | "network.down_rate"
   | "network.up_rate"
   | "temperature.celsius"
@@ -292,6 +323,8 @@ export type Network = {
   /** Bytes since the interface came up. */
   downTotal: number;
   upTotal: number;
+  /** IP addresses, IPv4 first, without the link-local ones of IPv6. */
+  addresses?: Array<string> | null;
 };
 
 export type Pairing = {

@@ -61,6 +61,7 @@ wire! {
         pub swap_total: u64,
         pub swap_used: u64,
         pub available: Option<u64>,
+        #[serde(rename = "cache")]
         pub cached: Option<u64>,
         pub free: Option<u64>,
     }

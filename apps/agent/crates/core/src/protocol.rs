@@ -22,7 +22,8 @@ pub const VERSION: u32 = 1;
 /// 1: everything before this number existed. 2: logs, details, recording, names, usage over time,
 /// runs, fans, watts of the processor, the busiest programs and the services that `watch` names.
 /// 3: usage data and crash reports.
-pub const LEVEL: u32 = 3;
+/// 4: the metrics for how busy a disk is and how many of its inodes are used.
+pub const LEVEL: u32 = 4;
 
 wire! {
     /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.

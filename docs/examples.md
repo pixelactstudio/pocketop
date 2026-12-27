@@ -103,6 +103,32 @@ createInterface({ input: api.stdout }).on("line", (line) => {
 ask();
 ```
 
+## Prometheus
+
+`pocketop metrics` prints the current readings once, in the text format of Prometheus, and ends. It
+opens no port. To collect them, start node_exporter with
+`--collector.textfile.directory=/var/lib/node_exporter/textfile`, so that its
+[textfile collector](https://github.com/prometheus/node_exporter#textfile-collector) reads the files
+there, and let cron or a timer write one:
+
+```sh
+# Every minute, in the crontab of root
+* * * * * cd /var/lib/node_exporter/textfile && /usr/local/bin/pocketop metrics > pocketop.tmp && mv pocketop.tmp pocketop.prom
+```
+
+Cron does not search `/usr/local/bin`, so write the whole path. A package puts the program in
+`/usr/bin`, and an install without the agent in `.local/bin` of your home folder.
+
+The file is written under another name and then moved, so node_exporter never reads half of it.
+
+- The names are those of the [metrics](api.md#the-past) with `pocketop_` in front and `_` for the dot,
+  such as `pocketop_disk_used_percent`. The label `name` says which disk, interface, sensor, card,
+  fan, battery or core it is.
+- A run takes a little over a second. Processor use, rates and how busy a disk is are those of that
+  second, not of the whole time since the last run.
+- It reads everything itself and does not ask the agent, so it can see what the one who runs it can
+  see. The power of the processor needs root.
+
 ## When something fails
 
 A reply of the type `failed` has the reason. In a script, look for it:

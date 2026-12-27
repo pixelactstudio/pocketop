@@ -16,7 +16,7 @@ use crate::table::Entry;
 use crate::{entries, format, theme};
 
 /// Width of the names of the facts.
-const LABEL: usize = 11;
+const LABEL: usize = 14;
 
 pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let Some(details) = &mut app.details else {
@@ -196,6 +196,7 @@ fn facts(details: &Details, width: u16) -> Vec<Line<'static>> {
     fact("User", Some(process.user.clone()));
     fact("Service", process.service.clone());
     fact("Container", process.container.clone());
+    fact("Control group", more.and_then(|more| more.group.clone()));
     let started = i64::try_from(process.started).unwrap_or(0) * 1000;
     fact("Started", (started > 0).then(|| format::moment(started)));
     let parents = more.map(|more| {

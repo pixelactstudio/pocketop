@@ -14,6 +14,8 @@ mod disks;
 mod gpu;
 mod history;
 mod logs;
+#[cfg(target_os = "linux")]
+mod memory;
 mod metric;
 mod names;
 mod ports;

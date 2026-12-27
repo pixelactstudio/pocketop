@@ -126,8 +126,8 @@ the condition in single quotes when it has a name in it.
 
 What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `cpu.watts`,
 `memory.used_percent`, `memory.used_bytes`, `swap.used_percent`, `disk.used_percent`,
-`disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `network.down_rate`, `network.up_rate`,
-`temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`,
+`disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `disk.busy_percent`,
+`disk.inodes_used_percent`, `network.down_rate`, `network.up_rate`, `temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`,
 `gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`, `process.cpu_percent`,
 `process.memory_bytes` and `process.memory_percent`.
 
@@ -143,6 +143,7 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `
   while the agent runs. The agent needs [access to it](install.md#linux). Without that, such a rule
   waits, and `pocketop status` says so. The rule works whatever is set under `[collectors]`.
 - `cpu.watts` and `fan.rpm` are only there on Linux, and only when the hardware tells them.
+- `disk.busy_percent` and `disk.inodes_used_percent` are only there on Linux.
 - `battery.discharging` is 1 while the battery runs down, otherwise 0. Without it, a rule about
   `battery.percent` also fires while the battery is being charged.
 - When two sensors have the same name, the second one is `name #2`. A rule for `name` covers both.
