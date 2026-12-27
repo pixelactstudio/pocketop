@@ -190,6 +190,7 @@ jobs:
     uses: ./.github/workflows/mobile.yml
     with:
       ref: ${{ inputs.ref }}
+      version: ${{ inputs.version }}
     secrets:
       POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
 

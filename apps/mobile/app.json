@@ -30,6 +30,7 @@
       "expo-router",
       "./plugins/with-config-changes.js",
       "./plugins/with-no-backup.js",
+      "./plugins/with-version-code.js",
       [
         "expo-secure-store",
         {

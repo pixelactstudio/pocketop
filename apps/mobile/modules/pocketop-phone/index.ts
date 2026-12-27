@@ -1,6 +1,7 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
 import type { AndroidMessage, Channel, Tap } from '../../src/lib/messages.ts';
+import type { Problem } from '../../src/lib/update.ts';
 import type { WidgetKind, WidgetThere } from '../../src/lib/widget-setup.ts';
 
 export type Allowed = {
@@ -42,11 +43,22 @@ export type WidgetSetup = {
   picked: string[];
 };
 
+export type Updating = {
+  /** `confirm`: the download is there, and the dialog of Android has to be opened or answered. */
+  step: 'idle' | 'downloading' | 'installing' | 'confirm';
+  /** Of the download. */
+  percent: number;
+  /** Why the last update did not happen, while `step` is `idle`. */
+  problem: Problem | null;
+};
+
 type Events = {
   /** A message was answered with "Ignore for a day". It is in `ignored()`. */
   onIgnored: () => void;
   /** `isLocked()` is another one. */
   onLock: () => void;
+  /** `updating()` says something else. */
+  onUpdate: () => void;
 };
 
 /** Everything here also works without a screen, except for what needs the person. */
@@ -98,6 +110,19 @@ declare class PocketopPhone extends NativeModule<Events> {
   lockShown(): Promise<void>;
   /** Asks for the fingerprint, the face or the lock of the phone. */
   unlock(title: string): Promise<boolean>;
+
+  /** Android lets this app install apps. */
+  canInstall(): boolean;
+  /** The page of Android where the person can allow it. */
+  openInstallSettings(): void;
+  /**
+   * Downloads that release, compares its checksum and hands it to Android. Does nothing while an
+   * update is on its way.
+   */
+  update(version: string): void;
+  updating(): Updating;
+  /** Opens the dialog of Android. False when the app is not on the screen or nothing waits for it. */
+  confirmUpdate(): Promise<boolean>;
 
   copy(text: string): Promise<void>;
   /** A short vibration that says yes. Follows the settings of the phone. */
