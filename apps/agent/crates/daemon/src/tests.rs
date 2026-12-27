@@ -224,11 +224,11 @@ async fn a_refusal_ends_nothing_and_changes_nothing() {
     let services = vec!["a.service".into(); 51];
     let too_many = client.call(Request::Watch { needs, services }).await;
     assert!(matches!(too_many, Reply::Failed(_)), "{too_many:?}");
-    assert!(fixture.commands.try_recv().is_err(), "it got through");
     assert!(matches!(
         client.call(Request::Status).await,
         Reply::Status(_)
     ));
+    assert!(fixture.commands.try_recv().is_err(), "it got through");
 }
 
 #[tokio::test]

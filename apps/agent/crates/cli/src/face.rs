@@ -203,7 +203,8 @@ mod tests {
     fn root_only_runs_what_nobody_else_can_change() {
         // Not in /tmp, where everybody could put another folder in its place.
         let home = PathBuf::from(format!("/root/pocketop-faces-{}", std::process::id()));
-        let directory = home.join("mine");
+        let faces = home.join("faces");
+        let directory = faces.join("mine");
         let (inner, program) = (directory.join("lib"), directory.join("lib/main"));
         fs::create_dir_all(&inner).unwrap();
         fs::write(&program, "").unwrap();
@@ -222,7 +223,7 @@ mod tests {
         };
         assert_eq!(check(), Ok(()));
 
-        for path in [&home, &directory, &inner, &program] {
+        for path in [&home, &faces, &directory, &inner, &program] {
             let refused = format!("can change {},", path.display());
             chown(path, Some(1000), None).unwrap();
             assert!(check().unwrap_err().contains(&refused), "owner of {path:?}");
