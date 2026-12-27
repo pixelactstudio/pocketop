@@ -49,6 +49,10 @@ contents:
     packager: archlinux
   - src: package/completions/pocketop.fish
     dst: /usr/share/fish/vendor_completions.d/pocketop.fish
+  # rpm only removes a folder that the package lists.
+  - dst: /usr/share/licenses/pocketop
+    type: dir
+    packager: rpm
   - src: package/LICENSE
     dst: /usr/share/licenses/pocketop/LICENSE
     packager: rpm
