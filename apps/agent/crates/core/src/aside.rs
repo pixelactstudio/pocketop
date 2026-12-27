@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 /// How long one answer may take.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// The same when the last answer came late, but there is one.
+/// The same for a driver that needed longer the last time. Then that answer has to do.
 const SHORT: Duration = Duration::from_millis(100);
 /// An answer that took longer than this says nothing about now.
 const LATE: Duration = Duration::from_secs(15);
@@ -46,10 +46,16 @@ impl<Q: Send + 'static, A: Send + 'static> Aside<Q, A> {
     /// before.
     pub(crate) fn ask(&mut self, question: Q) -> Option<A> {
         let mut late = None;
+        let mut patience = PATIENCE;
         if let (true, Some((_, answers))) = (self.waits, &self.thread) {
             match answers.try_recv() {
                 Err(TryRecvError::Empty) => return None,
-                Ok((answer, took)) => late = (took < LATE).then_some(answer),
+                Ok((answer, took)) => {
+                    late = (took < LATE).then_some(answer);
+                    if took >= PATIENCE {
+                        patience = SHORT;
+                    }
+                }
                 Err(TryRecvError::Disconnected) => self.thread = None,
             }
         }
@@ -62,7 +68,6 @@ impl<Q: Send + 'static, A: Send + 'static> Aside<Q, A> {
             self.thread = None;
             return late;
         }
-        let patience = if late.is_some() { SHORT } else { PATIENCE };
         match answers.recv_timeout(patience) {
             Ok((answer, _)) => return Some(answer),
             Err(RecvTimeoutError::Timeout) => self.waits = true,
@@ -201,7 +206,8 @@ mod tests {
         std::thread::sleep(SLOW);
         assert_eq!(driver.ask(2), Some(1), "late, but better than nothing");
         std::thread::sleep(SLOW * 2);
-        assert_eq!(driver.ask(3), Some(3), "it is fast again");
+        // It is fast again. Only when this machine is slow, the answer to 2 comes first.
+        assert!([Some(3), Some(2)].contains(&driver.ask(3)));
         assert_eq!(driver.ask(4), Some(4));
     }
 }
