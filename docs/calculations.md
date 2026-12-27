@@ -87,6 +87,9 @@ Cache is what the system keeps to be faster and gives back when a program needs 
 tells it on Linux only, and free on Linux and macOS. On Linux both come from `/proc/meminfo`. The
 `buff/cache` of `free` includes shared memory, which cannot be given back, so it is a little more.
 
+**Swap** on Windows is how much of the page files is in use, as `% Usage` of the counter `Paging File`
+says. What programs have reserved can be much more: Task Manager calls that "committed".
+
 **ZFS** keeps a cache of its own (the ARC), which Linux does not count as available. Pocketop counts
 the part above its smallest size (`c_min`) as cache and not as used. `free` and `top` count it as
 used. In an LXC container that has a `/proc/meminfo` of its own, the ARC is that of the host, so it is

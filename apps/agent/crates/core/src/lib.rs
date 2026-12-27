@@ -28,6 +28,8 @@ pub mod protocol;
 #[cfg(target_os = "linux")]
 mod sensors;
 mod services;
+#[cfg(windows)]
+mod swap;
 mod types;
 
 pub use battery::{Battery, BatteryState};

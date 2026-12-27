@@ -169,11 +169,15 @@ impl Collector {
     #[cfg(not(target_os = "linux"))]
     fn memory(&mut self) -> Option<Memory> {
         self.system.refresh_memory();
+        #[cfg(windows)]
+        let (swap_total, swap_used) = crate::swap::read().unwrap_or_default();
+        #[cfg(not(windows))]
+        let (swap_total, swap_used) = (self.system.total_swap(), self.system.used_swap());
         Some(Memory {
             total: self.system.total_memory(),
             used: self.system.used_memory(),
-            swap_total: self.system.total_swap(),
-            swap_used: self.system.used_swap(),
+            swap_total,
+            swap_used,
             cache: None,
             // Windows only says what is available, which includes its cache.
             free: cfg!(target_os = "macos").then(|| self.system.free_memory()),
