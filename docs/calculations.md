@@ -261,7 +261,7 @@ stateDiagram-v2
 ```
 
 - The time a condition has held is added up from the time between readings. A gap that is longer than
-  three intervals, and at least a minute, starts it over. So standby never fires an alert.
+  three intervals, and at least a minute, starts it over. So a longer standby never fires an alert.
 - For processes, the rates since the last recording count, not those of the last second.
 - A process or service that was not running when the agent started gets at least five minutes.
 - A disk or sensor that is missing counts as gone after ten minutes.
