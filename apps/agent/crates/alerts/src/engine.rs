@@ -296,7 +296,9 @@ impl Active {
     }
 
     fn leaves_out(&self, subject: &str) -> bool {
-        self.rule.except.iter().any(|name| same(name, subject))
+        let first = self.condition.first_of(subject);
+        let mut except = self.rule.except.iter();
+        except.any(|name| same(name, subject) || same(name, first))
     }
 
     /// How long the condition must hold.

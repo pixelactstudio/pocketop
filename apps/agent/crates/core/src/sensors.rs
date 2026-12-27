@@ -4,46 +4,31 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::aside::Aside;
+use crate::aside::{Files, Texts};
 use crate::collector::when;
 use crate::{Fan, Temperature};
 
+#[derive(Default)]
 pub(crate) struct Sensors {
-    /// Whether to read temperatures, and fans.
-    chips: Aside<(bool, bool), Found>,
-}
-
-type Found = (Vec<Temperature>, Vec<Fan>);
-
-impl Default for Sensors {
-    fn default() -> Self {
-        let start = || -> Box<dyn FnMut((bool, bool)) -> Found> {
-            Box::new(|(temperatures, fans)| {
-                (
-                    when(temperatures, || temperatures_from("/sys/class".as_ref())),
-                    when(fans, || fans_from("/sys/class/hwmon".as_ref())),
-                )
-            })
-        };
-        Self {
-            chips: Aside::new("sensors", start),
-        }
-    }
+    files: Files,
 }
 
 impl Sensors {
-    /// Nothing while a driver does not answer.
-    pub(crate) fn read(&mut self, temperatures: bool, fans: bool) -> Found {
-        if !temperatures && !fans {
-            return Found::default();
-        }
-        self.chips.ask((temperatures, fans)).unwrap_or_default()
+    pub(crate) fn read(&mut self, temperatures: bool, fans: bool) -> (Vec<Temperature>, Vec<Fan>) {
+        (
+            when(temperatures, || {
+                temperatures_from("/sys/class".as_ref(), &mut self.files)
+            }),
+            when(fans, || {
+                fans_from("/sys/class/hwmon".as_ref(), &mut self.files)
+            }),
+        )
     }
 }
 
+/// For what the driver knows without asking the device.
 fn text(path: PathBuf) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+    Some(std::fs::read_to_string(path).ok()?.trim_end().to_owned())
 }
 
 /// The folders of `class` in the order of the devices behind them, which stays the same when the
@@ -93,25 +78,42 @@ fn chips(class: &Path, kind: &str) -> Vec<Chip> {
 }
 
 impl Chip {
-    fn text(&self, file: &str) -> Option<String> {
-        text(self.path.join(file))
+    /// The value of each sensor in thousandths, and the one that is critical. Nothing while the
+    /// chip sleeps or its driver does not answer. A sensor can also fail for a while, such as the
+    /// one of a wireless card that is off.
+    fn values(&self, kind: &str, files: &mut Files) -> Vec<Option<(f32, Option<f32>)>> {
+        let input = |number| format!("{kind}{number}_input");
+        let critical = |number| format!("{kind}{number}_crit");
+        let mut names: Vec<_> = self.numbers.iter().map(input).collect();
+        // Fans have none.
+        if kind == "temp" {
+            names.extend(self.numbers.iter().map(critical));
+        }
+        let texts = match self.asleep {
+            true => Texts::new(),
+            false => files.read(&self.path, names),
+        };
+        let value = |name: String| texts.get(&name)?.parse().ok();
+        let sensors = self.numbers.iter();
+        let values = sensors.map(|number| Some((value(input(number))?, value(critical(number)))));
+        values.collect()
     }
 
-    /// Nothing while the chip sleeps. A sensor can also fail for a while, such as the one of a
-    /// wireless card that is off.
-    fn value<T: std::str::FromStr>(&self, file: &str) -> Option<T> {
-        (!self.asleep).then(|| self.text(file))??.parse().ok()
+    /// The name that the driver has for a sensor.
+    fn label(&self, sensor: &str) -> Option<String> {
+        let label = text(self.path.join(format!("{sensor}_label")));
+        label.filter(|label| !label.is_empty())
     }
 }
 
-fn fans_from(class: &Path) -> Vec<Fan> {
+fn fans_from(class: &Path, files: &mut Files) -> Vec<Fan> {
     let mut fans = Vec::new();
     for chip in chips(class, "fan") {
-        for number in &chip.numbers {
-            let label = chip.text(&format!("fan{number}_label"));
-            let label = label.unwrap_or_else(|| format!("fan{number}"));
+        for (number, rpm) in chip.numbers.iter().zip(chip.values("fan", files)) {
+            let sensor = format!("fan{number}");
+            let label = chip.label(&sensor).unwrap_or(sensor);
             let label = format!("{} {label}", chip.name).trim().to_owned();
-            fans.push((label, chip.value(&format!("fan{number}_input"))));
+            fans.push((label, rpm.map(|(rpm, _)| rpm as u32)));
         }
     }
     // The second one becomes `amdgpu fan1 2`.
@@ -122,22 +124,21 @@ fn fans_from(class: &Path) -> Vec<Fan> {
 }
 
 /// sysinfo keeps one sensor of all that have the same name, such as those of two equal disks, and
-/// wakes graphics cards. The names are the same as there, because the history has them.
-fn temperatures_from(classes: &Path) -> Vec<Temperature> {
+/// wakes graphics cards. The names are the same as there, because the history has them. Only the
+/// zones of small boards had none.
+fn temperatures_from(classes: &Path, files: &mut Files) -> Vec<Temperature> {
     let mut found = Vec::new();
     for chip in chips(&classes.join("hwmon"), "temp") {
         // Of a disk.
-        let model = chip.text("device/model");
-        for number in &chip.numbers {
+        let model = text(chip.path.join("device/model"));
+        for (number, now) in chip.numbers.iter().zip(chip.values("temp", files)) {
             let name = &chip.name;
-            let label = match (chip.text(&format!("temp{number}_label")), &model) {
+            let label = match (chip.label(&format!("temp{number}")), &model) {
                 (Some(label), Some(model)) => format!("{name} {label} {model}"),
                 (Some(label), None) => format!("{name} {label}"),
                 (None, Some(model)) => format!("{name} {model}"),
                 (None, None) => format!("{name} temp{number}"),
             };
-            let now = chip.value::<f32>(&format!("temp{number}_input"));
-            let now = now.map(|now| (now, chip.value(&format!("temp{number}_crit"))));
             found.push((label.trim().to_owned(), now));
         }
     }
@@ -145,7 +146,8 @@ fn temperatures_from(classes: &Path) -> Vec<Temperature> {
     if found.is_empty() {
         for zone in devices(&classes.join("thermal")) {
             if let Some(label) = text(zone.join("type")) {
-                let now = text(zone.join("temp")).and_then(|now| now.parse().ok());
+                let texts = files.read(&zone, vec!["temp".into()]);
+                let now = texts.get("temp").and_then(|now| now.parse().ok());
                 found.push((label, now.map(|now| (now, None))));
             }
         }
@@ -155,7 +157,7 @@ fn temperatures_from(classes: &Path) -> Vec<Temperature> {
     let temperatures = found.map(|(label, (now, critical))| Temperature {
         label,
         celsius: now / 1000.0,
-        critical: critical.map(|critical: f32| critical / 1000.0),
+        critical: critical.map(|critical| critical / 1000.0),
     });
     temperatures.collect()
 }
@@ -206,7 +208,7 @@ mod tests {
         ] {
             write(&root.join(file), text);
         }
-        let fans = fans_from(&root);
+        let fans = fans_from(&root, &mut Files::default());
         std::fs::remove_dir_all(&root).unwrap();
         let fan = |label: &str, rpm| Fan {
             label: label.into(),
@@ -225,7 +227,7 @@ mod tests {
     fn reads_every_temperature_that_there_is() {
         let root = std::env::temp_dir().join(format!("pocketop-degrees-{}", std::process::id()));
         let read = || {
-            let found = temperatures_from(&root);
+            let found = temperatures_from(&root, &mut Files::default());
             found
                 .into_iter()
                 .map(|found| (found.label, found.celsius, found.critical))
@@ -259,6 +261,12 @@ mod tests {
         ] {
             write(&root.join("hwmon").join(file), text);
         }
+        // Whoever opens a pipe waits until somebody writes to it, like a driver that hangs.
+        write(&root.join("hwmon/hwmon5/name"), "broken");
+        let pipe = root.join("hwmon/hwmon5/temp1_input");
+        let pipe = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: the pointer is valid for the whole call.
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
         let mut found = read();
         std::fs::remove_dir_all(&root).unwrap();
         found.sort_by(|a, b| a.0.cmp(&b.0));

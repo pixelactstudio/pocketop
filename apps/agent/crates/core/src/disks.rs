@@ -97,16 +97,19 @@ impl Source {
         let found = mounts.into_iter().filter_map(|mount| {
             let size = *self.sizes.known.get(&mount.path)?;
             let is_device = mount.device.starts_with("/dev/");
+            let (devices, traffic) = if is_device {
+                traffic_of(&mount, &traffic)
+            } else {
+                (0, (0, 0))
+            };
             Some(Found {
                 size,
-                traffic: if is_device {
-                    traffic_of(&mount, &traffic)
-                } else {
-                    (0, 0)
-                },
+                traffic,
                 // Anything else has a name that others can have too, such as `mergerfs`.
                 disk: if is_device {
-                    mount.device
+                    // With one more, the sum jumps. So it counts as another disk, and starts at
+                    // zero.
+                    format!("{} {devices}", mount.device)
                 } else {
                     mount.path.clone()
                 },
@@ -285,9 +288,9 @@ fn is_disk(kind: &str, path: &str) -> bool {
     is_disk && !of_the_system
 }
 
-/// Bytes read and written on everything that the file system uses.
+/// How many devices the file system uses, and the bytes read and written on all of them.
 #[cfg(target_os = "linux")]
-fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (u64, u64) {
+fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (usize, (u64, u64)) {
     let name = |path: &str| {
         let path = std::fs::canonicalize(path).ok()?;
         Some(path.file_name()?.to_str()?.to_owned())
@@ -297,7 +300,7 @@ fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (u64, u64) 
     let device = name(&mount.device).filter(|name| traffic.contains_key(&**name));
     let device = device.or_else(|| name(&format!("/sys/dev/block/{}", mount.number)));
     let Some(device) = device else {
-        return (0, 0);
+        return (0, (0, 0));
     };
     let mut devices = Vec::new();
     if mount.kind == "btrfs" {
@@ -314,7 +317,8 @@ fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (u64, u64) 
         devices.push(device);
     }
     let found = devices.iter().filter_map(|device| traffic.get(&**device));
-    found.fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1))
+    let bytes = found.fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1));
+    (devices.len(), bytes)
 }
 
 /// Bytes read and written by the name of the device, from `/proc/diskstats`.

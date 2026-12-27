@@ -131,8 +131,9 @@ impl<'a> View<'a> {
         let readings = self.observation.readings.unwrap_or_default().iter();
         readings
             .filter(|reading| {
-                let first = first_of(&reading.label, reading.metric);
-                let is_wanted = |wanted| same(first, wanted) || reading.label == wanted;
+                let is_wanted = |wanted| {
+                    same(condition.first_of(&reading.label), wanted) || reading.label == wanted
+                };
                 Quantity::Metric(reading.metric) == quantity && wanted.is_none_or(is_wanted)
             })
             .map(|reading| (reading.label.as_str(), Instance::Labelled(&reading.label)))
@@ -255,17 +256,6 @@ impl<'a> View<'a> {
         } else {
             parts.join(", ")
         }
-    }
-}
-
-/// The collector calls the second sensor with the same name `name #2`. A rule for `name` is about
-/// both.
-fn first_of(label: &str, metric: Metric) -> &str {
-    match label.rsplit_once(" #") {
-        Some((name, number)) if metric == Metric::Temperature && number.parse::<u32>().is_ok() => {
-            name
-        }
-        _ => label,
     }
 }
 

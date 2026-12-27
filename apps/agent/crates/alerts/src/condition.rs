@@ -159,6 +159,18 @@ impl Condition {
         }
     }
 
+    /// The collector calls the second sensor with the same name `name #2`. What a rule says about
+    /// `name` is about both.
+    pub fn first_of<'a>(&self, subject: &'a str) -> &'a str {
+        let sensors = Quantity::Metric(Metric::Temperature).group();
+        match subject.rsplit_once(" #") {
+            Some((name, number)) if self.group() == sensors && number.parse::<u32>().is_ok() => {
+                name
+            }
+            _ => subject,
+        }
+    }
+
     pub fn part(&self) -> Part {
         match self.group() {
             Some("process") => Part::Processes,

@@ -1,6 +1,8 @@
 //! How busy the processor was since the last reading. sysinfo goes by the order of the cores, so
 //! when Linux switches one off, all after it get the values of others.
 
+use std::time::{Duration, Instant};
+
 /// Time since the system started, of one core or of all together.
 #[derive(Clone, Copy)]
 struct Times {
@@ -13,12 +15,25 @@ pub(crate) struct Usage {
     all: Option<Times>,
     /// By the number of the core. Nothing for one that is switched off.
     cores: Vec<Option<Times>>,
+    /// The last result, and when it was worked out.
+    last: Option<(Instant, (f32, Vec<f32>))>,
 }
+
+/// The kernel counts in hundredths of a second, so less time says nothing.
+const SHORTEST: Duration = Duration::from_millis(200);
 
 impl Usage {
     /// Percent for all cores together, and for each one. Zero without a reading before.
     pub(crate) fn read(&mut self) -> (f32, Vec<f32>) {
-        self.update(&std::fs::read_to_string("/proc/stat").unwrap_or_default())
+        if let Some((at, last)) = &self.last
+            && at.elapsed() < SHORTEST
+        {
+            return last.clone();
+        }
+        let at = Instant::now();
+        let used = self.update(&std::fs::read_to_string("/proc/stat").unwrap_or_default());
+        self.last = Some((at, used.clone()));
+        used
     }
 
     fn update(&mut self, text: &str) -> (f32, Vec<f32>) {
@@ -38,6 +53,9 @@ impl Usage {
                 now.cores[usize::from(number)] = parse(times);
             }
         }
+        // Those with the highest numbers can be switched off, too.
+        let length = now.cores.len().max(self.cores.len());
+        now.cores.resize(length, None);
         let used = percent(self.all, now.all);
         let before = self.cores.iter().copied().chain(std::iter::repeat(None));
         let cores = before.zip(&now.cores);
@@ -101,5 +119,8 @@ mod tests {
         assert!((all - 1000.0 / 45.0).abs() < 0.01, "{all}");
         assert_eq!(cores[..2], [0.0, 0.0]);
         assert!((cores[2] - 1000.0 / 35.0).abs() < 0.01, "{cores:?}");
+
+        let last = "cpu  140 10 110 870 5 5 5 0 0 0\ncpu0 80 0 50 420 0 0 0 0 0 0\nintr 5\n";
+        assert_eq!(usage.update(last).1, [0.0; 3], "the last ones are off");
     }
 }
