@@ -26,7 +26,8 @@ All day, it does seven things:
 | Answers whoever connects: interface, face, scripts, paired phones | At once, and every second while somebody watches |
 
 It only looks, and changes no file of yours. Processes and services are out of its reach too, unless you
-install the [helper](security.md#the-helper) and let a paired phone end or restart them.
+install the [helper](security.md#the-helper) and let a paired phone end or restart them. Windows does not let
+the service look at a few of its services, so those are missing from what it shows and records.
 
 Without the agent, `pocketop` still shows everything live. What is missing is the past, alerts, network use
 per process, and the phone.

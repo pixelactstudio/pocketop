@@ -30,6 +30,8 @@ Linux also says both on their own, over all cores: **disk wait**, the time in wh
 nothing to do but wait for a disk, and **steal**, the time that the host took away. The terminal shows
 them from 1%.
 
+On Windows, Task Manager can show another total, because it weighs each core by its clock speed.
+
 **Clock speed**, only on Linux, is the mean of the cores that are switched on, from
 `cpufreq/scaling_cur_freq` of each core, or from `/proc/cpuinfo` where there is no such file, as in
 most virtual machines. A processor changes it many times a second, so it is what it was at that
