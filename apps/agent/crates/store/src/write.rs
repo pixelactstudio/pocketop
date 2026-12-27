@@ -345,9 +345,12 @@ impl State {
                     break;
                 };
                 remove(db, kind, tier, old.id)?;
-                // What only the removed rows used. Finding it takes longer than removing a row.
+                // What only the removed rows used. Processes that have ended can fill more of the
+                // file than the rows that name them, so theirs go each time, or all averages would
+                // go before the goal is reached. Finding unused texts takes longer than removing a
+                // row.
                 match tier {
-                    Tier::Minute if turn % 16 == 0 => remove_sessions(db)?,
+                    Tier::Minute => remove_sessions(db)?,
                     Tier::Quarter if turn % 1024 == 0 => self.remove_texts(db)?,
                     _ => {}
                 }

@@ -1079,6 +1079,34 @@ fn memory_has_a_real_average_and_peak() {
     assert_eq!(app.memory_peak, 1000 * MB);
 }
 
+/// Rows of processes that have ended fill the file. They go with the details that name them, so
+/// that the averages stay.
+#[test]
+fn many_short_processes_do_not_cost_the_averages() {
+    let directory = Directory::new("churn");
+    let limits = History {
+        max_size: Size(7 * MB),
+        ..History::default()
+    };
+    let mut store = directory.open(&limits);
+    let mut machine = Machine::new(200, 20, 0, 0);
+    let end = START + 3 * HOUR;
+    while machine.time < end {
+        let next = machine.time + MINUTE;
+        // Each process runs for a minute, long enough to get a row of its own.
+        for process in &mut machine.processes {
+            process.pid = machine.next_pid;
+            process.started = machine.time as u64 / 1000;
+            machine.next_pid += 1;
+        }
+        machine.run(&mut store, next);
+        assert!(store.size() <= 7 * MB, "{}", store.size());
+    }
+    assert_eq!(count(&store, "scan_quarter"), 3 * 4 - 1);
+    let totals = store.usage(ALL, GroupBy::App, None).unwrap();
+    assert_eq!(amounts(&totals), machine.total(0, i64::MAX));
+}
+
 #[test]
 fn the_size_limit_holds_and_every_tier_survives() {
     let directory = Directory::new("size");
