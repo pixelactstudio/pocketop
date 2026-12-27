@@ -24,6 +24,7 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{sleep, timeout};
 
 use lines::Lines;
+pub use system::is_raised;
 
 const MAX_CLIENTS: usize = 32;
 /// Messages that wait for a client that does not read.

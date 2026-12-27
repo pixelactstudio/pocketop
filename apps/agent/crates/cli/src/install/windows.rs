@@ -776,7 +776,8 @@ fn delete_profile() -> windows::core::Result<()> {
     }
 }
 
-fn known_folder(id: &GUID) -> Result<PathBuf> {
+/// Where Windows has its own folders, whatever the environment says.
+pub fn known_folder(id: &GUID) -> Result<PathBuf> {
     // SAFETY: Windows returns a text that ends with zero, and it is copied before it is freed.
     unsafe {
         let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
