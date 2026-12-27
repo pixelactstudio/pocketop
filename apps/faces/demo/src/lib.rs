@@ -8,7 +8,7 @@ mod stage;
 
 pub use machine::{Kind, Machine};
 pub use server::serve;
-pub use stage::Stage;
+pub use stage::{SILENCE, Stage};
 
 use std::io::{BufReader, PipeReader, PipeWriter};
 use std::thread;
