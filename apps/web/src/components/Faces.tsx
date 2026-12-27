@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { motion } from "motion/react";
-import { useState } from "react";
+import { motion, useInView } from "motion/react";
+import { useRef, useState } from "react";
 import { Reveal } from "#/components/motion";
 import { Large, SIZE } from "#/components/Screen";
 import { FACES } from "#/lib/faces";
@@ -11,6 +11,8 @@ const COUNT = FACES.length;
 export function Faces() {
   const [at, setAt] = useState(FACES.findIndex(({ name }) => name === "panels"));
   const [isLarge, setLarge] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const isSeen = useInView(stage, { once: true });
   const { name, text, live } = FACES[at]!;
   const move = (by: number) => setAt((at) => (at + by + COUNT) % COUNT);
 
@@ -25,11 +27,12 @@ export function Faces() {
       </Reveal>
       <Reveal className="mt-12 md:mt-16">
         <motion.div
+          ref={stage}
           onPanEnd={(event, { offset }) => {
             // A mouse has the arrows, and its click after a drag would open the picture.
             if (event.pointerType === "touch" && Math.abs(offset.x) > 40) move(offset.x < 0 ? 1 : -1);
           }}
-          className="grid touch-pan-y justify-items-center"
+          className="grid touch-pan-y touch-pinch-zoom justify-items-center"
         >
           {FACES.map((face, index) => {
             // How far it is from the chosen one, on the shorter way around.
@@ -54,8 +57,10 @@ export function Faces() {
                       : "pointer-events-none opacity-0"
                 }`}
               >
-                {/* The next but one is ready before it comes into view. */}
-                {Math.abs(away) <= 2 && <img {...face.live} {...SIZE} loading="lazy" className="w-full" />}
+                {/* The next but one is cut off, so a lazy picture would only load when it slides in. */}
+                {Math.abs(away) <= 2 && (
+                  <img {...face.live} {...SIZE} loading={isSeen ? "eager" : "lazy"} className="w-full" />
+                )}
               </button>
             );
           })}
