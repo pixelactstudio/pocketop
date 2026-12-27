@@ -82,7 +82,12 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
             let height = (core_rows + 2).clamp(6, (area.height / 2).max(6));
             (6, height, height)
         }
-        Panel::Memory => (4, 4, 4),
+        // One more line for what is cache and what is free, where the system says.
+        Panel::Memory => {
+            let memory = snapshot.memory.as_ref();
+            let more = memory.is_some_and(|memory| memory.cache.or(memory.free).is_some());
+            (4, 4 + u16::from(more), 4 + u16::from(more))
+        }
         Panel::Battery if snapshot.batteries.is_empty() => return None,
         Panel::Battery => {
             let height = snapshot.batteries.len() as u16 + 2;
@@ -215,6 +220,13 @@ fn draw_memory(frame: &mut Frame, app: &App, area: Rect) {
             usage(label, used, total, line.width)
         };
         frame.render_widget(widget, line);
+    }
+    let rest = [("cache", memory.cache), ("free", memory.free)]
+        .into_iter()
+        .filter_map(|(name, bytes)| Some(format!("{name} {}", format::bytes(bytes?))))
+        .collect::<Vec<_>>();
+    if let Some(line) = inner.rows().nth(rows.len()) {
+        frame.render_widget(Line::from(rest.join("   ")).fg(theme::DIM), line);
     }
 }
 

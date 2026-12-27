@@ -90,7 +90,7 @@ impl Collector {
             time,
             uptime_secs: System::uptime().unwrap_or(0),
             cpu: needs.cpu.then(|| self.cpu()),
-            memory: needs.memory.then(|| self.memory()),
+            memory: needs.memory.then(|| self.memory()).flatten(),
             disks: when(needs.disks, || self.disks.read()),
             networks: when(needs.networks, || self.networks()),
             temperatures,
@@ -154,14 +154,23 @@ impl Collector {
         }
     }
 
-    fn memory(&mut self) -> Memory {
+    #[cfg(target_os = "linux")]
+    fn memory(&mut self) -> Option<Memory> {
+        crate::memory::read()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn memory(&mut self) -> Option<Memory> {
         self.system.refresh_memory();
-        Memory {
+        Some(Memory {
             total: self.system.total_memory(),
             used: self.system.used_memory(),
             swap_total: self.system.total_swap(),
             swap_used: self.system.used_swap(),
-        }
+            cache: None,
+            // Windows only says what is available, which includes its cache.
+            free: cfg!(target_os = "macos").then(|| self.system.free_memory()),
+        })
     }
 
     fn networks(&mut self) -> Vec<Network> {

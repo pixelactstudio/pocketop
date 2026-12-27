@@ -433,6 +433,8 @@ pub fn snapshot(time: i64) -> Snapshot {
             used: (memory / 100.0 * 32.0 * GB as f64) as u64,
             swap_total: 8 * GB,
             swap_used: 610 * MB,
+            cache: Some(9 * GB),
+            free: Some(3 * GB),
         }),
         disks: vec![
             disk(

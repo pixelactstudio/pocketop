@@ -192,7 +192,20 @@ export type LogQuery = {
 };
 
 /** Bytes. */
-export type Memory = { total: number; used: number; swapTotal: number; swapUsed: number };
+export type Memory = {
+  total: number;
+  /** The total without what is available to programs. */
+  used: number;
+  swapTotal: number;
+  swapUsed: number;
+  /**
+   * Files kept in memory and the like, which the system gives back when a program needs
+   * the room.
+   */
+  cache?: number | null;
+  /** What holds nothing at all. */
+  free?: number | null;
+};
 
 /** Agent to client. */
 export type Message =

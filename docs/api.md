@@ -159,7 +159,7 @@ Then `update` messages arrive, about one per second:
 { "type": "update", "update": {
   "time": 1767225600000, "uptimeSecs": 515008,
   "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2], "watts": 42.5 },
-  "memory": { "total": 33554432000, "used": 12884901888, "swapTotal": 8589934592, "swapUsed": 0 },
+  "memory": { "total": 33554432000, "used": 12884901888, "swapTotal": 8589934592, "swapUsed": 0, "cache": 9663676416, "free": 4294967296 },
   "disks": null, "networks": null, "temperatures": null, "batteries": null, "gpus": null,
   "processes": null, "services": null, "containers": null, "ports": null, "fans": null, "busiest": null
 } }
@@ -919,7 +919,20 @@ export type LogQuery = {
 };
 
 /** Bytes. */
-export type Memory = { total: number; used: number; swapTotal: number; swapUsed: number };
+export type Memory = {
+  total: number;
+  /** The total without what is available to programs. */
+  used: number;
+  swapTotal: number;
+  swapUsed: number;
+  /**
+   * Files kept in memory and the like, which the system gives back when a program needs
+   * the room.
+   */
+  cache?: number | null;
+  /** What holds nothing at all. */
+  free?: number | null;
+};
 
 /** Agent to client. */
 export type Message =

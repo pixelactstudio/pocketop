@@ -106,9 +106,17 @@ wire! {
     #[derive(Default)]
     pub struct Memory {
         pub total: u64,
+        /// The total without what is available to programs.
         pub used: u64,
         pub swap_total: u64,
         pub swap_used: u64,
+        /// Files kept in memory and the like, which the system gives back when a program needs
+        /// the room.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub cache: Option<u64>,
+        /// What holds nothing at all.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub free: Option<u64>,
     }
 
     #[derive(Default)]

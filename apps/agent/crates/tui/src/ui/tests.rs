@@ -37,6 +37,8 @@ fn snapshot(cores: usize) -> Snapshot {
             used: 12 * GB,
             swap_total: 0,
             swap_used: 0,
+            cache: Some(3 * GB),
+            free: Some(GB),
         }),
         disks: (0..3)
             .map(|disk| Disk {
@@ -203,6 +205,7 @@ fn overview_shows_every_metric() {
             "load 1.00 2.00 3.00",
             "12.0G / 16.0G  75%",
             "Swap none",
+            "cache 3.0G   free 1.0G",
             "50% on battery, 2h 00m left, 12.5 W",
             "eth0",
             "700G",

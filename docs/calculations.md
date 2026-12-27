@@ -67,10 +67,20 @@ watts = energy used / time between readings
 ```text
 used   = total − available
 used % = used / total × 100
+cache  = file cache + buffers + reclaimable slab − shared memory
+free   = what holds nothing
 ```
 
 Available is what programs could get without swapping. It includes the file cache, which the system
 gives up when it is needed. So this is lower than tools that count the cache as used.
+
+Cache is what the system keeps to be faster and gives back when a program needs the room. Pocketop
+tells it on Linux only, and free on Linux and macOS. On Linux both come from `/proc/meminfo`. The
+`buff/cache` of `free` includes shared memory, which cannot be given back, so it is a little more.
+
+**ZFS** keeps a cache of its own (the ARC), which Linux does not count as available. Pocketop counts
+the part above its smallest size (`c_min`) as cache and not as used. `free` and `top` count it as
+used.
 
 **A process:** the part of it that is in memory now, with the libraries it shares with others.
 Adding up all processes therefore gives more than the machine uses.
