@@ -749,6 +749,11 @@ export type Status = {
    * follow it. Missing when the machine does not know, and from an older agent.
    */
   utcOffset: number | null;
+  /**
+   * The version of a newer release, such as `1.2.0`. Missing when there is none, when the
+   * agent does not look for one, and from an older agent.
+   */
+  update: string | null;
 };
 
 /** Whether the machine sends usage data and crash reports to the makers of Pocketop. */

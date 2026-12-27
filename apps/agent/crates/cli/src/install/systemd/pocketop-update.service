@@ -1,0 +1,10 @@
+# Written by `pocketop update --automatic on`, and removed by `pocketop update --automatic off`.
+[Unit]
+Description=Updates Pocketop
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pocketop update
+PrivateTmp=yes

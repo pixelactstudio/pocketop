@@ -34,10 +34,24 @@ pub struct Config {
     pub history: History,
     pub remote: Remote,
     pub telemetry: Telemetry,
+    pub updates: Updates,
     pub alerting: Alerting,
     pub receivers: std::collections::BTreeMap<String, Receiver>,
     pub alerts: Vec<Rule>,
     pub ui: Ui,
+}
+
+/// Looking for a newer release.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Updates {
+    pub check: bool,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 /// Why a config file cannot be used. The text is meant for the person who wrote it.

@@ -198,6 +198,18 @@ fn assert_shows(screen: &str, texts: &[&str]) {
 }
 
 #[test]
+fn a_newer_release_is_announced() {
+    let mut app = demo(Screen::Overview, 120, 40);
+    let mut status = app.status.answer.take().unwrap();
+    status.update = Some("1.2.0".into());
+    app.status.answer = Some(status);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["● 1.2.0 is out"]);
+    app.act(Action::About);
+    assert_shows(&render(&mut app, 120, 40), &["pocketop update"]);
+}
+
+#[test]
 fn overview_shows_every_metric() {
     let screen = render(&mut app(16), 120, 40);
     assert_shows(
@@ -1017,6 +1029,7 @@ fn names_can_not_break_the_screen() {
         Reply::Status(mut status) => {
             status.host_name = poison("host");
             status.problems = vec![poison("problem")];
+            status.update = Some(poison("update"));
             Reply::Status(status)
         }
         other => other,

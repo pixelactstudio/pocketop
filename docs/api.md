@@ -429,14 +429,14 @@ The agent itself, and the machine it runs on:
   "version": "0.2.0", "hostName": "workstation", "system": "Arch Linux", "kernel": "6.18.2-arch1-1",
   "started": 1766710600000, "cpu": 0.2, "memory": 17825792, "databaseBytes": 88080384,
   "oldest": 1735689600000, "clients": 1, "address": null,
-  "addresses": ["192.168.1.20"], "utcOffset": 60,
+  "addresses": ["192.168.1.20"], "utcOffset": 60, "update": "1.2.0",
   "problems": ["Network use per process needs more rights."]
 } } }
 ```
 
 `oldest` is where a view of the past can begin. `problems` lists what is missing and why, so show it
 somewhere. `address` is where paired devices connect, if that is on, and `addresses` are all that the machine has.
-`utcOffset` is how many minutes the clock on its wall is ahead of UTC now.
+`utcOffset` is how many minutes the clock on its wall is ahead of UTC now. `update` is the version of a newer release, or `null`.
 
 ## Look closer
 
@@ -1522,6 +1522,11 @@ export type Status = {
    * follow it. Missing when the machine does not know, and from an older agent.
    */
   utcOffset: number | null;
+  /**
+   * The version of a newer release, such as `1.2.0`. Missing when there is none, when the
+   * agent does not look for one, and from an older agent.
+   */
+  update: string | null;
 };
 
 /** Whether the machine sends usage data and crash reports to the makers of Pocketop. */

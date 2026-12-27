@@ -6,12 +6,16 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use pocketop_daemon::updates::RELEASES;
 use ring::digest::{SHA256, digest};
 
 use crate::Result;
 
 /// Archives are what the system can open without other programs.
 pub const ARCHIVE: &str = if cfg!(windows) { "zip" } else { "tar.gz" };
+
+/// Whether this is a build of some night, and not a release.
+pub const NIGHTLY: bool = !env!("CARGO_PKG_VERSION_PRE").is_empty();
 
 const TIMEOUT: Duration = Duration::from_secs(300);
 /// Far more than any file has, so that a wrong answer cannot fill the memory.
@@ -38,16 +42,17 @@ pub struct Release {
 impl Release {
     /// The same version, so that its files fit to this program.
     pub fn of_this_version() -> Result<Self> {
-        let version = env!("CARGO_PKG_VERSION");
-        let tag = if version.contains("-nightly.") {
-            "nightly".to_owned()
+        Self::of(if NIGHTLY {
+            "nightly"
         } else {
-            format!("v{version}")
-        };
+            concat!("v", env!("CARGO_PKG_VERSION"))
+        })
+    }
+
+    pub fn of(tag: &str) -> Result<Self> {
         // For tests, as in the install scripts.
-        let from = env::var("POCKETOP_DOWNLOADS").unwrap_or_else(|_| {
-            format!("https://github.com/pixelactstudio/pocketop/releases/download/{tag}")
-        });
+        let from =
+            env::var("POCKETOP_DOWNLOADS").unwrap_or_else(|_| format!("{RELEASES}/download/{tag}"));
         let sums = String::from_utf8(get(&format!("{from}/SHA256SUMS"))?)?;
         Ok(Self { from, sums })
     }

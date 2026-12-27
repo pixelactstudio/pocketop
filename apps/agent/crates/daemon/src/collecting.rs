@@ -118,6 +118,8 @@ pub struct Outputs {
     pub rules: watch::Sender<Vec<AlertRule>>,
     pub receivers: watch::Sender<Vec<ReceiverInfo>>,
     pub remote: watch::Sender<pocketop_config::Remote>,
+    /// Whether to look for a newer release.
+    pub updates: watch::Sender<bool>,
     pub recording: watch::Sender<Recording>,
     /// How much of command lines and messages other devices may see.
     pub commands: watch::Sender<Commands>,
@@ -496,6 +498,10 @@ impl Worker {
             remote.clone_from(&config.remote);
             changed
         });
+        let check = config.updates.check && !has_mistake;
+        self.outputs
+            .updates
+            .send_if_modified(|wanted| std::mem::replace(wanted, check) != check);
         if before.sampling != config.sampling {
             self.schedule.set_sampling(&config.sampling, Instant::now());
         }

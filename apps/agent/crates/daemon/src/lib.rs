@@ -21,6 +21,7 @@ mod telemetry;
 #[cfg(test)]
 mod tests;
 mod totals;
+pub mod updates;
 
 pub use own::system_name;
 use std::future::Future;
@@ -95,6 +96,8 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     let (rules, rule_updates) = watch::channel(Vec::new());
     let (receivers, receiver_updates) = watch::channel(Vec::new());
     let (remote, remote_updates) = watch::channel(config.remote.clone());
+    // With a mistake in the file, nobody knows whether it forbids that.
+    let (updates, updates_wanted) = watch::channel(config.updates.check && !has_mistake);
     let (recording, recording_updates) = watch::channel(changes.recording(&in_file));
     let (seen_commands, commands_updates) = watch::channel(config.history.commands);
     let outputs = Outputs {
@@ -108,6 +111,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         rules,
         receivers,
         remote,
+        updates,
         recording,
         commands: seen_commands,
     };
@@ -140,6 +144,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         commands: commands.clone(),
         watched: Watched::new(commands.clone()),
         remote: Mutex::default(),
+        update: Mutex::default(),
         visitors: Mutex::default(),
         denied: Mutex::default(),
         turns: Mutex::default(),
@@ -159,6 +164,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         sessions,
     ));
     servers.spawn(telemetry::keep(agent.clone()));
+    servers.spawn(updates::keep_looking(agent.clone(), updates_wanted));
     log("The agent runs");
 
     tokio::select! {

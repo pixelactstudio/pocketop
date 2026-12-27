@@ -11,9 +11,9 @@ about that one.
 
 The agent is the program `pocketop` itself, started as `pocketop agent` by the system when the machine
 starts. On Linux it is the systemd service `pocketop.service`, on Windows the service `pocketop`. It needs no
-other service, no database server, no container and no internet.
+other service, no database server and no container, and it works without the internet.
 
-All day, it does five things:
+All day, it does seven things:
 
 | It | How often |
 |---|---|
@@ -21,6 +21,8 @@ All day, it does five things:
 | Reads processes, services and ports | Every 30 seconds |
 | Compares all of it with your [alert rules](alerts.md) | With each reading |
 | Writes the [history](history.md) to its database | Once a minute |
+| Asks GitHub whether there is a [newer version](configuration.md#updates) | Once a day, unless you turn it off |
+| Sends [usage data and crash reports](telemetry.md) | Once a day, as long as they are on |
 | Answers whoever connects: interface, face, scripts, paired phones | At once, and every second while somebody watches |
 
 It only looks, and changes no file of yours. Processes and services are out of its reach too, unless you

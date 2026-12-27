@@ -113,6 +113,30 @@ pub fn installed() -> bool {
     Path::new(PLIST).exists()
 }
 
+/// Whether this program is the one that `install` put there, with the agent.
+pub fn is_installed_one() -> Result<bool> {
+    let program = fs::canonicalize(PROGRAM).ok();
+    Ok(installed() && program == Some(std::env::current_exe()?.canonicalize()?))
+}
+
+/// The program that the agent runs.
+pub fn program_of_agent() -> Result<String> {
+    Ok(PROGRAM.into())
+}
+
+/// Whether somebody stopped the agent.
+pub fn is_switched_off() -> bool {
+    output("/bin/launchctl", &["print", SERVICE]).is_err()
+}
+
+pub fn package_manager(_: &Path) -> Option<&'static str> {
+    None
+}
+
+pub fn set_automatic_updates(_: bool) -> Result {
+    Err("there are no automatic updates on macOS. Use `pocketop update`".into())
+}
+
 pub fn has_helper() -> bool {
     false
 }

@@ -80,6 +80,9 @@ wire! {
         /// Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
         /// follow it. Missing when the machine does not know, and from an older agent.
         pub utc_offset: Option<i32>,
+        /// The version of a newer release, such as `1.2.0`. Missing when there is none, when the
+        /// agent does not look for one, and from an older agent.
+        pub update: Option<String>,
     }
 
     pub struct Alert {

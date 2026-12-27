@@ -1089,6 +1089,7 @@ pub fn answer(request: &Request, now: i64) -> Reply {
             addresses: vec!["192.168.1.20".into(), "100.64.0.7".into()],
             problems: Vec::new(),
             utc_offset: Some(60),
+            update: None,
         })),
         Request::History { query } => Reply::History(series(query)),
         Request::ProcessesAt { time } => {

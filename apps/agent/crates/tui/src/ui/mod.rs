@@ -236,6 +236,8 @@ fn draw_footer(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
             let status = app.status.answer.as_ref();
             if status.is_some_and(|status| !status.problems.is_empty()) {
                 "● agent !".fg(theme::WARN)
+            } else if let Some(update) = status.and_then(|status| status.update.as_ref()) {
+                format!("● {update} is out").fg(theme::ACCENT)
             } else {
                 "● agent".fg(theme::DIM)
             }

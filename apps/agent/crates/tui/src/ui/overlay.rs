@@ -420,8 +420,12 @@ fn about(app: &App) -> Vec<Line<'static>> {
         ])
     };
     let running = (app.snapshot.time - status.started) / 1000;
+    let version = match &status.update {
+        Some(update) => format!("{}. {update} is out: pocketop update", status.version),
+        None => status.version.clone(),
+    };
     let mut text = vec![
-        fact("Version", status.version.clone()),
+        fact("Version", version),
         fact("System", status.system.clone()),
         fact("Running", format::duration(running.max(0) as u64)),
         fact(
