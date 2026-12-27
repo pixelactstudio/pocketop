@@ -87,3 +87,14 @@ test("the worker runs for /ingest only, so pages stay files", async () => {
   const response = await worker.fetch(new Request(`${SITE}/ingest/region`, { headers: { "cf-ipcountry": "US" } }), {});
   assert.deepEqual(await response.json(), { country: "US", asks: false });
 });
+
+test("the privacy page says all that collected.json says, and promises no anonymity", () => {
+  const page = pages.get("/privacy")!.replaceAll("<!-- -->", "").replaceAll("&#x27;", "'").replaceAll("&quot;", '"');
+  const { why, safe, never, collected } = JSON.parse(
+    readFileSync(`${repository}packages/telemetry/collected.json`, "utf8"),
+  );
+  for (const text of [why, safe, ...never, ...collected.flatMap((entry: any) => [entry.label, entry.text])]) {
+    assert.ok(page.includes(text), text);
+  }
+  assert.doesNotMatch(page, /anonym/i);
+});

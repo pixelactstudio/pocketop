@@ -21,7 +21,7 @@ export function Footer() {
             <Mark />
             Pocketop
           </p>
-          <p>Free software under the GPL-3.0. No accounts, no cloud, and nothing is sent to its authors.</p>
+          <p>Free software under the GPL-3.0. No accounts, no cloud.</p>
           <p>
             Built by{" "}
             <a href={LABS} className="font-medium text-text underline underline-offset-4">
@@ -50,6 +50,7 @@ export function Footer() {
             <a href={GITHUB}>Source</a>
             <a href={`${GITHUB}/releases`}>Releases</a>
             <a href={`${GITHUB}/issues`}>Report a problem</a>
+            <Link to="/privacy">Privacy</Link>
           </div>
           <div className="flex flex-col">
             <p className="py-1.5 font-medium text-text">Damn Labs</p>

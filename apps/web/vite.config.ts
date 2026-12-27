@@ -20,12 +20,13 @@ export default defineConfig({
     fumadocsMdx({ globalOptions: { mdxOptions: { remarkPlugins: [remarkMdxMermaid] } } }),
     tailwindcss(),
     tanstackStart({
-      // Every page becomes a file. There is no server.
+      // Every page becomes a file. The only server code is `src/worker.ts`.
       prerender: { enabled: true, crawlLinks: true, failOnError: true },
       pages: [
         { path: "/" },
         { path: "/download" },
         { path: "/faces" },
+        { path: "/privacy" },
         { path: "/docs" },
         { path: "/404", prerender: { outputPath: "/404.html" } },
         { path: "/api/search" },

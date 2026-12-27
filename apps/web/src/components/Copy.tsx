@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { track } from "#/lib/telemetry";
 
 /** Something for the terminal, with a button that copies it. Long lines scroll and fade out. */
 export function Copy({ text, label }: { text: string; label?: string }) {
@@ -6,6 +7,8 @@ export function Copy({ text, label }: { text: string; label?: string }) {
 
   async function copy() {
     await navigator.clipboard.writeText(text);
+    // Which command of this website, and nothing more.
+    track("copied", { label: label ?? text });
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
