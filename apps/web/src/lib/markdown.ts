@@ -36,7 +36,7 @@ export async function markdown(page: Page) {
 const HEAD = `# Pocketop
 
 > A tiny system monitor for Linux and Windows, with a year of history, alerts, an Android app, and a
-> terminal interface that can be replaced by any program, called a frontend.
+> terminal interface that can be replaced by any program, called a face.
 `;
 
 export const llms = () =>

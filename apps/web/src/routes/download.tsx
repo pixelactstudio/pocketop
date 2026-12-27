@@ -129,8 +129,8 @@ function Download() {
                   {system}
                 </h3>
                 <p className="mt-3 text-sm text-pretty text-quiet">{note}</p>
-                {system === "Frontends" && (
-                  <Link to="/frontends" className="link mt-2 inline-block py-1 text-sm">
+                {system === "Faces" && (
+                  <Link to="/faces" className="link mt-2 inline-block py-1 text-sm">
                     See them, and how to use one
                   </Link>
                 )}

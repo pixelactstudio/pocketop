@@ -1,4 +1,4 @@
-//! `pocketop api`: everything the interface knows and can do, for frontends in any language. One
+//! `pocketop api`: everything the interface knows and can do, for faces in any language. One
 //! JSON text per line, calls on stdin and messages on stdout. It runs as long as stdin is open.
 //!
 //! The numbers come from the same place as those of the interface. What the agent does not do for
@@ -24,7 +24,7 @@ const NAMES_PATIENCE: Duration = Duration::from_secs(2);
 
 enum Input {
     Line(String),
-    /// The frontend has nothing more to ask.
+    /// The face has nothing more to ask.
     End,
     Feed(Event),
     /// From a thread that did something slow.
@@ -183,7 +183,7 @@ struct Bridge {
     needs: Needs,
     /// Nothing has arrived yet for the last `watch`.
     is_fresh: bool,
-    /// What the frontend knows.
+    /// What the face knows.
     sent: Snapshot,
     latest: Snapshot,
     is_changed: bool,
@@ -205,7 +205,7 @@ struct Bridge {
 }
 
 impl Bridge {
-    /// Whether the frontend has gone and has all its answers. That includes the first numbers, so
+    /// Whether the face has gone and has all its answers. That includes the first numbers, so
     /// one line in a shell is enough to get them.
     fn is_done(&self) -> bool {
         self.ended
@@ -277,7 +277,7 @@ impl Bridge {
 
     fn on_event(&mut self, event: Event) {
         match event {
-            // Others are for what the frontend watched before.
+            // Others are for what the face watched before.
             Event::Snapshot(needs, snapshot)
                 if needs == self.needs && needs != Needs::default() =>
             {
@@ -327,13 +327,13 @@ impl Bridge {
         }
     }
 
-    /// Says what changed since the last time. A frontend that is slow to read gets fewer of these,
+    /// Says what changed since the last time. A face that is slow to read gets fewer of these,
     /// not a growing pile of old ones.
     fn update(&mut self) {
         if !self.is_changed || self.writing > 0 {
             return;
         }
-        // Rates need two readings, and the agent has made one before. A frontend shows the first one
+        // Rates need two readings, and the agent has made one before. A face shows the first one
         // at once and gets the next, but whoever wants only one wants a real one.
         if self.ended && self.readings < 2 && !matches!(self.source, Source::Agent { .. }) {
             return;
@@ -416,11 +416,11 @@ mod tests {
         bridge.on_event(snapshot(&[1, 2]));
         assert_eq!(changes(&mut bridge), Some((vec![1, 2], vec![])));
 
-        // Another source starts from nothing, but the frontend does not.
+        // Another source starts from nothing, but the face does not.
         bridge.on_event(snapshot(&[2, 3]));
         assert_eq!(changes(&mut bridge), Some((vec![3], vec![1])));
 
-        // While the frontend does not read, changes add up.
+        // While the face does not read, changes add up.
         bridge.writing = 1;
         bridge.on_event(snapshot(&[2, 4]));
         assert_eq!(changes(&mut bridge), None);

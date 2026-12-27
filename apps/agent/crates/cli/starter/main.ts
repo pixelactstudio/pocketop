@@ -1,8 +1,8 @@
-// A frontend for Pocketop. Change anything: it is yours.
+// A face for Pocketop. Change anything: it is yours.
 //
 // `pocketop api` does the work. It takes one JSON text per line and answers in the same way, so this
 // could be any language. protocol.d.ts has everything you can ask for and get.
-// The guide: https://pocketop.damnlabs.com/docs/frontends
+// The guide: https://pocketop.damnlabs.com/docs/faces
 
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";

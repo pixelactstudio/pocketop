@@ -30,7 +30,7 @@ There are no accounts, there is no cloud, and nothing is sent anywhere unless yo
 **Use it**
 
 - [Terminal interface](tui.md): tabs, keys and themes
-- [Frontends](frontends.md): ten other interfaces, and how to choose one
+- [Faces](faces.md): ten other interfaces, and how to choose one
 - [Android app](android.md): how to install and pair it
 - [Alerts](alerts.md): rules, receivers and quiet hours
 - [Commands](commands.md): everything the command line can do
@@ -39,7 +39,7 @@ There are no accounts, there is no cloud, and nothing is sent anywhere unless yo
 
 **Make your own**
 
-- [Build a frontend](build-a-frontend.md): your own interface in any language, or let an AI make it
+- [Build a face](build-a-face.md): your own interface in any language, or let an AI make it
 - [Data and requests](api.md): everything your own programs can ask for, with examples
 - [Examples](examples.md): small scripts to copy
 

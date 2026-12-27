@@ -1,4 +1,4 @@
-// Writes src/ from the Rust types, and all of them together for `pocketop frontend new` and
+// Writes src/ from the Rust types, and all of them together for `pocketop face new` and
 // docs/api.md. With --check, fails when that changes something.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -83,7 +83,7 @@ const copies = [
   [
     starter,
     () => `// Everything that \`pocketop api\` takes and gives. You send \`Call\` and get \`Message\`.
-// Made from the source of Pocketop. \`pocketop frontend new\` writes the one of your version.
+// Made from the source of Pocketop. \`pocketop face new\` writes the one of your version.
 
 ${types}
 `,

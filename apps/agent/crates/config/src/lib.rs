@@ -1,7 +1,7 @@
 //! The config file. Every setting has a default, so an empty file is valid.
 
 mod alerts;
-mod frontend;
+mod face;
 mod history;
 mod remote;
 mod sampling;
@@ -14,7 +14,7 @@ use std::{env, fmt, fs, io};
 use serde::Deserialize;
 
 pub use alerts::{Alerting, Heartbeat, Receiver, ReceiverKind, Recovery, Routes, Rule};
-pub use frontend::{Frontend, Manifest};
+pub use face::{Face, Manifest};
 pub use history::{Commands, History};
 pub use remote::Remote;
 pub use sampling::{Collectors, Sampling};

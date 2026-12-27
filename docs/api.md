@@ -3,9 +3,9 @@ title: Data and requests
 description: Everything that pocketop api takes and gives, with an example of each
 ---
 
-`pocketop api` is the way to all data and actions of Pocketop, for [frontends](frontends.md), scripts
+`pocketop api` is the way to all data and actions of Pocketop, for [faces](faces.md), scripts
 and programs of any kind. This page has every request, every message and every type. To learn how to
-make a frontend with them, start with [Build a frontend](build-a-frontend.md).
+make a face with them, start with [Build a face](build-a-face.md).
 
 There is no web address and no port. You start `pocketop api` as a program, write to its input and
 read from its output, one JSON text per line:
@@ -54,7 +54,7 @@ You send a `Call`: an `id` and a `request`. You get a `Message`.
 - **Every request gets exactly one reply**, also when something goes wrong.
 - **Other messages come in between**, at any time. Look at `type` first.
 - **It ends when its input ends**, after the last reply and the first numbers of a `watch`. So one line
-  in a shell is enough to get an answer, and a frontend that ends takes it along.
+  in a shell is enough to get an answer, and a face that ends takes it along.
 - **Settings that are `null` in the types** can be left out of a request, and so can everything in `needs` and
   `permissions`, which then counts as `false`. All else has to be there, also an empty list such as
   `"except": []`.
@@ -534,7 +534,7 @@ not known within 2 seconds, is `null`. Whoever owns an address chooses its name,
 
 ## Actions
 
-They use your own rights, never those of the agent. **Nobody asks again, so ask in your frontend.** When
+They use your own rights, never those of the agent. **Nobody asks again, so ask in your face.** When
 you may not do it, the reply is `failed` with a sentence that says what would help.
 
 ### kill and forceKill
@@ -687,7 +687,7 @@ one sets quiet hours:
 ```
 
 - **A shorter time or a smaller size deletes older history for good.** Nobody asks again, so ask in your
-  frontend.
+  face.
 - It fails when `from` is not what counts now, because then somebody else was faster. Ask for `recording` again,
   and show the new values first.
 - Quiet hours are open to everyone who may use the agent. All else needs an administrator, or the reply is
@@ -717,12 +717,12 @@ read the log, and `settings` lets it change what is recorded.
 ## Versions
 
 New requests, messages and fields can come at any time, so **ignore what you do not know**. When
-something existing changes or goes away, the version goes up. It is `1` now. A frontend says in
-`frontend.toml` which one it was made for, and Pocketop refuses to open one that does not fit.
+something existing changes or goes away, the version goes up. It is `1` now. A face says in
+`face.toml` which one it was made for, and Pocketop refuses to open one that does not fit.
 
 To find out if a request exists, send it. An older Pocketop answers `failed`.
 
-The list below is made from the source code, so it is always complete. `pocketop frontend new` writes
+The list below is made from the source code, so it is always complete. `pocketop face new` writes
 the same one as `protocol.d.ts`, for your version of Pocketop.
 
 ## All types

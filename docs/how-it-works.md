@@ -17,7 +17,7 @@ flowchart TB
     collector -->|live| server
   end
   server <-->|local socket| tui[Interface]
-  tui <-->|JSON lines| frontend[Your own frontend]
+  tui <-->|JSON lines| face[Your own face]
   server <-->|TLS| app[Android app]
   notifier --> receivers[ntfy, email<br/>and others]
 ```
@@ -27,7 +27,7 @@ flowchart TB
 - The **interface** asks the agent. When there is none, it reads the machine itself, with the same
   code, and only history, alerts and network use per process are missing. It switches over when the
   agent comes or goes.
-- A **[frontend](frontends.md)** can take the place of the interface. It is any program, and gets the
+- A **[face](faces.md)** can take the place of the interface. It is any program, and gets the
   same data and actions from `pocketop api`, which is the interface without its screen.
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
@@ -36,25 +36,25 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  start([pocketop]) -->|frontend = default| builtin[Built-in interface]
-  start -->|another name| yours[Your frontend]
+  start([pocketop]) -->|face = default| builtin[Built-in interface]
+  start -->|another name| yours[Your face]
   yours -.->|cannot start| builtin
   yours <-->|JSON lines| api[pocketop api]
   builtin <--> source[Agent, or the<br/>machine without one]
   api <--> source
 ```
 
-- On Linux and macOS, `pocketop` turns into the frontend, so nothing of it stays in memory. On Windows it
-  waits for the frontend and passes on how it ended.
+- On Linux and macOS, `pocketop` turns into the face, so nothing of it stays in memory. On Windows it
+  waits for the face and passes on how it ended.
 - Built-in interface and `pocketop api` share the code that finds the agent, collects without it, and
-  switches over. So a frontend knows as much as the built-in interface, always.
+  switches over. So a face knows as much as the built-in interface, always.
 - Ending a process, restarting a service, the log, a close look at a process and names of addresses are done
   by the interface or `pocketop api` itself, with your rights. The agent is not involved, and refuses all of
   them but names, because it may see more than you.
 - A paired phone has no other way than the agent. It gets these from there, as far as its
   [rights](security.md) go, and the helper does what needs full rights.
 
-[The service](service.md) describes the agent from the outside, and [Build a frontend](build-a-frontend.md)
+[The service](service.md) describes the agent from the outside, and [Build a face](build-a-face.md)
 the other side.
 
 ## Inside the agent

@@ -1,4 +1,4 @@
-//! Messages between the agent and its clients. The local TUI, frontends and paired devices use the
+//! Messages between the agent and its clients. The local TUI, faces and paired devices use the
 //! same ones: as one JSON text per WebSocket message, or one per line on the local socket and in
 //! `pocketop api`.
 

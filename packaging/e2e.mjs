@@ -298,21 +298,21 @@ async function status() {
   if (!foreground) check("the agent misses nothing", problems.length === 0, problems.join("\n"));
 }
 
-/** What `pocketop frontend new` writes has to run as it is. */
-async function frontends() {
-  const home = mkdtempSync(join(tmpdir(), "pocketop-frontend-"));
+/** What `pocketop face new` writes has to run as it is. */
+async function faces() {
+  const home = mkdtempSync(join(tmpdir(), "pocketop-face-"));
   const env = { ...process.env, [windows ? "APPDATA" : "XDG_CONFIG_HOME"]: home };
   try {
-    console.log(succeeds(run(paths.program, ["frontend", "new", "mine"], { env })));
+    console.log(succeeds(run(paths.program, ["face", "new", "mine"], { env })));
     const starter = spawn(process.execPath, ["main.ts"], {
-      cwd: join(home, "pocketop", "frontends", "mine"),
+      cwd: join(home, "pocketop", "faces", "mine"),
       env: { ...env, POCKETOP: paths.program },
     });
     let screen = "";
     for (const stream of [starter.stdout, starter.stderr]) {
       stream.setEncoding("utf8").on("data", (part) => (screen += part));
     }
-    await until("the new frontend shows the machine", () => /● agent[^]*Memory[^]* [MG]B/.test(screen)).catch(
+    await until("the new face shows the machine", () => /● agent[^]*Memory[^]* [MG]B/.test(screen)).catch(
       (error) => failed(`${error.message}\n${screen}`),
     );
     const ended = new Promise((done) => starter.on("close", done));
@@ -742,7 +742,7 @@ async function useIt() {
   await part("Config and alerts", configAndAlerts);
   await part("What the agent sees and records", records);
   await part("Terminal interface", terminal);
-  await part("A new frontend", frontends);
+  await part("A new face", faces);
   await part("A paired device", devices);
 }
 
