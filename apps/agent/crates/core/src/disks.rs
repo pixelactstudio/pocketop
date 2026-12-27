@@ -54,8 +54,9 @@ struct Size {
 
 impl Disks {
     pub(crate) fn read(&mut self) -> Vec<Disk> {
-        let mut found = self.source.read();
+        // Before, because the counters are read first and a slow disk can make the rest wait.
         let elapsed = elapsed(&mut self.read_at);
+        let mut found = self.source.read();
         found.sort_by(|a, b| a.mount.cmp(&b.mount));
         let mut totals = HashMap::new();
         let mut disks = Vec::new();
