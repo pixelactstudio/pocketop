@@ -196,6 +196,26 @@ async fn what_is_not_permitted_is_refused_and_recorded() {
 }
 
 #[tokio::test]
+async fn to_turn_off_what_is_off_is_not_recorded_again() {
+    let fixture = fixture("off-again");
+    let agent = &fixture.agent;
+    let off = Request::SetTelemetry {
+        usage: Some(false),
+        crashes: Some(false),
+    };
+    let viewer = device(Permissions::default());
+    for _ in 0..100 {
+        assert_eq!(ask(agent, &viewer, off.clone()).await, Reply::Done);
+    }
+    let events = actions(agent).await;
+    let messages: Vec<_> = events.iter().map(|event| &*event.message).collect();
+    assert_eq!(
+        messages,
+        ["Pixel asked to turn usage data off and crash reports off"]
+    );
+}
+
+#[tokio::test]
 async fn a_refusal_ends_nothing_and_changes_nothing() {
     let fixture = fixture("refused");
     let mut client = Client::connect(&fixture, LOCAL);
