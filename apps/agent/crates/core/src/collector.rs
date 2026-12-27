@@ -28,7 +28,7 @@ pub struct Collector {
     #[cfg(target_os = "linux")]
     sensors: crate::sensors::Sensors,
     gpus: gpu::Gpus,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     cpu_usage: crate::cpu::Usage,
     #[cfg(target_os = "linux")]
     power: crate::power::Power,
@@ -56,7 +56,7 @@ impl Collector {
             #[cfg(target_os = "linux")]
             sensors: crate::sensors::Sensors::default(),
             gpus: gpu::Gpus::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             cpu_usage: crate::cpu::Usage::default(),
             #[cfg(target_os = "linux")]
             power: crate::power::Power::default(),
@@ -133,15 +133,15 @@ impl Collector {
     }
 
     fn cpu(&mut self) -> Cpu {
-        // On Linux only for the name.
-        if !cfg!(target_os = "linux") || self.system.cpus().is_empty() {
+        // On Linux and Windows only for the name.
+        if cfg!(target_os = "macos") || self.system.cpus().is_empty() {
             self.system.refresh_cpu_usage();
         }
         let cores = self.system.cpus();
         let model = cores.first().map(|core| core.brand().trim().to_owned());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let measured = self.cpu_usage.read();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let measured = Cpu {
             usage: self.system.global_cpu_usage(),
             cores: cores.iter().map(|core| core.usage()).collect(),
