@@ -104,6 +104,10 @@
     visibility: hidden;
   }
 }
+/* What gets the focus must not be behind the banner. */
+html:has(.consent) {
+  scroll-padding-bottom: 50dvh;
+}
 html:has([data-night]) {
   color-scheme: dark;
   & body {

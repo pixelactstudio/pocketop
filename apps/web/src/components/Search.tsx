@@ -17,7 +17,8 @@ export function StaticSearch(props: SharedProps) {
   return (
     <SearchDialog {...search} {...props}>
       <SearchDialogOverlay />
-      <SearchDialogContent>
+      {/* The results show what was typed, which no recording may have. */}
+      <SearchDialogContent className="ph-no-capture">
         <SearchDialogHeader>
           <SearchDialogIcon />
           <SearchDialogInput />

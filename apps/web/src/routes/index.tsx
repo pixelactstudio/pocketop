@@ -280,7 +280,7 @@ function Phones() {
 const TRUST = [
   {
     title: "It stays on your machine",
-    text: "No accounts, no cloud, no trackers. Nothing leaves unless you set it up, not even a check for updates.",
+    text: "No accounts, no cloud. Your history never leaves it. Usage data, crash reports and the check for new versions each have an off switch.",
   },
   {
     title: "It can look, not touch",
@@ -300,7 +300,7 @@ function Trust() {
   return (
     <>
       <Reveal>
-        <h2 className="title max-w-[16ch]">It knows everything. It tells nobody.</h2>
+        <h2 className="title max-w-[16ch]">It knows everything. That stays with you.</h2>
       </Reveal>
       <div className="mt-14 grid gap-x-24 md:mt-20 md:grid-cols-2">
         {TRUST.map(({ title, text }, index) => (

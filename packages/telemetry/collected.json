@@ -96,7 +96,7 @@
       "switch": "crashes",
       "from": ["service", "app", "website"],
       "label": "Crashes",
-      "text": "The message of an error and the places in the code that led to it, with the version and the system. File paths, names of machines, addresses and everything in quotation marks are taken out first.",
+      "text": "The message of an error and the places in the code that led to it, with the version, the system and the browser. File paths, names of machines, addresses and everything in quotation marks are taken out first.",
       "events": ["$exception"],
       "properties": ["program", "version", "os", "os_version", "arch"]
     },

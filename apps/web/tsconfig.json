@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "paths": { "#/*": ["./src/*"] }
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts", "vite.worker.config.ts"]
 }

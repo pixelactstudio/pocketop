@@ -1,5 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
+import { Consent } from "#/components/Consent";
 import { StaticSearch } from "#/components/Search";
 import { SITE } from "#/lib/site";
 import appCss from "#/styles/app.css?url";
@@ -37,6 +38,7 @@ function Root() {
       </head>
       <body className="flex min-h-screen flex-col">
         <RootProvider search={{ SearchDialog: StaticSearch }} theme={{ disableTransitionOnChange: false }}>
+          <Consent />
           <Outlet />
         </RootProvider>
         <Scripts />
