@@ -5,11 +5,14 @@ use std::io::{self, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::{env, process};
 
 use tokio::net::{UnixListener, UnixStream};
 
 pub type Client = UnixStream;
+
+static UMASK: Mutex<()> = Mutex::new(());
 
 pub async fn connect(address: &Path) -> io::Result<Client> {
     UnixStream::connect(address).await
@@ -70,12 +73,15 @@ impl Listener {
         remove_dead(address).await?;
 
         // Set before the socket exists, because a change afterwards leaves a moment in which
-        // others can connect. It counts for the whole process, but only takes rights away.
+        // others can connect. It counts for the whole process, but only takes rights away. One at a
+        // time, or another call puts the old one back too early.
+        let turn = UMASK.lock().unwrap_or_else(PoisonError::into_inner);
         // SAFETY: umask cannot fail and touches no memory.
         let before = unsafe { libc::umask(0o077) };
         let listener = UnixListener::bind(address);
         // SAFETY: as above.
         unsafe { libc::umask(before) };
+        drop(turn);
         Ok(Self {
             listener: listener?,
             _own: Some(Own {
