@@ -2,6 +2,7 @@ mod client;
 mod face;
 mod install;
 mod release;
+mod report;
 mod service;
 
 use std::error::Error;
@@ -47,6 +48,9 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Write a file for a bug report, with status, config and log. Without names, addresses and
+    /// passwords, and nothing is sent
+    Report,
     /// Pair an Android device: shows a code that works once, for five minutes
     Pair {
         /// Connect through Tailscale
@@ -202,6 +206,7 @@ fn run(cli: Cli) -> Result {
         Command::Start => install::start(),
         Command::Stop => install::stop(),
         Command::Status { json } => client::run(client::status(json)),
+        Command::Report => client::run(report::write()),
         Command::Pair {
             tailscale,
             lan,
