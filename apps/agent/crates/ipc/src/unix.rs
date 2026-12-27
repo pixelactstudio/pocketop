@@ -23,6 +23,11 @@ pub fn is_admin(client: &UnixStream) -> bool {
     client.peer_cred().is_ok_and(|peer| peer.uid() == 0)
 }
 
+/// Only Windows raises a process of a user like this. `sudo` starts with an environment of its own.
+pub fn is_raised() -> bool {
+    false
+}
+
 pub struct Listener {
     listener: UnixListener,
     /// Nothing when systemd made the socket.

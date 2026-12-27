@@ -42,10 +42,16 @@ pub(crate) async fn keep_looking(agent: Arc<Agent>, mut wanted: watch::Receiver<
     }
 }
 
+/// Another place for the releases, for tests, as in the install scripts. A process that UAC has
+/// raised does not take it: the variable can be from a program without these rights.
+pub fn other_releases() -> Option<String> {
+    let may = !pocketop_ipc::is_raised();
+    may.then(|| env::var("POCKETOP_DOWNLOADS").ok()).flatten()
+}
+
 /// The version of the newest release, when it is newer than this program.
 pub fn newer() -> Result<Option<String>, String> {
-    // For tests, as in the install scripts.
-    let releases = env::var("POCKETOP_DOWNLOADS").unwrap_or_else(|_| RELEASES.into());
+    let releases = other_releases().unwrap_or_else(|| RELEASES.into());
     let newest = newest(&format!("{releases}/latest"))?;
     Ok(is_newer(&newest, env!("CARGO_PKG_VERSION")).then_some(newest))
 }

@@ -18,8 +18,9 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{
     CheckTokenMembership, CreateWellKnownSid, GetTokenInformation, OWNER_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
-    TokenUser, WinBuiltinAdministratorsSid,
+    PSECURITY_DESCRIPTOR, PSID, RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_ELEVATION_TYPE,
+    TOKEN_QUERY, TOKEN_USER, TokenElevationType, TokenElevationTypeFull, TokenUser,
+    WinBuiltinAdministratorsSid,
 };
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, SECURITY_IDENTIFICATION};
 use windows::Win32::System::Pipes::ImpersonateNamedPipeClient;
@@ -190,6 +191,30 @@ pub fn is_admin(pipe: &NamedPipeServer) -> bool {
     is_admin
 }
 
+/// Whether UAC has raised this process. Programs of the same user without these rights can change
+/// its environment and its files, so it must neither trust nor run those. False for an account that
+/// always has all rights, and when Windows does not tell.
+pub fn is_raised() -> bool {
+    let mut kind = TOKEN_ELEVATION_TYPE::default();
+    let mut length = 0;
+    let mut token = HANDLE::default();
+    // SAFETY: the value is as long as said, and the token is closed after its use.
+    let read = unsafe {
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).and_then(|()| {
+            let read = GetTokenInformation(
+                token,
+                TokenElevationType,
+                Some((&raw mut kind).cast()),
+                size_of_val(&kind) as u32,
+                &mut length,
+            );
+            let _ = CloseHandle(token);
+            read
+        })
+    };
+    read.is_ok() && kind == TokenElevationTypeFull
+}
+
 /// Whether the token has the rights of the administrators, which the system has as well. A user
 /// who could get them, but was not asked yet, has a token where the group only denies.
 fn is_administrator(token: Option<HANDLE>) -> bool {
@@ -295,6 +320,11 @@ pub fn am_admin() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_administrator_can_be_raised() {
+        assert!(!is_raised() || am_admin());
+    }
 
     #[test]
     fn only_plain_sids_get_into_the_access_list() {

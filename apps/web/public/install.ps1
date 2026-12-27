@@ -8,9 +8,10 @@
 #
 #   -Nightly  the build of last night instead of the latest release
 #   -Cli      only the program, for you alone. No agent, no administrator
+#   -From     another address of the files, for tests
 #
 # Source: https://github.com/pixelactstudio/pocketop
-param([switch]$Nightly, [switch]$Cli)
+param([switch]$Nightly, [switch]$Cli, [string]$From)
 
 # In a block of its own, so that nothing of this stays in the session.
 & {
@@ -20,9 +21,8 @@ param([switch]$Nightly, [switch]$Cli)
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     $releases = 'https://github.com/pixelactstudio/pocketop/releases'
-    $from = if ($Nightly) { "$releases/download/nightly" } else { "$releases/latest/download" }
-    # For tests.
-    if ($env:POCKETOP_DOWNLOADS) { $from = $env:POCKETOP_DOWNLOADS }
+    # Not from the environment, which programs without the rights of an administrator can change.
+    $from = if ($From) { $From } elseif ($Nightly) { "$releases/download/nightly" } else { "$releases/latest/download" }
 
     $user = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $Cli -and -not $user.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
