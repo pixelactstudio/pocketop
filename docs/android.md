@@ -16,8 +16,31 @@ It needs Android 7 or newer on an ARM64 phone, which is nearly every phone.
 2. Open the downloaded file. Android asks once whether your browser may install apps. Allow it, and
    go back.
 
-The app is not in the Play Store and does not update itself. To upgrade, install the new file over the
-old one. Your machines stay.
+The app is not in the Play Store.
+
+## Update
+
+The app checks once a day, while it is open, whether there is a newer version. Then a line on the first
+screen says so. It never updates by itself:
+
+1. Tap the line, or open **Settings**, **Updates**.
+2. Tap **Update to** with the new version. The first time, Android asks you to allow Pocketop to install
+   apps. Allow it, and go back. Before Android 8, this is **Unknown sources** in the security settings.
+   On Android 7.0, the page of the release opens instead, and you install the file yourself.
+3. Android asks whether to install the update. Confirm it. Your machines stay. The app closes while it
+   is installed.
+
+The app downloads the file from the [releases on GitHub](https://github.com/pixelactstudio/pocketop/releases)
+and compares it with the checksum of the release. Android only installs it when it is signed with the
+same key as the app on the phone. If you installed a test build, which has another key, remove it first,
+install the release and pair your machines again.
+
+The check asks `github.com` where its latest release is, and reads the version from the answer. It sends
+nothing about you, your phone or your machines. As with every request, GitHub sees the address of the
+network that it comes from. To turn it off, open **Settings**, **Updates** and switch off **Check for
+updates**. Then the app sends no request for this.
+
+You can also install a new file over the old one yourself.
 
 ## Allow access on the machine
 
@@ -106,6 +129,11 @@ so once.
 never is. It also turns your machines off, all at once or one by one. Turning one on needs the right
 to change its settings. A machine that cannot be reached shows **Pending**, and hears of it when the
 app is connected to it again.
+
+## Remove the app
+
+Remove it like any other app. That deletes its keys and settings. To also end the access of the phone,
+revoke it on each machine, as below.
 
 ## Remove a phone or a machine
 

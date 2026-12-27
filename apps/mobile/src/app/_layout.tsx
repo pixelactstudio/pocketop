@@ -23,6 +23,7 @@ import { Consent } from '@/ui/consent';
 import { useReducedMotion } from '@/ui/motion';
 import { ThemeSetting, useScheme, useTheme } from '@/ui/theme';
 import { touched } from '@/ui/touched';
+import { updateWhileOpen } from '@/update';
 
 import phone from '../../modules/pocketop-phone';
 
@@ -42,6 +43,7 @@ export default function Layout() {
   // While the app is open, the bell says it.
   useEffect(() => followWhileOpen(() => {}), []);
   useEffect(feedWidgetsWhileOpen, []);
+  useEffect(updateWhileOpen, []);
   // Who comes back is there as well.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', touched);

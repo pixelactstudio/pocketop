@@ -25,6 +25,9 @@ on:
       ref:
         type: string
         required: true
+      version:
+        description: Such as 0.2.0. It replaces the one in apps/mobile/app.json
+        type: string
     secrets:
       # To upload the source maps, by which a crash report shows where in the code it happened.
       POSTHOG_PERSONAL_API_KEY:
@@ -84,6 +87,20 @@ jobs:
       # Also complains when Expo has published newer patch releases, so it does not stop the build.
       - run: pnpm dlx expo-doctor@1.21.9
         continue-on-error: true
+      # plugins/with-version-code.js makes the versionCode of Android from it.
+      - name: Set the version
+        if: inputs.version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const version = process.env.VERSION;
+            if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}(-nightly\.\d{8})?$/.test(version)) throw new Error("Not a version: " + version);
+            const app = JSON.parse(fs.readFileSync("app.json"));
+            app.expo.version = version;
+            fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
+          '
       - run: pnpm exec expo prebuild --platform android --no-install
       # One run of Gradle, because its start and configuration take a minute each time.
       # Nearly every phone is arm64. Signed with the public debug key of the Expo template, so it is

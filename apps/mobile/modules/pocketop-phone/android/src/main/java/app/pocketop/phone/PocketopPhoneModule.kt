@@ -26,7 +26,7 @@ class PocketopPhoneModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PocketopPhone")
 
-    Events("onIgnored", "onLock")
+    Events("onIgnored", "onLock", "onUpdate")
 
     OnCreate {
       current = this@PocketopPhoneModule
@@ -140,6 +140,16 @@ class PocketopPhoneModule : Module() {
     AsyncFunction("unlock") { title: String, promise: Promise ->
       Lock.ask(appContext.currentActivity, title) { promise.resolve(it) }
     }.runOnQueue(Queues.MAIN)
+
+    Function("canInstall") { Updater.canInstall(context) }
+
+    Function("openInstallSettings") { Updater.openInstallSettings(context) }
+
+    Function("update") { version: String -> Updater.start(context, version) }
+
+    Function("updating") { Updater.state() }
+
+    AsyncFunction("confirmUpdate") { Updater.confirm(appContext.currentActivity) }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("copy") { text: String ->
       val clipboard = context.getSystemService(ClipboardManager::class.java)

@@ -103,6 +103,7 @@ function Facts({ state }: { state: ReturnType<typeof useMachineState> }) {
         <FactRow name={addresses.length > 1 ? 'Addresses' : 'Address'} value={addresses.join('\n').replaceAll(':', ':\u200b')} />
         <FactRow name="Certificate" value={machine.fingerprint.slice(0, 16)} />
         {status ? <FactRow name="Version of Pocketop" value={clean(status.version)} /> : null}
+        {status?.update ? <FactRow name="New version" value={`${clean(status.update)} is out`} /> : null}
       </View>
       {status ? (
         <View>
