@@ -101,7 +101,14 @@ Two things go to the makers of Pocketop, or come from them, and both can be turn
 
 - [Usage data and crash reports](telemetry.md). They never hold names of processes or machines, command
   lines or IP addresses. Where the law wants it, nothing is sent before you agree.
-- The look for a new version.
+- The look for a new version. Once a day, the agent asks GitHub for the version of the newest release. It
+  sends nothing about the machine or about you, not even its own version. As with every website, GitHub
+  sees your internet address. `check = false` under [`[updates]`](configuration.md#updates) turns it off.
+
+The agent cannot install an update, because it may not change the system. `pocketop update` downloads
+the release from GitHub over HTTPS and compares its checksum, the same way as the install script. With
+`--automatic on`, a timer of the system does this every night with full rights. Then whoever can
+publish a release of Pocketop can run programs on your machine, so it is off unless you turn it on.
 
 One thing can go further: when somebody opens a list of remote addresses on a device, the agent asks
 the resolver of the machine for the names of these addresses. It does so only for addresses that this

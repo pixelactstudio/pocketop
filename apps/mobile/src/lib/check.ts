@@ -430,7 +430,7 @@ export const isProcessesAt = object<ProcessesAt>({
   processes: array(isProcessUsage, 20_000),
 });
 
-/** An older agent does not send `addresses` or `utcOffset`. */
+/** An older agent does not send `addresses`, `utcOffset` or `update`. */
 export const isStatus = object<Omit<Status, 'addresses'> & { addresses: string[] | null }>({
   version: string,
   hostName: string,
@@ -446,6 +446,7 @@ export const isStatus = object<Omit<Status, 'addresses'> & { addresses: string[]
   addresses: optional(array(string, 1000)),
   problems: array(string, 100),
   utcOffset: optional(number),
+  update: optional(string),
 });
 
 /** An older agent does not know all of the permissions. */

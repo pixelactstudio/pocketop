@@ -10,6 +10,7 @@ mod system;
 
 use std::env;
 use std::io::{self, Write};
+use std::path::PathBuf;
 
 pub use system::*;
 
@@ -32,6 +33,40 @@ pub fn advice(command: &str) -> String {
             program.as_deref().unwrap_or("pocketop")
         )
     }
+}
+
+/// The command that updates this program, when it came from a package manager, and the one for the
+/// agent when the first one leaves that out.
+pub fn package_manager() -> Result<Option<(&'static str, Option<&'static str>)>> {
+    let program = env::current_exe()?.canonicalize()?;
+    let is_in = |place: &str| program.to_string_lossy().to_lowercase().contains(place);
+    Ok(if cfg!(windows) {
+        // The agent has a copy of its own, which the search path finds first.
+        let is_from_scoop = is_in(r"\scoop\apps\") || (is_installed_one()? && has_scoop_app());
+        is_from_scoop.then_some((
+            "scoop update pocketop",
+            Some(r#"& "$(scoop prefix pocketop)\pocketop.exe" install"#),
+        ))
+    } else if is_in("/cellar/") {
+        Some((
+            "brew upgrade pocketop",
+            Some(r#"sudo "$(brew --prefix)/bin/pocketop" install"#),
+        ))
+    } else {
+        system::package_manager(&program).map(|command| (command, None))
+    })
+}
+
+fn has_scoop_app() -> bool {
+    [
+        ("SCOOP", ""),
+        ("USERPROFILE", "scoop"),
+        ("SCOOP_GLOBAL", ""),
+        ("ProgramData", "scoop"),
+    ]
+    .into_iter()
+    .filter_map(|(name, folder)| Some(PathBuf::from(env::var_os(name)?).join(folder)))
+    .any(|scoop| scoop.join("apps").join("pocketop").exists())
 }
 
 fn confirm_purge(directories: &[&str]) -> Result {

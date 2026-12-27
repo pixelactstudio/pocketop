@@ -3218,6 +3218,7 @@ mod tests {
                 addresses: Vec::new(),
                 problems: Vec::new(),
                 utc_offset: None,
+                update: None,
             }))
         };
         let requests = |app: &mut App| -> Vec<(u32, Request)> {

@@ -48,6 +48,8 @@ pub struct Agent {
     pub commands: Sender<Command>,
     pub watched: Watched,
     pub remote: Mutex<Option<Arc<Remote>>>,
+    /// The version of a newer release.
+    pub update: Mutex<Option<String>>,
     pub visitors: Mutex<HashSet<String>>,
     /// A device can ask for what it may not do as often as it likes.
     pub denied: Mutex<Limits>,
@@ -417,6 +419,7 @@ impl Agent {
             addresses: pocketop_remote::addresses(),
             problems,
             utc_offset: pocketop_alerts::utc_offset(now()),
+            update: self.update.lock().unwrap().clone(),
         }
     }
 }

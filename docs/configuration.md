@@ -139,6 +139,17 @@ Access for [paired devices](install.md#paired-devices).
 Without them, whoever uses the machine decides, and until then the country does. `false` is final: it can only be
 turned on again here. With `true`, nobody is asked, and it can still be turned off everywhere.
 
+## `[updates]`
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `check` | `true` | Ask GitHub once a day for the version of the newest release |
+
+When there is a newer one, `pocketop status` and the interface say so. The agent never installs
+anything: [`pocketop update`](install.md#upgrade) does that, when you run it.
+[Security](security.md#what-leaves-the-machine) says what GitHub sees.
+While the file has a mistake, the agent does not ask, because the mistake can be in this line.
+
 ## `[alerting]`
 
 | Setting | Default | Meaning |

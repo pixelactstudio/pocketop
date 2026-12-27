@@ -16,6 +16,7 @@ An Android app can pair with the agent. The interface also works without the age
 without history, alerts and network use per process.
 
 There are no accounts and there is no cloud. What Pocketop records stays on your machine.
+It asks GitHub once a day whether there is a newer version, which you can turn off.
 
 Pocketop is in early development. macOS builds, but gets best-effort support only.
 

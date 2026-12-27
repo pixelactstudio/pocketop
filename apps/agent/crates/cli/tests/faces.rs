@@ -1,13 +1,15 @@
 //! Gets, chooses and removes faces, with a release on this machine.
 
+mod common;
+
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::{env, fs, process, thread};
+use std::{env, fs, process};
 
 use ring::digest::{SHA256, digest};
+
+use common::{pack, serve};
 
 const HOME: &str = if cfg!(windows) {
     "APPDATA"
@@ -95,18 +97,7 @@ fn release(build: &Path) -> HashMap<String, Vec<u8>> {
             fs::write(folder.join(file), text).unwrap();
         }
         let archive = format!("pocketop-face-{name}-{}-{system}", env::consts::ARCH);
-        let tar = if cfg!(windows) {
-            r"C:\Windows\System32\tar.exe"
-        } else {
-            "tar"
-        };
-        // `-a` takes the format from the name.
-        let packed = Command::new(tar)
-            .args(["-a", "-cf", &archive, name])
-            .current_dir(build)
-            .status();
-        assert!(packed.unwrap().success());
-        let content = fs::read(build.join(&archive)).unwrap();
+        let content = pack(build, name, &archive);
         let hash = digest(&SHA256, if name == "tiles" { b"" } else { &content });
         for byte in hash.as_ref() {
             sums += &format!("{byte:02x}");
@@ -116,29 +107,6 @@ fn release(build: &Path) -> HashMap<String, Vec<u8>> {
     }
     files.insert("/SHA256SUMS".into(), sums.into());
     files
-}
-
-fn serve(files: HashMap<String, Vec<u8>>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    thread::spawn(move || {
-        for connection in listener.incoming() {
-            let mut connection = connection.unwrap();
-            let mut lines = BufReader::new(connection.try_clone().unwrap()).lines();
-            let first = lines.next().unwrap().unwrap();
-            while lines.next().is_some_and(|line| !line.unwrap().is_empty()) {}
-            let found = files.get(first.split(' ').nth(1).unwrap());
-            let status = if found.is_some() { "200 OK" } else { "404 No" };
-            let body = found.map(Vec::as_slice).unwrap_or_default();
-            let head = format!(
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            connection.write_all(head.as_bytes()).unwrap();
-            connection.write_all(body).unwrap();
-        }
-    });
-    address
 }
 
 #[test]

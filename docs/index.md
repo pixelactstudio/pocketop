@@ -15,6 +15,7 @@ process. An [Android app](android.md) can pair with the agent. macOS builds, but
 
 There are no accounts and there is no cloud. What Pocketop records stays on your machine. To make it better,
 it sends [usage data and crash reports](telemetry.md), which are not linked to your name and easy to turn off.
+It also asks GitHub once a day whether there is [a newer version](install.md#upgrade), which you can turn off too.
 
 ![Overview: processor, memory, network, disks, graphics card and temperatures](images/overview.png)
 

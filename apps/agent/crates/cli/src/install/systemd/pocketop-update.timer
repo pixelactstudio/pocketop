@@ -1,0 +1,12 @@
+# Written by `pocketop update --automatic on`, and removed by `pocketop update --automatic off`.
+[Unit]
+Description=Updates Pocketop every night
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=6h
+# After a night without power, as soon as the machine runs again.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

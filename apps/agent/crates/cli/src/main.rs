@@ -6,12 +6,13 @@ mod release;
 mod report;
 mod service;
 mod telemetry;
+mod update;
 
 use std::error::Error;
 use std::io::{IsTerminal, stdout};
 use std::process::ExitCode;
 
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use pocketop_core::protocol::{Permissions, Request, Route};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -40,6 +41,15 @@ enum Command {
         /// Also delete config, history and paired devices. Asks first
         #[arg(long)]
         purge: bool,
+    },
+    /// Get the newest release, and install it the way this one is installed
+    Update {
+        /// Only say whether there is a newer one
+        #[arg(long)]
+        check: bool,
+        /// Let the system do this every night, or stop that. Needs an administrator
+        #[arg(long, value_name = "ON OR OFF", conflicts_with = "check")]
+        automatic: Option<Switch>,
     },
     /// Start the agent
     Start,
@@ -109,6 +119,12 @@ enum Command {
     /// Run the privileged helper
     #[command(hide = true)]
     Helper,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum Switch {
+    On,
+    Off,
 }
 
 #[derive(Subcommand)]
@@ -224,8 +240,16 @@ fn run(cli: Cli) -> Result {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     }
     match command {
-        Command::Install { helper } => install::install(helper).map(|()| telemetry::mention()),
+        Command::Install { helper } => {
+            install::install(helper)?;
+            client::run(telemetry::mention())
+        }
         Command::Uninstall { purge } => install::uninstall(purge),
+        Command::Update {
+            automatic: Some(switch),
+            ..
+        } => update::set_automatic(switch == Switch::On),
+        Command::Update { check, .. } => update::update(check),
         Command::Start => install::start(),
         Command::Stop => install::stop(),
         Command::Status { json } => client::run(client::status(json)),
