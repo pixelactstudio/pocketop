@@ -222,6 +222,9 @@ The step decides which data is good enough:
 When the finer data has expired, the next level is used for that part. Steps start at round times,
 so a chart that moves on does not flicker.
 
+An average belongs to the step whose middle it covers. It can begin a few seconds before or after that
+step, because readings do not start at a full minute.
+
 ## Totals
 
 The totals of a range add up what every app, user, service, container or address used. An interval
