@@ -716,6 +716,15 @@ fn a_chart_shows_the_past_at_its_time() {
             assert!(near, "{step} {} {}", point.time - START, point.average);
         }
     }
+
+    // Where the busy time ends, a few seconds of it are still in the range. They hardly count.
+    let query = HistoryQuery {
+        range: range(START + 6 * HOUR + 15 * MINUTE, START + 9 * HOUR),
+        points: 12,
+        metrics: vec![Metric::CpuUsed],
+    };
+    let first = store.history(&query).unwrap()[0].points[0].average;
+    assert!(first < 2.0, "{first}");
 }
 
 #[test]

@@ -112,10 +112,12 @@ impl Store {
         };
         self.rows(METRICS, range, tier, |row| {
             let steps = steps(row.start, row.stop);
+            let share = share(range, row.start, row.stop);
             blob::read_values(row.data, |id, value| {
                 if let Some(series) = by_id.get(&id) {
                     for step in steps.clone() {
-                        sums[*series].entry(step).or_default().follow(value);
+                        let sum = sums[*series].entry(step).or_default();
+                        sum.follow(value.part(share));
                     }
                 }
             });
@@ -135,7 +137,8 @@ impl Store {
                     sums.push(BTreeMap::new());
                     series.len() - 1
                 });
-                let value = Value::new(reading.value, (sample.end - sample.start) as u64);
+                let value = Value::new(reading.value, (sample.end - sample.start) as u64)
+                    .part(share(range, sample.start, sample.end));
                 for step in steps(sample.start, sample.end) {
                     sums[series].entry(step).or_default().follow(value);
                 }

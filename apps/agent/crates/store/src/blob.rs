@@ -48,6 +48,16 @@ impl Value {
         self.weight += later.weight;
     }
 
+    /// The same value over a part of the time.
+    pub fn part(self, share: f64) -> Self {
+        let weight = (self.weight as f64 * share).ceil() as u64;
+        Self {
+            sum: self.average() * weight as f64,
+            weight,
+            ..self
+        }
+    }
+
     pub fn average(&self) -> f64 {
         self.sum / self.weight.max(1) as f64
     }

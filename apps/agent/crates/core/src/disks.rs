@@ -138,19 +138,13 @@ impl Source {
         let found = mounts.into_iter().filter_map(|mount| {
             let size = *self.sizes.known.get(&mount.path)?;
             let is_device = mount.device.starts_with("/dev/");
+            let is_zfs = mount.kind == "zfs";
             let (devices, counters) = if is_device {
                 counters_of(&mount, &traffic)
+            } else if is_zfs {
+                (0, datasets.get(&mount.device).cloned().unwrap_or_default())
             } else {
-                let (read, written) = datasets.get(&mount.device).copied().unwrap_or_default();
-                let busy = Vec::new();
-                (
-                    0,
-                    Counters {
-                        read,
-                        written,
-                        busy,
-                    },
-                )
+                (0, Counters::default())
             };
             Some(Found {
                 size,
@@ -160,6 +154,8 @@ impl Source {
                     // With one more, the sum jumps. So it counts as another disk, and starts at
                     // zero.
                     format!("{} {devices}", mount.device)
+                } else if is_zfs {
+                    mount.device
                 } else {
                     mount.path.clone()
                 },
@@ -388,7 +384,7 @@ fn counters_of(mount: &Mount, traffic: &HashMap<&str, [u64; 3]>) -> (usize, Coun
 /// Bytes that programs read and wrote by the name of the dataset. ZFS has a folder for each pool, with
 /// a file for each dataset that is mounted.
 #[cfg(target_os = "linux")]
-fn traffic_of_datasets(pools: &std::path::Path) -> HashMap<String, (u64, u64)> {
+fn traffic_of_datasets(pools: &std::path::Path) -> HashMap<String, Counters> {
     let entries = |path: &std::path::Path| std::fs::read_dir(path).into_iter().flatten().flatten();
     let files = entries(pools).flat_map(|pool| entries(&pool.path()));
     let datasets = files
@@ -403,7 +399,12 @@ fn traffic_of_datasets(pools: &std::path::Path) -> HashMap<String, (u64, u64)> {
             };
             let bytes = |name| value(name)?.parse().ok();
             let dataset = value("dataset_name")?.to_owned();
-            Some((dataset, (bytes("nread")?, bytes("nwritten")?)))
+            let counters = Counters {
+                read: bytes("nread")?,
+                written: bytes("nwritten")?,
+                busy: Vec::new(),
+            };
+            Some((dataset, counters))
         });
     datasets.collect()
 }
@@ -431,7 +432,7 @@ fn parse_traffic(text: &str) -> HashMap<&str, [u64; 3]> {
 #[derive(Default)]
 struct Source {
     disks: Option<sysinfo::Disks>,
-    asked: Option<Receiver<sysinfo::Disks>>,
+    asked: Option<Receiver<(sysinfo::Disks, Vec<Found>)>>,
     last: Vec<Found>,
 }
 
@@ -451,8 +452,9 @@ impl Source {
                 let (send, answer) = channel();
                 let work = move || {
                     disks.refresh(true);
+                    let found = disks.iter().map(found).collect();
                     // Nobody listens any more when the collector is gone.
-                    let _ = send.send(disks);
+                    let _ = send.send((disks, found));
                 };
                 let thread = std::thread::Builder::new().name("disks".into());
                 if thread.spawn(work).is_err() {
@@ -462,8 +464,8 @@ impl Source {
             }
         };
         match answer.recv_timeout(patience) {
-            Ok(disks) => {
-                self.last = disks.iter().map(found).collect();
+            Ok((disks, found)) => {
+                self.last = found;
                 self.disks = Some(disks);
             }
             Err(RecvTimeoutError::Timeout) => self.asked = Some(answer),
@@ -652,10 +654,9 @@ broken
         std::fs::write(pools.join("arcstats"), "size 4 1\n").unwrap();
         let traffic = traffic_of_datasets(&pools);
         std::fs::remove_dir_all(&pools).unwrap();
-        assert_eq!(
-            traffic,
-            HashMap::from([("tank/my files".into(), (4096, 7_340_032))])
-        );
+        let counters = &traffic["tank/my files"];
+        assert_eq!((counters.read, counters.written), (4096, 7_340_032));
+        assert_eq!(traffic.len(), 1);
     }
 
     #[test]
