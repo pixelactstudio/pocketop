@@ -55,6 +55,10 @@ const forward = (send: Send, url: string, init: RequestInit) =>
 
 const answer = (status: number) => Response.json({}, { status });
 
+/** The program sends Unix milliseconds. */
+const time = (sent: unknown) =>
+  typeof sent === "number" && Math.abs(sent) <= 8.64e15 ? new Date(sent).toISOString() : undefined;
+
 /** An event of the program as PostHog gets it, or nothing when `collected.json` does not name it. */
 function named(sent: unknown, country: string | null) {
   const { event, distinct_id, timestamp, uuid, properties } = (sent ?? {}) as Record<string, unknown>;
@@ -65,7 +69,7 @@ function named(sent: unknown, country: string | null) {
   return {
     event,
     distinct_id,
-    timestamp,
+    timestamp: time(timestamp),
     uuid,
     properties: {
       ...Object.fromEntries(kept),
@@ -113,6 +117,9 @@ async function proxy(request: Request, send: Send) {
     const value = request.headers.get(name);
     if (value) headers[name] = value;
   }
+  // The SDK of the app says there for which project it is. Nothing else in it gets through.
+  const project = `Bearer ${POSTHOG.token}`;
+  if (request.headers.get("authorization") === project) headers.authorization = project;
   const response = await forward(send, target(new URL(request.url)), { method: request.method, headers, body });
   if (!response) return answer(502);
   const returned = new Headers();

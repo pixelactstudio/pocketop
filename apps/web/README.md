@@ -35,7 +35,7 @@ pnpm test     # builds, then checks pages and links
   [`packages/telemetry/collected.json`](../../packages/telemetry/collected.json), from which the banner,
   the switches and `/privacy` take their texts. `src/worker.ts` says where people are asked first, and
   passes everything on to PostHog without addresses. `src/lib/consent.ts` says what the website may send,
-  and `src/lib/telemetry.ts` loads posthog-js once something is allowed. The build has no source maps.
+  and `src/lib/telemetry.ts` loads posthog-js once something is allowed. The source maps are public, so that PostHog can fetch them for a crash.
 - **Downloads** are the files of the GitHub releases, listed in `src/lib/site.ts`. The page asks
   GitHub which of them the current release has.
 

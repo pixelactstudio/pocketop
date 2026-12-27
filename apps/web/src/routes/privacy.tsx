@@ -28,6 +28,7 @@ const SOURCES: Record<string, string> = { service: "the program", app: "the Andr
 const MAIL = "hello@pixelactstudio.com";
 
 function Privacy() {
+  const { number } = useTelemetry();
   return (
     <HomeLayout {...baseOptions()}>
       <div className="wrap max-w-4xl pt-12 pb-24 md:pt-20">
@@ -112,8 +113,9 @@ function Privacy() {
 
         <Part title="Looking for new versions">
           <p>
-            Pocketop also looks for new versions by default. That check has its own off switch, and it sends
-            nothing about you.
+            Once a day, Pocketop asks GitHub for the newest version. That request says nothing about you or your
+            machine, but GitHub sees your IP address, as with any website. To turn it off, set{" "}
+            <Code>check = false</Code> under <Code>[updates]</Code> in the config file.
           </p>
         </Part>
 
@@ -128,6 +130,12 @@ function Privacy() {
           <p>
             It is not linked to your name or account. So send us your random number:{" "}
             <Code>pocketop telemetry show</Code> prints it as <Code>distinct_id</Code>.
+            {number && (
+              <>
+                {" "}
+                That of this browser is <Code>{number}</Code>.
+              </>
+            )}
           </p>
         </Part>
       </div>

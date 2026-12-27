@@ -20,15 +20,19 @@ export function parseConsent(stored: string | null): Consent | null {
   }
 }
 
-/** A choice of the person counts first, then what the browser asks for, and only then where it is. */
+/**
+ * A choice of the person counts first, then what the browser asks for, and only then where it is. Whoever
+ * has `seen` the notice has not chosen anything, and gets the question in a country that wants one.
+ */
 export async function decide(
   stored: Consent | null,
   signalled: boolean,
+  seen: boolean,
   asks: () => Promise<boolean>,
 ): Promise<{ consent: Consent; prompt: Prompt }> {
   if (stored) return { consent: stored, prompt: null };
   if (signalled) return { consent: NOTHING, prompt: null };
-  return (await asks()) ? { consent: NOTHING, prompt: "question" } : { consent: EVERYTHING, prompt: "notice" };
+  return (await asks()) ? { consent: NOTHING, prompt: "question" } : { consent: EVERYTHING, prompt: seen ? null : "notice" };
 }
 
 /** See `src/worker.ts`. Without an answer, the person is asked. */

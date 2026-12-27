@@ -2,7 +2,7 @@ import collected from "@pocketop/telemetry/collected.json";
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { EVERYTHING, NOTHING } from "#/lib/consent";
-import { choose, start, useTelemetry } from "#/lib/telemetry";
+import { choose, seen, start, useTelemetry } from "#/lib/telemetry";
 
 /**
  * The question about usage data and crash reports, or where they are on by default, the notice. It comes
@@ -27,7 +27,7 @@ export function Consent() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button type="button" onClick={() => choose(EVERYTHING)} className="button min-w-32">
+          <button type="button" onClick={() => (asks ? choose(EVERYTHING) : seen())} className="button min-w-32">
             {asks ? "Allow" : "OK"}
           </button>
           <button type="button" onClick={() => choose(NOTHING)} className="button min-w-32">

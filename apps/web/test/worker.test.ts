@@ -45,7 +45,7 @@ const PERSONAL = {
 const event = (name: string, properties: object) => ({
   event: name,
   distinct_id: "random",
-  timestamp: "2026-12-27T10:00:00Z",
+  timestamp: Date.UTC(2026, 11, 27, 10),
   uuid: "0190",
   properties,
 });
@@ -81,9 +81,10 @@ test("the program gets only named events and properties through, without any add
   const body = JSON.parse(sent[0]!.init.body as string);
   assert.equal(body.api_key, POSTHOG.token);
   const added = { country: "DE", $geoip_disable: true, $process_person_profile: false, $lib: "pocketop" };
+  const timestamp = "2026-12-27T10:00:00.000Z";
   assert.deepEqual(body.batch, [
-    event("screen", { screen: "disks", ...added }),
-    event("$exception", { $exception_list: [1], program: "cli", ...added }),
+    { ...event("screen", { screen: "disks", ...added }), timestamp },
+    { ...event("$exception", { $exception_list: [1], program: "cli", ...added }), timestamp },
   ]);
 });
 
@@ -114,6 +115,11 @@ test("the SDKs reach PostHog without cookies or addresses", async () => {
   assert.equal(sent[0]!.init.redirect, "manual");
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(response.headers.get("content-type"), "application/json");
+
+  const project = { authorization: `Bearer ${POSTHOG.token}` };
+  const app = await run("/ingest/i/v1/analytics/events", { method: "POST", headers: project, body: "{}" });
+  assert.equal(app.sent[0]!.url, `${POSTHOG.api}/i/v1/analytics/events`);
+  assert.equal((app.sent[0]!.init.headers as Record<string, string>).authorization, project.authorization);
 
   assert.equal((await run("/ingest/e/", { method: "PUT" })).response.status, 405);
   const large = { method: "POST", body: "x".repeat(8 * 1024 * 1024 + 1) };

@@ -16,10 +16,11 @@ import { SITE } from "../src/lib/site.ts";
 test("a choice counts before a signal of the browser, and that before the region", async () => {
   const never = () => assert.fail("the region is not asked");
   const choice = { usage: false, crashes: true };
-  assert.deepEqual(await decide(choice, true, never), { consent: choice, prompt: null });
-  assert.deepEqual(await decide(null, true, never), { consent: NOTHING, prompt: null });
-  assert.deepEqual(await decide(null, false, async () => true), { consent: NOTHING, prompt: "question" });
-  assert.deepEqual(await decide(null, false, async () => false), { consent: EVERYTHING, prompt: "notice" });
+  assert.deepEqual(await decide(choice, true, false, never), { consent: choice, prompt: null });
+  assert.deepEqual(await decide(null, true, true, never), { consent: NOTHING, prompt: null });
+  assert.deepEqual(await decide(null, false, true, async () => true), { consent: NOTHING, prompt: "question" });
+  assert.deepEqual(await decide(null, false, false, async () => false), { consent: EVERYTHING, prompt: "notice" });
+  assert.deepEqual(await decide(null, false, true, async () => false), { consent: EVERYTHING, prompt: null });
 
   assert.deepEqual(parseConsent('{"usage":false,"crashes":true}'), choice);
   for (const stored of [null, "", "null", "{}", '{"usage":"no","crashes":false}', "yes"]) {

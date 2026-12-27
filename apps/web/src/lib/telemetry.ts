@@ -5,8 +5,10 @@ import { anything, askRegion, beforeSend, type Consent, decide, NOTHING, parseCo
 import { FILES, GITHUB, POSTHOG } from "#/lib/site";
 
 const KEY = "pocketop-telemetry";
+const SEEN = "pocketop-telemetry-seen";
 
-type State = { consent: Consent; prompt: Prompt; ready: boolean };
+/** `number` tells this browser apart, while something is sent. */
+type State = { consent: Consent; prompt: Prompt; ready: boolean; number?: string };
 const BEFORE: State = { consent: NOTHING, prompt: null, ready: false };
 
 let state = BEFORE;
@@ -33,9 +35,13 @@ function stored() {
   }
 }
 
-function set(consent: Consent, prompt: Prompt = null) {
-  state = { consent, prompt, ready: true };
+function publish(next: State) {
+  state = next;
   for (const listener of listeners) listener();
+}
+
+function set(consent: Consent, prompt: Prompt = null) {
+  publish({ consent, prompt, ready: true });
   apply();
 }
 
@@ -44,6 +50,22 @@ export function choose(consent: Consent) {
     localStorage.setItem(KEY, JSON.stringify(consent));
   } catch {}
   set(consent);
+}
+
+/** After "OK" on the notice. */
+export function seen() {
+  try {
+    localStorage.setItem(SEEN, "1");
+  } catch {}
+  set(state.consent);
+}
+
+function wasSeen() {
+  try {
+    return localStorage.getItem(SEEN) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** Decides what applies here. Runs once, in the browser. */
@@ -56,7 +78,7 @@ export async function start() {
   });
   addEventListener("click", downloaded, true);
   const { doNotTrack, globalPrivacyControl } = navigator as Navigator & { globalPrivacyControl?: boolean };
-  const decision = await decide(stored(), doNotTrack === "1" || !!globalPrivacyControl, async () => {
+  const decision = await decide(stored(), doNotTrack === "1" || !!globalPrivacyControl, wasSeen(), async () => {
     await idle();
     return (await region()).asks;
   });
@@ -93,7 +115,9 @@ function apply() {
     // A new random number next time.
     posthog?.reset(true);
     forget();
-  } else if (!posthog) {
+  } else if (posthog) {
+    publish({ ...state, number: posthog.get_distinct_id() });
+  } else {
     loading ??= load().finally(() => (loading = undefined));
   }
 }
@@ -125,6 +149,7 @@ async function load() {
     before_send: (event) => event && beforeSend(event, state.consent, country),
   });
   posthog = client;
+  publish({ ...state, number: client.get_distinct_id() });
 }
 
 /** Removes what posthog-js has stored, the random number included. */

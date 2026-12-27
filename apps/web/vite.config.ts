@@ -16,6 +16,8 @@ export default defineConfig({
   server: { fs: { allow: ["../.."] } },
   // mermaid has a few large parts, which only load on pages with a diagram.
   build: { chunkSizeWarningLimit: 2000 },
+  // PostHog fetches the source maps to show where an error happened. The source is public anyway.
+  environments: { client: { build: { sourcemap: true } } },
   plugins: [
     fumadocsMdx({ globalOptions: { mdxOptions: { remarkPlugins: [remarkMdxMermaid] } } }),
     tailwindcss(),
