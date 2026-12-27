@@ -194,6 +194,44 @@ async fn what_is_not_permitted_is_refused_and_recorded() {
 }
 
 #[tokio::test]
+async fn a_refusal_ends_nothing_and_changes_nothing() {
+    let fixture = fixture("refused");
+    let mut client = Client::connect(&fixture, LOCAL);
+    let everything = Permissions {
+        kill: true,
+        services: true,
+        alerts: true,
+        logs: true,
+        settings: true,
+    };
+    for request in [
+        Request::Kill { pid: 5, started: 5 },
+        Request::RestartService { name: "a".into() },
+        Request::SetPermissions {
+            device: "1".into(),
+            permissions: everything,
+        },
+        Request::Logs {
+            query: LogQuery::default(),
+        },
+    ] {
+        assert_eq!(client.call(request).await, Reply::Denied);
+    }
+    let needs = Needs {
+        services: true,
+        ..Needs::default()
+    };
+    let services = vec!["a.service".into(); 51];
+    let too_many = client.call(Request::Watch { needs, services }).await;
+    assert!(matches!(too_many, Reply::Failed(_)), "{too_many:?}");
+    assert!(matches!(
+        client.call(Request::Status).await,
+        Reply::Status(_)
+    ));
+    assert!(fixture.commands.try_recv().is_err(), "it got through");
+}
+
+#[tokio::test]
 async fn a_right_that_was_taken_away_meanwhile_does_not_reach_the_helper() {
     let fixture = fixture("late");
     // It asked with all rights. Now there is no remote access any more.

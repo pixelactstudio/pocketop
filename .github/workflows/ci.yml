@@ -47,10 +47,13 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Prints what the collectors and the real terminal show on this system.
       - run: cargo test --workspace --locked -- --nocapture
-      # Counts known amounts of traffic through a network namespace of its own.
+      # Counts known amounts of traffic through a network namespace of its own, and checks what root
+      # refuses to run.
       - name: Tests that need root
         if: runner.os == 'Linux'
-        run: cargo test --locked -p pocketop-traffic --test linux -- --ignored --nocapture --test-threads=1
+        run: |
+          cargo test --locked -p pocketop-traffic --test linux -- --ignored --nocapture --test-threads=1
+          cargo test --locked -p pocketop --bin pocketop -- --ignored --nocapture --test-threads=1
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
       # The service of the agent has only these two rights for it.
