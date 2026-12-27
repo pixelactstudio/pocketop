@@ -34,6 +34,7 @@ import type {
   Series,
   Service,
   Status,
+  Telemetry,
   Temperature,
   TimeRange,
   UsagePoint,
@@ -405,6 +406,15 @@ export const isRecording = object<Recording>({
   values: isRecordingValues,
   before: isRecordingValues,
   inFile: array(string, 100),
+});
+
+export const isTelemetry = object<Telemetry>({
+  usage: boolean,
+  crashes: boolean,
+  chosen: boolean,
+  asks: optional(boolean),
+  inFile: array(string, 100),
+  lastSent: optional(number),
 });
 
 const isProcessUsage = object<ProcessUsage>({
