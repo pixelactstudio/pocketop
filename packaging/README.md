@@ -14,6 +14,11 @@ The version follows from the titles of the pull requests since the last release:
 
 If a build fails, use "Re-run failed jobs" on that run.
 
+The builds for macOS and Windows on ARM, the faces and the Android app are best effort: a release comes
+out without them. When GitHub has no free machine for macOS, it cancels these jobs after about half an
+hour. "Re-run failed jobs" also works after the release is out, and adds what was missing. Until then,
+people on macOS keep the version they have, and Homebrew stays at the last one.
+
 ## Set up once
 
 1. In Settings, Actions, General, turn on "Allow GitHub Actions to create and approve pull

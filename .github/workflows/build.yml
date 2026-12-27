@@ -38,21 +38,16 @@ jobs:
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, package: amd64 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, package: arm64 }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
-          # Best effort: these do not stop a release.
-          - { target: aarch64-pc-windows-msvc, os: windows-11-arm, optional: true }
-          - { target: aarch64-apple-darwin, os: macos-latest, optional: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, optional: true }
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.optional || false }}
     timeout-minutes: 45
-    defaults:
+    defaults: &bash
       run:
         shell: bash
-    env:
+    env: &names
       TARGET: ${{ matrix.target }}
       VERSION: ${{ inputs.version }}
       NAME: pocketop-${{ matrix.target }}
-    steps:
+    steps: &build
       # No cache here: a poisoned one would end up in the release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,6 +141,23 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Best effort: these do not stop a release. A job of their own, because GitHub cancels a job that
+  # gets no machine for too long, which happens with macOS, and `continue-on-error` does not cover that.
+  optional:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 45
+    defaults: *bash
+    env: *names
+    steps: *build
+
   # The ready-made faces. A failure here does not stop a release: then they are only missing.
   faces:
     strategy:
@@ -195,8 +207,8 @@ jobs:
       POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
 
   downloads:
-    needs: [build, faces, android]
-    # The faces and the app are best effort too.
+    needs: [build, optional, faces, android]
+    # Only `build` has to succeed.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
