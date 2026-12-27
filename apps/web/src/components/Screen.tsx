@@ -2,13 +2,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { EASE } from "#/components/motion";
 
-const SIZE = { width: 1584, height: 988 };
+export const SIZE = { width: 1584, height: 988 };
 
 /** A picture of a face. Another one fades in as soon as it is loaded, and a click shows it large. */
 export function Screen({ src, alt }: { src: string; alt: string }) {
   const [shown, setShown] = useState({ src, alt });
   const [isLarge, setLarge] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     if (src === shown.src) return;
@@ -31,10 +30,7 @@ export function Screen({ src, alt }: { src: string; alt: string }) {
         <button
           type="button"
           aria-haspopup="dialog"
-          onClick={() => {
-            setLarge(true);
-            dialog.current!.showModal();
-          }}
+          onClick={() => setLarge(true)}
           className="relative block w-full min-w-[42rem] cursor-zoom-in -outline-offset-2"
         >
           <AnimatePresence initial={false} mode="popLayout">
@@ -52,21 +48,42 @@ export function Screen({ src, alt }: { src: string; alt: string }) {
           </AnimatePresence>
         </button>
       </div>
-      <dialog
-        ref={dialog}
-        aria-label={shown.alt}
-        onClose={() => setLarge(false)}
-        onClick={() => dialog.current!.close()}
-        className="m-0 size-full max-h-none max-w-none cursor-zoom-out overflow-auto bg-[#0b0c12] opacity-0 transition-[opacity,display,overlay] transition-discrete duration-300 open:flex open:opacity-100 starting:open:opacity-0 motion-reduce:transition-none"
-      >
-        {isLarge && <img {...shown} {...SIZE} className="m-auto w-full max-w-[1584px] min-w-[60rem]" />}
-        <button
-          type="button"
-          className="fixed top-3 right-3 min-h-11 cursor-pointer rounded-full bg-white px-5 text-sm font-semibold text-black"
-        >
-          Close
-        </button>
-      </dialog>
+      <Large {...shown} isOpen={isLarge} onClose={() => setLarge(false)} />
     </>
+  );
+}
+
+/** The picture over the whole window. */
+export function Large({
+  src,
+  alt,
+  isOpen,
+  onClose,
+}: {
+  src: string;
+  alt: string;
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (isOpen) dialog.current!.showModal();
+  }, [isOpen]);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={alt}
+      onClose={onClose}
+      onClick={() => dialog.current!.close()}
+      className="m-0 size-full max-h-none max-w-none cursor-zoom-out overflow-auto bg-[#0b0c12] opacity-0 transition-[opacity,display,overlay] transition-discrete duration-300 open:flex open:opacity-100 starting:open:opacity-0 motion-reduce:transition-none"
+    >
+      {isOpen && <img src={src} alt={alt} {...SIZE} className="m-auto w-full max-w-[1584px] min-w-[60rem]" />}
+      <button
+        type="button"
+        className="fixed top-3 right-3 min-h-11 cursor-pointer rounded-full bg-white px-5 text-sm font-semibold text-black"
+      >
+        Close
+      </button>
+    </dialog>
   );
 }
