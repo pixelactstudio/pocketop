@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # From release.yml, for the release pull request.
-  workflow_dispatch:
 
 permissions:
   contents: read

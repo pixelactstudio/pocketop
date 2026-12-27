@@ -18,7 +18,6 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-      actions: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -26,14 +25,10 @@ jobs:
     steps:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
-      # GitHub runs no checks on a pull request that was made with its own token, but `main` requires
-      # them. A run on the same commit counts.
-      - if: steps.release.outputs.pr
-        run: gh workflow run ci.yml --ref "$(jq --raw-output .headBranchName <<< "$PR")"
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ steps.release.outputs.pr }}
+        with:
+          # The checks of a pull request that was made with GitHub's own token wait until somebody
+          # approves them.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
   build:
     needs: release-please

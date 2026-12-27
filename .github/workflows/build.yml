@@ -13,7 +13,7 @@ on:
         description: Such as 0.2.0. It replaces the one in apps/agent/Cargo.toml
         type: string
         required: true
-    # Without them, the Android app is left out.
+    # Only for the Android app, with the variable ANDROID_KEY_ALIAS.
     secrets:
       ANDROID_KEYSTORE:
       ANDROID_KEYSTORE_PASSWORD:
