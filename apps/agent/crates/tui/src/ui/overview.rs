@@ -351,6 +351,10 @@ fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect)
     let longest = networks.iter().take(list_height.into());
     let longest = longest.map(|network| Span::raw(&network.name).width());
     let longest = longest.max().unwrap_or(0);
+    // The first address of each comes before the totals, so a wider window never shows less.
+    let listed = networks.iter().take(list_height.into());
+    let first = listed.filter_map(|network| network.addresses.first());
+    let first = first.map(|address| address.len() + 2).max().unwrap_or(0);
     for (line, network) in list.rows().zip(&networks) {
         let mut right = Line::from(vec![
             "↓".fg(theme::DOWN),
@@ -367,13 +371,16 @@ fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect)
         ];
         // The totals go first when the line is too narrow, for all lines, so the rates line up.
         let width = right.width() + totals.iter().map(Span::width).sum::<usize>();
-        if longest + 1 + width <= line.width.into() {
+        let with_totals = longest + first + 1 + width <= line.width.into();
+        if with_totals {
             right.spans.extend(totals);
         }
         // Addresses take what is left, each one whole or not at all.
         let room = usize::from(line.width).saturating_sub(right.width() + 1);
         let mut name = Line::from(format!("{:longest$}", network.name).fg(theme::DIM));
-        for address in &network.addresses {
+        // Without the totals only the first, or the others would go again where the totals come.
+        let most = if with_totals { usize::MAX } else { 1 };
+        for address in network.addresses.iter().take(most) {
             let address = Span::raw(format!("  {address}")).fg(theme::TEXT);
             if name.width() + address.width() > room {
                 break;

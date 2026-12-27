@@ -179,7 +179,7 @@ pub enum Action {
 /// Slow work that runs on a thread of its own.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Job {
-    Look(u32),
+    Look(u32, u64),
     Logs(LogQuery),
     End { target: Target, force: bool },
     Signal { target: Target, signal: Signal },
@@ -261,7 +261,7 @@ pub struct Reading {
 }
 
 /// What a process used recently, oldest first.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Trend {
     pub cpu: VecDeque<f64>,
     pub memory: VecDeque<f64>,
@@ -439,6 +439,50 @@ impl Layout {
     }
 }
 
+/// The readings and what the live graphs draw from them.
+struct Live {
+    snapshot: Snapshot,
+    history: VecDeque<Reading>,
+    trends: HashMap<u64, Trend>,
+}
+
+/// Bytes per second over physical interfaces, down and up.
+fn rates(snapshot: &Snapshot) -> (f64, f64) {
+    let physical = || snapshot.networks.iter().filter(|network| network.physical);
+    let down = physical().map(|network| network.down_rate).sum();
+    (down, physical().map(|network| network.up_rate).sum())
+}
+
+fn add_reading(history: &mut VecDeque<Reading>, snapshot: &Snapshot) {
+    if history.len() == HISTORY {
+        history.pop_front();
+    }
+    let (down, up) = rates(snapshot);
+    history.push_back(Reading {
+        time: snapshot.time,
+        cpu: snapshot.cpu.as_ref().map_or(0.0, |cpu| cpu.usage.into()),
+        down,
+        up,
+    });
+}
+
+fn add_trends(trends: &mut HashMap<u64, Trend>, snapshot: &Snapshot) {
+    for process in &snapshot.processes {
+        let trend = trends.entry(process.key()).or_default();
+        trend.seen = snapshot.time;
+        for (values, value) in [
+            (&mut trend.cpu, f64::from(process.cpu)),
+            (&mut trend.memory, process.memory as f64),
+        ] {
+            if values.len() == TREND {
+                values.pop_front();
+            }
+            values.push_back(value);
+        }
+    }
+    trends.retain(|_, trend| trend.seen == snapshot.time);
+}
+
 pub struct App {
     pub host: String,
     pub quit: bool,
@@ -446,8 +490,8 @@ pub struct App {
     /// The first reading has arrived.
     pub ready: bool,
     pub snapshot: Snapshot,
-    /// While the display is paused: what arrived since, to show when it continues.
-    latest: Option<Box<Snapshot>>,
+    /// While the display is paused: what goes on arriving, to show when it continues.
+    latest: Option<Box<Live>>,
     /// Bytes per second over physical interfaces.
     pub down_rate: f64,
     pub up_rate: f64,
@@ -564,7 +608,13 @@ impl App {
     }
 
     fn notify(&mut self, text: impl Into<String>, problem: bool) {
-        self.notice = Some((self.snapshot.time, text.into(), problem));
+        self.notice = Some((self.newest_time(), text.into(), problem));
+    }
+
+    /// The time of the newest reading, which goes on while the display is paused.
+    fn newest_time(&self) -> i64 {
+        let latest = self.latest.as_ref();
+        latest.map_or(self.snapshot.time, |live| live.snapshot.time)
     }
 
     /// What gets the keys: a tab, a list in it, or the close look at a process on top of it.
@@ -613,7 +663,10 @@ impl App {
     /// Everything that was collected, instead of what was there before.
     pub fn on_snapshot(&mut self, collected: Needs, mut snapshot: Snapshot) {
         // Keep what the other screens showed, so switching back does not start empty.
-        let old = self.latest.as_deref_mut().unwrap_or(&mut self.snapshot);
+        let old = match &mut self.latest {
+            Some(live) => &mut live.snapshot,
+            None => &mut self.snapshot,
+        };
         macro_rules! keep {
             ($($part:ident)*) => {$(
                 if !collected.$part {
@@ -623,18 +676,17 @@ impl App {
         }
         keep!(disks temperatures batteries gpus processes services containers ports fans);
         *old = snapshot;
-        if !self.paused() {
-            self.on_data(collected);
-        }
+        self.on_data(collected);
     }
 
     /// Only what changed.
     pub fn on_update(&mut self, watched: Needs, update: Update) {
         // An update only has what changed, so none can be left out, also while paused.
-        update.apply(self.latest.as_deref_mut().unwrap_or(&mut self.snapshot));
-        if !self.paused() {
-            self.on_data(watched);
-        }
+        update.apply(match &mut self.latest {
+            Some(live) => &mut live.snapshot,
+            None => &mut self.snapshot,
+        });
+        self.on_data(watched);
     }
 
     pub fn paused(&self) -> bool {
@@ -642,47 +694,40 @@ impl App {
     }
 
     fn resume(&mut self) {
-        if let Some(latest) = self.latest.take() {
-            self.snapshot = *latest;
-            self.on_data(self.needs());
+        if let Some(live) = self.latest.take() {
+            (self.snapshot, self.history, self.trends) = (live.snapshot, live.history, live.trends);
+            self.show_data(self.needs());
         }
     }
 
     fn on_data(&mut self, fresh: Needs) {
-        let snapshot = &self.snapshot;
-        let physical = || snapshot.networks.iter().filter(|network| network.physical);
-        self.down_rate = physical().map(|network| network.down_rate).sum();
-        self.up_rate = physical().map(|network| network.up_rate).sum();
+        // While paused the graphs go on unseen, so that no time is missing from them afterwards.
+        let (snapshot, history, trends) = match &mut self.latest {
+            Some(live) => (&live.snapshot, &mut live.history, &mut live.trends),
+            None => (&self.snapshot, &mut self.history, &mut self.trends),
+        };
         // The first reading has no rates yet and would draw a false zero.
         if self.ready {
-            if self.history.len() == HISTORY {
-                self.history.pop_front();
-            }
-            self.history.push_back(Reading {
-                time: snapshot.time,
-                cpu: snapshot.cpu.as_ref().map_or(0.0, |cpu| cpu.usage.into()),
-                down: self.down_rate,
-                up: self.up_rate,
-            });
+            add_reading(history, snapshot);
         }
         self.ready = true;
-        self.past.now = snapshot.time;
+        if fresh.processes {
+            add_trends(trends, snapshot);
+        }
+        if self.paused() {
+            self.complete_palette(fresh);
+            self.on_time();
+        } else {
+            self.show_data(fresh);
+        }
+    }
+
+    /// Brings what is on screen up to the reading.
+    fn show_data(&mut self, fresh: Needs) {
+        (self.down_rate, self.up_rate) = rates(&self.snapshot);
+        self.past.now = self.snapshot.time;
 
         if fresh.processes {
-            for process in &snapshot.processes {
-                let trend = self.trends.entry(process.key()).or_default();
-                trend.seen = snapshot.time;
-                for (values, value) in [
-                    (&mut trend.cpu, f64::from(process.cpu)),
-                    (&mut trend.memory, process.memory as f64),
-                ] {
-                    if values.len() == TREND {
-                        values.pop_front();
-                    }
-                    values.push_back(value);
-                }
-            }
-            self.trends.retain(|_, trend| trend.seen == snapshot.time);
             self.check_details();
             if let Some(Overlay::Confirm(Confirm::End { target, gone, .. })) = &mut self.overlay {
                 let wanted = key(target.pid, target.started);
@@ -728,14 +773,16 @@ impl App {
         {
             details.looking = true;
             details.looked = now;
-            self.jobs.push(Job::Look(details.process.pid));
+            let process = &details.process;
+            self.jobs.push(Job::Look(process.pid, process.started));
         }
         if self.screen == Screen::Logs
             && let Some(query) = self.logs.ask(now)
         {
             self.jobs.push(Job::Logs(query));
         }
-        let over = |notice: &(i64, String, bool)| now - notice.0 > NOTICE;
+        let newest = self.newest_time();
+        let over = |notice: &(i64, String, bool)| newest - notice.0 > NOTICE;
         self.notice.take_if(|notice| over(notice)).is_some()
     }
 
@@ -919,8 +966,12 @@ impl App {
 
     /// Puts what was recorded before the first live reading in front of it, one per second.
     fn fill_history(&mut self, series: &[Series]) {
-        let first = self
-            .history
+        // While paused it belongs to the graph that goes on unseen, or it would be lost.
+        let history = match &mut self.latest {
+            Some(live) => &mut live.history,
+            None => &mut self.history,
+        };
+        let first = history
             .front()
             .map_or(self.snapshot.time, |first| first.time);
         let range = TimeRange {
@@ -945,8 +996,8 @@ impl App {
             before.extend(last.map(|last| Reading { time, ..last }));
         }
         for reading in before.into_iter().rev() {
-            if self.history.len() < HISTORY {
-                self.history.push_front(reading);
+            if history.len() < HISTORY {
+                history.push_front(reading);
             }
         }
     }
@@ -1222,6 +1273,8 @@ impl App {
             }
             Action::Reveal(screen, key) => {
                 self.overlay = None;
+                // What was chosen can have arrived since the pause.
+                self.resume();
                 self.show(screen);
                 if let Some(table) = self.table() {
                     table.reveal(key);
@@ -1264,7 +1317,13 @@ impl App {
             Action::Open => return self.open(),
 
             Action::Pause if self.paused() => self.resume(),
-            Action::Pause if self.ready => self.latest = Some(Box::new(self.snapshot.clone())),
+            Action::Pause if self.ready => {
+                self.latest = Some(Box::new(Live {
+                    snapshot: self.snapshot.clone(),
+                    history: self.history.clone(),
+                    trends: self.trends.clone(),
+                }));
+            }
             Action::Pause => return false,
             Action::End => self.ask_to_end(),
             Action::Signal(by) => return self.choose_signal(by),
@@ -1676,6 +1735,8 @@ impl App {
     }
 
     fn look_at(&mut self, process: Process, certain: bool) {
+        // First, or a paused list would judge whether the process still runs.
+        self.resume();
         self.filtering = false;
         self.details = Some(Details {
             process,
@@ -1690,9 +1751,7 @@ impl App {
             offset: 0,
         });
         // The list can be old on other screens, so wait for the next one there.
-        if self.screen != Screen::Processes {
-            self.resume();
-        } else {
+        if self.screen == Screen::Processes {
             self.check_details();
             self.on_time();
         }
@@ -2034,12 +2093,15 @@ impl App {
             let text = format!("Delete the view {}", view.name);
             items.push(item("Command", text, Action::ForgetView(index)));
         }
-        for process in &self.snapshot.processes {
+        // The newest lists also while paused: this is a search, not what is on screen.
+        let latest = self.latest.as_ref();
+        let newest = latest.map_or(&self.snapshot, |live| &live.snapshot);
+        for process in &newest.processes {
             let text = format!("{} {}", process.name, process.pid);
             let action = Action::Reveal(Screen::Processes, process.key());
             items.push(item("Process", text, action));
         }
-        for service in &self.snapshot.services {
+        for service in &newest.services {
             let action = Action::Reveal(Screen::Services, hash(&service.name));
             items.push(item("Service", service.name.clone(), action));
         }
@@ -2130,7 +2192,7 @@ mod tests {
             })
             .collect();
         let snapshot = Snapshot {
-            time: app.snapshot.time + 1000,
+            time: app.newest_time() + 1000,
             processes,
             ..Snapshot::default()
         };
@@ -2429,11 +2491,39 @@ mod tests {
     }
 
     #[test]
+    fn details_opened_from_a_paused_list_are_of_now() {
+        let mut app = app(&[1, 2]);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('z'));
+        update(&mut app, &[2]);
+        press(&mut app, KeyCode::Enter);
+        assert!(!app.paused());
+        assert_eq!(app.details.as_ref().unwrap().alive, Some(false));
+        assert_eq!(app.jobs, []);
+    }
+
+    #[test]
+    fn the_live_graphs_miss_nothing_of_a_pause() {
+        let mut app = app(&[1]);
+        update(&mut app, &[1]);
+        let shown = app.history.len();
+        press(&mut app, KeyCode::Char('z'));
+        update(&mut app, &[1]);
+        update(&mut app, &[1]);
+        assert_eq!(app.history.len(), shown, "stands still");
+        press(&mut app, KeyCode::Char('z'));
+        let times: Vec<_> = app.history.iter().map(|reading| reading.time).collect();
+        assert_eq!(times.len(), shown + 2);
+        assert!(times.windows(2).all(|pair| pair[1] - pair[0] == 1000));
+        assert_eq!(app.trends.values().next().unwrap().cpu.len(), 4);
+    }
+
+    #[test]
     fn details_belong_to_one_process() {
         let mut app = app(&[1, 2]);
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.jobs, [Job::Look(1)]);
+        assert_eq!(app.jobs, [Job::Look(1, 7)]);
         app.on_done(Done::Look(2, Some(Box::default())));
         assert!(
             app.details.as_ref().unwrap().more.is_none(),
@@ -2498,7 +2588,7 @@ mod tests {
         assert!(app.needs().processes, "to find out when it started");
         assert!(app.jobs.is_empty());
         update(&mut app, &[1, 2]);
-        assert_eq!(app.jobs, [Job::Look(2)]);
+        assert_eq!(app.jobs, [Job::Look(2, 7)]);
         assert_eq!(app.details.unwrap().process.started, 7);
     }
 

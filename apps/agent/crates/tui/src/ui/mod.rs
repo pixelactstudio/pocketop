@@ -142,10 +142,12 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
         format!("{mark}{} ", firing.len()).fg(color).bold()
     });
     // Clear to see, because nothing else changes on the screen. A click goes on.
-    let paused = app.paused().then(|| {
-        let style = Modifier::BOLD | Modifier::REVERSED;
-        Span::styled(" PAUSED ", Style::new().fg(theme::WARN).add_modifier(style))
-    });
+    let mark = |text: &'static str| {
+        app.paused().then(|| {
+            let style = Modifier::BOLD | Modifier::REVERSED;
+            Span::styled(text, Style::new().fg(theme::WARN).add_modifier(style))
+        })
+    };
     // With numbers, without them, and only the current one by name.
     let label = |detail: u8, index: usize, tab: Screen| match detail {
         0 => format!(" {} {} ", index + 1, tab.title()),
@@ -153,24 +155,29 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
         _ if app.screen == tab => format!(" {} {} ", index + 1, tab.title()),
         _ => format!(" {} ", index + 1),
     };
-    let width = |detail| -> usize {
+    let width = |detail, paused: &Option<Span>| -> usize {
         let tabs = Screen::TABS.iter().enumerate();
         let tabs: usize = tabs
             .map(|(index, tab)| label(detail, index, *tab).len())
             .sum();
-        let marks = badge.iter().chain(&paused).map(Span::width);
+        let marks = badge.iter().chain(paused).map(Span::width);
         tabs + marks.sum::<usize>()
     };
     let free = usize::from(area.width);
+    // A shorter mark where the long one would take the names of the tabs away.
+    let mut paused = mark(" PAUSED ");
+    if width(1, &paused) > free {
+        paused = mark(" ‖ ");
+    }
     // The numbers have to leave space for the readings on the right.
     let detail = match free {
-        _ if width(0) + 40 <= free => 0,
-        _ if width(1) <= free => 1,
+        _ if width(0, &paused) + 40 <= free => 0,
+        _ if width(1, &paused) <= free => 1,
         _ => 2,
     };
 
     let mut tabs = Vec::new();
-    if let Some(paused) = paused.clone() {
+    if let Some(paused) = paused {
         tabs.push((paused, Some(Action::Pause)));
     }
     for (index, tab) in Screen::TABS.into_iter().enumerate() {

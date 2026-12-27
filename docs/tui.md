@@ -22,9 +22,9 @@ it cannot measure everything. A click there tells more.
 | `8` | Logs | The journal or the event log, of everything or of one service |
 
 On the overview, the list below the network graphs has what each interface receives and sends now,
-and its totals since it came up. In a narrow window the totals are left out first. The IP addresses
-of an interface follow its name where there is room. The fans are below
-the temperatures, in turns per minute. Only Linux tells them.
+and its totals since it came up. The IP addresses of an interface follow its name where there is
+room. In a narrow window the totals are left out before the first address, and then only that one is
+shown. The fans are below the temperatures, in turns per minute. Only Linux tells them.
 
 On Linux, the title of the CPU panel has the clock speed, and from 1% also disk wait and steal, where
 there is room. The disks say how busy they are, and from above 80% how many of their inodes are used.
@@ -55,10 +55,11 @@ themes and views. These are the ones to know:
 | `Esc` | Back, or clear the filter, then the selection |
 | `q` | Quit |
 
-`z` stops what is on the screen from changing, so you can read it, and says `PAUSED` at the top. It
-works on the tabs that show what happens now: overview, processes, services, containers, ports and the
-details of a process. Sorting and filtering still work. Going to another tab continues it, and the
-agent goes on recording all the time.
+`z` stops what is on the screen from changing, so you can read it, and says `PAUSED` at the top, or
+`‖` in a narrow window. It works on the tabs that show what happens now: overview, processes, services,
+containers, ports and the details of a process. Sorting and filtering still work. Going to another tab
+or opening the details of a process continues it. The live graphs then show the time of the pause as
+well, and the agent goes on recording all the time.
 
 On Linux and macOS, `←` and `→` in the dialog of `x` choose a signal instead: HUP, INT, STOP, CONT,
 USR1, USR2, TERM or KILL. `Enter` or `y` sends it. This only works in the terminal, never from a

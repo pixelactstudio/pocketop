@@ -176,7 +176,7 @@ fn settle(app: &mut App, width: u16, height: u16) {
         }
         for job in jobs {
             match job {
-                Job::Look(pid) => app.on_done(Done::Look(pid, Some(Box::new(demo::details())))),
+                Job::Look(pid, _) => app.on_done(Done::Look(pid, Some(Box::new(demo::details())))),
                 Job::Logs(query) => app.on_done(Done::Logs(query, Ok(demo::logs(now)))),
                 _ => {}
             }
@@ -283,15 +283,38 @@ fn a_paused_screen_says_so_and_stands_still() {
     let mut machine = snapshot(4);
     machine.cpu.as_mut().unwrap().usage = 7.0;
     app.on_snapshot(app.needs(), machine);
-    for width in [80, 120] {
-        assert_shows(&render(&mut app, width, 40), &["PAUSED", "CPU  42%"]);
-    }
+    assert_shows(&render(&mut app, 120, 40), &["PAUSED", "CPU  42%"]);
+    // A shorter mark where the long one would take the names of the tabs away.
+    let texts = ["‖", "Overview", "Processes", "Containers", "Logs", "CPU"];
+    assert_shows(&render(&mut app, 80, 40), &texts);
     press(&mut app, KeyCode::Char('z'));
     let screen = render(&mut app, 120, 40);
     assert_shows(&screen, &["CPU   7%"]);
     assert!(!screen.contains("PAUSED"), "{screen}");
 }
 
+#[test]
+fn a_narrow_end_dialog_keeps_all_its_buttons() {
+    let mut app = look_at_postgres(80, 24);
+    press(&mut app, KeyCode::Char('x'));
+    assert_shows(&render(&mut app, 40, 24), &["y End", "Esc Cancel"]);
+    if cfg!(unix) {
+        press(&mut app, KeyCode::Right);
+        assert_shows(&render(&mut app, 40, 24), &["Enter Send HUP", "Esc Cancel"]);
+    }
+}
+
+#[test]
+fn a_wider_window_keeps_the_addresses() {
+    let mut app = app(4);
+    for width in [100, 130, 160] {
+        assert_shows(&render(&mut app, width, 40), &["192.0.2.24"]);
+    }
+    assert_shows(&render(&mut app, 160, 40), &["total ↓"]);
+}
+
+// Windows has no signals.
+#[cfg(unix)]
 #[test]
 fn a_signal_can_be_chosen_in_the_dialog() {
     let mut app = look_at_postgres(80, 24);
@@ -1043,7 +1066,7 @@ fn names_can_not_break_the_screen() {
                     }
                     for job in take(&mut app.jobs) {
                         app.on_done(match job {
-                            Job::Look(pid) => Done::Look(pid, Some(Box::new(details.clone()))),
+                            Job::Look(pid, _) => Done::Look(pid, Some(Box::new(details.clone()))),
                             Job::Logs(query) => Done::Logs(query, Ok(lines.clone())),
                             _ => continue,
                         });

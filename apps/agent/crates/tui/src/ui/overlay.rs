@@ -124,10 +124,19 @@ fn draw_dialog(
 }
 
 pub fn draw_keys(frame: &mut Frame, targets: &mut Targets, area: Rect, buttons: &[Button]) {
+    // Closer together where the last one would be cut off.
+    let width = buttons
+        .iter()
+        .map(|(key, label, _)| key.chars().count() + label.chars().count() + 4)
+        .sum::<usize>();
+    let gap = match width.saturating_sub(3) <= area.width.into() {
+        true => "   ",
+        false => " ",
+    };
     let mut parts = Vec::new();
     for (key, label, action) in buttons {
         parts.push((format!("{key} ").fg(theme::ACCENT).bold(), *action));
-        parts.push((format!("{label}   ").fg(theme::TEXT), *action));
+        parts.push((format!("{label}{gap}").fg(theme::TEXT), *action));
     }
     draw_buttons(frame, targets, area, parts);
 }
