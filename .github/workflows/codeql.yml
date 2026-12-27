@@ -41,9 +41,9 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
-  # Kotlin has to be built for it, which takes seven minutes. So not on pull requests.
+  # Kotlin has to be built for it. Also on pull requests that do not touch it: when an analysis of
+  # `main` is missing there, GitHub does not tell what is new in the others either.
   kotlin:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
