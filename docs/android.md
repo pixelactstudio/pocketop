@@ -53,7 +53,7 @@ A new phone may only look. An administrator of the machine can permit more:
 | Restart services | `--allow-services` | `--services` |
 | Change alert rules, receivers and quiet hours | `--allow-alerts` | `--alerts` |
 | Read the log of the system, which can hold passwords | `--allow-logs` | `--logs` |
-| Change what is recorded and for how long, and so delete history | `--allow-settings` | `--settings` |
+| Change what is recorded and for how long, and so delete history. Turn on usage data and crash reports | `--allow-settings` | `--settings` |
 
 ```sh
 sudo pocketop install --helper                      # once, for processes and services
@@ -94,6 +94,18 @@ arrive at once, add a [receiver](alerts.md#receivers) such as ntfy or Telegram.
 them, and some phones hold back apps that are rarely used. On a Samsung, open the settings of the phone
 for Pocketop, choose **Battery**, then **Unrestricted**. Also take Pocketop out of the sleeping apps
 under **Settings**, **Battery**, **Background usage limits**.
+
+## Usage data and crash reports
+
+The app can send [usage data and crash reports](telemetry.md) to the makers of Pocketop. They are not
+linked to your name or account. In the EU, the EEA, the United Kingdom, Switzerland and India, and
+when the country is unknown, it sends nothing until you allow it. Elsewhere it is on, and the app says
+so once.
+
+**Usage data** in the settings has two switches for this phone, and lists what is collected and what
+never is. It also turns your machines off, all at once or one by one. Turning one on needs the right
+to change its settings. A machine that cannot be reached shows **Pending**, and hears of it when the
+app is connected to it again.
 
 ## Remove a phone or a machine
 

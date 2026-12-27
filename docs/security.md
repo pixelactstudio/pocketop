@@ -62,8 +62,11 @@ your machines. For notifications, it asks for alerts every 15 minutes. For widge
 as often as you choose. With **Only when I open the app** and without notifications, it connects only
 after a tap on the time of a widget. It uses the same key and the same check of the certificate then.
 
-It has no account and talks to no server. Google is not involved in its notifications, because the
-phone fetches them itself.
+It has no account. Google is not involved in its notifications, because the phone fetches them
+itself. Besides your machines, it talks only to `pocketop.damnlabs.com`, for
+[usage data and crash reports](telemetry.md): at most once a day it asks in which country the phone
+is, which carries nothing about the phone, and it sends what you allowed. With both switches off, it
+asks and sends nothing.
 
 - What the app keeps of your machines, such as the last values and alerts, is in its private folder
   on the phone. It is not part of backups, and does not move to a new phone. It is gone when you
