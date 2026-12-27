@@ -36,6 +36,9 @@ function Privacy() {
         <p className="lead mt-6">
           Pocketop sends usage data and crash reports to its makers. Here is what, why, and how to turn it off.
         </p>
+        <p className="mt-4 text-quiet">
+          For the program and the app, this is about version 0.2.0 and later. Earlier versions send nothing.
+        </p>
 
         <Switches />
 
@@ -81,8 +84,10 @@ function Privacy() {
           </p>
           <p>A browser that sends Do Not Track or Global Privacy Control counts as a no.</p>
           <p>
-            To know whether it has to ask, the program or app asks our server for its country once, before any
-            choice. That request carries nothing else.
+            To know whether they have to ask, the program, the app and this website ask our server in which
+            country the connection is. The program does that until somebody has decided, the app once a day and
+            the website once per visit. The request says nothing else. With both switches off, the program and
+            the app do not ask.
           </p>
         </Part>
 
@@ -109,6 +114,15 @@ function Privacy() {
             Cloudflare, which serves this website, sees your IP address, as with any website. We do not pass it on,
             and we do not store it.
           </p>
+          <p>
+            PostHog relies on the Standard Contractual Clauses of the European Union for data that leaves it. It
+            deletes recordings of the website after 30 days, and everything else after about two years at the
+            latest.
+          </p>
+          <p>
+            The pages for downloads and faces ask GitHub for the newest release, so GitHub sees your IP address
+            there.
+          </p>
         </Part>
 
         <Part title="Looking for new versions">
@@ -121,15 +135,22 @@ function Privacy() {
 
         <Part title="Your rights">
           <p>
-            Pixelact Studio is responsible for this data. To see it, to have it deleted or to object, write to{" "}
+            Pixelact Studio is responsible for this data. Where we ask first, we use it because you agreed, and
+            you can take that back at any time with the switches. Elsewhere we have a legitimate interest: to find
+            out what to fix and improve.
+          </p>
+          <p>
+            You can ask to see your data, to have it corrected, deleted, restricted or handed over, and you can
+            object. For this, for complaints and for everything else, write to{" "}
             <a href={`mailto:${MAIL}`} className="link">
               {MAIL}
             </a>
-            .
+            . You can also complain to the data protection authority of your country.
           </p>
           <p>
-            It is not linked to your name or account. So send us your random number:{" "}
-            <Code>pocketop telemetry show</Code> prints it as <Code>distinct_id</Code>.
+            It is not linked to your name or account. So send us the random number, and copy it before you turn
+            everything off, because that throws it away. <Code>pocketop telemetry show</Code> prints it as{" "}
+            <Code>distinct_id</Code>, and the app shows it under “Usage data”.
             {number && (
               <>
                 {" "}
@@ -157,7 +178,7 @@ function Switches() {
           <label key={name} className="flex cursor-pointer items-center justify-between gap-6 py-4">
             <span>
               <span className="block text-lg font-semibold">{label}</span>
-              <span className="block text-sm text-quiet">
+              <span id={`${name}-about`} className="block text-sm text-quiet">
                 {collected.collected
                   .filter((entry) => entry.switch === name && entry.from.includes("website"))
                   .map((entry) => entry.label)
@@ -168,10 +189,11 @@ function Switches() {
               type="checkbox"
               role="switch"
               aria-label={label}
+              aria-describedby={`${name}-about`}
               checked={consent[name]}
               disabled={!ready}
               onChange={(event) => choose({ ...consent, [name]: event.target.checked })}
-              className="relative h-8 w-14 shrink-0 cursor-pointer appearance-none rounded-full bg-quiet transition-colors before:absolute before:top-1 before:left-1 before:size-6 before:rounded-full before:bg-sheet before:transition-transform checked:bg-accent checked:before:translate-x-6 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none motion-reduce:before:transition-none"
+              className="relative h-8 w-14 shrink-0 cursor-pointer appearance-none rounded-full bg-quiet transition-colors before:absolute before:top-1 before:left-1 before:size-6 before:rounded-full before:bg-sheet before:transition-transform checked:bg-accent checked:before:translate-x-6 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none motion-reduce:before:transition-none forced-colors:appearance-auto forced-colors:before:hidden"
             />
           </label>
         ))}

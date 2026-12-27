@@ -102,7 +102,6 @@ test("the SDKs reach PostHog without cookies or addresses", async () => {
   assert.equal(target(new URL(`${SITE}/ingest/static/recorder.js?v=1`)), `${POSTHOG.assets}/static/recorder.js?v=1`);
   assert.equal(target(new URL(`${SITE}/ingest/array/key/config`)), `${POSTHOG.assets}/array/key/config`);
   assert.equal(target(new URL(`${SITE}/ingest/e/?ip=0`)), `${POSTHOG.api}/e/?ip=0`);
-  assert.equal(target(new URL(`${SITE}/ingest//evil.example/`)), `${POSTHOG.api}//evil.example/`);
 
   const headers = { ...PERSONAL, "content-type": "text/plain", "user-agent": "browser" };
   const { response, sent } = await run("/ingest/s/", { method: "POST", headers, body: "data" });
@@ -116,10 +115,22 @@ test("the SDKs reach PostHog without cookies or addresses", async () => {
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(response.headers.get("content-type"), "application/json");
 
-  const project = { authorization: `Bearer ${POSTHOG.token}` };
+  const project = {
+    authorization: `Bearer ${POSTHOG.token}`,
+    "posthog-sdk-info": "posthog-react-native/5.5.0",
+    "posthog-attempt": "1",
+    "posthog-request-id": "1",
+    "posthog-request-timestamp": "2026-12-27T10:00:00Z",
+  };
   const app = await run("/ingest/i/v1/analytics/events", { method: "POST", headers: project, body: "{}" });
   assert.equal(app.sent[0]!.url, `${POSTHOG.api}/i/v1/analytics/events`);
-  assert.equal((app.sent[0]!.init.headers as Record<string, string>).authorization, project.authorization);
+  const passed = app.sent[0]!.init.headers as Record<string, string>;
+  for (const [name, value] of Object.entries(project)) assert.equal(passed[name], value, name);
+
+  for (const path of ["/api/projects/", "/array/phc_other/config.js", "/flags/", "//evil.example/", "/"]) {
+    const { response, sent } = await run(`/ingest${path}`);
+    assert.deepEqual([response.status, sent.length], [404, 0], path);
+  }
 
   assert.equal((await run("/ingest/e/", { method: "PUT" })).response.status, 405);
   const large = { method: "POST", body: "x".repeat(8 * 1024 * 1024 + 1) };

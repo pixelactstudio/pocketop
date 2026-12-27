@@ -1,7 +1,7 @@
 /** Usage data and crash reports of this browser. posthog-js is only loaded once something is allowed. */
 import type { PostHog, PostHogConfig } from "posthog-js";
 import { useSyncExternalStore } from "react";
-import { anything, askRegion, beforeSend, type Consent, decide, NOTHING, parseConsent, type Prompt } from "#/lib/consent";
+import { anything, askRegion, beforeSend, cleanUrl, type Consent, decide, NOTHING, parseConsent, type Prompt } from "#/lib/consent";
 import { FILES, GITHUB, POSTHOG } from "#/lib/site";
 
 const KEY = "pocketop-telemetry";
@@ -41,8 +41,13 @@ function publish(next: State) {
 }
 
 function set(consent: Consent, prompt: Prompt = null) {
+  const before = state.consent;
   publish({ consent, prompt, ready: true });
   apply();
+  // posthog-js tries again to send what has failed, also what was turned off since, and cannot be told
+  // not to. That ends with the page. Without storage, a new page would turn it on again.
+  const isLess = (before.usage && !consent.usage) || (before.crashes && !consent.crashes);
+  if (posthog && isLess && JSON.stringify(stored()) === JSON.stringify(consent)) location.reload();
 }
 
 export function choose(consent: Consent) {
@@ -126,6 +131,11 @@ async function load() {
   await idle();
   const [{ default: client }, { country }] = await Promise.all([import("posthog-js"), region()]);
   if (!anything(state.consent)) return;
+  // Recordings have the address of the page in every link.
+  const { search } = new URL(cleanUrl(location.href));
+  if (state.consent.usage && search !== location.search) {
+    history.replaceState(history.state, "", location.pathname + search + location.hash);
+  }
   client.init(POSTHOG.token, {
     api_host: "/ingest",
     ui_host: POSTHOG.ui,
@@ -140,7 +150,8 @@ async function load() {
     enable_recording_console_log: false,
     logs: { captureConsoleLogs: false },
     mask_personal_data_properties: true,
-    // Nothing waits in a queue that would still be sent after somebody turned it off.
+    // Nothing waits in a queue that would still be sent after somebody turned it off, or when the page
+    // ends, see `set`.
     request_batching: false,
     session_recording: { maskAllInputs: true },
     // `collected.json` does not name these.

@@ -57,7 +57,7 @@ test("addresses lose their query and hash, but not their campaign", () => {
   const sent = beforeSend(
     {
       event: "$pageview",
-      properties: { $current_url: `${SITE}/?q=secret`, nested: [{ [`${SITE}/a?b=c`]: "https://x.example/?q=1" }] },
+      properties: { $current_url: `${SITE}/?q=secret`, $session_entry_ph_keyword: "a", nested: [{ [`${SITE}/a?b=c`]: "https://x.example/?q=1" }] },
       $set_once: { $initial_current_url: `${SITE}/?q=secret` },
     },
     EVERYTHING,
@@ -105,6 +105,10 @@ test("messages of errors lose what could be private", () => {
           },
         ],
         $exception_steps: [{ message: "typed something" }],
+        $browser: "Firefox",
+        $current_url: `${SITE}/download`,
+        $referrer: "https://search.example/",
+        $session_id: "1",
       },
     },
     EVERYTHING,
@@ -113,5 +117,6 @@ test("messages of errors lose what could be private", () => {
   assert.deepEqual(sent.properties.$exception_list, [
     { type: "TypeError", value: "no …", stacktrace: { frames: [{ filename: "<url>", lineno: 1 }] } },
   ]);
-  assert.ok(!("$exception_steps" in sent.properties));
+  // Pages and visits have a switch of their own.
+  assert.deepEqual(Object.keys(sent.properties).sort(), ["$browser", "$exception_list", "$geoip_disable", "country"]);
 });

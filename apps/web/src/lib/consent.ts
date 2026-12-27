@@ -107,6 +107,22 @@ function scrubException({ value, stacktrace, ...exception }: Exception) {
   };
 }
 
+/** What a crash report has, as `collected.json` describes it. Not the page, nor what led there. */
+const CRASH = new Set([
+  "token",
+  "distinct_id",
+  "$insert_id",
+  "$lib",
+  "$lib_version",
+  "$os",
+  "$os_version",
+  "$browser",
+  "$browser_version",
+  "$process_person_profile",
+  "$exception_list",
+  "$exception_level",
+]);
+
 type Captured = { event: string; properties: Record<string, any>; $set?: object; $set_once?: object };
 
 /** The last look at an event of posthog-js before it leaves, or nothing when it must not. */
@@ -121,9 +137,11 @@ export function beforeSend<E extends Captured>(captured: E, consent: Consent, co
     properties = { ...properties, $snapshot_data: Array.isArray(data) ? data.map(note) : data };
   } else {
     properties = clean(properties) as Record<string, any>;
+    // What somebody typed into the search engine that led here.
+    for (const name of Object.keys(properties)) if (name.includes("ph_keyword")) delete properties[name];
   }
   if (event === "$exception") {
-    delete properties.$exception_steps;
+    properties = Object.fromEntries(Object.entries(properties).filter(([name]) => CRASH.has(name)));
     properties.$exception_list = properties.$exception_list?.map(scrubException);
   }
   return {

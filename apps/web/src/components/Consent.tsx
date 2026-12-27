@@ -13,11 +13,18 @@ export function Consent() {
   useEffect(() => void start(), []);
   if (!prompt) return null;
   const asks = prompt === "question";
+  const answer = (choice: () => void) => () => {
+    // The buttons go away, and the keyboard goes on with the page.
+    const page = document.querySelector("main");
+    page?.setAttribute("tabindex", "-1");
+    page?.focus({ preventScroll: true });
+    choice();
+  };
   return (
     <section
       aria-label="Usage data and crash reports"
       // Not itself recorded: the click that turns it off stays here.
-      className="ph-no-capture swap sticky bottom-0 z-30 order-last max-h-[80dvh] overflow-y-auto border-t border-line bg-sheet text-text"
+      className="consent ph-no-capture swap sticky bottom-0 z-30 order-last max-h-[80dvh] overflow-y-auto border-t border-line bg-sheet text-text"
     >
       <div className="wrap flex flex-wrap items-center justify-between gap-x-10 gap-y-3 py-4">
         <div className="max-w-[75ch] text-sm text-pretty">
@@ -27,10 +34,10 @@ export function Consent() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button type="button" onClick={() => (asks ? choose(EVERYTHING) : seen())} className="button min-w-32">
+          <button type="button" onClick={answer(asks ? () => choose(EVERYTHING) : seen)} className="button min-w-32">
             {asks ? "Allow" : "OK"}
           </button>
-          <button type="button" onClick={() => choose(NOTHING)} className="button min-w-32">
+          <button type="button" onClick={answer(() => choose(NOTHING))} className="button min-w-32">
             {asks ? "No thanks" : "Turn off"}
           </button>
           <Link to="/privacy" className="link py-3 text-sm">

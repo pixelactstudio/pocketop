@@ -27,8 +27,21 @@ const EXCEPTION = new Set([
 ]);
 
 /** The only headers that pass the proxy. So no cookie and no address gets through in either direction. */
-const SENT = ["accept", "content-type", "content-encoding", "user-agent"];
-const RETURNED = ["content-type", "cache-control"];
+const SENT = [
+  "accept",
+  "content-type",
+  "content-encoding",
+  "user-agent",
+  // PostHog refuses what the SDK of the app sends without these.
+  "posthog-sdk-info",
+  "posthog-attempt",
+  "posthog-request-id",
+  "posthog-request-timestamp",
+];
+const RETURNED = ["content-type", "cache-control", "retry-after"];
+
+/** What the SDKs need: where events go, the parts of posthog-js, and the settings of our own project. */
+const OPEN = ["/e/", "/s/", "/i/v0/e/", "/batch/", "/i/v1/analytics/events", "/static/", `/array/${POSTHOG.token}/`];
 
 // Cloudflare may name the visitor on the way out, so a made-up address takes that place.
 const NOBODY = { "cf-connecting-ip": "0.0.0.0", "x-forwarded-for": "0.0.0.0" };
@@ -109,6 +122,8 @@ export function target({ pathname, search }: URL) {
 /** For the PostHog SDKs of the website and the app. */
 async function proxy(request: Request, send: Send) {
   if (!["GET", "HEAD", "POST", "OPTIONS"].includes(request.method)) return answer(405);
+  const { pathname } = new URL(request.url);
+  if (!OPEN.some((path) => pathname.startsWith(`/ingest${path}`))) return answer(404);
   // posthog-js splits recordings at 7 MB.
   const body = request.method === "POST" ? await bodyOf(request, 8 * 1024 * 1024) : undefined;
   if (body === null) return answer(413);
