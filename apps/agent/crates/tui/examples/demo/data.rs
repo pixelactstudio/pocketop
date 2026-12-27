@@ -407,6 +407,8 @@ pub fn snapshot(time: i64) -> Snapshot {
         used: used * GB,
         read_rate: read,
         write_rate: write,
+        busy: Some(((read + write) / 5.0e6).min(100.0) as f32),
+        inodes_used_percent: None,
     };
     let sensor = |label: &str, celsius: f64, critical| Temperature {
         label: label.into(),

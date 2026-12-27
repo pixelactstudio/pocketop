@@ -350,15 +350,43 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
     for disk in disks {
         let Some(line) = rows.next() else { break };
         let label: String = disk.mount.chars().take(line.width as usize / 3).collect();
-        frame.render_widget(usage(&label, disk.used, disk.total, line.width), line);
+        // Only worth the room when they are running out.
+        let inodes = disk
+            .inodes_used_percent
+            .filter(|used| *used > 80.0)
+            .map(|used| format!("inodes {used:.0}%").fg(theme::WARN));
+        match &inodes {
+            Some(inodes) if !with_rates => {
+                let width = line.width.saturating_sub(inodes.width() as u16 + 1);
+                let meter = usage(&label, disk.used, disk.total, width);
+                draw_split(frame, line, meter, Line::from(inodes.clone()));
+            }
+            _ => frame.render_widget(usage(&label, disk.used, disk.total, line.width), line),
+        }
         if with_rates && let Some(line) = rows.next() {
             let rates = Line::from(vec![
                 "read ".fg(theme::DIM),
-                format!("{:<8}", format::rate(disk.read_rate)).fg(theme::TEXT),
+                format!("{:<7}", format::rate(disk.read_rate)).fg(theme::TEXT),
                 " write ".fg(theme::DIM),
                 format::rate(disk.write_rate).fg(theme::TEXT),
             ]);
-            frame.render_widget(rates, line);
+            let mut more = Vec::new();
+            if let Some(busy) = disk.busy {
+                more.push("busy ".fg(theme::DIM));
+                more.push(format!("{busy:.0}%").fg(theme::TEXT));
+            }
+            if let Some(inodes) = inodes.clone() {
+                more.extend([" ".into(), inodes]);
+            }
+            let more = Line::from(more);
+            if rates.width() + 1 + more.width() <= line.width as usize {
+                draw_split(frame, line, rates, more);
+            } else if inodes.is_some() {
+                // Running out of inodes matters more than the traffic of this moment.
+                frame.render_widget(more, line);
+            } else {
+                frame.render_widget(rates, line);
+            }
         }
     }
 }

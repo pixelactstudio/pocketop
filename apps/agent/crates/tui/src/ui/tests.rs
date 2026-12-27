@@ -47,6 +47,8 @@ fn snapshot(cores: usize) -> Snapshot {
                 used: 95 * GB,
                 read_rate: 2048.0,
                 write_rate: 0.0,
+                busy: None,
+                inodes_used_percent: None,
             })
             .collect(),
         networks: vec![Network {
@@ -234,6 +236,21 @@ fn each_interface_shows_its_rate_and_the_totals_go_first() {
     let narrow = render(&mut app, 80, 24);
     assert_shows(&narrow, &["eth0", "↓ 1.0M/s ↑ 1.0K/s"]);
     assert!(!narrow.contains("total ↓"), "{narrow}");
+}
+
+#[test]
+fn a_disk_says_how_busy_it_is_and_when_its_inodes_run_out() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    machine.disks[0].busy = Some(35.0);
+    machine.disks[0].inodes_used_percent = Some(80.0);
+    machine.disks[1].inodes_used_percent = Some(93.0);
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["busy 35%", "inodes 93%"]);
+    assert!(!screen.contains("inodes 80%"), "{screen}");
+    // Also where there is no second line for each disk.
+    assert_shows(&render(&mut app, 80, 24), &["inodes 93%"]);
 }
 
 #[test]

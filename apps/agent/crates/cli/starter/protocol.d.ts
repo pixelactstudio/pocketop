@@ -91,6 +91,13 @@ export type Disk = {
   /** Bytes per second. */
   readRate: number;
   writeRate: number;
+  /** Percent of the time in which the disk had something to do. Only on Linux. */
+  busy?: number | null;
+  /**
+   * Percent used of the files that the file system can hold. Only on Linux, and not
+   * where there is no fixed number.
+   */
+  inodesUsedPercent?: number | null;
 };
 
 /** Something that happened, as opposed to something that was measured. */
@@ -236,6 +243,8 @@ export type Metric =
   | "disk.free_bytes"
   | "disk.read_rate"
   | "disk.write_rate"
+  | "disk.busy_percent"
+  | "disk.inodes_used_percent"
   | "network.down_rate"
   | "network.up_rate"
   | "temperature.celsius"

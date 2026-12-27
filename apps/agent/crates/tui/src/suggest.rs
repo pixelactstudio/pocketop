@@ -23,6 +23,10 @@ pub type Suggestions = (Vec<Suggestion>, bool);
 const OFFERS: &[(&str, &str)] = &[
     ("Disk: how full", "disk.used_percent > 90"),
     ("Disk: space left", "disk.free_bytes < 10GB"),
+    (
+        "Disk: how many inodes are used",
+        "disk.inodes_used_percent > 90",
+    ),
     ("Service: is not running", "service[\"\"] stopped"),
     ("Service: any of them failed", "service failed"),
     ("Process: is not running", "process[\"\"] stopped"),
@@ -49,6 +53,7 @@ const OFFERS: &[(&str, &str)] = &[
     ("Network: upload", "network.up_rate > 50MB"),
     ("Disk: reading", "disk.read_rate > 100MB"),
     ("Disk: writing", "disk.write_rate > 100MB"),
+    ("Disk: how busy", "disk.busy_percent > 90"),
     ("Graphics card: how busy", "gpu.used_percent > 95"),
     ("Graphics card: memory use", "gpu.memory_used_percent > 90"),
     ("Graphics card: temperature", "gpu.celsius > 85"),

@@ -285,6 +285,8 @@ Values of one or more metrics over a time, ready for a graph:
 | `swap.used_percent` | 0 to 100 | |
 | `disk.used_percent`, `disk.free_bytes` | 0 to 100, bytes | Where it is mounted |
 | `disk.read_rate`, `disk.write_rate` | Bytes per second | Where it is mounted |
+| `disk.busy_percent` | 0 to 100: the time in which the disk had something to do. Only on Linux | Where it is mounted |
+| `disk.inodes_used_percent` | 0 to 100. Only on Linux, and not where the number of files has no limit | Where it is mounted |
 | `network.down_rate`, `network.up_rate` | Bytes per second | Interface, only physical ones |
 | `temperature.celsius` | °C | Sensor |
 | `fan.rpm` | Turns per minute. Only on Linux | Fan |
@@ -818,6 +820,13 @@ export type Disk = {
   /** Bytes per second. */
   readRate: number;
   writeRate: number;
+  /** Percent of the time in which the disk had something to do. Only on Linux. */
+  busy?: number | null;
+  /**
+   * Percent used of the files that the file system can hold. Only on Linux, and not
+   * where there is no fixed number.
+   */
+  inodesUsedPercent?: number | null;
 };
 
 /** Something that happened, as opposed to something that was measured. */
@@ -963,6 +972,8 @@ export type Metric =
   | "disk.free_bytes"
   | "disk.read_rate"
   | "disk.write_rate"
+  | "disk.busy_percent"
+  | "disk.inodes_used_percent"
   | "network.down_rate"
   | "network.up_rate"
   | "temperature.celsius"

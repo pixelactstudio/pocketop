@@ -89,7 +89,7 @@ exported. The agent sends nothing about the machine until the device has signed 
        "settings": false
      },
      "hostName": "workstation",
-     "level": 2
+     "level": 3
    }
    ```
 
@@ -118,6 +118,7 @@ that is missing in `permissions` is one that this agent does not know, and count
 |---|---|
 | 1 | Everything that is not listed below |
 | 2 | The requests `usageOver`, `runs`, `processDetails`, `logs`, `logActivity`, `names`, `recording` and `setRecording`. `fans`, `busiest` and the names of `services` in `watch`. The metrics `cpu.watts` and `fan.rpm` |
+| 3 | The metrics `disk.busy_percent` and `disk.inodes_used_percent` |
 
 A field that is missing in an answer is one that this agent does not know. So an agent without
 `utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when

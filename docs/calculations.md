@@ -103,6 +103,13 @@ programs cannot have it. `df` leaves it out of the percentage, so it can show a 
   tell Linux which disks it uses, so there it is zero.
 - Network drives, images such as snaps, and file systems in memory are left out.
 - A disk that was just attached starts at zero, although its counter has everything since the start.
+- **Busy**, only on Linux, is the time in which the disk had at least one thing to do, from
+  `/proc/diskstats`, as `iostat` shows it in `%util`. For Btrfs on several disks it is that of the
+  busiest one. A fast disk can do much more than one thing at once, so 100% does not have to mean that
+  it cannot do more.
+- **Inodes**, only on Linux: a file system such as ext4 can name a fixed number of files, and is full
+  when they are used up, even with space left. `used % = (all − free) / all × 100`. Btrfs and others
+  have no fixed number, and show nothing.
 - On Windows, the reads and writes of a process include the network and other programs. Windows does
   not count them apart.
 
