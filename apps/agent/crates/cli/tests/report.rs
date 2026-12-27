@@ -21,7 +21,13 @@ type = "email"
 host = "secret-6"
 from = "secret-7@example.com"
 to = ["secret-8@example.com"]
+user = "secret-16"
 password = "secret-9"
+[ui]
+face = "secret-14"
+theme = "secret-15"
+[ui.themes.secret-15]
+base = "dark"
 [[alerts]]
 name = "secret-10"
 when = 'disk.used_percent["/mnt/secret-11"] > 95'
@@ -58,7 +64,11 @@ fn a_report_has_the_settings_and_no_secrets() {
     assert!(text.contains(r#"["telegram", "email"]"#));
     assert!(text.contains("> 95"));
 
-    fs::write(place.join("config.toml"), "token = \"secret").unwrap();
-    assert!(report().contains("It has a mistake"));
+    // Not even TOML, and a condition without the quotes around a name.
+    let rule = "[[alerts]]\nname = \"a\"\nwhen = \"service[secret].failed\"";
+    for text in ["token = \"secret", rule] {
+        fs::write(place.join("config.toml"), text).unwrap();
+        assert!(report().contains("It has a mistake"));
+    }
     fs::remove_dir_all(place).unwrap();
 }
