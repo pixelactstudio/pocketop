@@ -4,6 +4,7 @@ mod install;
 mod release;
 mod report;
 mod service;
+mod telemetry;
 
 use std::error::Error;
 use std::io::{IsTerminal, stdout};
@@ -92,6 +93,11 @@ enum Command {
     /// Alert rules and receivers
     #[command(subcommand)]
     Alerts(Alerts),
+    /// Usage data and crash reports for the makers of Pocketop: what is sent, and whether
+    Telemetry {
+        #[command(subcommand)]
+        command: Option<Telemetry>,
+    },
     /// Print the completions for a shell
     Completions { shell: clap_complete::Shell },
     /// Run the agent in the foreground, until Ctrl-C or SIGTERM
@@ -159,6 +165,16 @@ enum Config {
 }
 
 #[derive(Subcommand)]
+enum Telemetry {
+    /// Print exactly what gets sent
+    Show,
+    /// Send usage data and crash reports, or only one of them
+    On { what: Option<telemetry::What> },
+    /// Send nothing, or not one of them
+    Off { what: Option<telemetry::What> },
+}
+
+#[derive(Subcommand)]
 enum Alerts {
     /// List the alert rules, with the ones that are firing
     List {
@@ -187,6 +203,10 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result {
+    // The agent keeps its own reports, and the helper only talks to the agent.
+    if !matches!(cli.command, Some(Command::Agent | Command::Helper)) {
+        telemetry::report_panics();
+    }
     let Some(command) = cli.command else {
         if !stdout().is_terminal() {
             return Err("the interface needs a terminal, but the output goes elsewhere".into());
@@ -276,6 +296,15 @@ fn run(cli: Cli) -> Result {
             },
             format!("Sent a test message to {receiver}."),
         )),
+        Command::Telemetry { command } => client::run(
+            match command {
+                None => telemetry::Command::Status,
+                Some(Telemetry::Show) => telemetry::Command::Show,
+                Some(Telemetry::On { what }) => telemetry::Command::Set(what, true),
+                Some(Telemetry::Off { what }) => telemetry::Command::Set(what, false),
+            }
+            .run(),
+        ),
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "pocketop", &mut stdout());
             Ok(())

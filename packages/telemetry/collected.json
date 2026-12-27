@@ -24,14 +24,14 @@
       "from": ["service", "app"],
       "label": "Pocketop itself",
       "text": "Its version, how it was installed, for how many days it has been in use, and how much processor time, memory and disk it needs.",
-      "properties": ["version", "installed", "age_days", "own_cpu", "own_memory_mb", "database_mb", "history_days", "helper"]
+      "properties": ["version", "installed", "age_days", "own_cpu", "own_memory_mb", "database_mb", "history_days"]
     },
     {
       "id": "settings",
       "switch": "usage",
       "from": ["service", "app"],
       "label": "Settings you changed",
-      "text": "What is recorded and for how long when that is not the default, which kind of network paired devices use, and how many alert rules and receivers of each kind there are. Never the names and addresses that you gave them.",
+      "text": "What is recorded and for how long when that is not the default, which kind of network paired devices use, which of the ready-made alert rules are off, and how many rules and receivers of each kind there are. Never the names and addresses that you gave them.",
       "properties": ["recording", "quiet_hours", "remote", "rules", "rules_off", "receivers", "theme", "lock", "notifications", "widgets"]
     },
     {
@@ -49,7 +49,7 @@
       "from": ["service"],
       "label": "Alerts",
       "text": "Which of the ready-made alert rules have fired and how often. Of your own rules only the number.",
-      "properties": ["alerts", "alerts_own"]
+      "properties": ["alerts"]
     },
     {
       "id": "amounts",

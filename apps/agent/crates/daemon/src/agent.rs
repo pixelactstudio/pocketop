@@ -22,6 +22,7 @@ use crate::names::Names;
 use crate::outside::aside;
 use crate::own::{Own, process_name};
 use crate::problems::Problems;
+use crate::telemetry::{self, Telemetry};
 
 /// More than any screen has, and what a phone gets.
 const MAX_POINTS: u32 = 2_000;
@@ -35,6 +36,7 @@ pub struct Agent {
     pub notifier: Arc<Notifier>,
     pub problems: Problems,
     pub own: Arc<Mutex<Own>>,
+    pub telemetry: Arc<Telemetry>,
     pub live: watch::Receiver<Option<Live>>,
     pub alerts: watch::Receiver<Vec<Alert>>,
     pub rules: watch::Receiver<Vec<AlertRule>>,
@@ -119,7 +121,9 @@ impl Agent {
     /// A refusal is recorded.
     pub fn permits(&self, access: &Access, request: &Request) -> bool {
         let is_allowed = access.allows(request);
-        if !is_allowed {
+        if is_allowed {
+            self.telemetry.count_request(access, request);
+        } else {
             self.record_denied(access, request);
         }
         is_allowed
@@ -218,6 +222,23 @@ impl Agent {
                     return Err(problem);
                 }
                 Reply::Recording(Box::new(self.recording.borrow().clone()))
+            }
+
+            Request::Telemetry => Reply::Telemetry(self.telemetry.state()),
+            Request::TelemetryReport => Reply::TelemetryReport(telemetry::report(self, turn).await),
+            Request::SetTelemetry { usage, crashes } => {
+                self.telemetry.set(usage, crashes)?;
+                let what = describe(&request);
+                self.record_action(access, Severity::Info, format!("asked to {what}"));
+                Reply::Done
+            }
+            Request::Used { what } => {
+                self.telemetry.count_used(&what);
+                Reply::Done
+            }
+            Request::Crashed { crash } => {
+                self.telemetry.crashed(&crash);
+                Reply::Done
             }
 
             Request::SetRule { .. }
@@ -360,7 +381,7 @@ impl Agent {
         ));
     }
 
-    async fn status(&self, turn: Turn) -> Status {
+    pub async fn status(&self, turn: Turn) -> Status {
         let database = self
             .history
             .ask(turn, |store| Ok((store.size(), store.oldest()?)));
@@ -427,6 +448,14 @@ fn describe(request: &Request) -> String {
             "change the quiet hours".into()
         }
         Request::SetRecording { .. } => "change what is recorded".into(),
+        Request::SetTelemetry { usage, crashes } => {
+            let of = |name, set: &Option<bool>| {
+                set.map(|on| format!("{name} {}", if on { "on" } else { "off" }))
+            };
+            let parts = [of("usage data", usage), of("crash reports", crashes)];
+            let parts: Vec<_> = parts.into_iter().flatten().collect();
+            format!("turn {}", parts.join(" and "))
+        }
         Request::ProcessDetails { pid, .. } => format!("look at the process {pid}"),
         Request::Logs { .. } | Request::LogActivity { .. } => "read the log".into(),
         Request::Names { .. } => "look up names of addresses".into(),
@@ -441,7 +470,11 @@ fn describe(request: &Request) -> String {
         | Request::Events { .. }
         | Request::Alerts
         | Request::AlertRules
-        | Request::Receivers => "look at this machine".into(),
+        | Request::Receivers
+        | Request::Telemetry
+        | Request::TelemetryReport
+        | Request::Used { .. }
+        | Request::Crashed { .. } => "look at this machine".into(),
     }
 }
 

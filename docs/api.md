@@ -730,7 +730,7 @@ These need the agent. [Usage data](telemetry.md) explains what is sent, and when
 ```
 
 The terminal interface sends two more. `used` counts what is used of it, by names that the agent knows, and
-`crashed` tells the agent about a crash. A frontend has no use for them:
+`crashed` tells the agent about a crash. A face has no use for them:
 
 ```json
 { "id": 53, "request": { "type": "used", "what": ["page history"] } }

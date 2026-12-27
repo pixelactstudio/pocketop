@@ -1,5 +1,6 @@
 //! What lies on top of the screen: the palette, the help and dialogs.
 
+use pocketop_core::protocol::Telemetry;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
@@ -193,6 +194,7 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             let buttons = [("y", yes, Some(Action::Confirm(false))), cancel];
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
+        Confirm::Telemetry(state) => draw_telemetry(frame, targets, area, state),
         Confirm::RemoveReceiver(name) => {
             let about = "Rules that only go there go where the config says instead.";
             let text = vec![
@@ -207,6 +209,48 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
     }
+}
+
+fn draw_telemetry(frame: &mut Frame, targets: &mut Targets, area: Rect, state: &Telemetry) {
+    let list = pocketop_telemetry::list();
+    let set = |usage, crashes| Some(Action::SetTelemetry { usage, crashes });
+    let on = |on| if on { "on" } else { "off" };
+    let (first, yes, no) = match state {
+        Telemetry {
+            chosen: true,
+            usage,
+            crashes,
+            ..
+        } => {
+            let first = format!(
+                "Usage data is {}. Crash reports are {}.",
+                on(*usage),
+                on(*crashes)
+            );
+            (first, "Turn on", "Turn off")
+        }
+        Telemetry {
+            asks: Some(false), ..
+        } => (list.notice.clone(), "OK", "Turn off"),
+        _ => (list.question.clone(), "Allow", "No thanks"),
+    };
+    let text = vec![
+        Line::from(first).fg(theme::ACCENT).bold(),
+        Line::default(),
+        Line::from(&*list.why),
+        Line::default(),
+        Line::from(&*list.safe),
+        Line::default(),
+        Line::from("Exactly what is sent: pocketop telemetry show").fg(theme::DIM),
+        Line::from("All about it: pocketop.damnlabs.com/privacy").fg(theme::DIM),
+    ];
+    let buttons = [
+        ("y", yes, set(true, true)),
+        ("c", "Only crash reports", set(false, true)),
+        ("n", no, set(false, false)),
+        ("Esc", "Later", Some(Action::Close)),
+    ];
+    draw_dialog(frame, targets, area, "Usage data", text, &buttons);
 }
 
 fn draw_palette(frame: &mut Frame, targets: &mut Targets, area: Rect, palette: &mut Palette) {

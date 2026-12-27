@@ -27,6 +27,11 @@ impl Problems {
         self.0.lock().unwrap().get(part).cloned()
     }
 
+    /// The parts that have one.
+    pub fn parts(&self) -> Vec<&'static str> {
+        self.0.lock().unwrap().keys().copied().collect()
+    }
+
     pub fn list(&self) -> Vec<String> {
         self.0.lock().unwrap().values().cloned().collect()
     }

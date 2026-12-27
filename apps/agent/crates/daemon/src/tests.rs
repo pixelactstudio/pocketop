@@ -49,6 +49,7 @@ fn fixture(name: &str) -> Fixture {
         notifier: Arc::new(Notifier::start(&config, "test", &directory)),
         problems,
         own: Arc::new(Mutex::new(Own::new())),
+        telemetry: Arc::new(Telemetry::open(&directory, &config, "test", 0)),
         live: live_updates,
         alerts: watch::channel(Vec::new()).1,
         rules: watch::channel(Vec::new()).1,
@@ -723,6 +724,7 @@ fn worker(fixture: &Fixture) -> Worker {
         notifier: agent.notifier.clone(),
         problems: agent.problems.clone(),
         own: agent.own.clone(),
+        telemetry: agent.telemetry.clone(),
         live: fixture.live.clone(),
         alerts: watch::channel(Vec::new()).0,
         rules: watch::channel(Vec::new()).0,
@@ -858,4 +860,157 @@ async fn work_on_the_side_knows_when_nobody_waits() {
     until(|| is_over.try_recv() == Ok(true)).await;
     wait.abort();
     until(|| is_over.try_recv() == Ok(false)).await;
+}
+
+/// Answers like our server, and keeps what it gets.
+fn server(asks: bool) -> (String, Receiver<(String, String)>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let (got, requests) = channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let line = line.trim().to_lowercase();
+                if let Some(value) = line.strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                if line.is_empty() {
+                    break;
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let answer = format!("{{\"country\":null,\"asks\":{asks}}}");
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{answer}",
+                answer.len()
+            );
+            let path = first.split(' ').nth(1).unwrap().to_owned();
+            let _ = got.send((path, String::from_utf8(body).unwrap()));
+        }
+    });
+    (address, requests)
+}
+
+#[tokio::test]
+async fn nothing_is_sent_where_the_law_wants_a_question_first() {
+    let fixture = fixture("asks");
+    let (address, requests) = server(true);
+    let telemetry = &fixture.agent.telemetry;
+    assert_eq!(telemetry.state().asks, None);
+    telemetry::step(&fixture.agent, &address).await;
+    assert_eq!(
+        requests.try_recv().unwrap(),
+        ("/region".into(), String::new())
+    );
+    let state = telemetry.state();
+    assert_eq!(
+        (state.asks, state.usage, state.crashes),
+        (Some(true), false, false)
+    );
+    telemetry::step(&fixture.agent, &address).await;
+    assert!(requests.try_recv().is_err());
+
+    // A no is final: not even the country is asked for.
+    let set = |usage, crashes| Request::SetTelemetry {
+        usage: Some(usage),
+        crashes: Some(crashes),
+    };
+    assert_eq!(
+        ask(&fixture.agent, &LOCAL, set(false, false)).await,
+        Reply::Done
+    );
+    telemetry.crashed(&Default::default());
+    telemetry::step(&fixture.agent, &address).await;
+    assert!(requests.try_recv().is_err());
+
+    // And a yes only counts for what it is about.
+    assert_eq!(
+        ask(&fixture.agent, &LOCAL, set(false, true)).await,
+        Reply::Done
+    );
+    telemetry.crashed(&Default::default());
+    telemetry::step(&fixture.agent, &address).await;
+    let (path, body) = requests.try_recv().unwrap();
+    assert!(path == "/service" && body.contains("$exception") && !body.contains("service day"));
+    telemetry::step(&fixture.agent, &address).await;
+    assert!(requests.try_recv().is_err(), "it was sent once");
+}
+
+#[tokio::test]
+async fn elsewhere_it_is_on_but_waits_so_that_it_can_be_turned_off() {
+    let fixture = fixture("tells");
+    let (address, requests) = server(false);
+    let agent = &fixture.agent;
+    let wait = telemetry::step(agent, &address).await;
+    assert_eq!(requests.try_recv().unwrap().0, "/region");
+    assert!(requests.try_recv().is_err(), "nothing in the first hour");
+    assert!(wait > Duration::from_secs(3500), "{wait:?}");
+    let state = agent.telemetry.state();
+    assert!(state.usage && state.crashes && !state.chosen);
+
+    // Whoever agrees does not have to wait.
+    agent
+        .telemetry
+        .count_used(&["page history".into(), "page secret".into()]);
+    agent.telemetry.set(Some(true), Some(true)).unwrap();
+    telemetry::step(agent, &address).await;
+    let (path, body) = requests.try_recv().unwrap();
+    assert_eq!(path, "/service");
+    assert!(body.contains(r#""interface":{"page history":1}"#), "{body}");
+    telemetry::step(agent, &address).await;
+    assert!(requests.try_recv().is_err(), "once a day");
+
+    // Everything that is sent is in the list that people can read.
+    let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let list = pocketop_telemetry::list();
+    let named = |name: &str| {
+        let ours = list
+            .collected
+            .iter()
+            .filter(|one| one.from.contains(&"service".into()));
+        ours.flat_map(|one| &one.properties)
+            .any(|property| property == name)
+    };
+    for name in body["events"][0]["properties"].as_object().unwrap().keys() {
+        assert!(named(name), "{name}");
+    }
+}
+
+#[test]
+fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
+    let directory = fixture("telemetry-file").directory.clone();
+    private_directory(&directory).unwrap();
+    let config = Config::parse("[telemetry]\nusage = false").unwrap();
+    let telemetry = Telemetry::open(&directory, &config, "test", 0);
+    assert!(
+        telemetry
+            .set(Some(true), None)
+            .unwrap_err()
+            .contains("telemetry.usage")
+    );
+    telemetry.set(None, Some(true)).unwrap();
+    let state = telemetry.state();
+    assert!(!state.usage && state.crashes && state.chosen);
+    assert_eq!(state.in_file, ["usage"]);
+
+    // What was decided is still there after a restart, and lost with a damaged file it is a no.
+    drop(telemetry);
+    let telemetry = Telemetry::open(&directory, &Config::default(), "test", 0);
+    assert!(telemetry.state().crashes && !telemetry.state().usage);
+    fs::write(directory.join("telemetry.json"), "{").unwrap();
+    let telemetry = Telemetry::open(&directory, &Config::default(), "test", 0);
+    let state = telemetry.state();
+    assert!(state.chosen && !state.crashes && !state.usage);
+    let _ = fs::remove_dir_all(&directory);
 }

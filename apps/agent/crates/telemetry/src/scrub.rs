@@ -1,0 +1,121 @@
+//! Takes everything private out of the message of a crash.
+
+use std::net::{IpAddr, SocketAddr};
+
+/// What is between them can be anything, such as a command line that could not be cut.
+const QUOTES: [char; 3] = ['"', '`', '\''];
+const LONGEST: usize = 300;
+
+/// Without paths, addresses, the name of the machine, and everything in quotation marks. Rather
+/// too little than too much is left.
+pub fn scrub(text: &str, host_name: &str) -> String {
+    let text = without_quotes(text);
+    let host_name = host_name.to_lowercase();
+    // Also without its domain.
+    let short = host_name.split('.').next().unwrap_or_default();
+    let words = text.split_whitespace().map(|word| {
+        let is_edge = |c: char| ",;:(){}<>=!?".contains(c) || c == '.';
+        let core = word.trim_matches(is_edge);
+        // Such as `path=/home/me`.
+        let value = core.rsplit('=').next().unwrap_or(core);
+        let hidden = if core.contains(['/', '\\']) {
+            "<path>"
+        } else if is_address(word.trim_matches(['(', ')', ',', ';', '.'])) || is_address(value) {
+            "<address>"
+        } else if core.contains('@') {
+            "<hidden>"
+        } else if !short.is_empty()
+            && core
+                .to_lowercase()
+                .split(|c: char| !is_part(c))
+                .any(|part| part == short)
+        {
+            "<machine>"
+        } else {
+            return word.to_owned();
+        };
+        // What stands around it, such as a comma, keeps the sentence readable.
+        match word.find(core) {
+            Some(start) if !core.is_empty() => {
+                format!("{}{hidden}{}", &word[..start], &word[start + core.len()..])
+            }
+            _ => hidden.to_owned(),
+        }
+    });
+    let text = words.collect::<Vec<_>>().join(" ");
+    text.chars().take(LONGEST).collect()
+}
+
+fn is_part(c: char) -> bool {
+    c.is_alphanumeric() || c == '-' || c == '_'
+}
+
+fn is_address(word: &str) -> bool {
+    let bare = word.trim_matches(['[', ']']);
+    let bare = bare.split('%').next().unwrap_or(bare);
+    bare.parse::<IpAddr>().is_ok() || word.parse::<SocketAddr>().is_ok()
+}
+
+/// From the first quotation mark to the last one, because what is quoted can have some of its own.
+/// Without a second one, all of the rest goes. An apostrophe inside of a word is none.
+fn without_quotes(text: &str) -> String {
+    let is_quote = |(at, c): &(usize, char)| {
+        QUOTES.contains(c) && !(*c == '\'' && text[..*at].ends_with(char::is_alphanumeric))
+    };
+    let Some((start, _)) = text.char_indices().find(is_quote) else {
+        return text.to_owned();
+    };
+    let end = text.rfind(QUOTES).filter(|end| *end > start);
+    let rest = end.map_or("", |end| &text[end + 1..]);
+    format!("{}…{rest}", &text[..start])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_private_is_left() {
+        for (text, expected) in [
+            (
+                "index out of bounds: the len is 3 but the index is 7",
+                "index out of bounds: the len is 3 but the index is 7",
+            ),
+            (
+                "called `Option::unwrap()` on a `None` value",
+                "called … value",
+            ),
+            (
+                "cannot open /home/ann/secret.txt: denied",
+                "cannot open <path>: denied",
+            ),
+            (r"cannot open C:\Users\Ann\x.txt", "cannot open <path>"),
+            (
+                "no answer from 192.168.1.5:22, 10.0.0.1 and fe80::1%eth0",
+                "no answer from <address>, <address> and <address>",
+            ),
+            (
+                "connect to [2001:db8::1]:443 failed",
+                "connect to <address> failed",
+            ),
+            ("peer=10.1.2.3", "<address>"),
+            (
+                "byte index 5 is not a boundary; it is inside 'é' of `mysql -phunter2 'x`",
+                "byte index 5 is not a boundary; it is inside …",
+            ),
+            (
+                "it's Forge.lan or forge, not forgery",
+                "it's <machine> or <machine>, not forgery",
+            ),
+            ("mail to ann@example.com", "mail to <hidden>"),
+            (
+                "url https://example.com/x?token=1 is bad",
+                "url <path> is bad",
+            ),
+            ("left \"open", "left …"),
+        ] {
+            assert_eq!(scrub(text, "forge"), expected, "{text}");
+        }
+        assert!(scrub(&"long ".repeat(500), "").len() <= LONGEST);
+    }
+}
