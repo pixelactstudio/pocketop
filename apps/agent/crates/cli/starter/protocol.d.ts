@@ -1,5 +1,5 @@
 // Everything that `pocketop api` takes and gives. You send `Call` and get `Message`.
-// Made from the source of Pocketop. `pocketop frontend new` writes the one of your version.
+// Made from the source of Pocketop. `pocketop face new` writes the one of your version.
 
 export type Alert = {
   rule: string;

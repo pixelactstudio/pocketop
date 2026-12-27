@@ -4,7 +4,7 @@ description: What runs in the background, what it does all day, and how you cont
 ---
 
 Pocketop has two halves. The half that you see is an interface, and you can
-[replace it](frontends.md). The half that you do not see is a service called the **agent**. This page is
+[replace it](faces.md). The half that you do not see is a service called the **agent**. This page is
 about that one.
 
 ## What it is
@@ -21,7 +21,7 @@ All day, it does five things:
 | Reads processes, services and ports | Every 30 seconds |
 | Compares all of it with your [alert rules](alerts.md) | With each reading |
 | Writes the [history](history.md) to its database | Once a minute |
-| Answers whoever connects: interface, frontend, scripts, paired phones | At once, and every second while somebody watches |
+| Answers whoever connects: interface, face, scripts, paired phones | At once, and every second while somebody watches |
 
 It only looks, and changes no file of yours. Processes and services are out of its reach too, unless you
 install the [helper](security.md#the-helper) and let a paired phone end or restart them.
@@ -72,7 +72,7 @@ flowchart TB
   agent[Agent] <-->|local socket| tui[pocketop<br/>built-in interface]
   agent <-->|local socket| api[pocketop api]
   agent <-->|local socket| commands[pocketop status,<br/>alerts, devices]
-  api <-->|JSON lines| frontends[Frontends]
+  api <-->|JSON lines| faces[Faces]
   api <-->|JSON lines| scripts[Scripts]
   agent <-->|TLS, only if you turn it on| app[Android app]
 ```
@@ -80,7 +80,7 @@ flowchart TB
 | You are | Use |
 |---|---|
 | A person at the machine | `pocketop` |
-| A person with other taste | A [ready-made frontend](frontends.md#ready-made-ones), or [your own](build-a-frontend.md) |
+| A person with other taste | A [ready-made face](faces.md#ready-made-ones), or [your own](build-a-face.md) |
 | A script or program | [`pocketop api`](api.md). [Examples](examples.md) has some to copy |
 | Somewhere else | The [Android app](android.md) |
 

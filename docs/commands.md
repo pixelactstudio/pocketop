@@ -3,7 +3,7 @@ title: Commands
 description: Everything the command line can do
 ---
 
-`pocketop` without a command opens the [terminal interface](tui.md), or the [frontend](frontends.md)
+`pocketop` without a command opens the [terminal interface](tui.md), or the [face](faces.md)
 of your choice. `pocketop help <command>`
 explains a command, and `pocketop --version` prints the version.
 
@@ -20,13 +20,13 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop status` | Whether it runs, what it uses and what is missing. `--json` for programs |
 | `pocketop agent` | Runs the agent in the foreground, for [systems without systemd](install.md#linux) |
 
-## Frontends
+## Faces
 
 | Command | Does |
 |---|---|
-| `pocketop --frontend <name>` | Opens this [frontend](frontends.md) instead of the one in the config. `default` is the built-in one |
-| `pocketop frontend list` | Lists the frontends. The one in use has a star |
-| `pocketop frontend new <name>` | Makes your own: a small one that works, to start from |
+| `pocketop --face <name>` | Opens this [face](faces.md) instead of the one in the config. `default` is the built-in one |
+| `pocketop face list` | Lists the faces. The one in use has a star |
+| `pocketop face new <name>` | Makes your own: a small one that works, to start from |
 | `pocketop api` | All [data and actions](api.md) for your own programs, as JSON on stdin and stdout |
 
 ## Config and alerts

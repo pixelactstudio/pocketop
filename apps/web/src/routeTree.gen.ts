@@ -13,7 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as R404RouteImport } from './routes/404'
 import { Route as DocsRouteRouteImport } from './routes/docs/route'
 import { Route as DownloadRouteImport } from './routes/download'
-import { Route as FrontendsRouteImport } from './routes/frontends'
+import { Route as FacesRouteImport } from './routes/faces'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
@@ -40,9 +40,9 @@ const DownloadRoute = DownloadRouteImport.update({
   path: '/download',
   getParentRoute: () => rootRouteImport,
 } as any)
-const FrontendsRoute = FrontendsRouteImport.update({
-  id: '/frontends',
-  path: '/frontends',
+const FacesRoute = FacesRouteImport.update({
+  id: '/faces',
+  path: '/faces',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LlmsFullDottxtRoute = LlmsFullDottxtRouteImport.update({
@@ -76,7 +76,7 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRouteRouteWithChildren
   '/404': typeof R404Route
   '/download': typeof DownloadRoute
-  '/frontends': typeof FrontendsRoute
+  '/faces': typeof FacesRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/api/search': typeof ApiSearchRoute
@@ -88,7 +88,7 @@ export interface FileRoutesByTo {
   '/docs': typeof DocsRouteRouteWithChildren
   '/404': typeof R404Route
   '/download': typeof DownloadRoute
-  '/frontends': typeof FrontendsRoute
+  '/faces': typeof FacesRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/api/search': typeof ApiSearchRoute
@@ -101,7 +101,7 @@ export interface FileRoutesById {
   '/docs': typeof DocsRouteRouteWithChildren
   '/404': typeof R404Route
   '/download': typeof DownloadRoute
-  '/frontends': typeof FrontendsRoute
+  '/faces': typeof FacesRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/api/search': typeof ApiSearchRoute
@@ -115,7 +115,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/404'
     | '/download'
-    | '/frontends'
+    | '/faces'
     | '/llms-full.txt'
     | '/llms.txt'
     | '/api/search'
@@ -127,7 +127,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/404'
     | '/download'
-    | '/frontends'
+    | '/faces'
     | '/llms-full.txt'
     | '/llms.txt'
     | '/api/search'
@@ -139,7 +139,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/404'
     | '/download'
-    | '/frontends'
+    | '/faces'
     | '/llms-full.txt'
     | '/llms.txt'
     | '/api/search'
@@ -152,7 +152,7 @@ export interface RootRouteChildren {
   DocsRouteRoute: typeof DocsRouteRouteWithChildren
   R404Route: typeof R404Route
   DownloadRoute: typeof DownloadRoute
-  FrontendsRoute: typeof FrontendsRoute
+  FacesRoute: typeof FacesRoute
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   ApiSearchRoute: typeof ApiSearchRoute
@@ -189,11 +189,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DownloadRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/frontends': {
-      id: '/frontends'
-      path: '/frontends'
-      fullPath: '/frontends'
-      preLoaderRoute: typeof FrontendsRouteImport
+    '/faces': {
+      id: '/faces'
+      path: '/faces'
+      fullPath: '/faces'
+      preLoaderRoute: typeof FacesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/llms-full.txt': {
@@ -251,7 +251,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsRouteRoute: DocsRouteRouteWithChildren,
   R404Route: R404Route,
   DownloadRoute: DownloadRoute,
-  FrontendsRoute: FrontendsRoute,
+  FacesRoute: FacesRoute,
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   ApiSearchRoute: ApiSearchRoute,

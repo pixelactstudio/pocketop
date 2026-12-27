@@ -3,7 +3,7 @@ title: Examples
 description: Small scripts for pocketop api, to copy and change
 ---
 
-[`pocketop api`](api.md) is not only for frontends. Every example here is complete. Those for the shell need
+[`pocketop api`](api.md) is not only for faces. Every example here is complete. Those for the shell need
 [`jq`](https://jqlang.org), and run in `bash` or `zsh`.
 
 One line in, the answer out: when the input ends, `pocketop api` waits for the answer and ends too.

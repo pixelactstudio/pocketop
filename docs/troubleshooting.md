@@ -1,6 +1,6 @@
 ---
 title: When something is wrong
-description: What to do when the agent, a number, an alert or a frontend does not do what it should
+description: What to do when the agent, a number, an alert or a face does not do what it should
 ---
 
 Three commands answer most questions:
@@ -46,19 +46,19 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 | It comes only once | `cooldown` is the time until the next message about the same thing |
 | Not at night | `quiet_hours`. Critical ones come anyway |
 
-## Frontends
+## Faces
 
 | What you see | Why, and what to do |
 |---|---|
-| The built-in interface opens instead | The message on it has the reason. `pocketop frontend list` checks them all |
-| There is no frontend with this name | The folder needs a `frontend.toml` directly inside, not one folder deeper. The archive of the ready-made ones belongs into `frontends` itself |
+| The built-in interface opens instead | The message on it has the reason. `pocketop face list` checks them all |
+| There is no face with this name | The folder needs a `face.toml` directly inside, not one folder deeper. The archive of the ready-made ones belongs into `faces` itself |
 | Cannot start the program | It is not installed, not in the search path, or may not be run. On Linux and macOS, `chmod +x` allows it |
-| Someone else than root can change it | With `sudo`, only frontends that nobody but root can change are opened. Use `sudo pocketop --frontend default` |
-| Made for another version of the data | Update Pocketop or the frontend, as the message says |
-| The terminal is broken afterwards | Type `reset` and Enter, also when you do not see it. It is a mistake in the frontend |
+| Someone else than root can change it | With `sudo`, only faces that nobody but root can change are opened. Use `sudo pocketop --face default` |
+| Made for another version of the data | Update Pocketop or the face, as the message says |
+| The terminal is broken afterwards | Type `reset` and Enter, also when you do not see it. It is a mistake in the face |
 | History and alerts are missing in it | They need the agent. See above |
 
-More for those who make one: [Find mistakes](build-a-frontend.md#find-mistakes).
+More for those who make one: [Find mistakes](build-a-face.md#find-mistakes).
 
 ## The phone
 

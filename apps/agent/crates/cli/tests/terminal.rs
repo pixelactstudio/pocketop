@@ -151,7 +151,7 @@ fn refuses_to_draw_into_a_pipe() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("needs a terminal"));
 }
 
-/// A home for the settings of a user, with one frontend.
+/// A home for the settings of a user, with one face.
 struct Home(PathBuf);
 
 impl Home {
@@ -163,10 +163,10 @@ impl Home {
 
     fn new(name: &str, config: &str, manifest: &str) -> Self {
         let home = env::temp_dir().join(format!("pocketop-{name}-{}", process::id()));
-        let frontend = home.join("pocketop/frontends/mine");
-        fs::create_dir_all(&frontend).unwrap();
+        let face = home.join("pocketop/faces/mine");
+        fs::create_dir_all(&face).unwrap();
         fs::write(home.join("pocketop/config.toml"), config).unwrap();
-        fs::write(frontend.join("frontend.toml"), manifest).unwrap();
+        fs::write(face.join("face.toml"), manifest).unwrap();
         Self(home)
     }
 }
@@ -178,29 +178,29 @@ impl Drop for Home {
 }
 
 #[test]
-fn opens_the_frontend_of_the_config_file() {
-    // Any program can be a frontend, so this one is too. TOML does not touch what is in ''.
+fn opens_the_face_of_the_config_file() {
+    // Any program can be a face, so this one is too. TOML does not touch what is in ''.
     let manifest = format!(
-        "api = 1\nrun = ['{}', 'frontend', 'list']\ndescription = 'Mine alone'",
+        "api = 1\nrun = ['{}', 'face', 'list']\ndescription = 'Mine alone'",
         env!("CARGO_BIN_EXE_pocketop")
     );
-    let home = Home::new("chosen", "[ui]\nfrontend = \"mine\"", &manifest);
+    let home = Home::new("chosen", "[ui]\nface = \"mine\"", &manifest);
     let place = [(Home::VARIABLE, home.0.to_str().unwrap())];
     let (terminal, _program) = Terminal::open(&[], &place);
-    terminal.wait_for("Frontend", &["default", "* ", "mine", "Mine alone"]);
+    terminal.wait_for("Face", &["default", "* ", "mine", "Mine alone"]);
 
-    let (terminal, mut program) = Terminal::open(&["--frontend", "default"], &place);
+    let (terminal, mut program) = Terminal::open(&["--face", "default"], &place);
     terminal.wait_for("Built in", &["CPU", "Memory", "Disks"]);
     program.kill().unwrap();
 }
 
 #[test]
-fn a_broken_frontend_leaves_the_interface() {
+fn a_broken_face_leaves_the_interface() {
     for (name, manifest, problem) in [
         ("future", "api = 999\nrun = ['a']", "version 999"),
         ("lost", "api = 1\nrun = ['no-such-program']", "cannot start"),
     ] {
-        let home = Home::new(name, "[ui]\nfrontend = \"mine\"", manifest);
+        let home = Home::new(name, "[ui]\nface = \"mine\"", manifest);
         let place = [(Home::VARIABLE, home.0.to_str().unwrap())];
         let (terminal, mut program) = Terminal::open(&[], &place);
         terminal.wait_for(name, &["This is the built-in interface", problem]);

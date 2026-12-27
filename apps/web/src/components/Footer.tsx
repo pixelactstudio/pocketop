@@ -46,7 +46,7 @@ export function Footer() {
           <div className="flex flex-col">
             <p className="py-1.5 font-medium text-text">Open source</p>
             <Link to="/download">Download</Link>
-            <Link to="/frontends">Frontends</Link>
+            <Link to="/faces">Faces</Link>
             <a href={GITHUB}>Source</a>
             <a href={`${GITHUB}/releases`}>Releases</a>
             <a href={`${GITHUB}/issues`}>Report a problem</a>

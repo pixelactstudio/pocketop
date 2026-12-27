@@ -13,7 +13,7 @@ export function baseOptions(): BaseLayoutProps {
     githubUrl: GITHUB,
     links: [
       { text: "Download", url: "/download" },
-      { text: "Frontends", url: "/frontends" },
+      { text: "Faces", url: "/faces" },
       { text: "Docs", url: "/docs", active: "nested-url" },
     ],
   };

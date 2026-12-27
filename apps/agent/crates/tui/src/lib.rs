@@ -58,9 +58,9 @@ enum Event {
     Failed(io::Error),
 }
 
-/// Runs until the user quits, and always gives the terminal back as it was. `frontend` says why this
-/// opens and not the frontend that the user chose.
-pub fn run(frontend: Option<String>) -> io::Result<()> {
+/// Runs until the user quits, and always gives the terminal back as it was. `face` says why this
+/// opens and not the face that the user chose.
+pub fn run(face: Option<String>) -> io::Result<()> {
     // A mistake in the config file is no reason to show nothing.
     let (config, problem) = match Ui::load() {
         Ok(config) => (config, None),
@@ -68,10 +68,10 @@ pub fn run(frontend: Option<String>) -> io::Result<()> {
     };
     let mut app = App::new(pocketop_core::host_name(), config, Depth::detect());
     app.use_views(views::path());
-    if let Some(problem) = frontend {
+    if let Some(problem) = face {
         app.message(
             "This is the built-in interface",
-            format!("The frontend cannot be used: {problem}."),
+            format!("The face cannot be used: {problem}."),
         );
     }
     if let Some(problem) = problem {

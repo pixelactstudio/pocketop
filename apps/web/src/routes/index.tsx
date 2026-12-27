@@ -17,7 +17,7 @@ import { Totals } from "#/components/Totals";
 import phoneAlert from "#/images/phone-alert.png";
 import phoneHistory from "#/images/phone-history.png";
 import phoneOverview from "#/images/phone-overview.png";
-import { FRONTENDS } from "#/lib/frontends";
+import { FACES } from "#/lib/faces";
 import { baseOptions } from "#/lib/layout";
 import { GITHUB } from "#/lib/site";
 
@@ -227,19 +227,19 @@ function Terminal() {
 
 /** Ten names at a glance, and the picture of the chosen one. */
 function Others() {
-  const [chosen, setChosen] = useState(FRONTENDS.find(({ name }) => name === "panels")!);
+  const [chosen, setChosen] = useState(FACES.find(({ name }) => name === "panels")!);
   return (
     <div className="mt-24 md:mt-32">
       <Reveal className="grid items-end gap-x-24 gap-y-6 lg:grid-cols-2">
         <h2 className="title">Not your taste? Take another one.</h2>
         <p className="lead">
-          There are ten more, ready-made and in one download. They look very different, and they show
+          There are ten more faces, ready-made. They look very different, and they show
           the same data. Or make your own, in any language.
         </p>
       </Reveal>
       <Reveal className="mt-12">
-        <div role="group" aria-label="Frontend" className="-ml-1 flex flex-wrap gap-x-5 md:gap-x-7">
-          {FRONTENDS.map((each) => (
+        <div role="group" aria-label="Face" className="-ml-1 flex flex-wrap gap-x-5 md:gap-x-7">
+          {FACES.map((each) => (
             <button
               key={each.name}
               type="button"
@@ -259,10 +259,10 @@ function Others() {
         <Screen {...chosen.live} />
       </Reveal>
       <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-3">
-        <Link to="/frontends" className="button">
+        <Link to="/faces" className="button">
           See all ten
         </Link>
-        <Link to="/frontends" hash="make" className="link py-3">
+        <Link to="/faces" hash="make" className="link py-3">
           Make your own
         </Link>
       </div>
