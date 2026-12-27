@@ -606,7 +606,8 @@ fn things_with_the_same_name_do_not_hide_or_mix_with_each_other() {
     let sent = |rule_text: &str, values: &[f64]| {
         let readings: Vec<_> = values
             .iter()
-            .map(|value| reading(Metric::Temperature, "temp1", *value))
+            .zip(["temp1", "temp1 #2"])
+            .map(|(value, label)| reading(Metric::Temperature, label, *value))
             .collect();
         let mut run = Simulation::new(&rule(rule_text));
         run.run(
@@ -626,6 +627,8 @@ fn things_with_the_same_name_do_not_hide_or_mix_with_each_other() {
     );
     let named = "when = 'temperature.celsius[\"temp1\"] > 97'";
     assert_eq!(sent(named, &[50.0, 99.0]), [fired("Sensor temp1: 99 °C")]);
+    let except = "when = 'temperature.celsius > 97'\nexcept = ['temp1']";
+    assert!(sent(except, &[99.0, 99.0]).is_empty());
     let second = "when = 'temperature.celsius[\"temp1 #2\"] > 97'";
     assert!(sent(second, &[99.0, 50.0]).is_empty());
     assert_eq!(

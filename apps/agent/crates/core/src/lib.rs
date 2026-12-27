@@ -1,14 +1,16 @@
 //! Collects system metrics, and defines the types that the other parts exchange.
 
 pub mod actions;
+mod aside;
 mod battery;
 #[cfg(any(target_os = "linux", test))]
 mod cgroup;
 mod collector;
 mod containers;
+#[cfg(target_os = "linux")]
+mod cpu;
 mod details;
 mod disks;
-mod fans;
 mod gpu;
 mod history;
 mod logs;
@@ -21,6 +23,8 @@ mod processes;
 #[cfg(target_os = "linux")]
 mod procfs;
 pub mod protocol;
+#[cfg(target_os = "linux")]
+mod sensors;
 mod services;
 mod types;
 

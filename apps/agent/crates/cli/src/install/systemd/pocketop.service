@@ -10,6 +10,9 @@ ExecStart={program} agent
 User=pocketop
 Restart=on-failure
 RestartSec=5
+# The agent stops within ten seconds. When a driver hangs, nothing can end the thread that waits for
+# it, and a shutdown of the machine would wait for four times this long.
+TimeoutStopSec=15
 # For secrets that the config file takes from the environment.
 EnvironmentFile=-/etc/pocketop/environment
 StateDirectory=pocketop

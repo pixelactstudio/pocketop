@@ -218,7 +218,7 @@ Three more things:
 
 - **A slow reader gets fewer updates,** not old ones. Changes add up until you have read the last line.
 - **Without the agent,** the first update has no real rates yet, because a rate needs two readings. Rates are
-  zero in it, and the processor has its average since the machine started. The next one follows quickly. So for a
+  zero in it. The next one follows quickly. So for a
   graph, skip the first update after a `source` with `"agent": false`.
 - **Containers:** the agent mostly may not ask Docker, so names come from your own rights. A process
   then has the short ID in `container`. Look it up as `id` in `containers`.

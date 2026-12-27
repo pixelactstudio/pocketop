@@ -89,7 +89,7 @@ impl Source {
     fn read(&mut self) -> Vec<Found> {
         let text =
             |path| String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()).into_owned();
-        let mounts = parse_mounts(&text("/proc/mounts"));
+        let mounts = parse_mounts(&text("/proc/self/mountinfo"));
         let counters = text("/proc/diskstats");
         let traffic = parse_traffic(&counters);
         self.sizes
@@ -97,20 +97,19 @@ impl Source {
         let found = mounts.into_iter().filter_map(|mount| {
             let size = *self.sizes.known.get(&mount.path)?;
             let is_device = mount.device.starts_with("/dev/");
-            // Links such as `/dev/mapper/root` lead to `/dev/dm-0`.
-            let device = is_device
-                .then(|| std::fs::canonicalize(&mount.device).ok())
-                .flatten();
-            let device = device.as_ref().and_then(|path| path.file_name()?.to_str());
+            let (devices, traffic) = if is_device {
+                traffic_of(&mount, &traffic)
+            } else {
+                (0, (0, 0))
+            };
             Some(Found {
                 size,
-                traffic: device
-                    .and_then(|device| traffic.get(device))
-                    .copied()
-                    .unwrap_or_default(),
+                traffic,
                 // Anything else has a name that others can have too, such as `mergerfs`.
                 disk: if is_device {
-                    mount.device
+                    // With one more, the sum jumps. So it counts as another disk, and starts at
+                    // zero.
+                    format!("{} {devices}", mount.device)
                 } else {
                     mount.path.clone()
                 },
@@ -235,17 +234,28 @@ fn size_of_mount(mount: &str) -> Option<Size> {
 #[derive(Debug, PartialEq)]
 struct Mount {
     device: String,
+    /// Such as `259:2`. Btrfs makes one up, because it can use several disks.
+    number: String,
     path: String,
+    kind: String,
 }
 
-/// Lines of `<device> <path> <type> <options> 0 0`. Leaves out everything that is not a disk.
+/// Lines of `<id> <parent> <number> <root> <path> <options> <tags> - <type> <device> <options>`,
+/// where there can be any number of tags. Leaves out everything that is not a disk.
 #[cfg(target_os = "linux")]
 fn parse_mounts(text: &str) -> Vec<Mount> {
     let mounts = text.lines().filter_map(|line| {
-        let mut fields = line.split(' ');
-        let device = crate::cgroup::unescape(fields.next()?, "\\", 3, 8);
-        let path = crate::cgroup::unescape(fields.next()?, "\\", 3, 8);
-        is_disk(fields.next()?, &path).then_some(Mount { device, path })
+        let (mount, disk) = line.split_once(" - ")?;
+        let mut mount = mount.split(' ').skip(2);
+        let mut disk = disk.split(' ');
+        let unescape = |text| crate::cgroup::unescape(text, "\\", 3, 8);
+        let mount = Mount {
+            number: mount.next()?.to_owned(),
+            path: unescape(mount.nth(1)?),
+            kind: disk.next()?.to_owned(),
+            device: unescape(disk.next()?),
+        };
+        is_disk(&mount.kind, &mount.path).then_some(mount)
     });
     mounts.collect()
 }
@@ -276,6 +286,39 @@ fn is_disk(kind: &str, path: &str) -> bool {
         }
     };
     is_disk && !of_the_system
+}
+
+/// How many devices the file system uses, and the bytes read and written on all of them.
+#[cfg(target_os = "linux")]
+fn traffic_of(mount: &Mount, traffic: &HashMap<&str, (u64, u64)>) -> (usize, (u64, u64)) {
+    let name = |path: &str| {
+        let path = std::fs::canonicalize(path).ok()?;
+        Some(path.file_name()?.to_str()?.to_owned())
+    };
+    // Links such as `/dev/mapper/root` lead to `/dev/dm-0`. `/dev/root`, which cloud servers
+    // have, does not exist at all.
+    let device = name(&mount.device).filter(|name| traffic.contains_key(&**name));
+    let device = device.or_else(|| name(&format!("/sys/dev/block/{}", mount.number)));
+    let Some(device) = device else {
+        return (0, (0, 0));
+    };
+    let mut devices = Vec::new();
+    if mount.kind == "btrfs" {
+        let systems = std::fs::read_dir("/sys/fs/btrfs").into_iter().flatten();
+        let mut systems = systems
+            .flatten()
+            .map(|system| system.path().join("devices"));
+        let all = systems.find(|devices| devices.join(&device).exists());
+        let all = all.and_then(|devices| std::fs::read_dir(devices).ok());
+        let names = all.into_iter().flatten().flatten();
+        devices.extend(names.filter_map(|device| device.file_name().into_string().ok()));
+    }
+    if devices.is_empty() {
+        devices.push(device);
+    }
+    let found = devices.iter().filter_map(|device| traffic.get(&**device));
+    let bytes = found.fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1));
+    (devices.len(), bytes)
 }
 
 /// Bytes read and written by the name of the device, from `/proc/diskstats`.
@@ -420,22 +463,22 @@ mod tests {
     #[test]
     fn finds_disks_among_all_mounts() {
         let text = "\
-proc /proc proc rw,nosuid 0 0
-/dev/nvme0n1p2 / btrfs ro,noatime,subvol=/@ 0 0
-tmpfs /tmp tmpfs rw 0 0
-/dev/mapper/my\\040disk /mnt/my\\040disk\\134x ext4 rw 0 0
-/dev/sdb1 /run/media/dev/USB vfat rw 0 0
-/dev/sdc1 /running ext4 rw 0 0
-gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
-mergerfs /pool fuse.mergerfs ro,relatime 0 0
-dev@host:/data /mnt/ssh fuse.sshfs ro 0 0
-/dev/loop1 /snap/core/1 squashfs ro 0 0
-/dev/sr0 /mnt/cd iso9660 ro 0 0
-squashfuse /mnt/image fuse.squashfuse_ll ro 0 0
-Tool-x86_64.AppImage /tmp/.mount_ToolXYZ fuse.Tool-x86_64.AppImage ro,nosuid 0 0
-tool /tmp/.mount_toolAB fuse.tool ro,nosuid 0 0
-overlay /var/lib/docker/rootfs/overlayfs/56afe6 overlay rw,lowerdir=/a:/b 0 0
-host:/export /mnt/nfs nfs4 rw 0 0
+20 1 0:0 / /proc rw,nosuid - proc proc rw
+21 1 0:1 / / ro,noatime,subvol=/@ shared:1 - btrfs /dev/nvme0n1p2 rw
+22 1 0:2 / /tmp rw shared:2 master:1 - tmpfs tmpfs rw
+23 1 0:3 / /mnt/my\\040disk\\134x rw - ext4 /dev/mapper/my\\040disk rw
+24 1 0:4 / /run/media/dev/USB rw shared:1 - vfat /dev/sdb1 rw
+25 1 0:5 / /running rw shared:2 master:1 - ext4 /dev/sdc1 rw
+26 1 0:6 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw
+27 1 0:7 / /pool ro,relatime shared:1 - fuse.mergerfs mergerfs rw
+28 1 0:8 / /mnt/ssh ro shared:2 master:1 - fuse.sshfs dev@host:/data rw
+29 1 0:9 / /snap/core/1 ro - squashfs /dev/loop1 rw
+30 1 0:10 / /mnt/cd ro shared:1 - iso9660 /dev/sr0 rw
+31 1 0:11 / /mnt/image ro shared:2 master:1 - fuse.squashfuse_ll squashfuse rw
+32 1 0:12 / /tmp/.mount_ToolXYZ ro,nosuid - fuse.Tool-x86_64.AppImage Tool-x86_64.AppImage rw
+33 1 0:13 / /tmp/.mount_toolAB ro,nosuid shared:1 - fuse.tool tool rw
+34 1 0:14 / /var/lib/docker/rootfs/overlayfs/56afe6 rw,lowerdir=/a:/b shared:2 master:1 - overlay overlay rw
+35 1 0:15 / /mnt/nfs rw - nfs4 host:/export rw
 broken
 ";
         let paths: Vec<_> = parse_mounts(text)
@@ -455,7 +498,7 @@ broken
             expected.map(|(device, path)| (device.to_owned(), path.to_owned()))
         );
         // All there is inside of a container.
-        assert_eq!(parse_mounts("overlay / overlay rw 0 0").len(), 1);
+        assert_eq!(parse_mounts("9 1 0:9 / / rw - overlay overlay rw").len(), 1);
     }
 
     #[test]

@@ -10,8 +10,7 @@ difference between two readings, divided by the time between them:
 rate = (counter now − counter before) / seconds between
 ```
 
-So the first reading shows zero, because there is nothing to compare it with. Only the processor has its
-average since the machine started there. The time comes from a
+So the first reading shows zero, because there is nothing to compare it with. The time comes from a
 clock that does not jump when someone sets the time.
 
 Sizes are in powers of 1024, also with the unit MB or GB.
@@ -25,7 +24,7 @@ CPU % = time not idle / all time × 100
 ```
 
 On Linux, waiting for a disk counts as idle, and time that the host of a virtual machine took away
-counts as busy.
+counts as busy. A core that is switched off keeps its number and shows 0%.
 
 **A process**, in percent of one core. One that keeps three cores busy has 300%:
 
@@ -34,6 +33,11 @@ CPU % = CPU time used / time between readings × 100
 ```
 
 This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it.
+
+On a Linux machine with little to do, all processes together can show more than the machine. The kernel
+measures the time of a process exactly, but that of the machine only by looking at each core up to a
+thousand times per second. It misses programs that wake up for a moment. `top` and `htop` have the
+same numbers. The more there is to do, the closer they get.
 
 **Processes that come and go.** A compiler starts thousands of processes that live for less than a
 second, between two readings. On Linux, the kernel adds what they used to their parent when they
@@ -85,6 +89,8 @@ Linux file systems can keep some space for the administrator. That counts as use
 programs cannot have it. `df` leaves it out of the percentage, so it can show a little less.
 
 - A disk that is mounted several times is listed once.
+- The traffic is that of the partition. Btrfs can use several, and then it is their sum. ZFS does not
+  tell Linux which disks it uses, so there it is zero.
 - Network drives, images such as snaps, and file systems in memory are left out.
 - A disk that was just attached starts at zero, although its counter has everything since the start.
 - On Windows, the reads and writes of a process include the network and other programs. Windows does
@@ -105,6 +111,10 @@ percent more. Not counted for a process:
 - Other protocols, such as ping
 - What the kernel sends itself, such as the outside of a VPN tunnel
 
+A process can also have much more than the interfaces show. What a program exchanges with a container on
+the same machine never leaves the machine, so no physical interface sees it. When Docker passes a
+port on, both `docker-proxy` and the program in the container have the bytes.
+
 Up to 4096 pairs of process and address are kept apart between two readings. What does not fit still
 counts for the process, only without the address. What a process used that came and went between two
 readings is listed as `unknown`.
@@ -112,7 +122,15 @@ readings is listed as `unknown`.
 ## GPU
 
 Use, memory, temperature and power are what the driver reports. The percentage of memory is
-`used / total × 100`. A card that sleeps has no values, instead of zeros.
+`used / total × 100`. A card that sleeps, or whose driver does not answer within two seconds, has no
+values, instead of zeros.
+
+## Temperatures and fans
+
+These are what the drivers report, under the names that `sensors` shows. When two have the same
+name, such as those of two equal disks, the second temperature is called `name #2`, and the second fan
+`name 2`. A sensor that gives no value, or belongs to a graphics card that sleeps, is left out
+until it does.
 
 ## Battery
 

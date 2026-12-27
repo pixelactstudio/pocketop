@@ -1,3 +1,6 @@
+use crate::aside::Aside;
+#[cfg(target_os = "linux")]
+use crate::aside::Files;
 use crate::types::wire;
 
 wire! {
@@ -31,6 +34,45 @@ use std::collections::HashMap;
 
 #[cfg(any(target_os = "linux", windows))]
 use nvml_wrapper::{Nvml, enum_wrappers::device::TemperatureSensor};
+
+/// All cards together, because one call reads them.
+#[cfg(not(target_os = "linux"))]
+pub(crate) struct Gpus {
+    drivers: Aside<bool, Vec<Gpu>>,
+    /// The cards of the last answer.
+    names: Vec<String>,
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Default for Gpus {
+    fn default() -> Self {
+        let start = || -> Box<dyn FnMut(bool) -> Vec<Gpu>> {
+            let mut drivers = Drivers::default();
+            Box::new(move |with_programs| drivers.read(with_programs))
+        };
+        Self {
+            drivers: Aside::new("gpus", start),
+            names: Vec::new(),
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Gpus {
+    /// With what each program uses, or without. A card whose driver does not answer has no values.
+    pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
+        if let Some(gpus) = self.drivers.ask(with_programs) {
+            self.names = gpus.iter().map(|gpu| gpu.name.clone()).collect();
+            return gpus;
+        }
+        let names = self.names.iter().cloned();
+        let gpus = names.map(|name| Gpu {
+            name,
+            ..Gpu::default()
+        });
+        gpus.collect()
+    }
+}
 
 /// Opens the NVIDIA library on first use. Only machines with a card from NVIDIA get that far.
 #[cfg(any(target_os = "linux", windows))]
@@ -190,14 +232,16 @@ fn give_back_zeros() {
 #[cfg(target_os = "linux")]
 #[derive(Default)]
 pub(crate) struct Gpus {
-    nvidia: Nvidia,
+    /// By the address of the card. Asks for it, with its programs or without.
+    nvidia: HashMap<String, Aside<(String, bool), Option<Gpu>>>,
+    amd: Files,
     /// Names of cards from NVIDIA by their address.
     names: HashMap<String, String>,
 }
 
 #[cfg(target_os = "linux")]
 impl Gpus {
-    /// With what each program uses, or without.
+    /// With what each program uses, or without. A card whose driver does not answer has no values.
     pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
         let drivers = std::path::Path::new("/sys/bus/pci/drivers");
         let mut gpus = Vec::new();
@@ -213,12 +257,19 @@ impl Gpus {
             gpus.push(if is_asleep(&device) {
                 asleep(name)
             } else {
+                let address = address.into_owned();
+                let card = self.nvidia.entry(address.clone()).or_insert_with(|| {
+                    Aside::new("nvidia", || {
+                        let mut nvidia = Nvidia::default();
+                        Box::new(move |(address, with_programs): (String, bool)| {
+                            nvidia.read(&address, with_programs)
+                        })
+                    })
+                });
+                let answer = card.ask((address, with_programs));
                 Gpu {
                     name: name.clone(),
-                    ..self
-                        .nvidia
-                        .read(&address, with_programs)
-                        .unwrap_or_default()
+                    ..answer.flatten().unwrap_or_default()
                 }
             });
         }
@@ -226,7 +277,7 @@ impl Gpus {
             gpus.push(if is_asleep(&device) {
                 asleep("AMD GPU")
             } else {
-                read_amd(&device)
+                read_amd(&device, &mut self.amd)
             });
         }
         number(&mut gpus);
@@ -289,24 +340,32 @@ fn asleep(name: &str) -> Gpu {
 }
 
 #[cfg(target_os = "linux")]
-fn read_amd(device: &std::path::Path) -> Gpu {
-    let number = |path: std::path::PathBuf| -> Option<u64> {
-        std::fs::read_to_string(path).ok()?.trim().parse().ok()
-    };
+fn read_amd(device: &std::path::Path, files: &mut Files) -> Gpu {
     let sensors = std::fs::read_dir(device.join("hwmon"))
         .ok()
         .and_then(|mut entries| entries.next()?.ok())
-        .map(|entry| entry.path());
-    let sensor = |name: &str| number(sensors.as_ref()?.join(name));
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let sensor = |name: &str| format!("hwmon/{sensors}/{name}");
+    let names = [
+        "gpu_busy_percent".into(),
+        "mem_info_vram_used".into(),
+        "mem_info_vram_total".into(),
+        sensor("temp1_input"),
+        sensor("power1_average"),
+        sensor("power1_input"),
+    ];
+    let texts = files.read(device, "gpu", names.to_vec());
+    let number = |name: &str| texts.get(name)?.parse::<u64>().ok();
     Gpu {
         name: "AMD GPU".into(),
         asleep: false,
-        usage: number(device.join("gpu_busy_percent")).map(|usage| usage as f32),
-        memory_used: number(device.join("mem_info_vram_used")),
-        memory_total: number(device.join("mem_info_vram_total")),
-        celsius: sensor("temp1_input").map(|millidegrees| millidegrees as f32 / 1000.0),
-        watts: sensor("power1_average")
-            .or_else(|| sensor("power1_input"))
+        usage: number("gpu_busy_percent").map(|usage| usage as f32),
+        memory_used: number("mem_info_vram_used"),
+        memory_total: number("mem_info_vram_total"),
+        celsius: number(&sensor("temp1_input")).map(|millidegrees| millidegrees as f32 / 1000.0),
+        watts: number(&sensor("power1_average"))
+            .or_else(|| number(&sensor("power1_input")))
             .map(|microwatts| microwatts as f32 / 1e6),
         // shortcut: only /proc/<pid>/fdinfo of every open file has it, which costs more than the
         // whole process list. Add it when the driver sums it up somewhere.
@@ -317,16 +376,16 @@ fn read_amd(device: &std::path::Path) -> Gpu {
 /// sysinfo covers every vendor here, but not temperature or power. NVML adds those for NVIDIA.
 #[cfg(not(target_os = "linux"))]
 #[derive(Default)]
-pub(crate) struct Gpus {
+struct Drivers {
     system: Option<sysinfo::Gpus>,
     #[cfg(windows)]
     nvidia: Nvidia,
 }
 
 #[cfg(not(target_os = "linux"))]
-impl Gpus {
+impl Drivers {
     #[cfg_attr(not(windows), expect(unused_variables))]
-    pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
+    fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
         if self.system.is_none() {
             self.system = sysinfo::Gpus::new().ok();
         }
@@ -420,7 +479,7 @@ mod tests {
 
         let devices = pci_devices(&driver);
         let awake = is_asleep(&device);
-        let gpu = read_amd(&device);
+        let gpu = read_amd(&device, &mut Files::default());
         std::fs::write(device.join("power/runtime_status"), "suspended\n").unwrap();
         let suspended = is_asleep(&device);
         std::fs::remove_dir_all(&driver).unwrap();

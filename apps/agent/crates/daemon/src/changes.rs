@@ -267,6 +267,10 @@ impl Limits {
     pub fn pass(&mut self, mut event: Event) -> Option<Event> {
         let now = event.time;
         for buckets in [&mut self.subjects, &mut self.groups] {
+            for bucket in buckets.values_mut() {
+                // The clock was set back. Nothing would be passed until it is there again.
+                bucket.at = bucket.at.min(now);
+            }
             // Full again, so there is nothing to remember.
             buckets.retain(|_, bucket| bucket.left(now) < bucket.rate.0);
         }
@@ -437,6 +441,24 @@ mod tests {
         let services = [service("b", ServiceState::Running, 1)];
         let events = messages(changes.services(2_880 * SCAN, &services));
         assert!(events.contains(&"b started".into()), "{events:?}");
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_does_not_hide_events() {
+        let mut limits = Limits::default();
+        let mut count = |from: i64| {
+            let restart = |minute: i64| {
+                let time = from + minute * 60_000;
+                let (kind, name) = (EventKind::Service, "a".to_owned());
+                event(time, kind, Severity::Info, name.clone(), name)
+            };
+            (0..600)
+                .filter_map(|minute| limits.pass(restart(minute)))
+                .count()
+        };
+        let year = 365 * 24 * 3_600_000;
+        assert!((13..=15).contains(&count(year)));
+        assert!((8..=11).contains(&count(0)), "the clock was set back");
     }
 
     #[test]
