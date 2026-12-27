@@ -17,13 +17,14 @@ mod recorder;
 mod recording;
 mod schedule;
 mod settings;
+mod telemetry;
 #[cfg(test)]
 mod tests;
 mod totals;
 
 pub use own::system_name;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -41,6 +42,7 @@ use history::History;
 use own::Own;
 use pocketop_core::log;
 use problems::Problems;
+use telemetry::Telemetry;
 
 /// How long a last reading, and then writing it, may take.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -83,7 +85,9 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         own::uptime(),
         problems.clone(),
     );
-    save_on_panic(history.clone());
+    let telemetry = Telemetry::open(&state, &with_edits, has_mistake, &host_name, own::uptime());
+    let telemetry = Arc::new(telemetry);
+    save_on_panic(history.clone(), state.clone());
     let notifier = Arc::new(Notifier::start(&with_edits, &host_name, &state));
     let own = Arc::new(Mutex::new(Own::new()));
     let (live, live_updates) = watch::channel(None);
@@ -98,6 +102,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         notifier: notifier.clone(),
         problems: problems.clone(),
         own: own.clone(),
+        telemetry: telemetry.clone(),
         live,
         alerts,
         rules,
@@ -125,6 +130,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         notifier,
         problems: problems.clone(),
         own,
+        telemetry: telemetry.clone(),
         live: live_updates,
         alerts: alert_updates,
         rules: rule_updates,
@@ -152,6 +158,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         state,
         sessions,
     ));
+    servers.spawn(telemetry::keep(agent.clone()));
     log("The agent runs");
 
     tokio::select! {
@@ -171,6 +178,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     } else {
         log("The agent stopped, but could not write its last records");
     }
+    telemetry.stopped();
     Ok(())
 }
 
@@ -210,11 +218,12 @@ async fn serve_local(
 }
 
 /// A panic ends the program at once, on any thread. The service manager starts it again, so what
-/// remains is to keep the records of the last minute.
-fn save_on_panic(history: History) {
+/// remains is to keep the records of the last minute, and what is known about the panic.
+fn save_on_panic(history: History, state: PathBuf) {
     let before = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         before(info);
+        Telemetry::leave(&state, info);
         if thread::current().name() != Some(history::THREAD) {
             history.close(PATIENCE);
         }

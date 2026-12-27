@@ -42,7 +42,8 @@ const KEEP_ALL: [(&str, &str); 6] = [
     ("maxSize", "1024TB"),
 ];
 
-type Values = Map<String, Value>;
+/// See [`FIELDS`].
+pub type Values = Map<String, Value>;
 
 const OUTDATED: &str = "the settings were changed meanwhile. Load them again";
 
@@ -236,7 +237,7 @@ fn is_in(file: &Config, field: &str) -> bool {
     map(&values(file)).get(field) != map(&values(&Config::default())).get(field)
 }
 
-fn map(values: &RecordingValues) -> Values {
+pub fn map(values: &RecordingValues) -> Values {
     match serde_json::to_value(values) {
         Ok(Value::Object(values)) => values,
         _ => Values::new(),
@@ -251,7 +252,7 @@ fn shown(value: &Value) -> String {
     }
 }
 
-fn values(config: &Config) -> RecordingValues {
+pub fn values(config: &Config) -> RecordingValues {
     let (collectors, history) = (&config.collectors, &config.history);
     RecordingValues {
         history: history.enabled,

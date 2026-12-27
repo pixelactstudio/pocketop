@@ -21,6 +21,7 @@
     "calculations",
     "history",
     "security",
+    "telemetry",
     "protocol"
   ]
 }

@@ -126,6 +126,6 @@ test('names are compared as the agent does it', () => {
 test('an older agent cannot watch everything', () => {
   const names = watchable(1).map(({ name }) => name);
   assert.ok(!names.includes('fan.rpm') && names.includes('cpu.load'));
-  assert.ok(!watchable(2).some(({ name }) => name === 'disk.busy_percent'));
-  assert.equal(watchable(3).length, WATCHED.length);
+  assert.ok(!watchable(3).some(({ name }) => name === 'disk.busy_percent'));
+  assert.equal(watchable(4).length, WATCHED.length);
 });

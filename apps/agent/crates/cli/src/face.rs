@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use pocketop_config::{Face, Ui};
-use pocketop_core::protocol::VERSION;
+use pocketop_core::protocol::{Request, VERSION};
 
 use crate::release::{self, Release};
 use crate::{Result, client, install};
@@ -120,6 +120,10 @@ fn start(name: &str) -> Result {
         .args(arguments)
         .current_dir(&face.directory)
         .env("POCKETOP", env::current_exe()?);
+    // Only the names of the ready-made ones, because others can say something about their author.
+    let known = pocketop_telemetry::FACES.contains(&name);
+    let what = vec![format!("face {}", if known { name } else { "own" })];
+    pocketop_ipc::tell(Request::Used { what });
     let failed = |error| format!("cannot start `{program}` for the face `{name}`: {error}");
     #[cfg(unix)]
     {

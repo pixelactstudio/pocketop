@@ -1,16 +1,17 @@
-# Arch does not start services by itself, so the first install only says how.
+# Arch does not start services by itself, so the first install only says how. With the whole path: the
+# program of the install script may still be in /usr/local/bin.
 post_install() {
-  echo 'To start the agent, run: sudo pocketop install'
+  echo 'To start the agent, run: sudo /usr/bin/pocketop install'
 }
 
 post_upgrade() {
   if systemctl is-enabled --quiet pocketop.service 2>/dev/null; then
-    pocketop install
+    /usr/bin/pocketop install
   fi
 }
 
 pre_remove() {
   if [ -e /etc/systemd/system/pocketop.service ]; then
-    pocketop uninstall
+    /usr/bin/pocketop uninstall
   fi
 }

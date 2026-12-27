@@ -63,8 +63,43 @@ jobs:
           mv Cargo.toml.new Cargo.toml
           cargo update --workspace
         working-directory: apps/agent
-      - run: cargo build --release --locked --target "$TARGET"
+      # On Linux, with the names and lines for crash reports. The step after the next one takes them
+      # out of the program again.
+      - run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+          fi
+          cargo build --release --locked --target "$TARGET"
         working-directory: apps/agent
+      - if: runner.os == 'Linux'
+        id: hog
+        continue-on-error: true
+        uses: PostHog/setup-hog@e31a1c5c2685a85f04962b72063ac704c4f65948 # v1.0.1
+        with:
+          version: 1.3.4
+          # From the SHA256SUMS of that version, for x86-64 and ARM.
+          sha256: >-
+            3317cd6594995044719d79beb50a6dd5fa0464a0a5f0eaf20f1ed2751240c4ca
+            373ff05b60ccc6d57c5a4f78bfe59570366ab86aed8bc252f983f7d52ba23a4c
+          cache: false
+      # Without it, a crash report only has addresses. That is no reason to stop a release.
+      - name: Give PostHog the debug symbols
+        if: runner.os == 'Linux' && steps.hog.outcome == 'success' && vars.POSTHOG_PROJECT_ID != ''
+        continue-on-error: true
+        env:
+          HOG_HOST: https://us.posthog.com
+          HOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+        run: |
+          mkdir symbols
+          cp "apps/agent/target/$TARGET/release/pocketop" symbols
+          hog error-tracking upload symbols --release-name pocketop --release-version "$VERSION"
+      - name: Strip the program
+        if: runner.os == 'Linux'
+        run: |
+          strip "apps/agent/target/$TARGET/release/pocketop"
+          # What the crash reports name, so that PostHog finds the symbols.
+          readelf -n "apps/agent/target/$TARGET/release/pocketop" | grep "Build ID"
       - name: Pack
         run: |
           mkdir -p dist "$NAME/completions"
@@ -85,15 +120,8 @@ jobs:
         if: matrix.package
         env:
           ARCH: ${{ matrix.package }}
-          NFPM: 2.49.2
         run: |
-          case $ARCH in
-            amd64) file=nfpm_${NFPM}_Linux_x86_64.tar.gz sum=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15 ;;
-            arm64) file=nfpm_${NFPM}_Linux_arm64.tar.gz sum=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde ;;
-          esac
-          curl -fsSLo "$RUNNER_TEMP/$file" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/$file"
-          echo "$sum  $RUNNER_TEMP/$file" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" nfpm
+          packaging/get-nfpm.sh "$RUNNER_TEMP"
           # The packages say that they need glibc 2.34. Anything newer in here breaks that.
           newest=$(objdump -T "$NAME/pocketop" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
           echo "Needs $newest"
@@ -160,6 +188,7 @@ jobs:
     uses: ./.github/workflows/mobile.yml
     with:
       ref: ${{ inputs.ref }}
+    secrets: inherit
 
   downloads:
     needs: [build, faces, android]

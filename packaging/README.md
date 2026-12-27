@@ -57,33 +57,41 @@ one.
 
 ## Package managers
 
-Each run that builds has an artifact `manifests` with the files below, with version and checksums
-filled in. Their downloads only work once the release is published and the repository is public.
-Nothing is sent to a package manager until you set it up:
+[packages.yml](../.github/workflows/packages.yml) runs after each published release. It writes to three
+public repositories of `pixelactstudio`, each with a deploy key of its own:
 
-**Homebrew**
+| For | Repository | Written by | Variable | Secret |
+|---|---|---|---|---|
+| apt, dnf, zypper, pacman | `pocketop-packages` | `repositories.sh` | `PACKAGES_REPOSITORY` | `PACKAGES_KEY` |
+| Homebrew | `homebrew-tap` | `update-manifest.sh` | `HOMEBREW_TAP` | `HOMEBREW_TAP_KEY` |
+| Scoop | `scoop-bucket` | `update-manifest.sh` | `SCOOP_BUCKET` | `SCOOP_BUCKET_KEY` |
 
-1. Create a public repository `homebrew-tap`.
-2. Make a key: `ssh-keygen -t ed25519 -N '' -f tap-key`. Add `tap-key.pub` to that repository as
-   a deploy key with write access.
-3. In this repository, add the content of `tap-key` as the secret `HOMEBREW_TAP_KEY`, and the
-   variable `HOMEBREW_TAP` with `<owner>/homebrew-tap`.
+Without the variable, that job is off. If one fails, the release stays as it is. Try it again
+with `gh workflow run packages.yml -f version=0.2.0`. An older version only goes to the Linux repositories.
 
-From then on, each published release updates the tap. People install it with
-`brew install <owner>/tap/pocketop`. By hand:
-`packaging/update-tap.sh 0.2.0 git@github.com:<owner>/homebrew-tap.git`
+**The Linux repositories** are plain files that GitHub Pages serves. The website sends
+`pocketop.damnlabs.com/packages/` there (`apps/web/public/_redirects`), and people have only that address
+in their settings. So the files can move without anybody noticing, but this address has to stay. They hold
+the newest three versions, and each release replaces the only commit.
+
+They are signed with the secret `PACKAGES_SIGNING_KEY`, a GPG key that is used for nothing else:
+
+```
+19A1 7594 B321 5551 B4B4  9741 67BE 5A53 A38C DA42
+```
+
+Keep a copy of it. GitHub does not show secrets again, and with a new key, everyone has to add that one
+by hand. A new deploy key is easy, though: `ssh-keygen -t ed25519 -N '' -f key`, add `key.pub` to the
+repository with write access, and `key` as the secret here.
+
+Each run that builds also has an artifact `manifests` with the files for Homebrew, Scoop and the AUR,
+with version and checksums filled in.
 
 **AUR**
 
 Needs an account on aur.archlinux.org with your SSH key. Clone
 `ssh://aur@aur.archlinux.org/pocketop-bin.git`, put `PKGBUILD` and `pocketop.install` in it, run
 `makepkg --printsrcinfo > .SRCINFO`, commit and push.
-
-**Scoop**
-
-Create a public repository `scoop-bucket` and put `pocketop.json` into its directory `bucket`.
-People install it with `scoop bucket add pocketop https://github.com/<owner>/scoop-bucket`, then
-`scoop install pocketop`.
 
 **winget**
 

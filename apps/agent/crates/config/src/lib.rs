@@ -5,6 +5,7 @@ mod face;
 mod history;
 mod remote;
 mod sampling;
+mod telemetry;
 mod ui;
 mod values;
 
@@ -18,6 +19,7 @@ pub use face::{Face, Manifest};
 pub use history::{Commands, History};
 pub use remote::Remote;
 pub use sampling::{Collectors, Sampling};
+pub use telemetry::Telemetry;
 pub use ui::Ui;
 pub use values::{Period, Secret, Size};
 
@@ -31,6 +33,7 @@ pub struct Config {
     pub collectors: Collectors,
     pub history: History,
     pub remote: Remote,
+    pub telemetry: Telemetry,
     pub alerting: Alerting,
     pub receivers: std::collections::BTreeMap<String, Receiver>,
     pub alerts: Vec<Rule>,

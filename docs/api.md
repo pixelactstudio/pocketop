@@ -36,6 +36,7 @@ echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 | [`alertRules`, `setRule`, `switchRule`, `removeRule`](#rules) | Lists and changes the alert rules | yes |
 | [`receivers`, `setReceiver`, `removeReceiver`, `testReceiver`](#receivers) | Lists and changes where alerts go | yes |
 | [`recording`, `setRecording`](#what-is-recorded) | Shows and changes what is recorded, and for how long | yes |
+| [`telemetry`, `setTelemetry`, `telemetryReport`](#usage-data-and-crash-reports) | Shows and changes what is sent to the makers of Pocketop | yes |
 | [`pair`, `devices`, `setPermissions`, `revoke`](#paired-devices) | Phones that may connect | yes |
 
 | Message | Tells you |
@@ -695,6 +696,49 @@ one sets quiet hours:
 - Quiet hours are open to everyone who may use the agent. All else needs an administrator, or the reply is
   `denied`.
 
+## Usage data and crash reports
+
+These need the agent. [Usage data](telemetry.md) explains what is sent, and when.
+
+`telemetry` shows whether something is sent:
+
+```json
+{ "id": 50, "request": { "type": "telemetry" } }
+{ "type": "reply", "id": 50, "reply": { "type": "telemetry", "value": {
+  "usage": false, "crashes": false, "chosen": false, "asks": true, "inFile": [], "lastSent": null
+} } }
+```
+
+| Field | |
+|---|---|
+| `usage`, `crashes` | Whether usage data and crash reports are sent |
+| `chosen` | Somebody has decided. Otherwise the country does |
+| `asks` | Whether nothing is sent before somebody has agreed, because of the country. `null` while the machine does not know its country yet, and then nothing is sent either |
+| `inFile` | `usage` and `crashes`, as far as the config file turns them off. They can only be turned on there. With a mistake in the file, it is both |
+| `lastSent` | When something was sent last |
+
+`setTelemetry` turns them on or off. What you leave out stays as it is:
+
+```json
+{ "id": 51, "request": { "type": "setTelemetry", "usage": false, "crashes": false } }
+{ "type": "reply", "id": 51, "reply": { "type": "done" } }
+```
+
+`telemetryReport` is exactly what would be sent now, as a JSON text:
+
+```json
+{ "id": 52, "request": { "type": "telemetryReport" } }
+{ "type": "reply", "id": 52, "reply": { "type": "telemetryReport", "value": "{\"events\": []}" } }
+```
+
+The terminal interface sends two more. `used` counts what is used of it, by names that the agent knows, and
+`crashed` tells the agent about a crash. A face has no use for them:
+
+```json
+{ "id": 53, "request": { "type": "used", "what": ["page history"] } }
+{ "id": 54, "request": { "type": "crashed", "crash": { "message": "index out of bounds", "file": "src/main.rs", "line": 7 } } }
+```
+
 ## Paired devices
 
 The same as the [commands](commands.md#paired-devices) of these names. They need the agent and
@@ -810,6 +854,29 @@ export type Cpu = {
   ioWait?: number | null;
   /** Percent of the time that the host of a virtual machine took away. Only on Linux. */
   steal?: number | null;
+};
+
+/**
+ * What the terminal interface knows when it crashes. The agent takes private things out of it
+ * and sends it, if crash reports are on.
+ */
+export type Crash = {
+  message: string;
+  /** Such as `crates/tui/src/app.rs`. */
+  file: string;
+  line: number;
+  /** Addresses in the program, the innermost first. */
+  frames: Array<string>;
+  image: CrashImage | null;
+};
+
+/** Which program the addresses of a crash belong to. */
+export type CrashImage = {
+  debugId: string;
+  /** Where it was loaded, and where it wanted to be. */
+  address: string;
+  wanted: string;
+  size: number;
 };
 
 export type Device = {
@@ -1280,6 +1347,8 @@ export type Reply =
   | { type: "logActivity"; value: Array<LogMinute> }
   | { type: "names"; value: Array<HostName> }
   | { type: "recording"; value: Recording }
+  | { type: "telemetry"; value: Telemetry }
+  | { type: "telemetryReport"; value: string }
   | { type: "pairing"; value: Pairing }
   | { type: "devices"; value: Array<Device> }
   | { type: "processDetails"; value: ProcessDetails }
@@ -1339,6 +1408,11 @@ export type Request =
       started?: number | null;
     }
   | { type: "logs"; query: LogQuery }
+  | { type: "telemetry" }
+  | { type: "setTelemetry"; usage?: boolean | null; crashes?: boolean | null }
+  | { type: "telemetryReport" }
+  | { type: "used"; what: Array<string> }
+  | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
   | { type: "pair"; route: Route | null; permissions: Permissions }
   | { type: "devices" }
@@ -1448,6 +1522,28 @@ export type Status = {
    * follow it. Missing when the machine does not know, and from an older agent.
    */
   utcOffset: number | null;
+};
+
+/** Whether the machine sends usage data and crash reports to the makers of Pocketop. */
+export type Telemetry = {
+  /** Whether usage data is sent. */
+  usage: boolean;
+  /** Whether crash reports are sent. */
+  crashes: boolean;
+  /** Somebody has decided. Otherwise the country does, and a client can ask. */
+  chosen: boolean;
+  /**
+   * Whether nothing is sent before somebody has agreed, because of the country. Missing while
+   * the machine does not know its country yet. Nothing is sent then either.
+   */
+  asks: boolean | null;
+  /**
+   * `usage` and `crashes`, as far as the config file turns them off. They can only be turned
+   * on there. With a mistake in the file, it is both.
+   */
+  inFile: Array<string>;
+  /** When something was sent last, in Unix milliseconds. */
+  lastSent: number | null;
 };
 
 export type Temperature = { label: string; celsius: number; critical: number | null };

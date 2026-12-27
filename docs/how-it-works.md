@@ -201,6 +201,7 @@ Windows reports each transfer as an event, and the agent adds them up.
 |---|---|
 | `core` | Reads the machine, and has the types that all parts share |
 | `traffic` | Network use per process |
+| `telemetry` | What is collected, and crash reports without private things |
 | `daemon` | The agent: when to read, what to add up, who gets it |
 | `store` | The history |
 | `alerts` | Conditions, rules and receivers |

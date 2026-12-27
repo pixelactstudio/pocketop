@@ -75,6 +75,24 @@ impl Server {
     }
 }
 
+/// Tells the agent something that needs no answer, if there is one. Takes at most a second, on a
+/// thread of its own, because the caller can be inside of a runtime or a panic.
+pub fn tell(request: Request) {
+    let work = move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        let Ok(runtime) = runtime else { return };
+        let _ = runtime.block_on(async {
+            let told = async { Client::connect().await?.call(request).await };
+            timeout(Duration::from_secs(1), told).await
+        });
+    };
+    let _ = std::thread::Builder::new()
+        .spawn(work)
+        .map(|thread| thread.join());
+}
+
 /// Accepts clients until the receiver of `sessions` is dropped. Uses the socket that systemd
 /// passed in, if there is one.
 pub async fn serve(sessions: mpsc::Sender<Session>) -> io::Result<()> {
