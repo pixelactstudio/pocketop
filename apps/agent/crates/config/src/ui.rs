@@ -156,6 +156,50 @@ impl Ui {
         }
     }
 
+    /// The text of a config file, with this face as the one to open. The rest stays as it is.
+    pub fn with_face(text: &str, name: &str) -> Result<String, Error> {
+        #[derive(Deserialize)]
+        struct File {
+            ui: Option<Section>,
+        }
+        #[derive(Deserialize)]
+        struct Section {
+            face: Option<toml::Spanned<String>>,
+        }
+        let expected = Self {
+            face: name.into(),
+            ..Self::parse(text)?.unwrap_or_default()
+        };
+        let file: File = toml::from_str(text).map_err(|error| Error::Invalid(error.to_string()))?;
+
+        let mut text = text.to_owned();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        let mut end = 0;
+        let below_header = text.split_inclusive('\n').find_map(|line| {
+            end += line.len();
+            let code = line.split('#').next()?;
+            (code.trim() == "[ui]").then_some(end)
+        });
+        if let Some(face) = file.ui.and_then(|ui| ui.face) {
+            text.replace_range(face.span(), &format!("\"{name}\""));
+        } else if let Some(place) = below_header {
+            text.insert_str(place, &format!("face = \"{name}\"\n"));
+        } else {
+            let gap = if text.is_empty() { "" } else { "\n" };
+            text.push_str(&format!("{gap}[ui]\nface = \"{name}\"\n"));
+        }
+        // TOML has more ways to write a section than the ones above.
+        match Self::parse(&text) {
+            Ok(Some(ui)) if ui == expected => Ok(text),
+            _ => Err(Error::Invalid(format!(
+                "the section ui is written in a way that only you can change. Put this into it: \
+                 face = \"{name}\""
+            ))),
+        }
+    }
+
     pub(crate) fn check(&self, problems: &mut Vec<String>) {
         if !Face::is_name(&self.face) {
             problems.push(format!(
@@ -306,6 +350,37 @@ mod tests {
         assert_eq!(ui.themes["my"]["accent"], "#ff8800");
         assert_eq!(ui.overview.right, ["processes"]);
         assert_eq!(ui.overview.top, ["cpu"], "the rest keeps its default");
+    }
+
+    #[test]
+    fn a_face_is_put_into_the_file_that_is_there() {
+        for (before, after) in [
+            ("", "[ui]\nface = \"new\"\n"),
+            ("[history]", "[history]\n\n[ui]\nface = \"new\"\n"),
+            (
+                "[ui] # mine\r\ntheme = \"light\"\r\n[history]\r\n",
+                "[ui] # mine\r\nface = \"new\"\ntheme = \"light\"\r\n[history]\r\n",
+            ),
+            (
+                "[ui]\n# face = \"a\"\nface = 'old' # best\n[ui.overview]\nsplit = 40\n",
+                "[ui]\n# face = \"a\"\nface = \"new\" # best\n[ui.overview]\nsplit = 40\n",
+            ),
+            (
+                "[ui.overview]\nsplit = 40\n",
+                "[ui.overview]\nsplit = 40\n\n[ui]\nface = \"new\"\n",
+            ),
+            ("ui.face = \"old\"\n", "ui.face = \"new\"\n"),
+        ] {
+            assert_eq!(Ui::with_face(before, "new").unwrap(), after, "{before}");
+        }
+        for text in [
+            "ui = { theme = \"light\" }",
+            "ui.theme = \"light\"",
+            "[ui.overview]\n[history]\nraw = \"\"\"\n[ui]\n\"\"\"",
+            "[ui",
+        ] {
+            assert!(Ui::with_face(text, "new").is_err(), "{text}");
+        }
     }
 
     #[test]

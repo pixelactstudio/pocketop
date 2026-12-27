@@ -39,6 +39,10 @@ fn confirm_purge(directories: &[&str]) -> Result {
     for directory in directories {
         println!("  {directory}");
     }
+    confirm()
+}
+
+pub fn confirm() -> Result {
     print!("Type yes to go on: ");
     io::stdout().flush()?;
     let mut answer = String::new();

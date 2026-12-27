@@ -9,22 +9,31 @@ rules. A face only shows that.
 
 ## Use another one
 
-A face is a folder in `~/.config/pocketop/faces`, or in `%APPDATA%\pocketop\faces` on
-Windows. Put the folder there, and name it in your own config file, which is
-`~/.config/pocketop/config.toml` or `%APPDATA%\pocketop\config.toml`:
-
-```toml
-[ui]
-face = "mine"
+```sh
+pocketop face install panels   # gets a ready-made one
+pocketop --face panels         # opens it once
+pocketop face use panels       # opens it from now on
 ```
-
-Now `pocketop` opens it.
 
 | Command | Does |
 |---|---|
 | `pocketop face list` | Lists what is there. The one in use has a star |
-| `pocketop --face mine` | Opens one without changing the config |
-| `pocketop --face default` | Opens the built-in [interface](tui.md) |
+| `pocketop face install <name>...` | Gets one or more [ready-made ones](#ready-made-ones), or their newest version |
+| `pocketop --face <name>` | Opens one without changing the config |
+| `pocketop face use <name>` | Opens it from now on |
+| `pocketop face use default` | Goes back to the built-in [interface](tui.md). `pocketop --face default` opens that once |
+| `pocketop face remove <name>` | Deletes one. It asks first when it is not a ready-made one |
+
+A face is a folder in `~/.config/pocketop/faces`, or in `%APPDATA%\pocketop\faces` on Windows. One that
+is not ready-made only has to be put there.
+
+`pocketop face use` writes the name into your own config file, which is `~/.config/pocketop/config.toml`
+or `%APPDATA%\pocketop\config.toml`. You can also do that yourself:
+
+```toml
+[ui]
+face = "panels"
+```
 
 When a face cannot start, the built-in interface opens instead and says why.
 
@@ -53,42 +62,12 @@ keys.
 
 They are all on the [website](https://pocketop.damnlabs.com/faces), with pictures.
 
-One download has all of them. Unpack it in the folder for faces:
+`pocketop face install` downloads from the [release](https://github.com/pixelactstudio/pocketop/releases)
+of the Pocketop that you have, and compares the checksum. So after an update of Pocketop, install them
+again.
 
-**Linux**
-
-```sh
-mkdir -p ~/.config/pocketop/faces
-curl -fsSL "https://github.com/pixelactstudio/pocketop/releases/latest/download/pocketop-faces-$(uname -m)-unknown-linux-gnu.tar.gz" |
-  tar -xz --no-same-owner -C ~/.config/pocketop/faces
-```
-
-**macOS**
-
-```sh
-mkdir -p ~/.config/pocketop/faces
-curl -fsSL "https://github.com/pixelactstudio/pocketop/releases/latest/download/pocketop-faces-$(uname -m | sed s/arm64/aarch64/)-apple-darwin.tar.gz" |
-  tar -xz -C ~/.config/pocketop/faces
-```
-
-**Windows**, in PowerShell:
-
-```powershell
-$system = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
-$file = "pocketop-faces-$system-pc-windows-msvc.zip"
-Invoke-WebRequest "https://github.com/pixelactstudio/pocketop/releases/latest/download/$file" -OutFile "$env:TEMP\$file"
-Expand-Archive "$env:TEMP\$file" "$env:APPDATA\pocketop\faces" -Force
-```
-
-Then look at one, without changing anything:
-
-```sh
-pocketop --face panels
-```
-
-To keep it, name it in your config file, as described above. To update them, do the same again. To
-remove one, delete its folder. For a nightly build of Pocketop, put `download/nightly` in the place of
-`latest/download`.
+Without the command, get a file from there, and unpack it in the folder for faces:
+`pocketop-face-<name>-<system>` has one, and `pocketop-faces-<system>` has all of them.
 
 Their source code is in [apps/faces](https://github.com/pixelactstudio/pocketop/tree/main/apps/faces).
 

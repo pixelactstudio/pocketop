@@ -23,28 +23,8 @@ export function downloads(channel: Channel) {
     : `${GITHUB}/releases/download/nightly`;
 }
 
-export type System = "linux" | "macos" | "windows";
-
-/** One of the archives with all ready-made faces. A release has all of them or, mostly, none. */
-export const FACES_ARCHIVE = "pocketop-faces-x86_64-unknown-linux-gnu.tar.gz";
-
-/** Downloads all ready-made faces. The same commands are in `docs/faces.md`. */
-export function facesCommand(system: System, channel: Channel = "stable") {
-  const from = downloads(channel);
-  if (system === "windows") {
-    return `$system = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
-$file = "pocketop-faces-$system-pc-windows-msvc.zip"
-Invoke-WebRequest "${from}/$file" -OutFile "$env:TEMP\\$file"
-Expand-Archive "$env:TEMP\\$file" "$env:APPDATA\\pocketop\\faces" -Force`;
-  }
-  const [target, tar] =
-    system === "linux"
-      ? ["$(uname -m)-unknown-linux-gnu", "tar -xz --no-same-owner"]
-      : ["$(uname -m | sed s/arm64/aarch64/)-apple-darwin", "tar -xz"];
-  return `mkdir -p ~/.config/pocketop/faces
-curl -fsSL "${from}/pocketop-faces-${target}.tar.gz" |
-  ${tar} -C ~/.config/pocketop/faces`;
-}
+/** One of the ready-made faces. A release has all of them or, mostly, none. */
+export const FACE_ARCHIVE = "pocketop-face-panels-x86_64-unknown-linux-gnu.tar.gz";
 
 /** The Android app. A phone that opens this link starts the download. */
 export const APK = "pocketop-android.apk";
@@ -94,7 +74,7 @@ export const FILES = [
   {
     system: "Faces",
     icon: "terminal",
-    note: "Not needed: ten more interfaces for the terminal. Each archive has all of them",
+    note: "Not needed: ten more interfaces for the terminal. Each archive has all of them, and pocketop face install gets a single one",
     files: [
       { name: "pocketop-faces-x86_64-unknown-linux-gnu.tar.gz", icons: ["linux"], label: "Linux", chip: "x86-64" },
       { name: "pocketop-faces-aarch64-unknown-linux-gnu.tar.gz", icons: ["linux"], label: "Linux", chip: "ARM64" },

@@ -2,15 +2,15 @@
 
 use std::env::{self, consts::EXE_SUFFIX};
 use std::fs;
-#[cfg(unix)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use pocketop_config::{Face, Ui};
 use pocketop_core::protocol::VERSION;
 
-use crate::{Result, client};
+use crate::release::{self, Release};
+use crate::{Result, client, install};
 
 /// What `pocketop face new` writes.
 const STARTER: [(&str, &str, &str); 3] = [
@@ -54,8 +54,15 @@ pub fn open(asked: Option<String>) -> Result {
     Ok(pocketop_tui::run(problem)?)
 }
 
-/// Becomes the face. Only returns when that fails.
-fn start(name: &str) -> Result {
+/// One that this version can open.
+fn load(name: &str) -> Result<Face> {
+    if Face::is_name(name) && Face::home().is_some_and(|home| !home.join(name).exists()) {
+        return Err(format!(
+            "there is no face `{name}`. If it is a ready-made one, get it with \
+             `pocketop face install {name}`"
+        )
+        .into());
+    }
     let face = Face::load(name)?;
     let api = face.manifest.api;
     if api != VERSION {
@@ -70,6 +77,12 @@ fn start(name: &str) -> Result {
         )
         .into());
     }
+    Ok(face)
+}
+
+/// Becomes the face. Only returns when that fails.
+fn start(name: &str) -> Result {
+    let face = load(name)?;
     #[cfg(unix)]
     refuse_foreign_code(&face)?;
 
@@ -160,7 +173,152 @@ pub fn list() -> Result {
     Ok(())
 }
 
-pub fn new(name: &str) -> Result {
+/// Writes it into the config file, where `Ui::load` looks first.
+pub fn choose(name: &str) -> Result {
+    if name != Face::DEFAULT {
+        load(name)?;
+    }
+    let file = match env::var_os("POCKETOP_CONFIG") {
+        Some(file) => file.into(),
+        None => Ui::user_file().ok_or("this user has no home directory")?,
+    };
+    let text = match fs::read_to_string(&file) {
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        text => text.map_err(|error| format!("cannot read {}: {error}", file.display()))?,
+    };
+    let text =
+        Ui::with_face(&text, name).map_err(|error| format!("{}:\n{error}", file.display()))?;
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    // Into the file itself, which can be a link into a folder with the settings of all programs.
+    fs::write(&file, text).map_err(|error| format!("cannot write {}: {error}", file.display()))?;
+    println!(
+        "`pocketop` opens {} from now on. That is in {}.",
+        if name == Face::DEFAULT {
+            "the built-in interface"
+        } else {
+            name
+        },
+        file.display()
+    );
+    Ok(())
+}
+
+/// The files of a ready-made one, and no others. Anything else can be the work of the user.
+fn is_ready_made(name: &str, directory: &Path) -> io::Result<bool> {
+    let program = format!("{name}{EXE_SUFFIX}");
+    let mut expected = ["LICENSE", "README.md", Face::FILE, &program];
+    let mut found = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        found.push(entry?.file_name());
+    }
+    found.sort_unstable();
+    expected.sort_unstable();
+    Ok(found == expected)
+}
+
+pub fn install(names: &[String]) -> Result {
+    let home = Face::home().ok_or("this user has no home directory")?;
+    for name in names {
+        check_name(name)?;
+        let directory = home.join(name);
+        if directory.exists() && !is_ready_made(name, &directory)? {
+            return Err(format!(
+                "{} is not a ready-made face, and nothing of it is overwritten. Give the folder \
+                 another name first",
+                directory.display()
+            )
+            .into());
+        }
+    }
+    let release = Release::of_this_version()?;
+    let end = format!("-{}.{}", release::target(), release::ARCHIVE);
+    let archive = |name: &str| format!("pocketop-face-{name}{end}");
+    let known: Vec<&str> = release
+        .files()
+        .filter_map(|file| file.strip_prefix("pocketop-face-")?.strip_suffix(&end))
+        .collect();
+    for name in names {
+        if known.is_empty() {
+            return Err(concat!(
+                "release ",
+                env!("CARGO_PKG_VERSION"),
+                " has no ready-made faces for this system"
+            )
+            .into());
+        }
+        if !known.contains(&&**name) {
+            return Err(format!(
+                "there is no ready-made face `{name}`. These are: {}",
+                known.join(", ")
+            )
+            .into());
+        }
+    }
+    for name in names {
+        replace(&home, name, &release.download(&archive(name))?)?;
+        println!("Installed {name}. Open it with `pocketop --face {name}`.");
+    }
+    println!("\nTo always open it: `pocketop face use {}`", names[0]);
+    Ok(())
+}
+
+/// Unpacks next to the others first, so that a failure leaves the old one as it was.
+fn replace(home: &Path, name: &str, archive: &[u8]) -> Result {
+    struct Work(PathBuf);
+    impl Drop for Work {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fs::create_dir_all(home)?;
+    // No name of a face, so nothing lists it.
+    let work = Work(home.join(format!(".install-{}", std::process::id())));
+    fs::create_dir(&work.0)?;
+    release::unpack(archive, &work.0)?;
+    Face::load_from(&work.0, name)?;
+
+    let (place, old) = (home.join(name), work.0.join("old"));
+    let replaces = place.exists();
+    if replaces {
+        fs::rename(&place, &old)
+            .map_err(|error| format!("cannot replace {}, is it open? {error}", place.display()))?;
+    }
+    if let Err(error) = fs::rename(work.0.join(name), &place) {
+        if replaces {
+            fs::rename(&old, &place)?;
+        }
+        return Err(format!("cannot make {}: {error}", place.display()).into());
+    }
+    Ok(())
+}
+
+pub fn remove(name: &str) -> Result {
+    check_name(name)?;
+    let home = Face::home().ok_or("this user has no home directory")?;
+    let directory = home.join(name);
+    if !directory.is_dir() {
+        return Err(format!("there is no {}", directory.display()).into());
+    }
+    if !is_ready_made(name, &directory)? {
+        println!(
+            "{} is not a ready-made face. This deletes everything in it.",
+            directory.display()
+        );
+        install::confirm()?;
+    }
+    if Ui::load().is_ok_and(|ui| ui.face == name) {
+        choose(Face::DEFAULT)?;
+    }
+    // A link goes, and what it leads to stays.
+    fs::remove_dir_all(&directory)
+        .map_err(|error| format!("cannot delete {}: {error}", directory.display()))?;
+    println!("Removed {name}.");
+    Ok(())
+}
+
+fn check_name(name: &str) -> Result {
     if !Face::is_name(name) || name == Face::DEFAULT {
         return Err(format!(
             "`{name}` cannot be the name. Use letters, digits, - and _, but not `{}`",
@@ -168,6 +326,11 @@ pub fn new(name: &str) -> Result {
         )
         .into());
     }
+    Ok(())
+}
+
+pub fn new(name: &str) -> Result {
+    check_name(name)?;
     let home = Face::home().ok_or("this user has no home directory")?;
     let directory = home.join(name);
     fs::create_dir_all(&home)?;
@@ -180,12 +343,7 @@ pub fn new(name: &str) -> Result {
         println!("  {file:<14} {about}");
     }
     println!("\nOpen it with `pocketop --face {name}`. It needs Node.js 22.18 or newer.");
-    if let Some(config) = Ui::user_file() {
-        println!(
-            "To always open it, put this into {}:\n\n  [ui]\n  face = \"{name}\"",
-            config.display()
-        );
-    }
+    println!("To always open it: `pocketop face use {name}`");
     println!("\nHow it works: https://pocketop.damnlabs.com/docs/faces");
     Ok(())
 }

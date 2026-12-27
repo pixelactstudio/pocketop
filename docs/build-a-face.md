@@ -54,13 +54,7 @@ installed or built. Change `main.ts`, open it again, and that is the whole cycle
 **For another language,** write your own program next to it, name it as `run` in `face.toml`, and delete
 `main.ts`. [The four parts](#the-four-parts) has a program in Python to begin with.
 
-To open it with every `pocketop`, name it in your own config file, `~/.config/pocketop/config.toml` or
-`%APPDATA%\pocketop\config.toml`:
-
-```toml
-[ui]
-face = "mine"
-```
+To open it with every `pocketop`: `pocketop face use mine`.
 
 ## Or let an AI make it
 

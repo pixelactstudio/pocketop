@@ -51,7 +51,7 @@ impl Face {
         Self::load_from(&home, name)
     }
 
-    fn load_from(home: &Path, name: &str) -> Result<Self, Error> {
+    pub fn load_from(home: &Path, name: &str) -> Result<Self, Error> {
         if !Self::is_name(name) {
             return Err(Error::Invalid(format!("`{name}` is no name of a face")));
         }
