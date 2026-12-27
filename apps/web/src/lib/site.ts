@@ -3,6 +3,14 @@ export const SITE = "https://pocketop.damnlabs.com";
 export const REPOSITORY = "pixelactstudio/pocketop";
 export const GITHUB = `https://github.com/${REPOSITORY}`;
 
+/** Where usage data and crash reports end up: PostHog in the United States. The token only lets one send. */
+export const POSTHOG = {
+  token: "phc_vsxib85P8DqsUWmbNmJ7mMHVKLQvrTuvVijnjYbiY2vc",
+  api: "https://us.i.posthog.com",
+  assets: "https://us-assets.i.posthog.com",
+  ui: "https://us.posthog.com",
+};
+
 export type Channel = "stable" | "nightly";
 export type Shell = "sh" | "powershell";
 

@@ -76,3 +76,14 @@ test("every page of the docs is a Markdown file that can be read alone", () => {
     assert.ok(page.includes("Open in …</button>"), name);
   }
 });
+
+test("the worker runs for /ingest only, so pages stay files", async () => {
+  assert.deepEqual(JSON.parse(readFileSync(`${output}_routes.json`, "utf8")), {
+    version: 1,
+    include: ["/ingest/*"],
+    exclude: [],
+  });
+  const { default: worker } = await import(`${output}_worker.js`);
+  const response = await worker.fetch(new Request(`${SITE}/ingest/region`, { headers: { "cf-ipcountry": "US" } }), {});
+  assert.deepEqual(await response.json(), { country: "US", asks: false });
+});
