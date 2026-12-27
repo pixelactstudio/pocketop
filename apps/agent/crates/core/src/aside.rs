@@ -11,20 +11,26 @@ use std::time::{Duration, Instant};
 
 /// How long one answer may take.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// A late answer still counts for this long.
+/// The same when the last answer came late, but there is one.
+const SHORT: Duration = Duration::from_millis(100);
+/// An answer that took longer than this says nothing about now.
 const LATE: Duration = Duration::from_secs(15);
 
 pub(crate) type Answers<Q, A> = Box<dyn FnMut(Q) -> A>;
 
+/// For one question that is asked again and again, because an answer can come after the next one was
+/// asked.
 pub(crate) struct Aside<Q, A> {
     name: &'static str,
     /// Runs on the other thread, so what it opens stays there.
     start: fn() -> Answers<Q, A>,
-    thread: Option<(Sender<Q>, Receiver<A>)>,
-    /// When the question was asked that has no answer yet. There is only ever one, so threads do
-    /// not pile up.
-    waits_since: Option<Instant>,
+    thread: Option<Thread<Q, A>>,
+    /// The last question has no answer yet. There is only ever one, so threads do not pile up.
+    waits: bool,
 }
+
+/// Each answer comes with the time that it took.
+type Thread<Q, A> = (Sender<Q>, Receiver<(A, Duration)>);
 
 impl<Q: Send + 'static, A: Send + 'static> Aside<Q, A> {
     pub(crate) fn new(name: &'static str, start: fn() -> Answers<Q, A>) -> Self {
@@ -32,55 +38,49 @@ impl<Q: Send + 'static, A: Send + 'static> Aside<Q, A> {
             name,
             start,
             thread: None,
-            waits_since: None,
+            waits: false,
         }
     }
 
-    /// Nothing when there is no answer in time. When the driver is slow, this is the answer to the
-    /// question before.
+    /// Nothing when there is no answer in time. When the driver is slow, the answer to the question
+    /// before.
     pub(crate) fn ask(&mut self, question: Q) -> Option<A> {
         let mut late = None;
-        if let (Some(asked), Some((_, answers))) = (self.waits_since, &self.thread) {
+        if let (true, Some((_, answers))) = (self.waits, &self.thread) {
             match answers.try_recv() {
                 Err(TryRecvError::Empty) => return None,
-                Ok(answer) => late = (asked.elapsed() < LATE).then_some(answer),
+                Ok((answer, took)) => late = (took < LATE).then_some(answer),
                 Err(TryRecvError::Disconnected) => self.thread = None,
             }
         }
+        self.waits = false;
         if self.thread.is_none() {
             self.thread = self.spawn();
         }
         let (questions, answers) = self.thread.as_ref()?;
-        self.waits_since = Some(Instant::now());
         if questions.send(question).is_err() {
             self.thread = None;
-            return None;
-        }
-        // Slow, but it works. The next answer can take as long, so use this one.
-        if late.is_some() {
             return late;
         }
-        match answers.recv_timeout(PATIENCE) {
-            Ok(answer) => {
-                self.waits_since = None;
-                Some(answer)
-            }
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => {
-                self.thread = None;
-                None
-            }
+        let patience = if late.is_some() { SHORT } else { PATIENCE };
+        match answers.recv_timeout(patience) {
+            Ok((answer, _)) => return Some(answer),
+            Err(RecvTimeoutError::Timeout) => self.waits = true,
+            Err(RecvTimeoutError::Disconnected) => self.thread = None,
         }
+        late
     }
 
-    fn spawn(&self) -> Option<(Sender<Q>, Receiver<A>)> {
+    fn spawn(&self) -> Option<Thread<Q, A>> {
         let (questions, asked) = channel();
         let (send, answers) = channel();
         let start = self.start;
         let work = move || {
             let mut answer = start();
             for question in asked {
-                if send.send(answer(question)).is_err() {
+                let asked = Instant::now();
+                let answer = answer(question);
+                if send.send((answer, asked.elapsed())).is_err() {
                     break;
                 }
             }
@@ -91,12 +91,19 @@ impl<Q: Send + 'static, A: Send + 'static> Aside<Q, A> {
     }
 }
 
-/// Reads files that ask a driver, such as the ones in sysfs. Each folder has a thread of its own,
-/// so that one driver that hangs does not hide what the others say.
+/// Reads files that ask a driver, such as the ones in sysfs. Each kind of question about a folder has
+/// a thread of its own, so that one driver that hangs does not hide what the others say.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
 pub(crate) struct Files {
-    folders: HashMap<PathBuf, Aside<(PathBuf, Vec<String>), Texts>>,
+    drivers: HashMap<(PathBuf, &'static str), Driver>,
+}
+
+#[cfg(target_os = "linux")]
+struct Driver {
+    files: Aside<(PathBuf, Vec<String>), Texts>,
+    /// What the driver calls its sensors, from the last answer.
+    labels: Texts,
 }
 
 /// The content of each file that could be read and has any.
@@ -105,28 +112,32 @@ pub(crate) type Texts = HashMap<String, String>;
 
 #[cfg(target_os = "linux")]
 impl Files {
-    pub(crate) fn read(&mut self, folder: &Path, names: Vec<String>) -> Texts {
-        if names.is_empty() {
-            return Texts::new();
-        }
-        if !self.folders.contains_key(folder) {
-            self.folders.retain(|folder, _| folder.exists());
+    /// When the driver does not answer, only the labels are left.
+    pub(crate) fn read(&mut self, folder: &Path, kind: &'static str, names: Vec<String>) -> Texts {
+        let key = (folder.to_owned(), kind);
+        if !self.drivers.contains_key(&key) {
+            self.drivers.retain(|(folder, _), _| folder.exists());
         }
         let start = || -> Answers<(PathBuf, Vec<String>), Texts> {
             Box::new(|(folder, names)| {
                 let texts = names.into_iter().filter_map(|name| {
                     let text = std::fs::read_to_string(folder.join(&name)).ok()?;
-                    let text = text.trim();
+                    let text = text.trim_end();
                     (!text.is_empty()).then(|| (name, text.to_owned()))
                 });
                 texts.collect()
             })
         };
-        let driver = self
-            .folders
-            .entry(folder.to_owned())
-            .or_insert_with(|| Aside::new("driver", start));
-        driver.ask((folder.to_owned(), names)).unwrap_or_default()
+        let driver = self.drivers.entry(key).or_insert_with(|| Driver {
+            files: Aside::new("driver", start),
+            labels: Texts::new(),
+        });
+        let Some(texts) = driver.files.ask((folder.to_owned(), names)) else {
+            return driver.labels.clone();
+        };
+        driver.labels.clone_from(&texts);
+        driver.labels.retain(|name, _| name.ends_with("_label"));
+        texts
     }
 }
 
@@ -160,18 +171,37 @@ mod tests {
         assert!(asked.elapsed() < PATIENCE, "it only waits once");
 
         drop(hangs);
-        let mut ask = |question| {
-            let deadline = Instant::now() + Duration::from_secs(10);
-            loop {
-                if let Some(answer) = driver.ask(question) {
-                    return answer;
-                }
-                assert!(Instant::now() < deadline);
-                std::thread::sleep(Duration::from_millis(5));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let answer = loop {
+            if let Some(answer) = driver.ask(4) {
+                break answer;
             }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
         };
-        assert_eq!(ask(4), 4, "the late answer to the first question");
-        assert_eq!(ask(5), 8);
+        // 4 only when even this machine is slow.
+        assert!([8, 4].contains(&answer), "{answer}");
         assert_eq!(STARTED.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_slow_driver_still_delivers_and_one_hiccup_is_soon_forgotten() {
+        /// Takes this long for its first answers.
+        const SLOW: Duration = Duration::from_millis(2_300);
+
+        let mut driver = Aside::new("driver", || {
+            Box::new(|number: u32| {
+                if number < 3 {
+                    std::thread::sleep(SLOW);
+                }
+                number
+            })
+        });
+        assert_eq!(driver.ask(1), None);
+        std::thread::sleep(SLOW);
+        assert_eq!(driver.ask(2), Some(1), "late, but better than nothing");
+        std::thread::sleep(SLOW * 2);
+        assert_eq!(driver.ask(3), Some(3), "it is fast again");
+        assert_eq!(driver.ask(4), Some(4));
     }
 }

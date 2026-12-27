@@ -1,6 +1,6 @@
 use crate::aside::Aside;
 #[cfg(target_os = "linux")]
-use crate::aside::{Answers, Files};
+use crate::aside::Files;
 use crate::types::wire;
 
 wire! {
@@ -230,27 +230,13 @@ fn give_back_zeros() {
 /// Reads sysfs and NVML directly. sysinfo's Linux GPU code reloads NVML on every refresh, wakes
 /// sleeping NVIDIA cards, and loads the whole Vulkan driver for Intel.
 #[cfg(target_os = "linux")]
+#[derive(Default)]
 pub(crate) struct Gpus {
-    /// Asks for the card with an address, with its programs or without.
-    nvidia: Aside<(String, bool), Option<Gpu>>,
+    /// By the address of the card. Asks for it, with its programs or without.
+    nvidia: HashMap<String, Aside<(String, bool), Option<Gpu>>>,
     amd: Files,
     /// Names of cards from NVIDIA by their address.
     names: HashMap<String, String>,
-}
-
-#[cfg(target_os = "linux")]
-impl Default for Gpus {
-    fn default() -> Self {
-        let start = || -> Answers<(String, bool), Option<Gpu>> {
-            let mut nvidia = Nvidia::default();
-            Box::new(move |(address, with_programs)| nvidia.read(&address, with_programs))
-        };
-        Self {
-            nvidia: Aside::new("nvidia", start),
-            amd: Files::default(),
-            names: HashMap::new(),
-        }
-    }
 }
 
 #[cfg(target_os = "linux")]
@@ -271,7 +257,16 @@ impl Gpus {
             gpus.push(if is_asleep(&device) {
                 asleep(name)
             } else {
-                let answer = self.nvidia.ask((address.into_owned(), with_programs));
+                let address = address.into_owned();
+                let card = self.nvidia.entry(address.clone()).or_insert_with(|| {
+                    Aside::new("nvidia", || {
+                        let mut nvidia = Nvidia::default();
+                        Box::new(move |(address, with_programs): (String, bool)| {
+                            nvidia.read(&address, with_programs)
+                        })
+                    })
+                });
+                let answer = card.ask((address, with_programs));
                 Gpu {
                     name: name.clone(),
                     ..answer.flatten().unwrap_or_default()
@@ -360,7 +355,7 @@ fn read_amd(device: &std::path::Path, files: &mut Files) -> Gpu {
         sensor("power1_average"),
         sensor("power1_input"),
     ];
-    let texts = files.read(device, names.to_vec());
+    let texts = files.read(device, "gpu", names.to_vec());
     let number = |name: &str| texts.get(name)?.parse::<u64>().ok();
     Gpu {
         name: "AMD GPU".into(),

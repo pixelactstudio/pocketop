@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::aside::{Files, Texts};
+use crate::aside::Files;
 use crate::collector::when;
 use crate::{Fan, Temperature};
 
@@ -77,41 +77,41 @@ fn chips(class: &Path, kind: &str) -> Vec<Chip> {
     chips.collect()
 }
 
-impl Chip {
-    /// The value of each sensor in thousandths, and the one that is critical. Nothing while the
-    /// chip sleeps or its driver does not answer. A sensor can also fail for a while, such as the
-    /// one of a wireless card that is off.
-    fn values(&self, kind: &str, files: &mut Files) -> Vec<Option<(f32, Option<f32>)>> {
-        let input = |number| format!("{kind}{number}_input");
-        let critical = |number| format!("{kind}{number}_crit");
-        let mut names: Vec<_> = self.numbers.iter().map(input).collect();
-        // Fans have none.
-        if kind == "temp" {
-            names.extend(self.numbers.iter().map(critical));
-        }
-        let texts = match self.asleep {
-            true => Texts::new(),
-            false => files.read(&self.path, names),
-        };
-        let value = |name: String| texts.get(&name)?.parse().ok();
-        let sensors = self.numbers.iter();
-        let values = sensors.map(|number| Some((value(input(number))?, value(critical(number)))));
-        values.collect()
-    }
+/// The value of a sensor in thousandths, and the one that is critical.
+type Value = (f32, Option<f32>);
 
-    /// The name that the driver has for a sensor.
-    fn label(&self, sensor: &str) -> Option<String> {
-        let label = text(self.path.join(format!("{sensor}_label")));
-        label.filter(|label| !label.is_empty())
+impl Chip {
+    /// The name that the driver has for each sensor, if any, and its value. No value while the chip
+    /// sleeps or its driver does not answer. A sensor can also fail for a while, such as the one of
+    /// a wireless card that is off.
+    fn read(&self, kind: &'static str, files: &mut Files) -> Vec<(Option<String>, Option<Value>)> {
+        if self.numbers.is_empty() {
+            return Vec::new();
+        }
+        let file = |number: &u32, what: &str| format!("{kind}{number}_{what}");
+        // The names do not wake it.
+        let what: &[&str] = match (self.asleep, kind) {
+            (true, _) => &["label"],
+            (false, "temp") => &["label", "input", "crit"],
+            (false, _) => &["label", "input"],
+        };
+        let names = self.numbers.iter();
+        let names = names.flat_map(|number| what.iter().map(move |what| file(number, what)));
+        let texts = files.read(&self.path, kind, names.collect());
+        let sensors = self.numbers.iter().map(|number| {
+            let value = |what| texts.get(&file(number, what))?.parse::<f32>().ok();
+            let now = value("input").map(|now| (now, value("crit")));
+            (texts.get(&file(number, "label")).cloned(), now)
+        });
+        sensors.collect()
     }
 }
 
 fn fans_from(class: &Path, files: &mut Files) -> Vec<Fan> {
     let mut fans = Vec::new();
     for chip in chips(class, "fan") {
-        for (number, rpm) in chip.numbers.iter().zip(chip.values("fan", files)) {
-            let sensor = format!("fan{number}");
-            let label = chip.label(&sensor).unwrap_or(sensor);
+        for (number, (label, rpm)) in chip.numbers.iter().zip(chip.read("fan", files)) {
+            let label = label.unwrap_or_else(|| format!("fan{number}"));
             let label = format!("{} {label}", chip.name).trim().to_owned();
             fans.push((label, rpm.map(|(rpm, _)| rpm as u32)));
         }
@@ -131,9 +131,9 @@ fn temperatures_from(classes: &Path, files: &mut Files) -> Vec<Temperature> {
     for chip in chips(&classes.join("hwmon"), "temp") {
         // Of a disk.
         let model = text(chip.path.join("device/model"));
-        for (number, now) in chip.numbers.iter().zip(chip.values("temp", files)) {
+        for (number, (label, now)) in chip.numbers.iter().zip(chip.read("temp", files)) {
             let name = &chip.name;
-            let label = match (chip.label(&format!("temp{number}")), &model) {
+            let label = match (label, &model) {
                 (Some(label), Some(model)) => format!("{name} {label} {model}"),
                 (Some(label), None) => format!("{name} {label}"),
                 (None, Some(model)) => format!("{name} {model}"),
@@ -146,7 +146,7 @@ fn temperatures_from(classes: &Path, files: &mut Files) -> Vec<Temperature> {
     if found.is_empty() {
         for zone in devices(&classes.join("thermal")) {
             if let Some(label) = text(zone.join("type")) {
-                let texts = files.read(&zone, vec!["temp".into()]);
+                let texts = files.read(&zone, "zone", vec!["temp".into()]);
                 let now = texts.get("temp").and_then(|now| now.parse().ok());
                 found.push((label, now.map(|now| (now, None))));
             }
