@@ -27,7 +27,7 @@ import { space, useTheme } from '@/ui/theme';
 const WORDS = [
   ['See what your computers do.', 'Live, with the programs behind it.'],
   ['And what they did at 03:12.', 'Every machine keeps a year of its own.'],
-  ['Nothing in between.', 'No account and no server. The code is open source, so you can check.'],
+  ['Nothing in between.', 'No account and no server in between. The code is open source, so you can check.'],
 ] as const;
 
 export default function Welcome() {

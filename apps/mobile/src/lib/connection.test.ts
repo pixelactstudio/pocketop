@@ -454,12 +454,42 @@ test('an agent of level 1 gets nothing from level 2', async () => {
   assert.deepEqual([addresses, kernel], [[], null]);
 });
 
-test('an agent of level 2 gets everything', async () => {
+test('only an agent of level 3 is asked about usage data, and what it says is named as its words', async () => {
+  const connection = connect();
+  const done: string[] = [];
+  connection.acted = (type) => done.push(type);
+  connection.start();
+  machine.welcome({ kill: false, services: false, alerts: false }, 2);
+  const count = machine.sent.length;
+  await assert.rejects(connection.telemetry(), /too old/);
+  await assert.rejects(connection.act({ type: 'setTelemetry', usage: false }), /too old/);
+  assert.equal(machine.sent.length, count);
+
+  connection.stop();
+  connection.start();
+  machine.welcome({ kill: false, services: false, alerts: false }, 3);
+  assert.deepEqual(connection.state.tooOldFor, []);
+  const asked = connection.telemetry();
+  const value = { usage: true, crashes: false, chosen: false, inFile: [] };
+  machine.reply('telemetry', { type: 'telemetry', value });
+  assert.deepEqual(await asked, { ...value, asks: null, lastSent: null });
+
+  const refused = connection.act({ type: 'setTelemetry', crashes: true });
+  machine.reply('setTelemetry', { type: 'failed', value: 'nginx says no' });
+  await assert.rejects(refused, { name: 'MachineSaid', message: 'nginx says no' });
+  assert.deepEqual(done, []);
+  const accepted = connection.act({ type: 'setTelemetry', usage: false });
+  machine.reply('setTelemetry', { type: 'done' });
+  await accepted;
+  assert.deepEqual(done, ['setTelemetry']);
+});
+
+test('an agent of level 2 gets everything from level 2', async () => {
   const connection = connect();
   connection.watch({ fans: true, busiest: true });
   connection.start();
   machine.welcome({ kill: false, services: false, alerts: false, logs: true, settings: false }, 2);
-  assert.deepEqual(connection.state.tooOldFor, []);
+  assert.deepEqual(connection.state.tooOldFor, ['telemetry']);
   assert.equal(connection.state.permissions.logs, true);
   const needs = machine.requests('watch')[0]!.needs as { fans: boolean; busiest: boolean; processes: boolean };
   assert.deepEqual([needs.fans, needs.busiest, needs.processes], [true, true, false]);

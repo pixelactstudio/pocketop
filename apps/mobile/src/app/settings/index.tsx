@@ -7,8 +7,10 @@ import { energy, midnight, money } from '@/lib/format';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
 import { inSteps } from '@/lib/fired';
 import { CURRENCIES, locksWhen, priceOf, tellsWhat, widgetsRead } from '@/lib/settings';
+import { phoneSends } from '@/lib/telemetry';
 import { getMachines } from '@/machines';
 import { changeSettings, useSettings } from '@/settings';
+import { useConsent } from '@/telemetry';
 import { Field, OptionRow } from '@/ui/alerts';
 import { useBackground } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
@@ -33,6 +35,7 @@ export default function Settings() {
   const settings = useSettings();
   const { theme, scale, cost, every } = settings;
   const { held, last } = useBackground();
+  const consent = useConsent();
   const now = useNow();
   const [open, setOpen] = useState<Open>(null);
   const [android, setAndroid] = useState(lookAtAndroid);
@@ -87,6 +90,12 @@ export default function Settings() {
             second={locksWhen(settings, android.canLock)}
             onPress={() => router.push('/settings/lock')}
           />
+          <ListRow
+            icon="monitoring"
+            title="Usage data"
+            second={phoneSends(consent)}
+            onPress={() => router.push('/settings/usage')}
+          />
         </View>
         <View>
           <SectionTitle title="About Pocketop" />
@@ -99,7 +108,7 @@ export default function Settings() {
             onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/apps/mobile/src/ui/logos.ts`)}
           />
           <Text kind="secondLine" color="textQuiet" style={styles.note}>
-            No account and no server. This app talks only to your machines.
+            No account. This app connects to your machines directly, with no server in between.
           </Text>
         </View>
       </Sheet>

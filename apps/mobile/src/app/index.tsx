@@ -182,7 +182,7 @@ function NoMachines({ onAdd }: { onAdd: () => void }) {
           </Text>
           <Button label="Add a machine" onPress={onAdd} />
           <Text kind="secondLine" color="textQuiet" style={styles.note}>
-            This app talks only to your machines. There is no account and no server in between.
+            This app connects to your machines directly. There is no account and no server in between.
           </Text>
         </View>
       </View>
