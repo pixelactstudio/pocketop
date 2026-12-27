@@ -11,9 +11,8 @@ import { Reveal } from "#/components/motion";
 import { Screen } from "#/components/Screen";
 import { FACES } from "#/lib/faces";
 import { baseOptions } from "#/lib/layout";
-import { useSystem } from "#/lib/platform";
 import { find, useRelease } from "#/lib/release";
-import { FACES_ARCHIVE, facesCommand, SITE, type System } from "#/lib/site";
+import { FACE_ARCHIVE, SITE } from "#/lib/site";
 
 export const Route = createFileRoute("/faces")({
   component: Faces,
@@ -63,77 +62,52 @@ function Faces() {
   );
 }
 
-const SYSTEMS: [System, string][] = [
-  ["linux", "Linux"],
-  ["macos", "macOS"],
-  ["windows", "Windows"],
-];
-
-/** From the download to the config file. */
+/** From the download to every day. */
 function Use() {
-  const [system, setSystem] = useSystem();
   const stable = useRelease("stable");
   const nightly = useRelease("nightly");
-  const isInStable = !find(stable, FACES_ARCHIVE).missing;
-  const isInNightly = Boolean(find(nightly, FACES_ARCHIVE).asset);
+  const isInStable = !find(stable, FACE_ARCHIVE).missing;
+  const isInNightly = Boolean(find(nightly, FACE_ARCHIVE).asset);
 
   const version = stable ? `Pocketop ${stable.name}` : "The latest release";
 
+  if (!isInStable && !isInNightly) {
+    return (
+      <p className={`${PANEL} enter mt-10 text-lg text-pretty text-quiet [animation-delay:120ms]`}>
+        Not released yet. {version} only opens the built-in interface. The commands work from the first
+        build that has the faces, and from then on you can also make your own.
+      </p>
+    );
+  }
   return (
-    <section aria-label="How to use one" className="enter mt-10 grid gap-4 [animation-delay:120ms] lg:grid-cols-2">
-      <div className={`${PANEL} grid gap-x-16 gap-y-4 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]`}>
-        <Step number={1} title="Download all ten, once" />
-        <div className="min-w-0">
-          {isInStable || isInNightly ? (
-            <>
-              <p className="mb-5 text-pretty text-quiet">
-                {isInStable ? (
-                  "It unpacks them into your folder for faces. Nothing changes until you choose one."
-                ) : (
-                  <>
-                    {version} cannot open faces yet, but the nightly build can.{" "}
-                    <Link to="/download" hash="nightly" className="link">
-                      Install that first
-                    </Link>
-                    , then run this.
-                  </>
-                )}
-              </p>
-              <Chips label="System" options={SYSTEMS} value={system} onChange={setSystem} className="-ml-1 flex-wrap" />
-              <div className="mt-3">
-                <Copy
-                  text={facesCommand(system, isInStable ? "stable" : "nightly")}
-                  label="Copy the command that downloads all faces"
-                />
-              </div>
-              {system === "windows" && <p className="swap mt-3 text-sm text-quiet">Run it in PowerShell.</p>}
-            </>
-          ) : (
-            <p className="max-w-[60ch] text-lg text-pretty text-quiet">
-              Not released yet. {version} only opens the built-in interface. The command appears here with the
-              first build that has them, and from then on you can also make your own.
-            </p>
-          )}
+    <section aria-label="How to use one" className="enter mt-10 [animation-delay:120ms]">
+      {!isInStable && (
+        <p className="mb-6 text-lg text-pretty text-quiet">
+          {version} cannot open faces yet, but the nightly build can.{" "}
+          <Link to="/download" hash="nightly" className="link">
+            Install that first
+          </Link>
+          .
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className={PANEL}>
+          <Step number={1} title="Get one" />
+          <p className="mt-4 mb-5 text-pretty text-quiet">Or several, with a space between their names.</p>
+          <Copy text="pocketop face install panels" label="Copy the command that gets panels" />
         </div>
-      </div>
-      <div className={PANEL}>
-        <Step number={2} title="Try one" />
-        <p className="mt-4 mb-5 text-pretty text-quiet">This opens it once and changes nothing.</p>
-        <Copy text="pocketop --face panels" label="Copy the command that opens panels once" />
-      </div>
-      <div className={PANEL}>
-        <Step number={3} title="Keep it" />
-        <p className="mt-4 mb-5 text-pretty text-quiet">
-          Write its name in{" "}
-          <code className="font-mono text-[0.875em] wrap-anywhere text-text">
-            {system === "windows" ? "%APPDATA%\\pocketop\\config.toml" : "~/.config/pocketop/config.toml"}
-          </code>
-          . From then on, <code className="font-mono text-[0.875em] text-text">pocketop</code> opens it.
-        </p>
-        <Copy text={'[ui]\nface = "panels"'} label="Copy the lines for the config file" />
-        <p className="mt-3 text-sm text-quiet">
-          If the file has a part <code className="font-mono">[ui]</code> already, add only the second line there.
-        </p>
+        <div className={PANEL}>
+          <Step number={2} title="Try it" />
+          <p className="mt-4 mb-5 text-pretty text-quiet">This opens it once and changes nothing.</p>
+          <Copy text="pocketop --face panels" label="Copy the command that opens panels once" />
+        </div>
+        <div className={PANEL}>
+          <Step number={3} title="Keep it" />
+          <p className="mt-4 mb-5 text-pretty text-quiet">
+            From then on, <code className="font-mono text-[0.875em] text-text">pocketop</code> opens it.
+          </p>
+          <Copy text="pocketop face use panels" label="Copy the command that keeps panels" />
+        </div>
       </div>
     </section>
   );
@@ -171,12 +145,16 @@ function Face({ name, text, live, history }: (typeof FACES)[number]) {
           </div>
           <div className="mt-6 space-y-4 text-sm lg:mt-auto lg:pt-6">
             <div>
+              <p className="mb-2 text-quiet">Get it</p>
+              <Copy text={`pocketop face install ${name}`} label={`Copy the command that gets ${name}`} />
+            </div>
+            <div>
               <p className="mb-2 text-quiet">Try it</p>
               <Copy text={`pocketop --face ${name}`} label={`Copy the command that opens ${name} once`} />
             </div>
             <div>
-              <p className="mb-2 text-quiet">Keep it, below [ui] in the config file</p>
-              <Copy text={`face = "${name}"`} label={`Copy the line for the config file that keeps ${name}`} />
+              <p className="mb-2 text-quiet">Keep it</p>
+              <Copy text={`pocketop face use ${name}`} label={`Copy the command that keeps ${name}`} />
             </div>
           </div>
         </div>

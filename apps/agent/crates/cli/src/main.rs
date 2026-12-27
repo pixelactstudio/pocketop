@@ -1,6 +1,7 @@
 mod client;
 mod face;
 mod install;
+mod release;
 mod service;
 
 use std::error::Error;
@@ -132,6 +133,15 @@ enum Devices {
 enum Faces {
     /// List the faces. The one in use has a star
     List,
+    /// Open this one from now on. `default` is the built-in one. Writes it into the config file
+    Use { name: String },
+    /// Get ready-made ones, or their newest version
+    Install {
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
+    },
+    /// Delete one. Asks first when it is not a ready-made one
+    Remove { name: String },
     /// Make your own: writes a small one that works, to start from
     New { name: String },
 }
@@ -244,6 +254,9 @@ fn run(cli: Cli) -> Result {
             ))
         }
         Command::Face(Faces::List) => face::list(),
+        Command::Face(Faces::Use { name }) => face::choose(&name),
+        Command::Face(Faces::Install { names }) => face::install(&names),
+        Command::Face(Faces::Remove { name }) => face::remove(&name),
         Command::Face(Faces::New { name }) => face::new(&name),
         Command::Api => Ok(pocketop_tui::api::run()?),
         Command::Config(Config::Check) => check_config(),

@@ -27,6 +27,7 @@ use crate::{Notification, text, time};
 
 /// For a whole request over HTTP, and for each step of sending an email.
 const TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT: Duration = Duration::from_secs(10);
 /// What can be filled in to the body of a webhook.
 const BODY_NAMES: [&str; 10] = [
     "message", "title", "text", "host", "rule", "subject", "severity", "status", "since", "time",
@@ -453,6 +454,12 @@ fn without_markdown(text: &str) -> String {
 }
 
 fn agent() -> ureq::Agent {
+    // Another host must not get the token.
+    http(TIMEOUT, 0)
+}
+
+/// For any request over HTTP. An answer such as 404 is no error.
+pub fn http(timeout: Duration, redirects: u32) -> ureq::Agent {
     #[expect(
         deprecated,
         reason = "ring has no post-quantum key exchange, and needs no C compiler"
@@ -466,9 +473,10 @@ fn agent() -> ureq::Agent {
         .build();
     let config = ureq::Agent::config_builder()
         .tls_config(tls)
-        .timeout_global(Some(TIMEOUT))
-        // Another host must not get the token.
-        .max_redirects(0)
+        .timeout_global(Some(timeout))
+        // Then another address of the same server gets its turn.
+        .timeout_connect(Some(CONNECT.min(timeout)))
+        .max_redirects(redirects)
         .http_status_as_error(false)
         .user_agent(concat!("pocketop/", env!("CARGO_PKG_VERSION")))
         .build();

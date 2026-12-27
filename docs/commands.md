@@ -26,6 +26,9 @@ explains a command, and `pocketop --version` prints the version.
 |---|---|
 | `pocketop --face <name>` | Opens this [face](faces.md) instead of the one in the config. `default` is the built-in one |
 | `pocketop face list` | Lists the faces. The one in use has a star |
+| `pocketop face install <name>...` | Gets [ready-made ones](faces.md#ready-made-ones) from the release, or their newest version |
+| `pocketop face use <name>` | Opens this one from now on. `default` is the built-in one |
+| `pocketop face remove <name>` | Deletes one |
 | `pocketop face new <name>` | Makes your own: a small one that works, to start from |
 | `pocketop api` | All [data and actions](api.md) for your own programs, as JSON on stdin and stdout |
 

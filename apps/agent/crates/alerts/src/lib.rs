@@ -22,6 +22,7 @@ pub use edits::Edits;
 pub use engine::Engine;
 pub use keep::write;
 pub use notifier::Notifier;
+pub use receivers::http;
 use time::QuietHours;
 pub use time::utc_offset;
 

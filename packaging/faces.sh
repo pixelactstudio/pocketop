@@ -1,34 +1,43 @@
 #!/usr/bin/env bash
-# Packs all ready-made faces into one archive that only has to be unpacked in the folder
-# `faces`. Build them first.
+# Packs the ready-made faces: `pocketop-face-<name>-<target>` for each one, which `pocketop face
+# install` downloads, and `pocketop-faces-<target>` with all of them. Unpacked in the folder
+# `faces`, both are ready to use. Build them first.
 #
-#   packaging/faces.sh <directory with the programs> <archive.tar.gz or archive.zip>
+#   packaging/faces.sh <directory with the programs> <target> <output directory>
 set -euo pipefail
 
 programs=$(cd "$1" && pwd)
-mkdir -p "$(dirname "$2")"
-archive=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+target=$2
+mkdir -p "$3"
+output=$(cd "$3" && pwd)
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# Root refuses programs that belong to somebody else, so the user of the build must not be in it.
+owner=(--uid 0 --gid 0)
+case $(tar --version) in *GNU*) owner=(--owner=0 --group=0) ;; esac
+
+# pack <name of the archive> <folder>...
+pack() {
+	local archive=$output/$1-$target
+	shift
+	rm -f "$archive".*
+	case $target in
+	*windows*) 7z a "$archive.zip" "$@" >/dev/null ;;
+	*) tar -czf "$archive.tar.gz" "${owner[@]}" -- "$@" ;;
+	esac
+}
+
+names=()
+cd "$work"
 for manifest in "$root"/apps/faces/*/face.toml; do
 	name=$(basename "$(dirname "$manifest")")
 	program=$programs/$name
 	if [ -f "$program.exe" ]; then program=$program.exe; fi
-	mkdir "$work/$name"
-	cp "$manifest" "$(dirname "$manifest")/README.md" "$root/LICENSE" "$program" "$work/$name"
+	mkdir "$name"
+	cp "$manifest" "$(dirname "$manifest")/README.md" "$root/LICENSE" "$program" "$name"
+	pack "pocketop-face-$name" "$name"
+	names+=("$name")
 done
-rm -f "$archive"
-cd "$work"
-case $archive in
-	*.zip) 7z a "$archive" . >/dev/null ;;
-	*)
-		# Root refuses programs that belong to somebody else, so the user of the build must not be in it.
-		if tar --version | grep -q GNU; then
-			tar -czf "$archive" --owner=0 --group=0 -- *
-		else
-			tar -czf "$archive" --uid 0 --gid 0 -- *
-		fi
-		;;
-esac
+pack pocketop-faces "${names[@]}"
