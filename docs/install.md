@@ -32,6 +32,71 @@ that is not in your search path, the script says how to start it.
 & ([scriptblock]::Create((irm https://pocketop.damnlabs.com/install.ps1))) -Cli
 ```
 
+## With a package manager
+
+New versions then come together with those of your other programs. The [download
+page](https://pocketop.damnlabs.com/download) has the commands to update and to remove it as well.
+
+**Debian and Ubuntu**
+
+```sh
+curl -fsSL https://pocketop.damnlabs.com/packages/pocketop.asc | sudo tee /etc/apt/keyrings/pocketop.asc > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/pocketop.asc] https://pocketop.damnlabs.com/packages/apt stable main" | sudo tee /etc/apt/sources.list.d/pocketop.list
+sudo apt update && sudo apt install pocketop
+```
+
+**Fedora**
+
+```sh
+sudo curl -fsSL -o /etc/yum.repos.d/pocketop.repo https://pocketop.damnlabs.com/packages/rpm/pocketop.repo
+sudo dnf install pocketop
+```
+
+**openSUSE.** This works on Tumbleweed. On Leap, it works from version 0.2.0 on.
+
+```sh
+sudo zypper addrepo https://pocketop.damnlabs.com/packages/rpm/pocketop.repo
+sudo zypper install pocketop
+```
+
+**Arch.** `yay` and `paru` then find it too.
+
+```sh
+curl -fsSL https://pocketop.damnlabs.com/packages/pocketop.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 19A17594B3215551B4B4974167BE5A53A38CDA42
+printf '\n[pocketop]\nServer = https://pocketop.damnlabs.com/packages/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu pocketop
+sudo /usr/bin/pocketop install
+```
+
+**Homebrew.** Run the second line again after each `brew upgrade`, for the agent.
+
+```sh
+brew install pixelactstudio/tap/pocketop
+sudo "$(brew --prefix)/bin/pocketop" install
+```
+
+**Scoop**
+
+```powershell
+scoop install git
+scoop bucket add pixelactstudio https://github.com/pixelactstudio/scoop-bucket
+scoop install pocketop
+```
+
+For the agent, run this in PowerShell as administrator, and again after each `scoop update pocketop`.
+Before you remove it, run the same with `uninstall`.
+
+```powershell
+& "$(scoop prefix pocketop)\pocketop.exe" install
+```
+
+The repositories for Linux are signed with the key `19A1 7594 B321 5551 B4B4 9741 67BE 5A53 A38C DA42`.
+
+If you used the install script before, the agent moves to the package, with its config, history and
+paired devices. The program of the script stays until version 0.2.0 and hides the new one, so delete it:
+`sudo rm /usr/local/bin/pocketop`.
+
 ## Files
 
 All files are on the [download page](https://pocketop.damnlabs.com/download), with their checksums
@@ -206,8 +271,10 @@ sudo pocketop uninstall           # keeps config and history
 sudo pocketop uninstall --purge   # deletes them too, after asking
 ```
 
-For packages, remove the package. `apt purge` also deletes config and history. With `dnf` and
-`zypper`, run `sudo pocketop uninstall --purge` before that to delete them.
+On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there.
+
+For packages, remove the package. `apt purge` also deletes config and history. With `dnf`,
+`zypper` and `pacman`, run `sudo pocketop uninstall --purge` before that to delete them.
 
 If you only installed the program, delete `~/.local/bin/pocketop`, or
 `%LOCALAPPDATA%\Programs\pocketop` on Windows.

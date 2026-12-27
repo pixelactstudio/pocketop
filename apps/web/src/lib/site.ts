@@ -24,6 +24,106 @@ export function installCommand(shell: Shell, channel: Channel = "stable") {
     : `irm ${SITE}/install.ps1 | iex`;
 }
 
+const PACKAGES = `${SITE}/packages`;
+
+/**
+ * How to install, update and remove it, for each way. No comments in them: zsh takes those for commands.
+ * `docs/install.md` has the same commands to install it. The repositories have only releases, no nightly
+ * builds. Whole paths, where sudo may not look in that directory or may find the one of the script first.
+ */
+export const WAYS = [
+  {
+    id: "sh",
+    icon: "linux",
+    label: "Linux, macOS",
+    install: installCommand("sh"),
+    update: installCommand("sh"),
+    remove: "sudo /usr/local/bin/pocketop uninstall",
+    note: "From version 0.2.0 on, pocketop update does the same. Config and history stay when you remove it. With --purge, they go as well.",
+  },
+  {
+    id: "powershell",
+    icon: "windows",
+    label: "Windows",
+    install: installCommand("powershell"),
+    update: installCommand("powershell"),
+    remove: "pocketop uninstall",
+    note: "All of it in PowerShell as administrator. From version 0.2.0 on, pocketop update does the same. Config and history stay when you remove it. With --purge, they go as well.",
+  },
+  {
+    id: "apt",
+    icon: "debian",
+    label: "Debian, Ubuntu",
+    install: `curl -fsSL ${PACKAGES}/pocketop.asc | sudo tee /etc/apt/keyrings/pocketop.asc > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/pocketop.asc] ${PACKAGES}/apt stable main" | sudo tee /etc/apt/sources.list.d/pocketop.list
+sudo apt update && sudo apt install pocketop`,
+    update: "sudo apt update && sudo apt upgrade",
+    remove: `sudo apt remove pocketop
+sudo rm /etc/apt/sources.list.d/pocketop.list /etc/apt/keyrings/pocketop.asc`,
+    note: "Updates come with those of the system. To delete config and history too, use purge instead of remove.",
+  },
+  {
+    id: "dnf",
+    icon: "fedora",
+    label: "Fedora",
+    install: `sudo curl -fsSL -o /etc/yum.repos.d/pocketop.repo ${PACKAGES}/rpm/pocketop.repo
+sudo dnf install pocketop`,
+    update: "sudo dnf upgrade",
+    remove: `sudo dnf remove pocketop
+sudo rm /etc/yum.repos.d/pocketop.repo`,
+    note: "Updates come with those of the system. Config and history stay when you remove it. To delete them, run sudo pocketop uninstall --purge before.",
+  },
+  {
+    id: "zypper",
+    icon: "opensuse",
+    label: "openSUSE",
+    install: `sudo zypper addrepo ${PACKAGES}/rpm/pocketop.repo
+sudo zypper install pocketop`,
+    update: "sudo zypper refresh && sudo zypper update pocketop",
+    remove: `sudo zypper remove pocketop
+sudo zypper removerepo pocketop`,
+    note: "For Tumbleweed. Leap works from version 0.2.0 on. Updates come with those of the system. Config and history stay when you remove it. To delete them, run sudo pocketop uninstall --purge before.",
+  },
+  {
+    id: "pacman",
+    icon: "archlinux",
+    label: "Arch",
+    install: `curl -fsSL ${PACKAGES}/pocketop.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 19A17594B3215551B4B4974167BE5A53A38CDA42
+printf '\\n[pocketop]\\nServer = ${PACKAGES}/arch/$arch\\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu pocketop
+sudo /usr/bin/pocketop install`,
+    update: "sudo pacman -Syu",
+    remove: `sudo pacman -Rs pocketop
+sudo sed -i '/^\\[pocketop\\]$/,+1d' /etc/pacman.conf`,
+    note: "Updates come with those of the system, also with yay and paru. Config and history stay when you remove it. To delete them, run sudo pocketop uninstall --purge before.",
+  },
+  {
+    id: "brew",
+    icon: "apple",
+    label: "Homebrew",
+    install: `brew install pixelactstudio/tap/pocketop
+sudo "$(brew --prefix)/bin/pocketop" install`,
+    update: `brew upgrade pocketop
+sudo "$(brew --prefix)/bin/pocketop" install`,
+    remove: `sudo "$(brew --prefix)/bin/pocketop" uninstall
+brew uninstall pocketop`,
+    note: "The lines with sudo are for the agent, which records the history and sends alerts.",
+  },
+  {
+    id: "scoop",
+    icon: "windows",
+    label: "Scoop",
+    install: `scoop install git
+scoop bucket add pixelactstudio https://github.com/pixelactstudio/scoop-bucket
+scoop install pocketop`,
+    update: "scoop update pocketop",
+    remove: `& "$(scoop prefix pocketop)\\pocketop.exe" uninstall
+scoop uninstall pocketop`,
+    note: 'For history and alerts, run & "$(scoop prefix pocketop)\\pocketop.exe" install as administrator, and again after each update. The first line to remove it needs an administrator too, and is only for that.',
+  },
+] as const;
+
 /** Links that never change, see `packaging/README.md`. */
 export function downloads(channel: Channel) {
   return channel === "stable"

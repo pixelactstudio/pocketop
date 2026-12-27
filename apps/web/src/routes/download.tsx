@@ -5,13 +5,15 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { Chips } from "#/components/Chips";
 import { Command } from "#/components/Command";
+import { Copy } from "#/components/Copy";
 import { Footer } from "#/components/Footer";
 import { Icon } from "#/components/Icon";
 import { Moon, Night } from "#/components/Night";
 import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
+import { useShell } from "#/lib/platform";
 import { find, type Release, useRelease } from "#/lib/release";
-import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes } from "#/lib/site";
+import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes, WAYS } from "#/lib/site";
 
 export const Route = createFileRoute("/download")({
   component: Download,
@@ -117,6 +119,8 @@ function Download() {
             <Phone channel={channel} release={release} onNightly={() => choose("nightly")} />
           </div>
 
+          {channel === "stable" && <Ways />}
+
           <h2 className="mt-20 text-3xl font-semibold tracking-tight">All files</h2>
           {FILES.map(({ system, icon, note, files }) => (
             <section
@@ -169,6 +173,51 @@ function Download() {
       </MotionConfig>
       <Footer />
     </HomeLayout>
+  );
+}
+
+/** The commands of each package manager, next to those of the script. */
+function Ways() {
+  const [shell] = useShell();
+  const [chosen, setId] = useState<(typeof WAYS)[number]["id"] | null>(null);
+  const id = chosen ?? shell;
+  const way = WAYS.find((way) => way.id === id)!;
+  return (
+    <section>
+      <h2 className="mt-20 text-3xl font-semibold tracking-tight">Install, update, remove</h2>
+      <p className="mt-3 max-w-[60ch] text-quiet">
+        With a package manager, new versions come together with those of your other programs.
+      </p>
+      <div className="mt-6 rounded-[1.75rem] bg-sheet p-6 md:p-10">
+        <Chips
+          label="How to install it"
+          options={WAYS.map(
+            ({ id, icon, label }) =>
+              [
+                id,
+                <>
+                  <Icon name={icon} className="size-4" />
+                  {label}
+                </>,
+              ] as const,
+          )}
+          value={id}
+          onChange={setId}
+          className="-ml-1 flex-wrap"
+        />
+        <dl className="mt-6 space-y-5">
+          {(["install", "update", "remove"] as const).map((step) => (
+            <div key={step} className="grid grid-cols-1 gap-x-10 gap-y-2 md:grid-cols-[6rem_minmax(0,1fr)]">
+              <dt className="font-medium capitalize md:pt-4">{step}</dt>
+              <dd>
+                <Copy wrap text={way[step]} label={`Copy the commands to ${step} it (${way.label})`} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-6 text-sm text-quiet md:pl-34">{way.note}</p>
+      </div>
+    </section>
   );
 }
 

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { track } from "#/lib/telemetry";
 
-/** Something for the terminal, with a button that copies it. Long lines scroll and fade out. */
-export function Copy({ text, label }: { text: string; label?: string }) {
+/** Something for the terminal, with a button that copies it. Long lines scroll and fade out, or wrap. */
+export function Copy({ text, label, wrap = false }: { text: string; label?: string; wrap?: boolean }) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
@@ -15,7 +15,9 @@ export function Copy({ text, label }: { text: string; label?: string }) {
 
   return (
     <div className="flex items-start rounded-2xl bg-raised">
-      <code className="min-w-0 flex-1 overflow-x-auto mask-r-from-[calc(100%-1rem)] py-4 pr-4 pl-4 text-left font-mono text-[0.8125rem] whitespace-pre [scrollbar-width:none]">
+      <code
+        className={`min-w-0 flex-1 py-4 pr-4 pl-4 text-left font-mono text-[0.8125rem] ${wrap ? "wrap-anywhere whitespace-pre-wrap" : "overflow-x-auto mask-r-from-[calc(100%-1rem)] whitespace-pre [scrollbar-width:none]"}`}
+      >
         <span key={text} className="swap">
           {text}
         </span>
