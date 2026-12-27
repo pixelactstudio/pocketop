@@ -26,7 +26,8 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
-          # GitHub runs no checks on a pull request that was made with its own token.
+          # The checks of a pull request that was made with GitHub's own token wait until somebody
+          # approves them.
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
   build:
@@ -36,7 +37,9 @@ jobs:
     with:
       ref: ${{ needs.release-please.outputs.tag_name }}
       version: ${{ needs.release-please.outputs.version }}
-    secrets: inherit
+    secrets:
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
 
   # The release is a draft until here, so nobody finds one without its files.
   publish:

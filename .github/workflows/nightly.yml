@@ -59,7 +59,9 @@ jobs:
     with:
       ref: ${{ github.sha }}
       version: ${{ needs.check.outputs.version }}
-    secrets: inherit
+    secrets:
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
 
   publish:
     needs: [check, build]

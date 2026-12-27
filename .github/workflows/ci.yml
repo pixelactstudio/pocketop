@@ -24,15 +24,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # macOS is best effort and never blocks a change.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/agent
-    steps:
+    steps: &agent
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -73,6 +71,16 @@ jobs:
       - name: Install, use and uninstall
         if: runner.os != 'macOS'
         run: node ../../packaging/e2e.mjs target/debug/pocketop${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  # Best effort, so `passed` does not wait for it: there are few machines, and the queue is long.
+  macos:
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/agent
+    steps: *agent
 
   # The programs that count traffic in the kernel read registers, which differ on ARM.
   arm:
@@ -152,6 +160,26 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
 
+  # The version that `rust-version` and the README promise.
+  oldest-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95 --profile minimal && rustup default 1.95
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            apps/agent
+            apps/faces
+          cache-on-failure: true
+      - run: |
+          for manifest in apps/*/Cargo.toml; do
+            cargo check --workspace --locked --manifest-path "$manifest"
+          done
+
   # Everything that is not Rust.
   apps:
     runs-on: ubuntu-latest
@@ -168,3 +196,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run lint test --filter=!@pocketop/agent
       - run: shellcheck packaging/linux/*.sh packaging/*.sh apps/web/public/install.sh
+
+  # The only check that `main` requires, so the jobs above can change without touching that rule. A new
+  # job has to be added here.
+  passed:
+    name: CI passed
+    needs: [agent, arm, build, faces, oldest-rust, apps]
+    # A job that is skipped would count as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: jq --exit-status 'all(.[]; .result == "success")' <<< "$RESULTS"
+        env:
+          RESULTS: ${{ toJSON(needs) }}
