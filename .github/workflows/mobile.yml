@@ -64,10 +64,12 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # A build that gets released, which has a ref, takes nothing from a cache and runs nothing that the
+      # lockfile does not name: what another run has left there would get signed.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          cache: ${{ !inputs.ref && 'pnpm' || '' }}
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -75,6 +77,7 @@ jobs:
       # The cache of setup-java is not saved when a job fails, and does not change with our Kotlin.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: gradle
+        if: ${{ !inputs.ref }}
         with:
           path: |
             ~/.gradle/caches
@@ -86,6 +89,7 @@ jobs:
       - run: pnpm test
       # Also complains when Expo has published newer patch releases, so it does not stop the build.
       - run: pnpm dlx expo-doctor@1.21.9
+        if: ${{ !inputs.ref }}
         continue-on-error: true
       # plugins/with-version-code.js makes the versionCode of Android from it.
       - name: Set the version
@@ -112,7 +116,7 @@ jobs:
           "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g"
         working-directory: apps/mobile/android
       # What a failed run has downloaded and compiled still helps the next one.
-      - if: ${{ !cancelled() && steps.gradle.outputs.cache-hit != 'true' }}
+      - if: ${{ !cancelled() && !inputs.ref && steps.gradle.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
