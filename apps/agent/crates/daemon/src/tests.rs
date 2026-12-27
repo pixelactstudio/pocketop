@@ -1027,11 +1027,13 @@ fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
     assert!(telemetry.state().usage);
 
     // Whoever turns it off has to know that it will not last. It is off all the same.
-    let _ = fs::remove_dir_all(&directory);
+    let missing = directory.join("missing");
+    let telemetry = Telemetry::open(&missing, &Config::default(), false, "test", 0);
     let problem = telemetry.set(Some(false), Some(false)).unwrap_err();
     assert!(
         problem.contains("a restart of the agent can undo that"),
         "{problem}"
     );
     assert!(!telemetry.state().usage);
+    let _ = fs::remove_dir_all(&directory);
 }
