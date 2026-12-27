@@ -57,7 +57,9 @@ impl Disks {
         // Before, because the counters are read first and a slow disk can make the rest wait.
         let elapsed = elapsed(&mut self.read_at);
         let mut found = self.source.read();
-        found.sort_by(|a, b| a.mount.cmp(&b.mount));
+        // On Windows, drive letters go before folders, so that a disk with both shows its letter.
+        let is_folder = |found: &Found| cfg!(windows) && found.mount.len() > r"C:\".len();
+        found.sort_by(|a, b| (is_folder(a), &a.mount).cmp(&(is_folder(b), &b.mount)));
         let mut totals = HashMap::new();
         let mut disks = Vec::new();
         for found in found {
@@ -129,11 +131,18 @@ impl Source {
         let traffic = parse_traffic(&stats);
         self.sizes
             .refresh(mounts.iter().map(|mount| &*mount.path).collect());
+        let datasets = match mounts.iter().any(|mount| mount.kind == "zfs") {
+            true => traffic_of_datasets("/proc/spl/kstat/zfs".as_ref()),
+            false => HashMap::new(),
+        };
         let found = mounts.into_iter().filter_map(|mount| {
             let size = *self.sizes.known.get(&mount.path)?;
             let is_device = mount.device.starts_with("/dev/");
+            let is_zfs = mount.kind == "zfs";
             let (devices, counters) = if is_device {
                 counters_of(&mount, &traffic)
+            } else if is_zfs {
+                (0, datasets.get(&mount.device).cloned().unwrap_or_default())
             } else {
                 (0, Counters::default())
             };
@@ -145,6 +154,8 @@ impl Source {
                     // With one more, the sum jumps. So it counts as another disk, and starts at
                     // zero.
                     format!("{} {devices}", mount.device)
+                } else if is_zfs {
+                    mount.device
                 } else {
                     mount.path.clone()
                 },
@@ -370,6 +381,34 @@ fn counters_of(mount: &Mount, traffic: &HashMap<&str, [u64; 3]>) -> (usize, Coun
     (devices.len(), counters)
 }
 
+/// Bytes that programs read and wrote by the name of the dataset. ZFS has a folder for each pool, with
+/// a file for each dataset that is mounted.
+#[cfg(target_os = "linux")]
+fn traffic_of_datasets(pools: &std::path::Path) -> HashMap<String, Counters> {
+    let entries = |path: &std::path::Path| std::fs::read_dir(path).into_iter().flatten().flatten();
+    let files = entries(pools).flat_map(|pool| entries(&pool.path()));
+    let datasets = files
+        .filter(|file| file.file_name().to_string_lossy().starts_with("objset-"))
+        .filter_map(|file| {
+            let text = std::fs::read_to_string(file.path()).ok()?;
+            // Lines of `<name> <type> <value>`. A name can have spaces.
+            let value = |name: &str| {
+                let mut lines = text.lines();
+                let line = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))?;
+                Some(line.trim_start().split_once(' ')?.1.trim())
+            };
+            let bytes = |name| value(name)?.parse().ok();
+            let dataset = value("dataset_name")?.to_owned();
+            let counters = Counters {
+                read: bytes("nread")?,
+                written: bytes("nwritten")?,
+                busy: Vec::new(),
+            };
+            Some((dataset, counters))
+        });
+    datasets.collect()
+}
+
 /// Bytes read, bytes written and milliseconds of work by the name of the device, from
 /// `/proc/diskstats`.
 #[cfg(target_os = "linux")]
@@ -393,7 +432,7 @@ fn parse_traffic(text: &str) -> HashMap<&str, [u64; 3]> {
 #[derive(Default)]
 struct Source {
     disks: Option<sysinfo::Disks>,
-    asked: Option<Receiver<sysinfo::Disks>>,
+    asked: Option<Receiver<(sysinfo::Disks, Vec<Found>)>>,
     last: Vec<Found>,
 }
 
@@ -413,8 +452,9 @@ impl Source {
                 let (send, answer) = channel();
                 let work = move || {
                     disks.refresh(true);
+                    let found = disks.iter().map(found).collect();
                     // Nobody listens any more when the collector is gone.
-                    let _ = send.send(disks);
+                    let _ = send.send((disks, found));
                 };
                 let thread = std::thread::Builder::new().name("disks".into());
                 if thread.spawn(work).is_err() {
@@ -424,8 +464,8 @@ impl Source {
             }
         };
         match answer.recv_timeout(patience) {
-            Ok(disks) => {
-                self.last = disks.iter().map(found).collect();
+            Ok((disks, found)) => {
+                self.last = found;
                 self.disks = Some(disks);
             }
             Err(RecvTimeoutError::Timeout) => self.asked = Some(answer),
@@ -440,13 +480,10 @@ fn found(disk: &sysinfo::Disk) -> Found {
     let mount = disk.mount_point().to_string_lossy().into_owned();
     let usage = disk.usage();
     Found {
-        // Windows names are volume labels, which are often empty, so there the drive letter
-        // tells disks apart.
-        disk: if cfg!(windows) {
-            mount.clone()
-        } else {
-            disk.name().to_string_lossy().into_owned()
-        },
+        #[cfg(windows)]
+        disk: volume(&mount).unwrap_or_else(|| mount.clone()),
+        #[cfg(not(windows))]
+        disk: disk.name().to_string_lossy().into_owned(),
         size: Size {
             total: disk.total_space(),
             free: disk.available_space(),
@@ -458,6 +495,34 @@ fn found(disk: &sysinfo::Disk) -> Found {
             busy: Vec::new(),
         },
         mount,
+    }
+}
+
+/// The name that Windows gave to a volume, which is the same wherever it is mounted. Its label would
+/// not do: it is often empty.
+#[cfg(windows)]
+fn volume(mount: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW;
+    use windows::core::HSTRING;
+
+    // Windows says that 50 characters are enough for `\\?\Volume{GUID}\`.
+    let mut name = [0; 50];
+    // SAFETY: the text and the buffer outlive the call, which gets the length of the buffer.
+    unsafe { GetVolumeNameForVolumeMountPointW(&HSTRING::from(mount), &mut name) }.ok()?;
+    let end = name.iter().position(|letter| *letter == 0)?;
+    Some(String::from_utf16_lossy(&name[..end]))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn a_volume_has_a_name_of_its_own() {
+        let name = super::volume(r"C:\").unwrap();
+        assert!(
+            name.starts_with(r"\\?\Volume{") && name.ends_with(r"}\"),
+            "{name}"
+        );
+        assert_eq!(super::volume(r"C:\Windows\"), None);
     }
 }
 
@@ -571,6 +636,27 @@ broken
                 [38_943_220 * 512, 462_375_378 * 512, 1_038_904]
             )])
         );
+    }
+
+    #[test]
+    fn reads_the_traffic_of_zfs() {
+        let pools = std::env::temp_dir().join(format!("pocketop-zfs-{}", std::process::id()));
+        std::fs::create_dir_all(pools.join("tank")).unwrap();
+        let text = "28 1 0x01 7 2160 5214787391 73405468037\n\
+            name                            type data\n\
+            dataset_name                    7    tank/my files\n\
+            writes                          4    3\n\
+            nwritten                        4    7340032\n\
+            reads                           4    2\n\
+            nread                           4    4096\n";
+        std::fs::write(pools.join("tank/objset-0x36"), text).unwrap();
+        std::fs::write(pools.join("tank/iostats"), "name type data\n").unwrap();
+        std::fs::write(pools.join("arcstats"), "size 4 1\n").unwrap();
+        let traffic = traffic_of_datasets(&pools);
+        std::fs::remove_dir_all(&pools).unwrap();
+        let counters = &traffic["tank/my files"];
+        assert_eq!((counters.read, counters.written), (4096, 7_340_032));
+        assert_eq!(traffic.len(), 1);
     }
 
     #[test]

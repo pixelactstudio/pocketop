@@ -95,24 +95,29 @@ impl Store {
         })?;
 
         let mut sums = vec![BTreeMap::<i64, Value>::new(); series.len()];
-        // A row goes to the points that start in it, or else to the one that it lies in. So a row
-        // that is longer than a step leaves no gap, and no other row counts twice.
+        // A row goes to the points whose middle it covers, or else to the one that its own middle is
+        // in. So a row that is longer than a step leaves no gap, and no other row counts twice. The
+        // start would not do: rows start a little after the full minute, which is already too late.
         let steps = |start: i64, stop: i64| {
             let (start, stop) = (start.max(range.from), stop.min(range.to));
-            let first = (start - origin + step - 1).div_euclid(step);
-            let last = (stop - 1 - origin).div_euclid(step);
+            let middle = origin + step / 2;
+            let first = (start - middle + step - 1).div_euclid(step);
+            let last = (stop - 1 - middle).div_euclid(step);
             if first <= last {
                 first..=last
             } else {
-                last..=last
+                let own = ((start + stop) / 2 - origin).div_euclid(step);
+                own..=own
             }
         };
         self.rows(METRICS, range, tier, |row| {
             let steps = steps(row.start, row.stop);
+            let share = share(range, row.start, row.stop);
             blob::read_values(row.data, |id, value| {
                 if let Some(series) = by_id.get(&id) {
                     for step in steps.clone() {
-                        sums[*series].entry(step).or_default().follow(value);
+                        let sum = sums[*series].entry(step).or_default();
+                        sum.follow(value.part(share));
                     }
                 }
             });
@@ -132,7 +137,8 @@ impl Store {
                     sums.push(BTreeMap::new());
                     series.len() - 1
                 });
-                let value = Value::new(reading.value, (sample.end - sample.start) as u64);
+                let value = Value::new(reading.value, (sample.end - sample.start) as u64)
+                    .part(share(range, sample.start, sample.end));
                 for step in steps(sample.start, sample.end) {
                     sums[series].entry(step).or_default().follow(value);
                 }

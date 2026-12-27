@@ -7,8 +7,12 @@ use std::time::Instant;
 #[cfg(not(target_os = "linux"))]
 use crate::Process;
 
+#[cfg(windows)]
+mod accounts;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(windows)]
+mod private;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{Processes, name_of};
 
@@ -17,6 +21,8 @@ pub(crate) struct Processes {
     system: sysinfo::System,
     users: Option<sysinfo::Users>,
     users_read_at: Option<Instant>,
+    #[cfg(windows)]
+    accounts: accounts::Accounts,
     /// Milliseconds of CPU time per process at the last reading. A PID can be used again, so the
     /// start time is part of the key.
     cpu_times: HashMap<(u32, u64), u64>,
@@ -30,6 +36,8 @@ impl Processes {
             system: sysinfo::System::new()?,
             users: None,
             users_read_at: None,
+            #[cfg(windows)]
+            accounts: accounts::Accounts::default(),
             cpu_times: HashMap::new(),
             read_at: None,
         })
@@ -59,14 +67,22 @@ impl Processes {
             self.users_read_at = Some(Instant::now());
         }
         let user_name = |id: &sysinfo::Uid| {
-            // Windows calls it by the name of the computer.
-            if cfg!(windows) && id.to_string() == "S-1-5-18" {
-                return Some("SYSTEM".to_owned());
+            if let Some(name) = system_account(&id.to_string()) {
+                return Some(name.to_owned());
             }
             Some(self.users.as_ref()?.get_user_by_id(id)?.name().to_owned())
         };
         #[cfg(windows)]
         let services = crate::services::by_process();
+        #[cfg(windows)]
+        let private = private::memory();
+        #[cfg(windows)]
+        self.accounts.refresh(&self.system);
+        #[cfg(windows)]
+        let by_environment =
+            |process: &sysinfo::Process| self.accounts.name(process.pid(), process.start_time());
+        #[cfg(not(windows))]
+        let by_environment = |_: &sysinfo::Process| None;
 
         let mut cpu_times = HashMap::new();
         let processes = self
@@ -100,11 +116,18 @@ impl Processes {
                     user: process
                         .user_id()
                         .map(|id| user_name(id).unwrap_or_else(|| id.to_string()))
+                        .or_else(|| by_environment(process))
                         .unwrap_or_default(),
                     #[cfg(windows)]
                     service: services.get(&process.pid().as_u32()).cloned(),
                     // Milliseconds per second, so a tenth of that is the percentage.
                     cpu: (rate(cpu_time.saturating_sub(before), elapsed) / 10.0) as f32,
+                    #[cfg(windows)]
+                    memory: match private.get(&process.pid().as_u32()) {
+                        Some(bytes) if *bytes > 0 => *bytes,
+                        _ => process.memory(),
+                    },
+                    #[cfg(not(windows))]
                     memory: process.memory(),
                     // Windows only counts everything together: disks, but also the network, pipes
                     // and devices. So these are higher than what reaches the disk.
@@ -117,6 +140,17 @@ impl Processes {
             .collect();
         self.cpu_times = cpu_times;
         processes
+    }
+}
+
+/// Windows calls two of these by the name of the computer. Other systems have no such numbers.
+#[cfg(not(target_os = "linux"))]
+fn system_account(id: &str) -> Option<&'static str> {
+    match id {
+        "S-1-5-18" => Some("SYSTEM"),
+        "S-1-5-19" => Some("LOCAL SERVICE"),
+        "S-1-5-20" => Some("NETWORK SERVICE"),
+        _ => None,
     }
 }
 

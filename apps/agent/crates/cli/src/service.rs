@@ -52,7 +52,7 @@ async fn stopped() {
 #[cfg(windows)]
 mod windows {
     use std::ffi::OsString;
-    use std::fs::File;
+    use std::fs::{self, OpenOptions};
     use std::io;
     use std::os::windows::io::IntoRawHandle;
     use std::time::Duration;
@@ -179,13 +179,18 @@ mod windows {
         );
     }
 
-    /// A service has no terminal, so what it prints would be lost.
+    /// A service has no terminal, so what it prints would be lost. The file goes on after a restart,
+    /// because Windows restarts the agent seconds after a crash, and the reason is in there.
     ///
-    /// shortcut: the file only starts empty when the agent starts. Cut it off at a size when the
-    /// agent begins to write more than a few lines a day.
+    /// shortcut: the size only counts when the agent starts. Look at it more often when the agent
+    /// begins to write more than a few lines a day.
     fn log_to_file() {
-        let state = pocketop_config::state_dir();
-        if let Ok(file) = File::create(state.join("agent.log")) {
+        const MOST: u64 = 1024 * 1024;
+        let path = pocketop_config::state_dir().join("agent.log");
+        if fs::metadata(&path).is_ok_and(|file| file.len() > MOST) {
+            let _ = fs::rename(&path, path.with_extension("log.old"));
+        }
+        if let Ok(file) = OpenOptions::new().create(true).append(true).open(&path) {
             // SAFETY: the handle is open, and stays open because nobody owns it any more.
             let _ = unsafe { SetStdHandle(STD_ERROR_HANDLE, HANDLE(file.into_raw_handle())) };
         }

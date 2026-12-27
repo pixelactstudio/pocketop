@@ -100,6 +100,9 @@ const ONLY_ADMINISTRATORS: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 const READ: &str = "0x1200a9";
 const MODIFY: &str = "0x1301bf";
 
+/// What Windows moves or deletes at the next restart.
+const PENDING: &str = "PendingFileRenameOperations";
+
 struct Places {
     program_dir: PathBuf,
     program: PathBuf,
@@ -128,6 +131,15 @@ impl Places {
         Ok(fs::canonicalize(&self.program).is_ok_and(|program| program == running))
     }
 
+    /// Whether the next restart deletes the program. Up to 0.1.0, `uninstall` asked for that by the
+    /// name that a new installation has as well.
+    fn is_to_be_deleted(&self) -> bool {
+        let key = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager";
+        // Fails when there is no such value, as on most systems.
+        self.run("reg.exe", &["query", key, "/v", PENDING])
+            .is_ok_and(|list| is_listed(&list, &self.program))
+    }
+
     /// Runs a program of the system, and returns what it prints.
     fn run(&self, program: &str, arguments: &[&str]) -> Result<String> {
         let output = Command::new(self.system.join(program))
@@ -151,6 +163,14 @@ pub fn install(helper: bool) -> Result {
         "install"
     })?;
     let places = Places::find()?;
+    if places.is_to_be_deleted() {
+        return Err(format!(
+            "restart Windows first: it still has to finish removing an older Pocketop, and would \
+             delete {} with it",
+            places.program.display()
+        )
+        .into());
+    }
     // Whoever upgrades must not take the access away from the owner.
     let owner = match current_owner(&places) {
         Some(owner) => owner,
@@ -708,11 +728,15 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
+/// `list` is what reg.exe prints: `*1\??\C:\a.exe\0*1\??\C:\b.exe`.
+fn is_listed(list: &str, program: &Path) -> bool {
+    let program = format!(r"\??\{}", program.display()).to_lowercase();
+    let list = list.trim_end().to_lowercase();
+    list.split(r"\0").any(|entry| entry.ends_with(&program))
+}
+
 fn remove_with_restart(directory: &Path) -> Result {
-    let mut paths = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        paths.push(entry?.path());
-    }
+    let mut paths = rename_all(directory)?;
     // It has to be empty when its turn comes.
     paths.push(directory.to_owned());
     for path in paths {
@@ -722,6 +746,24 @@ fn remove_with_restart(directory: &Path) -> Result {
             .map_err(|error| format!("cannot remove {}: {error}", path.display()))?;
     }
     Ok(())
+}
+
+/// Gives all files names that no installation uses, or the restart would also delete a Pocketop that
+/// is installed until then. A program that runs can be renamed.
+fn rename_all(directory: &Path) -> Result<Vec<PathBuf>> {
+    let mut renamed = Vec::new();
+    for (index, entry) in fs::read_dir(directory)?
+        .collect::<io::Result<Vec<_>>>()?
+        .iter()
+        .enumerate()
+    {
+        let new = directory.join(format!("removed-{}-{index}.tmp", std::process::id()));
+        if !patiently(|| fs::rename(entry.path(), &new)) {
+            return Err(format!("cannot rename {}", entry.path().display()).into());
+        }
+        renamed.push(new);
+    }
+    Ok(renamed)
 }
 
 /// Windows makes one when the service starts for the first time.
@@ -967,6 +1009,40 @@ mod tests {
             let text = format!("{ONLY_ADMINISTRATORS}(A;OICI;{right};;;{AGENT_SID})");
             assert!(Descriptor::parse(&text).is_ok(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_restart_does_not_delete_a_new_installation() {
+        let directory =
+            std::env::temp_dir().join(format!("pocketop-rename-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let program = directory.join("pocketop.exe");
+        fs::write(&program, "").unwrap();
+        let renamed = rename_all(&directory).unwrap();
+        assert!(!program.exists() && renamed[0].exists());
+        remove(&directory).unwrap();
+    }
+
+    #[test]
+    fn finds_what_a_restart_deletes() {
+        let program = Path::new(r"C:\Program Files\pocketop\pocketop.exe");
+        let list = |name| {
+            format!(r"    {PENDING}    REG_MULTI_SZ    *1\??\C:\a.tmp\0*1\??\C:\{name}\0*1\??\C:\b")
+        };
+        let last = r"*1\??\C:\a.tmp\0*1\??\C:\Program Files\pocketop\pocketop.exe";
+        assert!(is_listed(last, program));
+        assert!(is_listed(
+            &list(r"Program Files\Pocketop\pocketop.exe"),
+            program
+        ));
+        assert!(!is_listed(
+            &list(r"Program Files\pocketop\removed-7-0.tmp"),
+            program
+        ));
+        assert!(!is_listed(
+            &list(r"Program Files\pocketop\pocketop.exe.old"),
+            program
+        ));
     }
 
     #[test]

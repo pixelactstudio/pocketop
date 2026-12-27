@@ -9,6 +9,9 @@ mod collector;
 mod containers;
 #[cfg(target_os = "linux")]
 mod cpu;
+#[cfg(windows)]
+#[path = "cpu_windows.rs"]
+mod cpu;
 mod details;
 mod disks;
 mod gpu;
@@ -28,6 +31,8 @@ pub mod protocol;
 #[cfg(target_os = "linux")]
 mod sensors;
 mod services;
+#[cfg(windows)]
+mod swap;
 mod types;
 
 pub use battery::{Battery, BatteryState};

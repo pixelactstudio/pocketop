@@ -340,3 +340,7 @@ The power of the processor stays unknown, because only root may read it.
 `Microsoft-Windows-Kernel-Network`, which measuring network use per process takes. It also has
 `SeDebugPrivilege`, because Windows tells nothing else about processes of other accounts. That
 privilege is powerful. The account cannot write anywhere but in its own directory.
+
+Even that right does not tell who runs a process of another account. So the agent takes the name from
+the environment of the process (`USERNAME` and its folders), and keeps nothing else of it. A process can give a
+wrong name there, so on Windows the user is a label and no proof.

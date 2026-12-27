@@ -683,6 +683,51 @@ fn history_takes_the_tier_that_fits_and_fills_from_coarser_ones() {
 }
 
 #[test]
+fn a_chart_shows_the_past_at_its_time() {
+    let directory = Directory::new("on-time");
+    let mut store = directory.open(&short_limits(2));
+    // Readings never start at a full minute.
+    let mut time = START + 4 * SECOND;
+    let end = START + 12 * HOUR;
+    let busy = |time| (START + 6 * HOUR..START + 6 * HOUR + 15 * MINUTE).contains(&time);
+    while time < end {
+        let value = if busy(time) { 80.0 } else { 0.0 };
+        store.record(reading(time, time + 10 * SECOND, value));
+        time += 10 * SECOND;
+        if time % MINUTE < 10 * SECOND {
+            store.flush().unwrap();
+        }
+    }
+    // From quarter hours, minutes and samples.
+    for step in [15 * MINUTE, 5 * MINUTE, MINUTE, 30 * SECOND] {
+        let span = (step * 1000).min(12 * HOUR);
+        let from = (START + 6 * HOUR - span / 2).max(START);
+        let query = HistoryQuery {
+            range: range(from, from + span),
+            points: (span / step + 1) as u32,
+            metrics: vec![Metric::CpuUsed],
+        };
+        let points = store.history(&query).unwrap().remove(0).points;
+        assert_eq!(points.len() as i64, span / step, "{step}");
+        for point in points {
+            let expected = if busy(point.time) { 80.0 } else { 0.0 };
+            // A row can reach a few seconds into the next step.
+            let near = (point.average - expected).abs() <= 80.0 * 10_000.0 / step as f64;
+            assert!(near, "{step} {} {}", point.time - START, point.average);
+        }
+    }
+
+    // Where the busy time ends, a few seconds of it are still in the range. They hardly count.
+    let query = HistoryQuery {
+        range: range(START + 6 * HOUR + 15 * MINUTE, START + 9 * HOUR),
+        points: 12,
+        metrics: vec![Metric::CpuUsed],
+    };
+    let first = store.history(&query).unwrap()[0].points[0].average;
+    assert!(first < 2.0, "{first}");
+}
+
+#[test]
 fn processes_at_any_moment() {
     let directory = Directory::new("processes");
     let mut store = directory.open(&short_limits(2));

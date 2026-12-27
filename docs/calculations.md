@@ -41,7 +41,8 @@ moment. It is only read while somebody watches, and is not kept in the history.
 CPU % = CPU time used / time between readings × 100
 ```
 
-This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it.
+This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it. Task Manager
+shows the part of the whole machine instead, so 100% here are 6.25% there.
 
 On a Linux machine with little to do, all processes together can show more than the machine. The kernel
 measures the time of a process exactly, but that of the machine only by looking at each core up to a
@@ -87,13 +88,17 @@ Cache is what the system keeps to be faster and gives back when a program needs 
 tells it on Linux only, and free on Linux and macOS. On Linux both come from `/proc/meminfo`. The
 `buff/cache` of `free` includes shared memory, which cannot be given back, so it is a little more.
 
+**Swap** on Windows is how much of the page files is in use, as `% Usage` of the counter `Paging File`
+says. What programs have reserved can be much more: Task Manager calls that "committed".
+
 **ZFS** keeps a cache of its own (the ARC), which Linux does not count as available. Pocketop counts
 the part above its smallest size (`c_min`) as cache and not as used. `free` and `top` count it as
 used. In an LXC container that has a `/proc/meminfo` of its own, the ARC is that of the host, so it is
 left out.
 
 **A process:** the part of it that is in memory now, with the libraries it shares with others.
-Adding up all processes therefore gives more than the machine uses.
+Adding up all processes therefore gives more than the machine uses. On Windows, it is without what is
+shared, as in the processes of Task Manager.
 
 **A container:** what its control group uses, without file cache that was not used lately. `docker
 stats` counts the same way.
@@ -109,8 +114,8 @@ Linux file systems can keep some space for the administrator. That counts as use
 programs cannot have it. `df` leaves it out of the percentage, so it can show a little less.
 
 - A disk that is mounted several times is listed once.
-- The traffic is that of the partition. Btrfs can use several, and then it is their sum. ZFS does not
-  tell Linux which disks it uses, so there it is zero.
+- The traffic is that of the partition. Btrfs can use several, and then it is their sum. ZFS counts what
+  programs read and write in each dataset, also when it comes from memory.
 - Network drives, images such as snaps, and file systems in memory are left out.
 - A disk that was just attached starts at zero, although its counter has everything since the start.
 - **Busy**, only on Linux, is the time in which the disk had at least one thing to do, from
@@ -221,6 +226,9 @@ The step decides which data is good enough:
 
 When the finer data has expired, the next level is used for that part. Steps start at round times,
 so a chart that moves on does not flicker.
+
+An average belongs to the step whose middle it covers. It can begin a few seconds before or after that
+step, because readings do not start at a full minute.
 
 ## Totals
 
