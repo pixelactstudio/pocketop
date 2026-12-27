@@ -1,6 +1,5 @@
 //! Finds what a condition is about in the things that were just read.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use pocketop_core::{Container, Metric, Process, Reading, Service, ServiceState};
@@ -32,9 +31,6 @@ pub fn single(readings: &[Reading]) -> Single {
 pub struct View<'a> {
     observation: Observation<'a>,
     single: &'a Single,
-    /// The label of each reading, with a number when it is not the first one with that label. Two
-    /// sensors can have the same name, and one must not hide the other.
-    names: Vec<Cow<'a, str>>,
 }
 
 /// One thing with values of its own.
@@ -42,7 +38,7 @@ pub struct View<'a> {
 enum Instance<'a> {
     /// The machine itself.
     Machine,
-    /// Something with this name in [`View::names`].
+    /// Something with this label.
     Labelled(&'a str),
     Process(&'a Process),
 }
@@ -53,20 +49,7 @@ impl<'a> View<'a> {
         // that they could not be read, and not that all of them stopped.
         observation.processes = observation.processes.filter(|list| !list.is_empty());
         observation.services = observation.services.filter(|list| !list.is_empty());
-        let mut counts: HashMap<(Metric, &str), usize> = HashMap::new();
-        let names = observation.readings.unwrap_or_default().iter();
-        let names = names.map(|reading| {
-            let count = counts
-                .entry((reading.metric, reading.label.as_str()))
-                .or_default();
-            *count += 1;
-            match *count {
-                1 => Cow::Borrowed(reading.label.as_str()),
-                count => format!("{} #{count}", reading.label).into(),
-            }
-        });
         Self {
-            names: names.collect(),
             observation,
             single,
         }
@@ -147,12 +130,12 @@ impl<'a> View<'a> {
         };
         let readings = self.observation.readings.unwrap_or_default().iter();
         readings
-            .zip(&self.names)
-            .filter(|(reading, name)| {
-                let is_wanted = |wanted| same(&reading.label, wanted) || name.as_ref() == wanted;
+            .filter(|reading| {
+                let first = first_of(&reading.label, reading.metric);
+                let is_wanted = |wanted| same(first, wanted) || reading.label == wanted;
                 Quantity::Metric(reading.metric) == quantity && wanted.is_none_or(is_wanted)
             })
-            .map(|(_, name)| (name.as_ref(), Instance::Labelled(name)))
+            .map(|reading| (reading.label.as_str(), Instance::Labelled(&reading.label)))
             .collect()
     }
 
@@ -174,11 +157,10 @@ impl<'a> View<'a> {
                 self.single.get(&metric).copied()
             }
             (Quantity::Metric(metric), Instance::Labelled(wanted)) => {
-                let mut readings = self.observation.readings?.iter().zip(&self.names);
-                let is_wanted = |(reading, name): &(&Reading, &Cow<str>)| {
-                    reading.metric == metric && name.as_ref() == wanted
-                };
-                readings.find(is_wanted).map(|(reading, _)| reading.value)
+                let mut readings = self.observation.readings?.iter();
+                let is_wanted =
+                    |reading: &&Reading| reading.metric == metric && reading.label == wanted;
+                readings.find(is_wanted).map(|reading| reading.value)
             }
             (Quantity::ProcessCpu, Instance::Process(process)) => Some(process.cpu.into()),
             (Quantity::ProcessMemory, Instance::Process(process)) => Some(process.memory as f64),
@@ -273,6 +255,17 @@ impl<'a> View<'a> {
         } else {
             parts.join(", ")
         }
+    }
+}
+
+/// The collector calls the second sensor with the same name `name #2`. A rule for `name` is about
+/// both.
+fn first_of(label: &str, metric: Metric) -> &str {
+    match label.rsplit_once(" #") {
+        Some((name, number)) if metric == Metric::Temperature && number.parse::<u32>().is_ok() => {
+            name
+        }
+        _ => label,
     }
 }
 

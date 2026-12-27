@@ -606,7 +606,8 @@ fn things_with_the_same_name_do_not_hide_or_mix_with_each_other() {
     let sent = |rule_text: &str, values: &[f64]| {
         let readings: Vec<_> = values
             .iter()
-            .map(|value| reading(Metric::Temperature, "temp1", *value))
+            .zip(["temp1", "temp1 #2"])
+            .map(|(value, label)| reading(Metric::Temperature, label, *value))
             .collect();
         let mut run = Simulation::new(&rule(rule_text));
         run.run(

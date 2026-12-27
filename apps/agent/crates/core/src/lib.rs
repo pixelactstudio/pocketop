@@ -6,9 +6,10 @@ mod battery;
 mod cgroup;
 mod collector;
 mod containers;
+#[cfg(target_os = "linux")]
+mod cpu;
 mod details;
 mod disks;
-mod fans;
 mod gpu;
 mod history;
 mod logs;
@@ -21,6 +22,7 @@ mod processes;
 #[cfg(target_os = "linux")]
 mod procfs;
 pub mod protocol;
+mod sensors;
 mod services;
 mod types;
 

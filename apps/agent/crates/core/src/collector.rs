@@ -1,13 +1,15 @@
 use std::time::Instant;
 
-use sysinfo::{Components, Networks, System};
+#[cfg(not(target_os = "linux"))]
+use sysinfo::Components;
+use sysinfo::{Networks, System};
 
 use crate::containers::Containers;
 use crate::disks::Disks;
 use crate::ports::Ports;
 use crate::processes::{Processes, elapsed, rate};
 use crate::services::Services;
-use crate::{Cpu, Memory, Needs, Network, Snapshot, Temperature, battery, fans, gpu};
+use crate::{Cpu, Memory, Needs, Network, Snapshot, Temperature, battery, gpu, sensors};
 
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
@@ -18,8 +20,11 @@ pub struct Collector {
     disks: Disks,
     networks: Networks,
     /// Missing when the system exposes no sensors.
+    #[cfg(not(target_os = "linux"))]
     components: Option<Components>,
     gpus: gpu::Gpus,
+    #[cfg(target_os = "linux")]
+    cpu_usage: crate::cpu::Usage,
     #[cfg(target_os = "linux")]
     power: crate::power::Power,
     processes: Processes,
@@ -38,8 +43,11 @@ impl Collector {
             system: System::new()?,
             disks: Disks::default(),
             networks: Networks::new()?,
+            #[cfg(not(target_os = "linux"))]
             components: Components::new().ok(),
             gpus: gpu::Gpus::default(),
+            #[cfg(target_os = "linux")]
+            cpu_usage: crate::cpu::Usage::default(),
             #[cfg(target_os = "linux")]
             power: crate::power::Power::default(),
             #[cfg(target_os = "linux")]
@@ -87,7 +95,7 @@ impl Collector {
             services,
             containers,
             ports,
-            fans: when(needs.fans, fans::read),
+            fans: when(needs.fans, sensors::fans),
             // Whoever sees all readings of the processes fills it in.
             busiest: None,
         }
@@ -113,15 +121,23 @@ impl Collector {
     }
 
     fn cpu(&mut self) -> Cpu {
-        self.system.refresh_cpu_usage();
+        // On Linux only for the name.
+        if !cfg!(target_os = "linux") || self.system.cpus().is_empty() {
+            self.system.refresh_cpu_usage();
+        }
         let cores = self.system.cpus();
+        let model = cores.first().map(|core| core.brand().trim().to_owned());
+        #[cfg(target_os = "linux")]
+        let (usage, cores) = self.cpu_usage.read();
+        #[cfg(not(target_os = "linux"))]
+        let (usage, cores) = (
+            self.system.global_cpu_usage(),
+            cores.iter().map(|core| core.usage()).collect(),
+        );
         Cpu {
-            model: cores
-                .first()
-                .map(|core| core.brand().trim().to_owned())
-                .unwrap_or_default(),
-            usage: self.system.global_cpu_usage(),
-            cores: cores.iter().map(|core| core.usage()).collect(),
+            model: model.unwrap_or_default(),
+            usage,
+            cores,
             load: (!cfg!(windows))
                 .then(System::load_average)
                 .and_then(Result::ok)
@@ -172,13 +188,15 @@ impl Collector {
     }
 
     fn temperatures(&mut self) -> Vec<Temperature> {
-        let Some(components) = &mut self.components else {
-            return Vec::new();
-        };
-        components.refresh(true);
-        let mut temperatures: Vec<_> = components
-            .iter()
-            .filter_map(|component| {
+        #[cfg(target_os = "linux")]
+        let mut temperatures = sensors::temperatures();
+        #[cfg(not(target_os = "linux"))]
+        let mut temperatures: Vec<_> = {
+            let Some(components) = &mut self.components else {
+                return Vec::new();
+            };
+            components.refresh(true);
+            let found = components.iter().filter_map(|component| {
                 Some(Temperature {
                     label: component.label().trim().to_owned(),
                     celsius: component
@@ -186,8 +204,9 @@ impl Collector {
                         .filter(|celsius| !celsius.is_nan())?,
                     critical: component.critical(),
                 })
-            })
-            .collect();
+            });
+            found.collect()
+        };
         temperatures.sort_by(|a, b| b.celsius.total_cmp(&a.celsius));
         temperatures
     }
