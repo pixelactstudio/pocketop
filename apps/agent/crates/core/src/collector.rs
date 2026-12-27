@@ -9,7 +9,7 @@ use crate::disks::Disks;
 use crate::ports::Ports;
 use crate::processes::{Processes, elapsed, rate};
 use crate::services::Services;
-use crate::{Cpu, Memory, Needs, Network, Snapshot, Temperature, battery, gpu, sensors};
+use crate::{Cpu, Fan, Memory, Needs, Network, Snapshot, Temperature, battery, gpu};
 
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
@@ -22,6 +22,8 @@ pub struct Collector {
     /// Missing when the system exposes no sensors.
     #[cfg(not(target_os = "linux"))]
     components: Option<Components>,
+    #[cfg(target_os = "linux")]
+    sensors: crate::sensors::Sensors,
     gpus: gpu::Gpus,
     #[cfg(target_os = "linux")]
     cpu_usage: crate::cpu::Usage,
@@ -45,6 +47,8 @@ impl Collector {
             networks: Networks::new()?,
             #[cfg(not(target_os = "linux"))]
             components: Components::new().ok(),
+            #[cfg(target_os = "linux")]
+            sensors: crate::sensors::Sensors::default(),
             gpus: gpu::Gpus::default(),
             #[cfg(target_os = "linux")]
             cpu_usage: crate::cpu::Usage::default(),
@@ -81,6 +85,7 @@ impl Collector {
         } else {
             processes.clear();
         }
+        let (temperatures, fans) = self.sensors(needs.temperatures, needs.fans);
         Snapshot {
             time,
             uptime_secs: System::uptime().unwrap_or(0),
@@ -88,14 +93,14 @@ impl Collector {
             memory: needs.memory.then(|| self.memory()),
             disks: when(needs.disks, || self.disks.read()),
             networks: when(needs.networks, || self.networks()),
-            temperatures: when(needs.temperatures, || self.temperatures()),
+            temperatures,
             batteries: when(needs.batteries, battery::read),
             gpus: when(needs.gpus, || self.gpus.read(self.gpu_programs)),
             processes,
             services,
             containers,
             ports,
-            fans: when(needs.fans, sensors::fans),
+            fans,
             // Whoever sees all readings of the processes fills it in.
             busiest: None,
         }
@@ -187,32 +192,38 @@ impl Collector {
         networks
     }
 
-    fn temperatures(&mut self) -> Vec<Temperature> {
+    fn sensors(&mut self, temperatures: bool, fans: bool) -> (Vec<Temperature>, Vec<Fan>) {
         #[cfg(target_os = "linux")]
-        let mut temperatures = sensors::temperatures();
+        let (mut temperatures, fans) = self.sensors.read(temperatures, fans);
         #[cfg(not(target_os = "linux"))]
-        let mut temperatures: Vec<_> = {
-            let Some(components) = &mut self.components else {
-                return Vec::new();
-            };
-            components.refresh(true);
-            let found = components.iter().filter_map(|component| {
-                Some(Temperature {
-                    label: component.label().trim().to_owned(),
-                    celsius: component
-                        .temperature()
-                        .filter(|celsius| !celsius.is_nan())?,
-                    critical: component.critical(),
-                })
-            });
-            found.collect()
+        let (mut temperatures, fans) = {
+            let _ = fans;
+            (when(temperatures, || self.temperatures()), Vec::new())
         };
         temperatures.sort_by(|a, b| b.celsius.total_cmp(&a.celsius));
-        temperatures
+        (temperatures, fans)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn temperatures(&mut self) -> Vec<Temperature> {
+        let Some(components) = &mut self.components else {
+            return Vec::new();
+        };
+        components.refresh(true);
+        let found = components.iter().filter_map(|component| {
+            Some(Temperature {
+                label: component.label().trim().to_owned(),
+                celsius: component
+                    .temperature()
+                    .filter(|celsius| !celsius.is_nan())?,
+                critical: component.critical(),
+            })
+        });
+        found.collect()
     }
 }
 
-fn when<T>(needed: bool, read: impl FnOnce() -> Vec<T>) -> Vec<T> {
+pub(crate) fn when<T>(needed: bool, read: impl FnOnce() -> Vec<T>) -> Vec<T> {
     if needed { read() } else { Vec::new() }
 }
 

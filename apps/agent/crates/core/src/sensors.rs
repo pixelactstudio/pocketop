@@ -1,34 +1,46 @@
 //! Temperatures and fans, as the drivers of the mainboard, of disks and of graphics cards report
-//! them.
+//! them. Only for Linux, because other systems tell the speed of fans only to their own drivers.
 
-#[cfg(target_os = "linux")]
 use std::collections::HashMap;
-#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
 
-use crate::Fan;
-#[cfg(target_os = "linux")]
-use crate::Temperature;
+use crate::aside::Aside;
+use crate::collector::when;
+use crate::{Fan, Temperature};
 
-#[cfg(target_os = "linux")]
-pub(crate) fn fans() -> Vec<Fan> {
-    fans_from("/sys/class/hwmon".as_ref())
+pub(crate) struct Sensors {
+    /// Whether to read temperatures, and fans.
+    chips: Aside<(bool, bool), Found>,
 }
 
-/// Other systems only tell their own drivers.
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn fans() -> Vec<Fan> {
-    Vec::new()
+type Found = (Vec<Temperature>, Vec<Fan>);
+
+impl Default for Sensors {
+    fn default() -> Self {
+        let start = || -> Box<dyn FnMut((bool, bool)) -> Found> {
+            Box::new(|(temperatures, fans)| {
+                (
+                    when(temperatures, || temperatures_from("/sys/class".as_ref())),
+                    when(fans, || fans_from("/sys/class/hwmon".as_ref())),
+                )
+            })
+        };
+        Self {
+            chips: Aside::new("sensors", start),
+        }
+    }
 }
 
-/// sysinfo keeps one sensor of all that have the same name, such as those of two equal disks, and
-/// wakes graphics cards. The names are the same as there, because the history has them.
-#[cfg(target_os = "linux")]
-pub(crate) fn temperatures() -> Vec<Temperature> {
-    temperatures_from("/sys/class".as_ref())
+impl Sensors {
+    /// Nothing while a driver does not answer.
+    pub(crate) fn read(&mut self, temperatures: bool, fans: bool) -> Found {
+        if !temperatures && !fans {
+            return Found::default();
+        }
+        self.chips.ask((temperatures, fans)).unwrap_or_default()
+    }
 }
 
-#[cfg(target_os = "linux")]
 fn text(path: PathBuf) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     Some(text.trim().to_owned()).filter(|text| !text.is_empty())
@@ -36,7 +48,6 @@ fn text(path: PathBuf) -> Option<String> {
 
 /// The folders of `class` in the order of the devices behind them, which stays the same when the
 /// system starts again. The numbers in `hwmon0` do not.
-#[cfg(target_os = "linux")]
 fn devices(class: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(class).into_iter().flatten().flatten();
     let mut devices: Vec<_> = entries
@@ -50,7 +61,6 @@ fn devices(class: &Path) -> Vec<PathBuf> {
     devices.into_iter().map(|(_, path)| path).collect()
 }
 
-#[cfg(target_os = "linux")]
 struct Chip {
     path: PathBuf,
     name: String,
@@ -61,7 +71,6 @@ struct Chip {
 }
 
 /// Every chip, with its sensors of this kind.
-#[cfg(target_os = "linux")]
 fn chips(class: &Path, kind: &str) -> Vec<Chip> {
     let chips = devices(class).into_iter().map(|chip| {
         let files = std::fs::read_dir(&chip).into_iter().flatten().flatten();
@@ -83,7 +92,6 @@ fn chips(class: &Path, kind: &str) -> Vec<Chip> {
     chips.collect()
 }
 
-#[cfg(target_os = "linux")]
 impl Chip {
     fn text(&self, file: &str) -> Option<String> {
         text(self.path.join(file))
@@ -96,7 +104,6 @@ impl Chip {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn fans_from(class: &Path) -> Vec<Fan> {
     let mut fans = Vec::new();
     for chip in chips(class, "fan") {
@@ -114,7 +121,8 @@ fn fans_from(class: &Path) -> Vec<Fan> {
     fans
 }
 
-#[cfg(target_os = "linux")]
+/// sysinfo keeps one sensor of all that have the same name, such as those of two equal disks, and
+/// wakes graphics cards. The names are the same as there, because the history has them.
 fn temperatures_from(classes: &Path) -> Vec<Temperature> {
     let mut found = Vec::new();
     for chip in chips(&classes.join("hwmon"), "temp") {
@@ -154,7 +162,6 @@ fn temperatures_from(classes: &Path) -> Vec<Temperature> {
 
 /// Tells sensors with the same name apart, because each one has a history of its own. Leaves out
 /// those without a value, but only after they were counted: the others must keep their names.
-#[cfg(target_os = "linux")]
 fn distinct<T>(found: Vec<(String, Option<T>)>, mark: &str) -> Vec<(String, T)> {
     let mut seen = HashMap::new();
     let found = found.into_iter().filter_map(|(label, value)| {
@@ -169,7 +176,7 @@ fn distinct<T>(found: Vec<(String, Option<T>)>, mark: &str) -> Vec<(String, T)> 
     found.collect()
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

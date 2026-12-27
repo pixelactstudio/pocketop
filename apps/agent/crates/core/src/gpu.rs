@@ -1,3 +1,4 @@
+use crate::aside::Aside;
 use crate::types::wire;
 
 wire! {
@@ -31,6 +32,41 @@ use std::collections::HashMap;
 
 #[cfg(any(target_os = "linux", windows))]
 use nvml_wrapper::{Nvml, enum_wrappers::device::TemperatureSensor};
+
+pub(crate) struct Gpus {
+    drivers: Aside<bool, Vec<Gpu>>,
+    /// The cards of the last answer.
+    names: Vec<String>,
+}
+
+impl Default for Gpus {
+    fn default() -> Self {
+        let start = || -> Box<dyn FnMut(bool) -> Vec<Gpu>> {
+            let mut drivers = Drivers::default();
+            Box::new(move |with_programs| drivers.read(with_programs))
+        };
+        Self {
+            drivers: Aside::new("gpus", start),
+            names: Vec::new(),
+        }
+    }
+}
+
+impl Gpus {
+    /// With what each program uses, or without. A card whose driver does not answer has no values.
+    pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
+        if let Some(gpus) = self.drivers.ask(with_programs) {
+            self.names = gpus.iter().map(|gpu| gpu.name.clone()).collect();
+            return gpus;
+        }
+        let names = self.names.iter().cloned();
+        let gpus = names.map(|name| Gpu {
+            name,
+            ..Gpu::default()
+        });
+        gpus.collect()
+    }
+}
 
 /// Opens the NVIDIA library on first use. Only machines with a card from NVIDIA get that far.
 #[cfg(any(target_os = "linux", windows))]
@@ -189,16 +225,15 @@ fn give_back_zeros() {
 /// sleeping NVIDIA cards, and loads the whole Vulkan driver for Intel.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
-pub(crate) struct Gpus {
+struct Drivers {
     nvidia: Nvidia,
     /// Names of cards from NVIDIA by their address.
     names: HashMap<String, String>,
 }
 
 #[cfg(target_os = "linux")]
-impl Gpus {
-    /// With what each program uses, or without.
-    pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
+impl Drivers {
+    fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
         let drivers = std::path::Path::new("/sys/bus/pci/drivers");
         let mut gpus = Vec::new();
         for device in pci_devices(&drivers.join("nvidia")) {
@@ -317,16 +352,16 @@ fn read_amd(device: &std::path::Path) -> Gpu {
 /// sysinfo covers every vendor here, but not temperature or power. NVML adds those for NVIDIA.
 #[cfg(not(target_os = "linux"))]
 #[derive(Default)]
-pub(crate) struct Gpus {
+struct Drivers {
     system: Option<sysinfo::Gpus>,
     #[cfg(windows)]
     nvidia: Nvidia,
 }
 
 #[cfg(not(target_os = "linux"))]
-impl Gpus {
+impl Drivers {
     #[cfg_attr(not(windows), expect(unused_variables))]
-    pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
+    fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
         if self.system.is_none() {
             self.system = sysinfo::Gpus::new().ok();
         }
