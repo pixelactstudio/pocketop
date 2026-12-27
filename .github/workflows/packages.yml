@@ -26,10 +26,12 @@ env:
   GH_TOKEN: ${{ github.token }}
   VERSION: ${{ inputs.version }}
 
+# `!cancelled()` in each: without it, GitHub may skip a job because of a best effort build that got no
+# runner, far up in release.yml.
 jobs:
   # apt, dnf, zypper and pacman.
   linux:
-    if: vars.PACKAGES_REPOSITORY != ''
+    if: ${{ !cancelled() && vars.PACKAGES_REPOSITORY != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -53,7 +55,7 @@ jobs:
           REPOSITORY: ${{ vars.PACKAGES_REPOSITORY }}
 
   homebrew:
-    if: vars.HOMEBREW_TAP != ''
+    if: ${{ !cancelled() && vars.HOMEBREW_TAP != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -68,7 +70,7 @@ jobs:
           REPOSITORY: ${{ vars.HOMEBREW_TAP }}
 
   scoop:
-    if: vars.SCOOP_BUCKET != ''
+    if: ${{ !cancelled() && vars.SCOOP_BUCKET != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

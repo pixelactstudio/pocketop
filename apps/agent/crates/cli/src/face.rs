@@ -105,6 +105,15 @@ fn start(name: &str) -> Result {
     let face = load(name)?;
     #[cfg(unix)]
     refuse_foreign_code(&face)?;
+    // The same as for root, but by the rights of the terminal: the folder is in the profile of the
+    // user.
+    if pocketop_ipc::is_raised() {
+        return Err(
+            "programs without the rights of an administrator can change a face, so a \
+                    terminal that was opened as administrator does not run one"
+                .into(),
+        );
+    }
 
     let (program, arguments) = face
         .manifest

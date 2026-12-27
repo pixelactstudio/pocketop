@@ -22,6 +22,7 @@ import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
 import { Sheet, SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
+import { INSTALLED, useNewer } from '@/update';
 
 import phone from '../../../modules/pocketop-phone';
 
@@ -36,6 +37,7 @@ export default function Settings() {
   const { theme, scale, cost, every } = settings;
   const { held, last } = useBackground();
   const consent = useConsent();
+  const { version: newer } = useNewer();
   const now = useNow();
   const [open, setOpen] = useState<Open>(null);
   const [android, setAndroid] = useState(lookAtAndroid);
@@ -95,6 +97,12 @@ export default function Settings() {
             title="Usage data"
             second={phoneSends(consent)}
             onPress={() => router.push('/settings/usage')}
+          />
+          <ListRow
+            icon="updates"
+            title="Updates"
+            second={newer ? `Version ${newer} is out` : `Version ${INSTALLED}`}
+            onPress={() => router.push('/settings/update')}
           />
         </View>
         <View>

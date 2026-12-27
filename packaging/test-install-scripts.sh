@@ -68,7 +68,7 @@ run() {
 	local script
 	script=$(cygpath -w "$root/apps/web/public/install.ps1")
 	powershell -NoProfile -ExecutionPolicy Bypass -Command \
-		"& ([scriptblock]::Create((Get-Content -Raw '$script'))) $*"
+		"& ([scriptblock]::Create((Get-Content -Raw '$script'))) -From $POCKETOP_DOWNLOADS $*"
 }
 
 if [ -n "$windows" ]; then

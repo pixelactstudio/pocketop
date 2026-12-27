@@ -229,9 +229,12 @@ impl Agent {
             Request::Telemetry => Reply::Telemetry(self.telemetry.state()),
             Request::TelemetryReport => Reply::TelemetryReport(telemetry::report(self, turn).await),
             Request::SetTelemetry { usage, crashes } => {
-                self.telemetry.set(usage, crashes)?;
-                let what = describe(&request);
-                self.record_action(access, Severity::Info, format!("asked to {what}"));
+                // Every device may ask, as often as it likes. Only a change is recorded, or it
+                // could push all other events out of the history.
+                if self.telemetry.set(usage, crashes)? {
+                    let what = describe(&request);
+                    self.record_action(access, Severity::Info, format!("asked to {what}"));
+                }
                 Reply::Done
             }
             Request::Used { what } => {

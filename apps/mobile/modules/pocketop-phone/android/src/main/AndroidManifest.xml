@@ -2,10 +2,13 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- To know that there is no network at all. WorkManager has it too. -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- For an update of the app itself. Android asks the person before each one. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
   <application>
     <receiver android:name=".IgnoreReceiver" android:exported="false" />
     <receiver android:name=".ReadAgainReceiver" android:exported="false" />
+    <receiver android:name=".UpdateReceiver" android:exported="false" />
 
     <receiver android:name=".widgets.AllMachinesWidget" android:exported="false" android:label="@string/pocketop_all_machines">
       <intent-filter>

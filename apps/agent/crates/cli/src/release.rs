@@ -1,12 +1,12 @@
 //! Files of the release that this program comes from.
 
-use std::env::{self, consts::ARCH};
+use std::env::consts::ARCH;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use pocketop_daemon::updates::RELEASES;
+use pocketop_daemon::updates::{self, RELEASES};
 use ring::digest::{SHA256, digest};
 
 use crate::Result;
@@ -50,9 +50,8 @@ impl Release {
     }
 
     pub fn of(tag: &str) -> Result<Self> {
-        // For tests, as in the install scripts.
         let from =
-            env::var("POCKETOP_DOWNLOADS").unwrap_or_else(|_| format!("{RELEASES}/download/{tag}"));
+            updates::other_releases().unwrap_or_else(|| format!("{RELEASES}/download/{tag}"));
         let sums = String::from_utf8(get(&format!("{from}/SHA256SUMS"))?)?;
         Ok(Self { from, sums })
     }
@@ -111,13 +110,13 @@ fn get(address: &str) -> Result<Vec<u8>> {
 pub fn unpack(archive: &[u8], directory: &Path) -> Result {
     let file = directory.join(format!("download.{ARCHIVE}"));
     fs::write(&file, archive)?;
-    let program = if cfg!(windows) {
-        // Not one that another program brought along, such as Git: that one opens no .zip.
-        let system = env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        Path::new(&system).join(r"System32\tar.exe")
-    } else {
-        "tar".into()
-    };
+    // Not one that another program brought along, such as Git: that one opens no .zip. Windows says
+    // where its own is, because users can change `SystemRoot` for their programs.
+    #[cfg(windows)]
+    let program =
+        crate::install::known_folder(&windows::Win32::UI::Shell::FOLDERID_System)?.join("tar.exe");
+    #[cfg(not(windows))]
+    let program = std::path::PathBuf::from("tar");
     let mut command = Command::new(&program);
     command.arg("-xf").arg(&file).arg("-C").arg(directory);
     if cfg!(unix) {

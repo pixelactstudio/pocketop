@@ -21,6 +21,13 @@ Expo Go does not work, because the app has its own native modules. `android/` is
 Without the Android SDK, take the APK from the **Mobile** workflow on GitHub. It is signed with a public
 debug key, so it is only good for testing.
 
+## Version
+
+The release process sets `version` in `app.json`, and nightly builds pass theirs to the **Mobile**
+workflow. `plugins/with-version-code.js` makes the `versionCode` of Android from it. To try an update,
+build with a lower version. A build with the debug key can download the release, but Android refuses to
+install it over itself.
+
 ## Check
 
 ```sh
@@ -34,11 +41,12 @@ cd android && ./gradlew :pocketop-link:testDebugUnitTest :pocketop-phone:testDeb
 | | |
 |---|---|
 | `modules/pocketop-link` | TLS with the pinned certificate, the key in the Keystore, the handshake |
-| `modules/pocketop-phone` | What needs Android itself: reading in the background, messages, the lock, widgets, clipboard |
+| `modules/pocketop-phone` | What needs Android itself: reading in the background, messages, the lock, widgets, clipboard, installing an update |
 | `src/lib` | Protocol, live data, formatting. No React, so Node tests it directly |
 | `src/machines.ts` | The paired machines: saved, and connected while the app is open |
 | `src/phone.ts` | Tells Android what to show in messages and widgets, and reads for them in the background |
 | `src/telemetry.ts`, `src/machine-telemetry.ts` | Usage data and crash reports of this app, and the switches of the machines |
+| `src/update.ts` | Asks GitHub for the latest release while the app is open. `Updater.kt` downloads and installs it |
 | `src/lock.tsx`, `src/open.ts` | The lock with the fingerprint. What opens by itself, such as the page of a link, goes through `open.ts` and waits there while the app is locked |
 | `src/app`, `src/ui` | Screens and what they share |
 

@@ -21,6 +21,7 @@ import { Sheet } from '@/ui/sheet';
 import { SmallRow, TagChips } from '@/ui/switch-machine';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
+import { UpdateLine } from '@/ui/update-line';
 import { usePick, usePresent } from '@/ui/use-live';
 
 /** More machines than this stand in small rows, with a search. */
@@ -69,24 +70,27 @@ export function MachineList() {
   const top = searching ? (
     <TopBar search={{ label: 'Search machines and tags', value: search, onChange: setSearch }} onBack={() => setSearch(null)} />
   ) : (
-    <TopBar
-      start
-      title="Machines"
-      actions={
-        <>
-          {many ? <IconButton icon="search" label="Search" onPress={() => setSearch('')} /> : null}
-          {machines.length > 0 ? (
-            <IconButton
-              icon="bell"
-              label="Notifications"
-              isNew={hasNew(notifications, now)}
-              onPress={() => router.push('/notifications')}
-            />
-          ) : null}
-          {settings}
-        </>
-      }
-    />
+    <>
+      <TopBar
+        start
+        title="Machines"
+        actions={
+          <>
+            {many ? <IconButton icon="search" label="Search" onPress={() => setSearch('')} /> : null}
+            {machines.length > 0 ? (
+              <IconButton
+                icon="bell"
+                label="Notifications"
+                isNew={hasNew(notifications, now)}
+                onPress={() => router.push('/notifications')}
+              />
+            ) : null}
+            {settings}
+          </>
+        }
+      />
+      <UpdateLine />
+    </>
   );
 
   if (machines.length === 0) {

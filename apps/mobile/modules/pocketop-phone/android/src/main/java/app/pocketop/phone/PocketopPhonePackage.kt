@@ -14,7 +14,10 @@ import expo.modules.core.interfaces.ReactActivityLifecycleListener
 class PocketopPhonePackage : Package {
   override fun createApplicationLifecycleListeners(context: Context): List<ApplicationLifecycleListener> = listOf(
     object : ApplicationLifecycleListener {
-      override fun onCreate(application: Application) = Lock.attach(application)
+      override fun onCreate(application: Application) {
+        Lock.attach(application)
+        Updater.clear(application)
+      }
 
       /** Such as the dark theme of the phone. Android does not redraw widgets for that. */
       override fun onConfigurationChanged(newConfig: Configuration) = Widgets.updateAfter(context.applicationContext)

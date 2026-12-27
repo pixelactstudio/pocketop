@@ -332,8 +332,9 @@ impl Telemetry {
         }
     }
 
-    /// What is not given stays.
-    pub fn set(&self, usage: Option<bool>, crashes: Option<bool>) -> Result<(), String> {
+    /// What is not given stays. Says whether there was something new to save, also from an earlier
+    /// time when that did not work.
+    pub fn set(&self, usage: Option<bool>, crashes: Option<bool>) -> Result<bool, String> {
         let mut shared = self.lock();
         for (name, wanted, in_file) in [
             ("usage", usage, shared.in_file.usage),
@@ -346,13 +347,18 @@ impl Telemetry {
                 ));
             }
         }
+        let before = (shared.saved.usage, shared.saved.crashes);
         shared.saved.usage = usage.or(shared.saved.usage);
         shared.saved.crashes = crashes.or(shared.saved.crashes);
-        shared.tidy();
-        shared.save();
-        self.changed.notify_one();
+        let is_new =
+            before != (shared.saved.usage, shared.saved.crashes) || shared.unsaved.is_some();
+        if is_new {
+            shared.tidy();
+            shared.save();
+            self.changed.notify_one();
+        }
         match &shared.unsaved {
-            None => Ok(()),
+            None => Ok(is_new),
             Some(problem) => Err(format!(
                 "It is changed, but a restart of the agent can undo that. {problem}"
             )),

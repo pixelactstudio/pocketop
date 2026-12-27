@@ -39,7 +39,8 @@ When a face cannot start, the built-in interface opens instead and says why.
 
 A face is a program, and it runs with your rights, like anything else you start. Only use one
 that you trust. As root, `pocketop` only opens a face when nobody else can change its files or
-the folders above them. So with `sudo pocketop`, you get the built-in interface.
+the folders above them. So with `sudo pocketop`, you get the built-in interface, and also in a
+Windows terminal that was opened as administrator.
 
 ## Ready-made ones
 

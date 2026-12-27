@@ -63,10 +63,13 @@ as often as you choose. With **Only when I open the app** and without notificati
 after a tap on the time of a widget. It uses the same key and the same check of the certificate then.
 
 It has no account. Google is not involved in its notifications, because the phone fetches them
-itself. Besides your machines, it talks only to `pocketop.damnlabs.com`, for
-[usage data and crash reports](telemetry.md): once a day it asks in which country the phone is,
-which carries nothing about the phone, and it sends what you allowed. With both switches off, it
-asks and sends nothing.
+itself. Besides your machines, it talks only to two others, and each has its switch in the settings:
+
+- `pocketop.damnlabs.com`, for [usage data and crash reports](telemetry.md): once a day it asks in which
+  country the phone is, which carries nothing about the phone, and it sends what you allowed. With both
+  switches off, it asks and sends nothing.
+- `github.com`, for the look for a new version, once a day while the app is open. An update is only
+  downloaded when you tap on it, and Android asks before it installs it.
 
 - What the app keeps of your machines, such as the last values and alerts, is in its private folder
   on the phone. It is not part of backups, and does not move to a new phone. It is gone when you
@@ -104,9 +107,10 @@ Two things go to the makers of Pocketop, or come from them, and both can be turn
 
 - [Usage data and crash reports](telemetry.md). They never hold names of processes or machines, command
   lines or IP addresses. Where the law wants it, nothing is sent before you agree.
-- The look for a new version. Once a day, the agent asks GitHub for the version of the newest release. It
-  sends nothing about the machine or about you, not even its own version. As with every website, GitHub
-  sees your internet address. `check = false` under [`[updates]`](configuration.md#updates) turns it off.
+- The look for a new version. Once a day, the agent asks GitHub for the version of the newest release, and
+  so does the [Android app](android.md#update). It sends nothing about the machine or about you, not even its own version. As with every website, GitHub
+  sees your internet address. `check = false` under [`[updates]`](configuration.md#updates) turns it off
+  for the agent, and **Settings**, **Updates** for the app.
 
 The agent cannot install an update, because it may not change the system. `pocketop update` downloads
 the release from GitHub over HTTPS and compares its checksum, the same way as the install script. With
