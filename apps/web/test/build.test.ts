@@ -88,6 +88,10 @@ test("the worker runs for /ingest only, so pages stay files", async () => {
   assert.deepEqual(await response.json(), { country: "US", asks: false });
 });
 
+test("Cloudflare puts no analytics of its own into the pages", () => {
+  assert.match(readFileSync(`${output}_headers`, "utf8"), /^\/\*\n  Cache-Control: .*no-transform$/m);
+});
+
 test("the privacy page says all that collected.json says, and promises no anonymity", () => {
   const page = pages.get("/privacy")!.replaceAll("<!-- -->", "").replaceAll("&#x27;", "'").replaceAll("&quot;", '"');
   const { why, safe, never, collected } = JSON.parse(
