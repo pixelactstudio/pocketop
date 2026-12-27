@@ -33,6 +33,12 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop face new <name>` | Makes your own: a small one that works, to start from |
 | `pocketop api` | All [data and actions](api.md) for your own programs, as JSON on stdin and stdout |
 
+## Metrics
+
+| Command | Does |
+|---|---|
+| `pocketop metrics` | Prints the current readings once, in the text format of Prometheus, and ends. It opens no port. [Examples](examples.md#prometheus) shows how to collect them |
+
 ## Config and alerts
 
 | Command | Does |
