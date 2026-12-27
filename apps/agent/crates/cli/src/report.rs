@@ -124,7 +124,7 @@ pub async fn write() -> Result {
         })?;
     println!(
         "Wrote {}.\n\nNothing was sent. Read it, then add it to your report:\n\
-         https://github.com/pixelactstudio/pocketop/issues/new",
+         https://github.com/pixelactstudio/pocketop/issues/new/choose",
         path.display()
     );
     Ok(())

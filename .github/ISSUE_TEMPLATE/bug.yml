@@ -37,10 +37,10 @@ body:
   - type: textarea
     id: report
     attributes:
-      label: Output of `pocketop report`
+      label: Text of `pocketop report`
       description: |
-        Run `pocketop report` on the machine and paste everything here. **Read it first**, and take out what
-        you do not want to be public. If your version does not know the command, paste the output of
+        Run `pocketop report` on the machine and paste the text of the file that it writes. **Read it first**,
+        and take out what you do not want to be public. If your version does not know the command, paste the output of
         `pocketop --version` and `pocketop status`, and name your system. Leave it empty for the website and
         the docs. If Pocketop cannot be installed, name your system and paste what the installer says.
       render: text
