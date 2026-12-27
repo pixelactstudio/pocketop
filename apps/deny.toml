@@ -1,4 +1,4 @@
-# What the Rust crates may bring along. Both workspaces, `agent` and `frontends`, use this file:
+# What the Rust crates may bring along. Both workspaces, `agent` and `faces`, use this file:
 #
 #   cargo deny --manifest-path apps/agent/Cargo.toml check
 

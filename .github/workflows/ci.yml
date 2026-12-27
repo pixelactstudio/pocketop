@@ -165,7 +165,7 @@ jobs:
         with:
           workspaces: |
             apps/agent
-            apps/frontends
+            apps/faces
           cache-on-failure: true
       - run: |
           for manifest in apps/*/Cargo.toml; do
@@ -192,7 +192,7 @@ jobs:
   # The only check that `main` requires, so the jobs above can change without touching that rule.
   passed:
     name: CI passed
-    needs: [agent, arm, build, frontends, oldest-rust, apps]
+    needs: [agent, arm, build, faces, oldest-rust, apps]
     # A job that is skipped would count as passed.
     if: always()
     runs-on: ubuntu-latest
