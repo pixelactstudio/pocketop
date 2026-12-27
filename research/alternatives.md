@@ -35,7 +35,8 @@ atop is here because it is the other well-known tool that can show what ran at a
 - Footnotes name the source of each cell. Pocketop's sources are paths in this repository.
 
 Before publishing: check the versions again, and check again the rows that are about to change in
-Pocketop, such as the † marks and whether it sends usage data.
+Pocketop, such as the † marks and the package
+managers.
 
 ## Comparison
 
@@ -200,9 +201,9 @@ Pocketop, such as the † marks and whether it sends usage data.
 | ARM | yes, 64-bit[^p-install] | yes[^bt-rel] | yes, at least macOS[^ht-log] | yes[^bm-rel] | yes, 64-bit images[^gl-docker] | yes[^nd-plat] | yes[^bz-rel] | unknown |
 | A single program file | yes[^p-how] | yes[^bt-readme] | yes[^ht-readme] | yes[^bm-readme] | no, Python[^gl-readme] | no[^nd-src] | partly: one for the hub, one for the agent[^bz-readme] | no, several programs[^at-src] |
 | Rights | installing the service needs an administrator; the interface runs as you[^p-install][^p-sec] | runs as you; some readings need more[^bt-readme] | runs as you; some features need more[^ht-man] | runs as you; some readings need more[^bm-gpu] | runs as you; SMART needs root[^gl-smart] | a service under its own user, with privileged helpers[^nd-user] | a service under its own user[^bz-install] | runs as you; full data per process needs root[^at-man] |
-| Available from package managers | no, download deb, rpm or archive[^p-pack] | yes[^bt-readme] | yes[^ht-dl] | yes[^bm-readme] | yes, pip[^gl-install] | yes[^nd-plat] | yes, for example Homebrew[^bz-install] | yes[^at-dl] |
+| Available from package managers | from the next release†: apt, dnf, pacman, Homebrew, Scoop; check that they work[^p-pack] | yes[^bt-readme] | yes[^ht-dl] | yes[^bm-readme] | yes, pip[^gl-install] | yes[^nd-plat] | yes, for example Homebrew[^bz-install] | yes[^at-dl] |
 | Licence | GPL-3.0[^p-lic] | Apache-2.0[^bt-lic] | GPL-2.0 or later[^ht-lic] | MIT[^bm-lic] | LGPL-3.0[^gl-lic] | agent GPL-3.0 or later; web interface closed source, free to use[^nd-readme][^nd-lic] | MIT[^bz-lic] | GPL-2.0 or later[^at-lic] |
-| Sends usage data to its makers | no (none found); being changed for the launch, check again[^p-deps] | no (none found)[^bt-src] | no (none found)[^ht-src] | no (none found)[^bm-src] | no (none found)[^gl-v5] | yes, anonymous, on by default, can be turned off[^nd-readme] | no (none found); update check is opt-in[^bz-api] | no (none found)[^at-src] |
+| Sends usage data to its makers | yes†, with a random number and no name: asks first in the EU, the EEA, the UK, Switzerland and India, on by default elsewhere, can be turned off. 0.1.0 sends none[^p-tele] | no (none found)[^bt-src] | no (none found)[^ht-src] | no (none found)[^bm-src] | no (none found)[^gl-v5] | yes, anonymous, on by default, can be turned off[^nd-readme] | no (none found); update check is opt-in[^bz-api] | no (none found)[^at-src] |
 | Written in | Rust; app in TypeScript and Kotlin[^p-code] | C++[^bt-readme] | C[^ht-src] | Rust[^bm-src] | Python[^gl-lic] | mostly C; some Go and Rust[^nd-src] | Go; web page in TypeScript[^bz-src] | C[^at-src] |
 | Figures the project publishes about its own use | at most 0.5% of one core and 20 MB while nobody watches[^p-service] | none found[^bt-readme] | none found[^ht-readme] | none found[^bm-readme] | 46 MB and 1.4% CPU in the terminal, own measurement[^gl-v5] | 1 to 5% of one core, 100 to 200 MB, on an empty VM[^nd-impact] | none found[^bz-readme] | none found[^at-readme] |
 
@@ -246,7 +247,6 @@ line count leaves out. Paths are under `apps/agent/crates/`.
 | SMART disk health | Glances, Netdata, Beszel | Medium-high on servers: a dying disk is the alert people most want. Needs raw disk rights or `smartctl`, so a new permission or dependency | `core/`, the service's capabilities, `alerts/` |
 | Group processes by program in the live list | bottom, Glances, Netdata, atop | Medium: browsers with many processes | `tui/src/table.rs`, `tui/src/processes.rs` |
 | Container logs | Beszel | Medium for Docker users | `core/src/containers.rs`, `tui/src/logs.rs`, protocol, app |
-| Install from package managers | all seven | High for first use, but it is packaging work, not monitor code | `packaging/` (manifests are made, but not published) |
 | Health of RAID and ZFS pools | Glances (RAID), Netdata, Beszel | Medium on a NAS | `core/`, `alerts/`; `/proc/mdstat` alone would be small |
 | One thread per line | htop, bottom, atop | Low | `core/src/processes/linux.rs`, `tui/src/processes.rs` |
 | Mark several processes and act on all | htop | Low | `tui/src/table.rs`, `tui/src/app.rs` |
@@ -307,7 +307,6 @@ too[^at-man]), a long history (Netdata keeps longer[^nd-db]), and alerts to phon
 [^p-calc]: `docs/calculations.md`
 [^p-cmd]: `apps/agent/crates/tui/src/commands.rs`
 [^p-code]: `apps/agent/Cargo.toml`, `apps/mobile/src/`
-[^p-deps]: `apps/agent/Cargo.toml`, `apps/mobile/package.json`; the Rust and app sources were searched
 [^p-det]: `apps/agent/crates/core/src/details.rs` and `apps/agent/crates/tui/src/ui/details.rs`
 [^p-disks]: `apps/agent/crates/core/src/disks.rs`
 [^p-front]: `docs/faces.md`
@@ -327,6 +326,7 @@ too[^at-man]), a long history (Netdata keeps longer[^nd-db]), and alerts to phon
 [^p-service]: `docs/service.md`
 [^p-src]: `apps/agent/crates/` (searched)
 [^p-store]: `apps/agent/crates/store/src/query.rs`
+[^p-tele]: `docs/telemetry.md`
 [^p-table]: `apps/agent/crates/tui/src/table.rs`
 [^p-tui]: `docs/tui.md`
 [^p-types]: `apps/agent/crates/core/src/types.rs`
