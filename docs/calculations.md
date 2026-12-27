@@ -41,7 +41,8 @@ moment. It is only read while somebody watches, and is not kept in the history.
 CPU % = CPU time used / time between readings × 100
 ```
 
-This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it.
+This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it. Task Manager
+shows the part of the whole machine instead, so 100% here are 6.25% there.
 
 On a Linux machine with little to do, all processes together can show more than the machine. The kernel
 measures the time of a process exactly, but that of the machine only by looking at each core up to a
@@ -96,7 +97,8 @@ used. In an LXC container that has a `/proc/meminfo` of its own, the ARC is that
 left out.
 
 **A process:** the part of it that is in memory now, with the libraries it shares with others.
-Adding up all processes therefore gives more than the machine uses.
+Adding up all processes therefore gives more than the machine uses. On Windows, it is without what is
+shared, as in the processes of Task Manager.
 
 **A container:** what its control group uses, without file cache that was not used lately. `docker
 stats` counts the same way.

@@ -11,6 +11,8 @@ use crate::Process;
 mod accounts;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(windows)]
+mod private;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{Processes, name_of};
 
@@ -73,6 +75,8 @@ impl Processes {
         #[cfg(windows)]
         let services = crate::services::by_process();
         #[cfg(windows)]
+        let private = private::memory();
+        #[cfg(windows)]
         self.accounts.refresh(&self.system);
         #[cfg(windows)]
         let by_environment =
@@ -118,6 +122,12 @@ impl Processes {
                     service: services.get(&process.pid().as_u32()).cloned(),
                     // Milliseconds per second, so a tenth of that is the percentage.
                     cpu: (rate(cpu_time.saturating_sub(before), elapsed) / 10.0) as f32,
+                    #[cfg(windows)]
+                    memory: match private.get(&process.pid().as_u32()) {
+                        Some(bytes) if *bytes > 0 => *bytes,
+                        _ => process.memory(),
+                    },
+                    #[cfg(not(windows))]
                     memory: process.memory(),
                     // Windows only counts everything together: disks, but also the network, pipes
                     // and devices. So these are higher than what reaches the disk.
