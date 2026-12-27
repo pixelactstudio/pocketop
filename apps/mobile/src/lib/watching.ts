@@ -82,12 +82,16 @@ const UNIT_WORDS: Record<string, string> = {
   'disk.read_rate': 'read',
   'disk.write_rate': 'written',
   'disk.busy_percent': 'busy',
+  'disk.inodes_used_percent': 'of inodes',
   'network.down_rate': 'down',
   'network.up_rate': 'up',
 };
 
 /** Behind the large number of an alert: `91% used`. */
-export const unitWord = (what: string): string => (what.endsWith('used_percent') ? 'used' : (UNIT_WORDS[what] ?? ''));
+export const unitWord = (what: string): string => UNIT_WORDS[what] ?? (what.endsWith('used_percent') ? 'used' : '');
+
+/** Whether a rule is about how much room a disk has, not about its other numbers. */
+export const isRoom = (what: string): boolean => what === 'disk.used_percent' || what === 'disk.free_bytes';
 
 /** Such as `Disk` or `Sensor`, before the name of the thing in the facts of an alert. */
 export function thingLabel(what: string): string | null {

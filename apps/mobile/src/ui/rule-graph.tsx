@@ -17,6 +17,7 @@ import { nameOf, nowText, valueText } from '../lib/sentence.ts';
 import {
   boundsOf,
   isLeast,
+  isRoom,
   lately,
   nearestTrack,
   pointsOf,
@@ -179,7 +180,7 @@ function Numbers({ form, rule, watched, onLimit, onHold }: Props & { watched: Wa
 
   const days = Math.min(DAYS, Math.max(1, Math.ceil((data.range.to - all[0]!.time) / DAY)));
   const firings = tests ? wouldHaveFired(tracks, tests, periodMs(form.lasting) ?? 0) : [];
-  const most = what.startsWith('disk.')
+  const most = isRoom(what)
     ? `the fullest of ${tracks.length} disks`
     : what.endsWith('celsius')
       ? `the hottest of ${tracks.length}`
