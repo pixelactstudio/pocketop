@@ -66,5 +66,14 @@ More for those who make one: [Find mistakes](build-a-face.md#find-mistakes).
 
 ## Still wrong?
 
-[Open an issue](https://github.com/pixelactstudio/pocketop/issues) with the output of `pocketop status` and the
-last lines of the log. Look through both first: they can have the name of your machine and paths in them.
+```sh
+sudo pocketop report  # on Windows without sudo, in a terminal that runs as administrator
+```
+
+This writes `pocketop-report-<number>.txt` into the current folder: version, system, status, settings and the
+last lines of the log of the agent. Without administrator rights, it works too, and says what is missing.
+
+It is made to be public. So it leaves out passwords and tokens, network addresses, command lines, and the
+names of the machine, users, devices, receivers and alert rules, and it only counts lines of the log that can
+name processes or services. Nothing is sent. Read it first, because no program recognizes every name, and
+then paste it into an [issue](https://github.com/pixelactstudio/pocketop/issues/new/choose).

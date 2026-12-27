@@ -4,7 +4,7 @@ use std::future::Future;
 use std::io::{self, IsTerminal, stdout};
 use std::time::Duration;
 
-use pocketop_core::protocol::{Permissions, Reply, Request, Route};
+use pocketop_core::protocol::{Permissions, Reply, Request, Route, Status};
 use pocketop_core::{Severity, now};
 use pocketop_ipc::Client;
 use qrcode::render::unicode::Dense1x2;
@@ -98,10 +98,15 @@ fn print_json(value: &impl Serialize) -> Result {
     Ok(())
 }
 
+pub async fn ask_status() -> Result<Status> {
+    match call(&mut connect().await?, Request::Status).await? {
+        Reply::Status(status) => Ok(*status),
+        _ => unexpected(),
+    }
+}
+
 pub async fn status(json: bool) -> Result {
-    let Reply::Status(status) = call(&mut connect().await?, Request::Status).await? else {
-        return unexpected();
-    };
+    let status = ask_status().await?;
     if json {
         return print_json(&status);
     }
@@ -361,12 +366,12 @@ pub fn table<const N: usize>(rows: &[[String; N]]) -> String {
     text
 }
 
-fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
 }
 
 /// The two largest units, such as `3d 4h`.
-fn duration(millis: i64) -> String {
+pub fn duration(millis: i64) -> String {
     let seconds = millis.max(0) / 1000;
     match seconds {
         0..60 => format!("{seconds}s"),

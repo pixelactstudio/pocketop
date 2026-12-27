@@ -21,6 +21,7 @@ mod settings;
 mod tests;
 mod totals;
 
+pub use own::system_name;
 use std::future::Future;
 use std::path::Path;
 use std::sync::mpsc::channel;

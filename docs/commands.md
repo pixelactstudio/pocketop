@@ -18,6 +18,7 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop start` | Starts the agent. Needs an administrator |
 | `pocketop stop` | Stops it until the machine starts the next time. Needs an administrator |
 | `pocketop status` | Whether it runs, what it uses and what is missing. `--json` for programs |
+| `pocketop report` | Writes a file for a [bug report](troubleshooting.md#still-wrong). Nothing is sent |
 | `pocketop agent` | Runs the agent in the foreground, for [systems without systemd](install.md#linux) |
 
 ## Faces

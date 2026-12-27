@@ -18,7 +18,7 @@ use pocketop_core::protocol::Alert;
 use pocketop_core::{Container, Event, Process, Reading, Service, Severity};
 
 use condition::Condition;
-pub use edits::Edits;
+pub use edits::{Edits, kind};
 pub use engine::Engine;
 pub use keep::write;
 pub use notifier::Notifier;

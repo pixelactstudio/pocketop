@@ -487,7 +487,8 @@ fn receiver(settings: ReceiverSettings) -> Receiver {
     Receiver { kind }
 }
 
-fn kind(kind: &ReceiverKind) -> &'static str {
+/// As in `type` in the config file.
+pub fn kind(kind: &ReceiverKind) -> &'static str {
     match kind {
         ReceiverKind::Ntfy { .. } => "ntfy",
         ReceiverKind::Webhook { .. } => "webhook",

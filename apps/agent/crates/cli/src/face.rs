@@ -32,7 +32,7 @@ const STARTER: [(&str, &str, &str); 3] = [
 ];
 
 /// The folders in `apps/faces`.
-const READY_MADE: [&str; 10] = [
+pub const READY_MADE: [&str; 10] = [
     "blocks",
     "columns",
     "headline",
