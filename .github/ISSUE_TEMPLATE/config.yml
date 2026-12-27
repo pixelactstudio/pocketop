@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: When something is wrong
+    url: https://pocketop.damnlabs.com/docs/troubleshooting
+    about: Messages, strange numbers, and what to do. This is often faster than an issue.
+  - name: Report a vulnerability
+    url: https://github.com/pixelactstudio/pocketop/security/advisories/new
+    about: Only the people who run the project can read it.

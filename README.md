@@ -145,7 +145,8 @@ traffic = false
   full rights. It only exists if you install it with `pocketop install --helper`.
 
 [docs/protocol.md](docs/protocol.md) describes how devices connect, and
-[docs/how-it-works.md](docs/how-it-works.md) how everything else does.
+[docs/how-it-works.md](docs/how-it-works.md) how everything else does. If you find a hole,
+[report it in private](SECURITY.md).
 
 ## What each system reports
 
@@ -188,6 +189,8 @@ pnpm test
 `node packaging/e2e.mjs <program> --foreground` tries most features against an agent in a
 temporary directory. `node scripts/measure-idle.mjs <program>` measures what the agent costs.
 The limits are 0.5% of one core and 20 MB.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report a problem or send a change.
 
 ## License
 
