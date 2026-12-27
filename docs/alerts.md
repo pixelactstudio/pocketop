@@ -158,7 +158,7 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `
 - A disk or sensor that is missing keeps its alert for ten minutes. After that it counts as gone
   and the alert ends.
 - Alerts that are firing are not announced again after a restart of the agent.
-- Time in standby does not count for `for`.
+- Standby starts the time of `for` over.
 
 ### Quiet hours
 
