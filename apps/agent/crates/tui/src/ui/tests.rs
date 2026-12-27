@@ -31,6 +31,9 @@ fn snapshot(cores: usize) -> Snapshot {
             cores: (0..cores).map(|core| (core % 101) as f32).collect(),
             watts: None,
             load: Some([1.0, 2.0, 3.0]),
+            clock_mhz: None,
+            io_wait: None,
+            steal: None,
         }),
         memory: Some(Memory {
             total: 16 * GB,
@@ -236,6 +239,18 @@ fn each_interface_shows_its_rate_and_the_totals_go_first() {
     let narrow = render(&mut app, 80, 24);
     assert_shows(&narrow, &["eth0", "↓ 1.0M/s ↑ 1.0K/s"]);
     assert!(!narrow.contains("total ↓"), "{narrow}");
+}
+
+#[test]
+fn the_processor_says_its_clock_and_only_a_wait_worth_seeing() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    let cpu = machine.cpu.as_mut().unwrap();
+    (cpu.clock_mhz, cpu.io_wait, cpu.steal) = (Some(4_250), Some(12.4), Some(0.9));
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(&screen, &["4.2 GHz", "disk wait 12%", "Test CPU"]);
+    assert!(!screen.contains("steal"), "{screen}");
 }
 
 #[test]

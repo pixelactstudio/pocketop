@@ -37,6 +37,9 @@ pub struct Collector {
     /// Also read which programs use the memory of graphics cards. Only for a screen that shows them,
     /// because the history does not have it.
     pub gpu_programs: bool,
+    /// Also read the clock speed of the processor, on Linux. Only for a screen that shows it,
+    /// because the history does not have it.
+    pub clock: bool,
 }
 
 impl Collector {
@@ -63,6 +66,7 @@ impl Collector {
             ports: Ports::default(),
             networks_read_at: None,
             gpu_programs: false,
+            clock: false,
         })
     }
 
@@ -133,24 +137,24 @@ impl Collector {
         let cores = self.system.cpus();
         let model = cores.first().map(|core| core.brand().trim().to_owned());
         #[cfg(target_os = "linux")]
-        let (usage, cores) = self.cpu_usage.read();
+        let measured = self.cpu_usage.read();
         #[cfg(not(target_os = "linux"))]
-        let (usage, cores) = (
-            self.system.global_cpu_usage(),
-            cores.iter().map(|core| core.usage()).collect(),
-        );
+        let measured = Cpu {
+            usage: self.system.global_cpu_usage(),
+            cores: cores.iter().map(|core| core.usage()).collect(),
+            ..Cpu::default()
+        };
         Cpu {
             model: model.unwrap_or_default(),
-            usage,
-            cores,
             load: (!cfg!(windows))
                 .then(System::load_average)
                 .and_then(Result::ok)
                 .map(|load| [load.one, load.five, load.fifteen]),
             #[cfg(target_os = "linux")]
             watts: self.power.read(),
-            #[cfg(not(target_os = "linux"))]
-            watts: None,
+            #[cfg(target_os = "linux")]
+            clock_mhz: self.clock.then(|| self.cpu_usage.clock()).flatten(),
+            ..measured
         }
     }
 

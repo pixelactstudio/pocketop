@@ -142,14 +142,38 @@ fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
         draw_panel(frame, area, block);
         return;
     };
-    block = block.title(Line::from(format!(" {} ", cpu.model)).fg(theme::DIM));
+    let model = format!(" {} ", cpu.model);
+    // The corners and the title are already there.
+    let room = usize::from(area.width).saturating_sub(2 + " CPU ".len() + model.len());
+    block = block.title(Line::from(model).fg(theme::DIM));
     let watts = cpu.watts.map(|watts| format!(" {watts:.0} W "));
     let load = cpu
         .load
         .map(|[one, five, fifteen]| format!(" load {one:.2} {five:.2} {fifteen:.2} "));
-    if load.is_some() || watts.is_some() {
-        let load = watts.unwrap_or_default() + &load.unwrap_or_default();
-        block = block.title(Line::from(load).fg(theme::DIM).right_aligned());
+    let mut right = watts.unwrap_or_default() + &load.unwrap_or_default();
+    // Under 1% there is nothing to see.
+    let high = |name: &str, percent: Option<f32>| {
+        let percent = percent.filter(|percent| *percent >= 1.0)?;
+        Some(format!(" {name} {percent:.0}% "))
+    };
+    let clock = cpu
+        .clock_mhz
+        .map(|mhz| format!(" {:.1} GHz ", mhz as f32 / 1000.0));
+    // The most telling first. What would cover the name of the processor is left out.
+    for part in [
+        high("disk wait", cpu.io_wait),
+        high("steal", cpu.steal),
+        clock,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if part.len() + right.len() <= room {
+            right.insert_str(0, &part);
+        }
+    }
+    if !right.is_empty() {
+        block = block.title(Line::from(right).fg(theme::DIM).right_aligned());
     }
     let inner = draw_panel(frame, area, block);
     let [graph, cores] = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(3)])

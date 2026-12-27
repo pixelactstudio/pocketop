@@ -429,6 +429,9 @@ pub fn snapshot(time: i64) -> Snapshot {
                 .collect(),
             watts: None,
             load: Some([used / 6.0, used / 6.6, used / 7.4]),
+            clock_mhz: Some(3_600 + (used * 10.0) as u32),
+            io_wait: Some(0.2),
+            steal: Some(0.0),
         }),
         memory: Some(Memory {
             total: 32 * GB,

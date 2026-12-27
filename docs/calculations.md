@@ -26,6 +26,15 @@ CPU % = time not idle / all time × 100
 On Linux, waiting for a disk counts as idle, and time that the host of a virtual machine took away
 counts as busy. A core that is switched off keeps its number and shows 0%.
 
+Linux also says both on their own, over all cores: **disk wait**, the time in which a core had
+nothing to do but wait for a disk, and **steal**, the time that the host took away. The terminal shows
+them from 1%.
+
+**Clock speed**, only on Linux, is the mean of the cores that are switched on, from
+`cpufreq/scaling_cur_freq` of each core, or from `/proc/cpuinfo` where there is no such file, as in
+most virtual machines. A processor changes it many times a second, so it is what it was at that
+moment. It is only read while somebody watches, and is not kept in the history.
+
 **A process**, in percent of one core. One that keeps three cores busy has 300%:
 
 ```text

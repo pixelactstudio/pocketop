@@ -100,6 +100,16 @@ wire! {
         pub load: Option<[f64; 3]>,
         /// What the processor draws, where it says so.
         pub watts: Option<f32>,
+        /// Mean of the cores that are switched on. Only on Linux, and only read for a screen.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub clock_mhz: Option<u32>,
+        /// Percent of the time in which the cores had nothing to do but wait for a disk. Only
+        /// on Linux.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub io_wait: Option<f32>,
+        /// Percent of the time that the host of a virtual machine took away. Only on Linux.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub steal: Option<f32>,
     }
 
     /// Bytes.

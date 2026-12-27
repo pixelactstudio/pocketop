@@ -158,7 +158,7 @@ Then `update` messages arrive, about one per second:
 ```json
 { "type": "update", "update": {
   "time": 1767225600000, "uptimeSecs": 515008,
-  "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2], "watts": 42.5 },
+  "cpu": { "model": "AMD Ryzen 7 7700X", "usage": 12.5, "cores": [30.5, 8, 4.25, 7.25], "load": [1.52, 1.38, 1.2], "watts": 42.5, "clockMhz": 4210, "ioWait": 0.4, "steal": 0 },
   "memory": { "total": 33554432000, "used": 12884901888, "swapTotal": 8589934592, "swapUsed": 0, "cache": 9663676416, "free": 4294967296 },
   "disks": null, "networks": null, "temperatures": null, "batteries": null, "gpus": null,
   "processes": null, "services": null, "containers": null, "ports": null, "fans": null, "busiest": null
@@ -801,6 +801,15 @@ export type Cpu = {
   load: [number, number, number] | null;
   /** What the processor draws, where it says so. */
   watts: number | null;
+  /** Mean of the cores that are switched on. Only on Linux, and only read for a screen. */
+  clockMhz?: number | null;
+  /**
+   * Percent of the time in which the cores had nothing to do but wait for a disk. Only
+   * on Linux.
+   */
+  ioWait?: number | null;
+  /** Percent of the time that the host of a virtual machine took away. Only on Linux. */
+  steal?: number | null;
 };
 
 export type Device = {

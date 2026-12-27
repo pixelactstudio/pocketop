@@ -72,6 +72,15 @@ export type Cpu = {
   load: [number, number, number] | null;
   /** What the processor draws, where it says so. */
   watts: number | null;
+  /** Mean of the cores that are switched on. Only on Linux, and only read for a screen. */
+  clockMhz?: number | null;
+  /**
+   * Percent of the time in which the cores had nothing to do but wait for a disk. Only
+   * on Linux.
+   */
+  ioWait?: number | null;
+  /** Percent of the time that the host of a virtual machine took away. Only on Linux. */
+  steal?: number | null;
 };
 
 export type Device = {
