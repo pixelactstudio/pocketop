@@ -2,6 +2,7 @@
 // the screens start this, never the task in the background.
 import Constants from 'expo-constants';
 import { PostHog, PostHogPersistedProperty } from 'posthog-react-native';
+import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import phone from '../modules/pocketop-phone/index.ts';
@@ -101,8 +102,10 @@ function open(): void {
   client.flush().catch(() => {});
 }
 
-/** The random number of this phone, while something is sent. */
-export const phoneNumber = (): string | null => running?.client.getDistinctId() || null;
+const phoneNumber = (): string | null => running?.client.getDistinctId() || null;
+
+/** The random number of this phone, while something is sent. It changes with the switches. */
+export const usePhoneNumber = (): string | null => useSyncExternalStore(kept.subscribe, phoneNumber);
 
 /** Ends the client, and throws away what waits to be sent and the random number. */
 function forget(): void {

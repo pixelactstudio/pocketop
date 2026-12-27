@@ -7,7 +7,7 @@ import { StyleSheet, View } from 'react-native';
 import { anyOn, machineLine, wishForAll } from '@/lib/machine-telemetry';
 import { choose, switches, type Switches } from '@/lib/telemetry';
 import { readMachinesAgain, useMachineSwitches, wishFor } from '@/machine-telemetry';
-import { changeConsent, phoneNumber, useConsent } from '@/telemetry';
+import { changeConsent, useConsent, usePhoneNumber } from '@/telemetry';
 import { TopBar } from '@/ui/bars';
 import { Page } from '@/ui/page';
 import { ListRow, SectionTitle } from '@/ui/rows';
@@ -19,7 +19,7 @@ import { useBack } from '@/ui/use-back';
 export default function Usage() {
   const router = useRouter();
   const on = switches(useConsent());
-  const number = phoneNumber();
+  const number = usePhoneNumber();
   const machines = useMachineSwitches();
   useEffect(readMachinesAgain, []);
   useBack(readMachinesAgain);
@@ -36,7 +36,8 @@ export default function Usage() {
       <Sheet>
         <View>
           <Text kind="paragraph" color="textQuiet" style={styles.says}>
-            {`${collected.why} ${collected.safe}`}
+            {/* In the question, a sentence before this one says who they are. */}
+            {`${collected.why.replace(/^They/, 'Usage data and crash reports')} ${collected.safe}`}
           </Text>
           <SectionTitle title="This phone" />
           <ListRow
