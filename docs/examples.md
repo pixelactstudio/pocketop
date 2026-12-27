@@ -113,8 +113,11 @@ there, and let cron or a timer write one:
 
 ```sh
 # Every minute, in the crontab of root
-* * * * * cd /var/lib/node_exporter/textfile && pocketop metrics > pocketop.tmp && mv pocketop.tmp pocketop.prom
+* * * * * cd /var/lib/node_exporter/textfile && /usr/local/bin/pocketop metrics > pocketop.tmp && mv pocketop.tmp pocketop.prom
 ```
+
+Cron does not search `/usr/local/bin`, so write the whole path. A package puts the program in
+`/usr/bin`, and an install without the agent in `.local/bin` of your home folder.
 
 The file is written under another name and then moved, so node_exporter never reads half of it.
 
