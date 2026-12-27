@@ -1,0 +1,83 @@
+# Adds a published release to the package managers. Part of release.yml, which calls it last. To try
+# again, or for an older release: gh workflow run packages.yml -f version=0.2.0
+#
+# Each job is off until its repository is named by a variable. See packaging/README.md.
+name: Packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A published release, such as 0.2.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: packages
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  # apt, dnf, zypper and pacman.
+  linux:
+    if: vars.PACKAGES_REPOSITORY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends apt-utils createrepo-c libarchive-tools makepkg pacman-package-manager rpm
+      - run: packaging/use-deploy-key.sh
+        env:
+          KEY: ${{ secrets.PACKAGES_KEY }}
+      - name: Import the signing key
+        id: key
+        env:
+          KEY: ${{ secrets.PACKAGES_SIGNING_KEY }}
+        run: |
+          printf '%s\n' "$KEY" | gpg --batch --quiet --import
+          gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print "fingerprint=" $10; exit }' >> "$GITHUB_OUTPUT"
+      - run: packaging/repositories.sh "$VERSION" "git@github.com:$REPOSITORY.git" "$FINGERPRINT"
+        env:
+          FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
+          REPOSITORY: ${{ vars.PACKAGES_REPOSITORY }}
+
+  homebrew:
+    if: vars.HOMEBREW_TAP != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: packaging/use-deploy-key.sh
+        env:
+          KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+      - run: packaging/update-manifest.sh "$VERSION" pocketop.rb "git@github.com:$REPOSITORY.git" Formula
+        env:
+          REPOSITORY: ${{ vars.HOMEBREW_TAP }}
+
+  scoop:
+    if: vars.SCOOP_BUCKET != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: packaging/use-deploy-key.sh
+        env:
+          KEY: ${{ secrets.SCOOP_BUCKET_KEY }}
+      - run: packaging/update-manifest.sh "$VERSION" pocketop.json "git@github.com:$REPOSITORY.git" bucket
+        env:
+          REPOSITORY: ${{ vars.SCOOP_BUCKET }}

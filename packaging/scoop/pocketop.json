@@ -11,7 +11,7 @@
     }
   },
   "bin": "pocketop.exe",
-  "notes": "History and alerts need the agent. In a terminal as administrator: pocketop install. Run it again after an upgrade.",
+  "notes": "History and alerts need the agent. In PowerShell as administrator, also after an upgrade: & \"$(scoop prefix pocketop)\\pocketop.exe\" install",
   "checkver": "github",
   "autoupdate": {
     "architecture": {
