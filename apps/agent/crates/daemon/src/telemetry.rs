@@ -709,6 +709,7 @@ fn forget(counts: &mut Counts, sent: &Counts) {
 fn region(address: &str) -> Option<bool> {
     let mut response = pocketop_alerts::http(PATIENCE, 0)
         .get(address)
+        .header("user-agent", "pocketop")
         .call()
         .ok()?;
     let text = response.body_mut().read_to_string().ok()?;
