@@ -8,16 +8,15 @@ import processes from "../../../../docs/images/processes.png";
 import { Alerts } from "#/components/Alerts";
 import { Chips } from "#/components/Chips";
 import { Day } from "#/components/Day";
+import { Faces } from "#/components/Faces";
 import { Footer } from "#/components/Footer";
 import { Count, EASE, Reveal } from "#/components/motion";
-import { Screen } from "#/components/Screen";
 import { Phone } from "#/components/Phone";
 import { Start } from "#/components/Start";
 import { Totals } from "#/components/Totals";
 import phoneAlert from "#/images/phone-alert.png";
 import phoneHistory from "#/images/phone-history.png";
 import phoneOverview from "#/images/phone-overview.png";
-import { FACES } from "#/lib/faces";
 import { baseOptions } from "#/lib/layout";
 import { GITHUB } from "#/lib/site";
 
@@ -61,7 +60,10 @@ function Home() {
 
         <section className={`wrap ${SECTION}`}>
           <Terminal />
-          <Others />
+        </section>
+
+        <section className="overflow-x-clip pb-20 md:pb-32">
+          <Faces />
         </section>
 
         <div className="bg-sheet">
@@ -222,51 +224,6 @@ function Terminal() {
         ))}
       </dl>
     </>
-  );
-}
-
-/** Ten names at a glance, and the picture of the chosen one. */
-function Others() {
-  const [chosen, setChosen] = useState(FACES.find(({ name }) => name === "panels")!);
-  return (
-    <div className="mt-24 md:mt-32">
-      <Reveal className="grid items-end gap-x-24 gap-y-6 lg:grid-cols-2">
-        <h2 className="title">Not your taste? Take another one.</h2>
-        <p className="lead">
-          There are ten more interfaces, ready-made. We call them faces. They look very different, and they
-          show the same data. Or make your own, in any language.
-        </p>
-      </Reveal>
-      <Reveal className="mt-12">
-        <div role="group" aria-label="Face" className="-ml-1 flex flex-wrap gap-x-5 md:gap-x-7">
-          {FACES.map((each) => (
-            <button
-              key={each.name}
-              type="button"
-              aria-pressed={chosen === each}
-              onClick={() => setChosen(each)}
-              className="min-h-11 cursor-pointer px-1 text-2xl font-semibold tracking-tight text-quiet duration-300 hover:text-text aria-pressed:text-accent md:text-3xl"
-            >
-              {each.name}
-            </button>
-          ))}
-        </div>
-        <p className="mt-3 mb-6 text-lg text-pretty text-quiet max-md:min-h-21">
-          <span key={chosen.name} className="swap">
-            {chosen.text}.
-          </span>
-        </p>
-        <Screen {...chosen.live} />
-      </Reveal>
-      <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-3">
-        <Link to="/faces" className="button">
-          See all ten
-        </Link>
-        <Link to="/faces" hash="make" className="link py-3">
-          Make your own
-        </Link>
-      </div>
-    </div>
   );
 }
 
