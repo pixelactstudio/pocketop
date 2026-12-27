@@ -26,9 +26,9 @@ The latest release, and the nightly build. Older releases do not.
 crosses one counts, for example:
 
 - A device that is not paired gets data, or a paired one does more than it is permitted to
-- A user of the machine who is no administrator uses the agent, or gets the rights of the agent or the
-  helper
-- Passwords that Pocketop recognizes end up in the history or in a log
+- Somebody uses the agent who is neither an administrator nor the user who installed it
+- Somebody who is no administrator gets the rights of the agent or the helper
+- Passwords that Pocketop recognizes end up in the history, although `commands` is not `"full"`
 - Install scripts, packages or downloads that can be replaced by somebody else
 
 These do not count: what an administrator of the machine can do, and passwords in a form that Pocketop
