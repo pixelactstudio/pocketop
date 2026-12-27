@@ -189,3 +189,53 @@ pub fn new(name: &str) -> Result {
     println!("\nHow it works: https://pocketop.damnlabs.com/docs/faces");
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::os::unix::fs::{PermissionsExt, chown, symlink};
+
+    use pocketop_config::Manifest;
+
+    use super::*;
+
+    #[test]
+    #[ignore = "needs root"]
+    fn root_only_runs_what_nobody_else_can_change() {
+        // Not in /tmp, where everybody could put another folder in its place.
+        let home = PathBuf::from(format!("/root/pocketop-faces-{}", std::process::id()));
+        let directory = home.join("mine");
+        let (inner, program) = (directory.join("lib"), directory.join("lib/main"));
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(&program, "").unwrap();
+        let face = Face {
+            name: "mine".into(),
+            directory: directory.clone(),
+            manifest: Manifest {
+                api: VERSION,
+                run: vec!["lib/main".into()],
+                description: String::new(),
+            },
+        };
+        let check = || refuse_foreign_code(&face).map_err(|error| error.to_string());
+        let mode = |path: &Path, mode| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        assert_eq!(check(), Ok(()));
+
+        for path in [&home, &directory, &inner, &program] {
+            let refused = format!("can change {},", path.display());
+            chown(path, Some(1000), None).unwrap();
+            assert!(check().unwrap_err().contains(&refused), "owner of {path:?}");
+            chown(path, Some(0), None).unwrap();
+            for writable in [0o775, 0o757] {
+                mode(path, writable);
+                assert!(check().unwrap_err().contains(&refused), "mode of {path:?}");
+            }
+            mode(path, 0o755);
+            assert_eq!(check(), Ok(()));
+        }
+        symlink("/tmp/anything", inner.join("link")).unwrap();
+        assert!(check().unwrap_err().contains("lib/link"));
+        fs::remove_dir_all(home).unwrap();
+    }
+}
