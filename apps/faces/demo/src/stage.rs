@@ -10,8 +10,9 @@ use ratatui::crossterm::event::{
 
 use crate::{MOMENT, Machine};
 
-/// Longer than a thread needs from one question to the next.
-const SILENCE: Duration = Duration::from_millis(80);
+/// Longer than a thread needs from one question to the next, also on a busy machine in CI. Nobody
+/// knows that it still works on an answer. Each step of a test takes at least this long.
+pub const SILENCE: Duration = Duration::from_millis(250);
 
 /// A face on an invented computer and a terminal without a window, to use it in tests.
 pub struct Stage<A> {

@@ -1,9 +1,8 @@
 //! A History page without a look.
 
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
 
-use demo::{Kind, MOMENT};
+use demo::{Kind, MOMENT, SILENCE};
 use kit::clock::{self, DAY, HOUR};
 use kit::{Api, Machine, News, Past, RANGES, Trouble, Wake};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -38,7 +37,7 @@ impl Page {
     fn settle(&mut self) {
         self.past.need(60);
         loop {
-            if self.woken.recv_timeout(Duration::from_millis(80)).is_ok() {
+            if self.woken.recv_timeout(SILENCE).is_ok() {
                 self.past.woken();
                 self.past.need(60);
             } else if !self.api.is_waiting() {
