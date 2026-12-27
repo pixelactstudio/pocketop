@@ -592,7 +592,7 @@ impl App {
             services: screen == Screen::Services || searching || writing,
             containers: screen == Screen::Containers || writing,
             ports: screen == Screen::Ports,
-            fans: writing,
+            fans: shows(Panel::Temperatures) || writing,
             busiest: false,
         }
     }
@@ -2100,6 +2100,7 @@ mod tests {
     fn asks_only_for_what_the_screen_shows() {
         let mut app = new();
         assert!(app.needs().disks && !app.needs().processes);
+        assert!(app.needs().fans, "shown below the temperatures");
         for (key, needed) in [('2', "processes"), ('3', "services"), ('5', "ports")] {
             press(&mut app, KeyCode::Char(key));
             let needs = app.needs();

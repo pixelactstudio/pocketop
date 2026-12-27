@@ -12,7 +12,7 @@ it cannot measure everything. A click there tells more.
 
 | Key | Tab | Shows |
 |---|---|---|
-| `1` | Overview | CPU, memory, disks, network, GPU, temperatures, battery |
+| `1` | Overview | CPU, memory, disks, network, GPU, temperatures, fans, battery |
 | `2` | Processes | All processes, as a list or a tree |
 | `3` | Services | systemd units or Windows services |
 | `4` | Containers | Docker and Podman |
@@ -20,6 +20,10 @@ it cannot measure everything. A click there tells more.
 | `6` | History | The past of all of it, with what ran at any moment. Needs the agent |
 | `7` | Alerts | What is wrong now, what was before, the rules and the receivers. Needs the agent |
 | `8` | Logs | The journal or the event log, of everything or of one service |
+
+On the overview, the list below the network graphs has what each interface receives and sends now,
+and its totals since it came up. In a narrow window the totals are left out first. The fans are below
+the temperatures, in turns per minute. Only Linux tells them.
 
 ## Keys
 

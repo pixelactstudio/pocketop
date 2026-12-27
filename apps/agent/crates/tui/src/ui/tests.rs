@@ -3,7 +3,7 @@ use std::mem::take;
 
 use pocketop_config::{Config, Ui};
 use pocketop_core::{
-    Battery, BatteryState, Cpu, Disk, Gpu, Memory, Network, Process, Snapshot, Temperature,
+    Battery, BatteryState, Cpu, Disk, Fan, Gpu, Memory, Network, Process, Snapshot, Temperature,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -219,6 +219,44 @@ fn overview_shows_every_metric() {
             " of 20",
         ],
     );
+}
+
+#[test]
+fn each_interface_shows_its_rate_and_the_totals_go_first() {
+    let mut app = app(4);
+    assert_shows(
+        &render(&mut app, 120, 40),
+        &["↓ 1.0M/s ↑ 1.0K/s  total ↓ 700G ↑ 1.0G"],
+    );
+    let narrow = render(&mut app, 80, 24);
+    assert_shows(&narrow, &["eth0", "↓ 1.0M/s ↑ 1.0K/s"]);
+    assert!(!narrow.contains("total ↓"), "{narrow}");
+}
+
+#[test]
+fn fans_keep_a_place_below_the_temperatures() {
+    let mut app = app(4);
+    let mut machine = snapshot(4);
+    let fan = |label: &str, rpm| Fan {
+        label: label.into(),
+        rpm,
+    };
+    machine.fans = vec![fan("case fan", 940), fan("pump", 0)];
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 40);
+    assert_shows(
+        &screen,
+        &[
+            "Temperatures and fans, ",
+            " of 22",
+            "sensor 0",
+            "case fan",
+            "940 rpm",
+            "0 rpm",
+        ],
+    );
+    let after = |text| screen.find(text).unwrap();
+    assert!(after("sensor 0") < after("940 rpm"), "{screen}");
 }
 
 #[test]

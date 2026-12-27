@@ -472,7 +472,16 @@ pub fn snapshot(time: i64) -> Snapshot {
         services: services(time),
         containers: containers(time),
         ports: ports(),
-        fans: Vec::new(),
+        fans: vec![
+            Fan {
+                label: "nct6798 CPU Fan".into(),
+                rpm: 940,
+            },
+            Fan {
+                label: "nct6798 Case Fan".into(),
+                rpm: 610,
+            },
+        ],
         busiest: None,
     }
 }

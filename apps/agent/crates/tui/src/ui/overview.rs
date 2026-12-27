@@ -301,20 +301,30 @@ fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect)
         draw_live(frame, app, targets, graph, chart, value, max, |_| color);
     }
 
+    let longest = networks.iter().take(list_height.into());
+    let longest = longest.map(|network| Span::raw(&network.name).width());
+    let longest = longest.max().unwrap_or(0);
     for (line, network) in list.rows().zip(&networks) {
-        let right = Line::from(vec![
-            "total ".fg(theme::DIM),
+        let mut right = Line::from(vec![
+            "↓".fg(theme::DOWN),
+            format!("{:>7} ", format::rate(network.down_rate)).fg(theme::TEXT),
+            "↑".fg(theme::UP),
+            format!("{:>7}", format::rate(network.up_rate)).fg(theme::TEXT),
+        ]);
+        let totals = [
+            "  total ".fg(theme::DIM),
             "↓".fg(theme::DOWN),
             format!("{:>5} ", format::bytes(network.down_total)).fg(theme::TEXT),
             "↑".fg(theme::UP),
             format!("{:>5}", format::bytes(network.up_total)).fg(theme::TEXT),
-        ]);
-        draw_split(
-            frame,
-            line,
-            network.name.clone().fg(theme::DIM).into(),
-            right,
-        );
+        ];
+        // The totals go first when the line is too narrow, for all lines, so the rates line up.
+        let width = right.width() + totals.iter().map(Span::width).sum::<usize>();
+        if longest + 1 + width <= line.width.into() {
+            right.spans.extend(totals);
+        }
+        let name = network.name.clone().fg(theme::DIM).into();
+        draw_split(frame, line, name, right);
     }
 }
 
@@ -379,19 +389,37 @@ fn gpu_usage(gpu: &Gpu, width: u16) -> Line<'static> {
     }
 }
 
+/// The temperatures, and the fans below them.
 fn draw_temperatures(frame: &mut Frame, app: &App, area: Rect) {
     let temperatures = &app.snapshot.temperatures;
-    let shown = temperatures.len().min(area.height as usize - 2);
-    let title = counted("Temperatures", shown, temperatures.len());
+    let fans = &app.snapshot.fans;
+    let height = area.height as usize - 2;
+    // Fans are few, so they keep up to a third of the panel when there are many sensors.
+    let spare = height.saturating_sub(temperatures.len());
+    let shown_fans = fans.len().min(spare.max(height / 3));
+    let shown = temperatures.len().min(height - shown_fans);
+    let title = if fans.is_empty() {
+        "Temperatures"
+    } else {
+        "Temperatures and fans"
+    };
+    let total = temperatures.len() + fans.len();
+    let title = counted(title, shown + shown_fans, total);
     let inner = draw_panel(frame, area, panel(title));
-    if temperatures.is_empty() && app.ready {
+    if total == 0 && app.ready {
         let text = Line::from("The system shares none").fg(theme::DIM);
         frame.render_widget(text, inner);
         return;
     }
-    for (line, temperature) in inner.rows().zip(temperatures) {
+    let mut rows = inner.rows();
+    for (temperature, line) in temperatures.iter().take(shown).zip(rows.by_ref()) {
         let value = celsius(temperature.celsius, temperature.critical);
         let label = temperature.label.clone().fg(theme::DIM);
+        draw_split(frame, line, label.into(), value.into());
+    }
+    for (line, fan) in rows.zip(fans) {
+        let value = format!("{} rpm", fan.rpm).fg(theme::TEXT);
+        let label = fan.label.clone().fg(theme::DIM);
         draw_split(frame, line, label.into(), value.into());
     }
 }
