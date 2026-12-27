@@ -63,8 +63,8 @@ keys.
 They are all on the [website](https://pocketop.damnlabs.com/faces), with pictures.
 
 `pocketop face install` downloads from the [release](https://github.com/pixelactstudio/pocketop/releases)
-of the Pocketop that you have, and compares the checksum. So after an update of Pocketop, install them
-again.
+of the Pocketop that you have, or from the newest nightly build if you have one of those, and compares the
+checksum. So after an update of Pocketop, install them again.
 
 Without the command, get a file from there, and unpack it in the folder for faces:
 `pocketop-face-<name>-<system>` has one, and `pocketop-faces-<system>` has all of them.

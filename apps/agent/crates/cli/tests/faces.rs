@@ -71,7 +71,8 @@ impl Drop for Place {
     }
 }
 
-/// The files of a release: the face `good`, and `bad` with a wrong checksum.
+/// The files of a release: the face `panels`, `tiles` with a wrong checksum, and
+/// `blocks` for a newer Pocketop.
 fn release(build: &Path) -> HashMap<String, Vec<u8>> {
     let system = match env::consts::OS {
         "windows" => "pc-windows-msvc.zip",
@@ -80,12 +81,13 @@ fn release(build: &Path) -> HashMap<String, Vec<u8>> {
     };
     let mut files = HashMap::new();
     let mut sums = String::new();
-    for name in ["good", "bad"] {
+    for name in ["panels", "tiles", "blocks"] {
         let folder = build.join(name);
         fs::create_dir_all(&folder).unwrap();
+        let api = if name == "blocks" { 999 } else { 1 };
         let program = format!("{name}{}", env::consts::EXE_SUFFIX);
         for (file, text) in [
-            ("face.toml", format!("api = 1\nrun = [\"{name}\"]")),
+            ("face.toml", format!("api = {api}\nrun = [\"{name}\"]")),
             ("README.md", "new".into()),
             ("LICENSE", String::new()),
             (&program, String::new()),
@@ -105,7 +107,7 @@ fn release(build: &Path) -> HashMap<String, Vec<u8>> {
             .status();
         assert!(packed.unwrap().success());
         let content = fs::read(build.join(&archive)).unwrap();
-        let hash = digest(&SHA256, if name == "good" { &content } else { b"" });
+        let hash = digest(&SHA256, if name == "tiles" { b"" } else { &content });
         for byte in hash.as_ref() {
             sums += &format!("{byte:02x}");
         }
@@ -145,22 +147,22 @@ fn a_face_comes_is_chosen_and_goes() {
     let config = place.path("config.toml");
     fs::write(&config, "[ui]\ntheme = \"light\" # mine\n").unwrap();
 
-    place.fails(&["use", "good"], "pocketop face install good");
-    place.works(&["install", "good"]);
-    let readme = place.path("faces/good/README.md");
+    place.fails(&["use", "panels"], "pocketop face install panels");
+    place.works(&["install", "panels"]);
+    let readme = place.path("faces/panels/README.md");
     fs::write(&readme, "old").unwrap();
-    place.works(&["install", "good"]);
+    place.works(&["install", "panels"]);
     assert_eq!(fs::read_to_string(&readme).unwrap(), "new", "it is updated");
     let left = fs::read_dir(place.path("faces")).unwrap().count();
     assert_eq!(left, 1, "nothing else stays");
 
-    place.works(&["use", "good"]);
+    place.works(&["use", "panels"]);
     let text = fs::read_to_string(&config).unwrap();
-    assert_eq!(text, "[ui]\nface = \"good\"\ntheme = \"light\" # mine\n");
-    assert!(place.works(&["list"]).contains("*  good"));
+    assert_eq!(text, "[ui]\nface = \"panels\"\ntheme = \"light\" # mine\n");
+    assert!(place.works(&["list"]).contains("*  panels"));
 
-    place.works(&["remove", "good"]);
-    assert!(!place.path("faces/good").exists());
+    place.works(&["remove", "panels"]);
+    assert!(!place.path("faces/panels").exists());
     let text = fs::read_to_string(&config).unwrap();
     assert_eq!(text, "[ui]\nface = \"default\"\ntheme = \"light\" # mine\n");
 }
@@ -168,13 +170,25 @@ fn a_face_comes_is_chosen_and_goes() {
 #[test]
 fn wrong_downloads_and_own_work_change_nothing() {
     let place = Place::new("no-faces");
-    place.fails(&["install", "bad"], "the checksum of");
-    place.fails(&["install", "other"], "These are: good, bad");
-    place.fails(&["install", "../good"], "cannot be the name");
-    assert!(!place.path("faces/bad").exists());
+    place.fails(&["install", "tiles"], "the checksum of");
+    place.fails(&["install", "blocks"], "Update Pocketop");
+    place.fails(&["install", "other"], "These are: panels, tiles, blocks");
+    place.fails(&["install", "../panels"], "cannot be the name");
+    let left = fs::read_dir(place.path("faces")).unwrap().count();
+    assert_eq!(left, 0, "nothing stays of a failure");
 
-    place.works(&["new", "good"]);
-    place.fails(&["install", "good"], "is not a ready-made face");
-    place.fails(&["remove", "good"], "nothing was removed");
-    assert!(place.path("faces/good/main.ts").exists());
+    place.works(&["new", "panels"]);
+    place.fails(&["install", "panels"], "is not a ready-made face");
+    place.fails(&["remove", "panels"], "nothing was removed");
+    assert!(place.path("faces/panels/main.ts").exists());
+
+    // The same files as a ready-made one, but another name.
+    let mine = place.path("faces/mine");
+    fs::create_dir_all(&mine).unwrap();
+    let program = format!("mine{}", env::consts::EXE_SUFFIX);
+    for file in ["face.toml", "README.md", "LICENSE", &program] {
+        fs::write(mine.join(file), "").unwrap();
+    }
+    place.fails(&["remove", "mine"], "nothing was removed");
+    assert!(mine.join("README.md").exists());
 }

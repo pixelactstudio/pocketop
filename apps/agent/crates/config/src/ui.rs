@@ -110,10 +110,14 @@ impl Ui {
                 Err(error) => return Err(Error::Read(path, error)),
             }
         }
-        let path = crate::path();
-        match fs::read_to_string(&path) {
+        Self::load_from(&crate::path())
+    }
+
+    /// The settings in the file of the system.
+    pub fn load_from(path: &Path) -> Result<Self, Error> {
+        match fs::read_to_string(path) {
             Ok(text) => {
-                let ui = Self::parse(&text).map_err(|error| inside(&path, error))?;
+                let ui = Self::parse(&text).map_err(|error| inside(path, error))?;
                 Ok(ui.unwrap_or_default())
             }
             // It can hold secrets of the agent, so it may be closed to other users.
@@ -123,7 +127,7 @@ impl Ui {
             {
                 Ok(Self::default())
             }
-            Err(error) => Err(Error::Read(path, error)),
+            Err(error) => Err(Error::Read(path.to_owned(), error)),
         }
     }
 
@@ -156,6 +160,11 @@ impl Ui {
         }
     }
 
+    /// Whether the text of a config file has a `[ui]` section.
+    pub fn is_in(text: &str) -> bool {
+        matches!(Self::parse(text), Ok(Some(_)))
+    }
+
     /// The text of a config file, with this face as the one to open. The rest stays as it is.
     pub fn with_face(text: &str, name: &str) -> Result<String, Error> {
         #[derive(Deserialize)]
@@ -179,7 +188,8 @@ impl Ui {
         let mut end = 0;
         let below_header = text.split_inclusive('\n').find_map(|line| {
             end += line.len();
-            let code = line.split('#').next()?;
+            // Some editors of Windows begin a file with this mark.
+            let code = line.trim_start_matches('\u{feff}').split('#').next()?;
             (code.trim() == "[ui]").then_some(end)
         });
         if let Some(face) = file.ui.and_then(|ui| ui.face) {
@@ -370,6 +380,10 @@ mod tests {
                 "[ui.overview]\nsplit = 40\n\n[ui]\nface = \"new\"\n",
             ),
             ("ui.face = \"old\"\n", "ui.face = \"new\"\n"),
+            (
+                "\u{feff}[ui]\ntheme = \"light\"\n",
+                "\u{feff}[ui]\nface = \"new\"\ntheme = \"light\"\n",
+            ),
         ] {
             assert_eq!(Ui::with_face(before, "new").unwrap(), after, "{before}");
         }
