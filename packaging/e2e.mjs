@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { connect as connectTls } from "node:tls";
@@ -296,6 +296,22 @@ async function status() {
   console.log(succeeds(pocketop("status")));
   const { problems } = JSON.parse(succeeds(pocketop("status", "--json")));
   if (!foreground) check("the agent misses nothing", problems.length === 0, problems.join("\n"));
+}
+
+/** Only that it can be seen and turned off. Tests of the agent check what is sent. */
+async function telemetry() {
+  const shown = JSON.parse(run(paths.program, ["telemetry", "show"]).stdout);
+  const day = shown.events.find(({ event }) => event === "service day");
+  check("it shows what would be sent", day?.properties.version && day.properties.cores > 0, JSON.stringify(shown));
+  const text = JSON.stringify(shown).toLowerCase();
+  check("without the name of the machine", !text.includes(hostname().toLowerCase()), text);
+  succeeds(pocketop("telemetry", "off"));
+  const crash = { message: "test", file: "crates/tui/src/app.rs", line: 1 };
+  await ask({ type: "crashed", crash });
+  const { usage, crashes, chosen } = await ask({ type: "telemetry" });
+  check("it can be turned off", chosen && !usage && !crashes);
+  const after = JSON.parse(run(paths.program, ["telemetry", "show"]).stdout);
+  check("and leaves nothing behind", after.events.length === 1 && after.events[0].distinct_id === "");
 }
 
 /** What `pocketop face new` writes has to run as it is. */
@@ -742,6 +758,7 @@ async function useIt() {
   await part("Config and alerts", configAndAlerts);
   await part("What the agent sees and records", records);
   await part("Terminal interface", terminal);
+  await part("Usage data", telemetry);
   await part("A new face", faces);
   await part("A paired device", devices);
 }

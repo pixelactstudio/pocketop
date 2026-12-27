@@ -44,8 +44,8 @@ that was counted.
   time to turn it off.
 
 The agent learns the country from our server, which sees it from the connection. So until somebody has
-decided, it asks that server once a day. This request says nothing about the machine. After a decision, it
-is not made any more.
+decided, it asks that server after each start and before it sends something. This request says nothing about
+the machine. After a decision, it is not made any more.
 
 Usage data goes out once a day, as one message. A crash report goes out at the next start, because
 after a crash there is no time for it, and there are at most five a day. When the service was stopped by

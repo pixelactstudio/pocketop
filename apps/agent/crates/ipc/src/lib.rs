@@ -83,9 +83,10 @@ pub fn tell(request: Request) {
             .enable_all()
             .build();
         let Ok(runtime) = runtime else { return };
-        let _ = runtime.block_on(timeout(Duration::from_secs(1), async {
-            Client::connect().await?.call(request).await
-        }));
+        let _ = runtime.block_on(async {
+            let told = async { Client::connect().await?.call(request).await };
+            timeout(Duration::from_secs(1), told).await
+        });
     };
     let _ = std::thread::Builder::new()
         .spawn(work)

@@ -1024,12 +1024,13 @@ impl App {
                     self.telemetry.refresh();
                 }
             }
-            Some(state) if !state.chosen && !self.has_asked => {
-                if self.overlay.is_none() && !self.filtering {
-                    self.has_asked = true;
-                    let confirm = Confirm::Telemetry(state.clone());
-                    self.overlay = Some(Overlay::Confirm(confirm));
-                }
+            Some(state)
+                if !(state.chosen || self.has_asked || self.filtering)
+                    && self.overlay.is_none() =>
+            {
+                self.has_asked = true;
+                let confirm = Confirm::Telemetry(state.clone());
+                self.overlay = Some(Overlay::Confirm(confirm));
             }
             _ => {}
         }
@@ -2912,6 +2913,82 @@ mod tests {
             matches!(app.overlay, Some(Overlay::Message { .. })),
             "from the file"
         );
+    }
+
+    #[test]
+    fn asks_once_before_anything_is_sent() {
+        let status = |version: &str| {
+            Reply::Status(Box::new(Status {
+                version: version.into(),
+                host_name: "forge".into(),
+                system: "Arch Linux".into(),
+                kernel: None,
+                started: 0,
+                cpu: 0.0,
+                memory: 0,
+                database_bytes: 0,
+                oldest: None,
+                clients: 1,
+                address: None,
+                addresses: Vec::new(),
+                problems: Vec::new(),
+                utc_offset: None,
+            }))
+        };
+        let requests = |app: &mut App| -> Vec<(u32, Request)> {
+            app.ask();
+            let asks = app.outbox.asks.drain(..);
+            asks.filter_map(|ask| match ask {
+                Ask::Call(id, request) => Some((id, request)),
+                Ask::Watch(_) => None,
+            })
+            .collect()
+        };
+        let number = |requests: &[(u32, Request)], wanted: &Request| {
+            let found = requests.iter().find(|(_, request)| request == wanted);
+            found.map(|(id, _)| *id)
+        };
+        for (version, is_same) in [("0.0.1", false), (env!("CARGO_PKG_VERSION"), true)] {
+            let mut app = app(&[1]);
+            app.on_source(Source::Agent { silent: false });
+            let id = number(&requests(&mut app), &Request::Status).unwrap();
+            app.on_reply(id, status(version));
+            let asked = number(&requests(&mut app), &Request::Telemetry);
+            assert_eq!(asked.is_some(), is_same, "an older agent would hang up");
+            let Some(id) = asked else { continue };
+            app.on_reply(
+                id,
+                Reply::Telemetry(Telemetry {
+                    usage: false,
+                    crashes: false,
+                    chosen: false,
+                    asks: Some(true),
+                    in_file: Vec::new(),
+                    last_sent: None,
+                }),
+            );
+            requests(&mut app);
+            let is_open =
+                |app: &App| matches!(app.overlay, Some(Overlay::Confirm(Confirm::Telemetry(_))));
+            assert!(is_open(&app));
+            press(&mut app, KeyCode::Char('n'));
+            let no = Request::SetTelemetry {
+                usage: Some(false),
+                crashes: Some(false),
+            };
+            assert!(number(&requests(&mut app), &no).is_some());
+            requests(&mut app);
+            assert!(!is_open(&app), "only once");
+        }
+    }
+
+    #[test]
+    fn the_agent_knows_the_names_of_all_pages() {
+        let places = Screen::TABS.into_iter();
+        for place in places.chain([Screen::Details, Screen::Rules, Screen::Receivers]) {
+            let page = format!("page {}", place.title().to_lowercase());
+            assert!(pocketop_telemetry::is_known(&page), "{page}");
+        }
     }
 
     #[test]

@@ -10,11 +10,11 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, fs, io};
 
 use pocketop_config::Config;
-use pocketop_core::protocol::{Access, Crash, Permissions, Recording, RuleSource};
+use pocketop_core::protocol::{Access, Crash, Permissions, Recording, Request, RuleSource};
 use pocketop_core::{Needs, Snapshot, log, now};
 use pocketop_telemetry::{Unclean, address, crash_of, exception, is_known};
 use serde::{Deserialize, Serialize};
@@ -34,10 +34,13 @@ const FIRST_LOOK: Duration = Duration::from_secs(10);
 /// How long nothing is sent after the first start, unless somebody has agreed. So there is time to
 /// turn it off.
 const HEAD_START: i64 = HOUR;
-/// People travel with their machines, so the country is asked for again.
-const COUNTRY_LASTS: Duration = Duration::from_secs(24 * 3600);
+/// People travel with their machines, so the country is asked for again before something is sent.
+const COUNTRY_LASTS: i64 = HOUR / 6;
 const RETRY_COUNTRY: Duration = Duration::from_secs(600);
+/// Also the longest sleep, because the clock behind it stands still while the machine sleeps.
 const RETRY: Duration = Duration::from_secs(3600);
+/// For one request.
+const PATIENCE: Duration = Duration::from_secs(20);
 /// A service that crashes at every start must not send all day.
 const MOST_CRASHES: usize = 5;
 
@@ -58,9 +61,12 @@ struct Shared {
     in_file: pocketop_config::Telemetry,
     remote: &'static str,
     /// When the server has said something about the country, since this start.
-    country_at: Option<Instant>,
+    country_at: Option<i64>,
     seen: Seen,
 }
+
+/// By property and name.
+type Counts = BTreeMap<String, BTreeMap<String, u32>>;
 
 /// What survives a restart.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -78,8 +84,8 @@ struct Saved {
     last_sent: Option<i64>,
     /// When the last report of a day was sent.
     last_day: Option<i64>,
-    /// What was used since then, by property and name.
-    counts: BTreeMap<String, BTreeMap<String, u32>>,
+    /// What was used since then.
+    counts: Counts,
     /// Reports that wait, and when the last ones came.
     waiting: Vec<Value>,
     crashed: Vec<i64>,
@@ -123,23 +129,26 @@ impl Shared {
             && self.in_file.crashes.or(self.saved.crashes).is_some()
     }
 
-    fn needs_country(&self) -> bool {
-        !self.is_chosen()
-            && self
-                .country_at
-                .is_none_or(|at| at.elapsed() >= COUNTRY_LASTS)
+    /// Whether nobody has decided, and what is known about the country is older than this.
+    fn needs_country(&self, age: i64) -> bool {
+        let is_known = |at: i64| (0..age).contains(&(now() - at));
+        !self.is_chosen() && !self.country_at.is_some_and(is_known)
     }
 
-    /// Milliseconds until something may be sent at all, or nothing while that is not known.
+    /// Milliseconds until something may be sent and there is something, or nothing without any.
     fn wait(&self) -> Option<i64> {
-        if self.is_chosen() {
-            return Some(0);
+        let first = if self.is_chosen() {
+            0
+        } else {
+            (self.saved.since + HEAD_START - now()).clamp(0, HEAD_START)
+        };
+        if self.saved.waiting.is_empty() {
+            self.usage().then(|| first.max(self.wait_for_day()))
+        } else {
+            Some(first)
         }
-        let rest = self.saved.since + HEAD_START - now();
-        (!self.needs_country()).then_some(rest.clamp(0, HEAD_START))
     }
 
-    /// The same until the next report of a day.
     fn wait_for_day(&self) -> i64 {
         let next = self.saved.last_day.map_or(0, |sent| sent + DAY);
         // More than a day is a clock that was wrong when it was sent.
@@ -324,11 +333,14 @@ impl Telemetry {
         }
     }
 
-    pub fn count_request(&self, access: &Access, request: &pocketop_core::protocol::Request) {
+    pub fn count_request(&self, access: &Access, request: &Request) {
         let property = match access {
             Access::Local { .. } => "requests",
             Access::Device { .. } => "requests_devices",
         };
+        if matches!(request, Request::Used { .. } | Request::Telemetry) {
+            return;
+        }
         let mut name = FirstWord::default();
         // It ends with an error after the first word.
         let _ = write!(name, "{request:?}");
@@ -480,8 +492,8 @@ fn event(name: &str, id: &str, properties: Value) -> Value {
     })
 }
 
-/// What was used and how it is set up, for one day.
-async fn day(agent: &Agent, turn: Turn) -> Value {
+/// What was used and how it is set up, for one day. Also only the first.
+async fn day(agent: &Agent, turn: Turn) -> (Value, Counts) {
     let status = agent.status(turn).await;
     let mut rules = BTreeMap::new();
     let mut rules_off = Vec::new();
@@ -556,10 +568,11 @@ async fn day(agent: &Agent, turn: Turn) -> Value {
 
         "problems": agent.problems.parts(),
     });
-    for (property, names) in &shared.saved.counts {
+    let counts = shared.saved.counts.clone();
+    for (property, names) in &counts {
         properties[property] = json!(names);
     }
-    event("service day", &shared.saved.id, properties)
+    (event("service day", &shared.saved.id, properties), counts)
 }
 
 /// What is not recorded as by default, and whether there are quiet hours. When they are is private.
@@ -574,7 +587,7 @@ fn changed(recording: &Recording) -> (Map<String, Value>, bool) {
 /// What would be sent now if it was time. Also while it is off, for those who have to decide.
 pub async fn report(agent: &Agent, turn: Turn) -> String {
     let mut events = agent.telemetry.waiting();
-    events.push(day(agent, turn).await);
+    events.push(day(agent, turn).await.0);
     serde_json::to_string_pretty(&json!({ "events": events })).unwrap_or_default()
 }
 
@@ -587,9 +600,18 @@ impl Telemetry {
             .collect()
     }
 
+    // These two let go of the lock at once, which an `if` around an `await` would not.
+    fn needs_country(&self, age: i64) -> bool {
+        self.lock().needs_country(age)
+    }
+
+    fn wait(&self) -> Option<i64> {
+        self.lock().wait()
+    }
+
     fn set_country(&self, asks: bool) {
         let mut shared = self.lock();
-        shared.country_at = Some(Instant::now());
+        shared.country_at = Some(now());
         if shared.saved.asks != Some(asks) {
             shared.saved.asks = Some(asks);
             shared.tidy();
@@ -606,31 +628,27 @@ pub async fn keep(agent: Arc<Agent>) {
     sleep(FIRST_LOOK).await;
     loop {
         let pause = step(&agent, &address).await;
-        let _ = timeout(pause, agent.telemetry.changed.notified()).await;
+        let _ = timeout(pause.min(RETRY), agent.telemetry.changed.notified()).await;
     }
 }
 
 /// Returns how long there is nothing to do.
 pub async fn step(agent: &Agent, address: &str) -> Duration {
     let telemetry = &agent.telemetry;
-    if telemetry.lock().needs_country() {
-        let address = format!("{address}/region");
-        match aside("telemetry", move |_| region(&address)).await {
-            Ok(Some(asks)) => telemetry.set_country(asks),
-            _ => return RETRY_COUNTRY,
-        }
+    // Once after the start, so that clients know whether they have to ask.
+    if telemetry.needs_country(i64::MAX) && !look_up_country(telemetry, address).await {
+        return RETRY_COUNTRY;
     }
-    let (wait, for_day, usage) = {
-        let shared = telemetry.lock();
-        (shared.wait(), shared.wait_for_day(), shared.usage())
-    };
-    let millis = |millis: i64| Duration::from_millis(millis.max(1_000) as u64);
-    match wait {
-        None => return RETRY_COUNTRY,
+    match telemetry.wait() {
         Some(0) => {}
-        Some(wait) => return millis(wait),
+        Some(wait) => return Duration::from_millis(wait as u64),
+        None => return RETRY,
+    }
+    if telemetry.needs_country(COUNTRY_LASTS) && !look_up_country(telemetry, address).await {
+        return RETRY;
     }
 
+    // What the country has just turned off is gone by now.
     let crashes = telemetry.waiting();
     if !crashes.is_empty() {
         let sent = crashes.len();
@@ -644,18 +662,14 @@ pub async fn step(agent: &Agent, address: &str) -> Duration {
         shared.saved.last_sent = Some(now());
         shared.save();
     }
-    if usage && for_day == 0 {
+    if telemetry.wait() == Some(0) {
         let turns = agent.turns(&Access::Local { admin: false });
         let Ok(turn) = turns.history.acquire_owned().await else {
             return RETRY;
         };
-        let day = day(agent, turn).await;
-        let counted = telemetry.lock().saved.counts.clone();
-        // The answer to a switch that was turned while the report was made.
-        if !telemetry.lock().usage() {
-            return RETRY;
-        }
-        if !send(address, vec![day]).await {
+        let (day, counted) = day(agent, turn).await;
+        // Somebody can have turned it off while the report was made.
+        if !telemetry.state().usage || !send(address, vec![day]).await {
             return RETRY;
         }
         let mut shared = telemetry.lock();
@@ -665,20 +679,22 @@ pub async fn step(agent: &Agent, address: &str) -> Duration {
             forget(&mut shared.saved.counts, &counted);
             shared.save();
         }
-        return COUNTRY_LASTS;
     }
-    if usage {
-        millis(for_day)
-    } else {
-        COUNTRY_LASTS
-    }
+    RETRY
+}
+
+/// Whether the server has answered.
+async fn look_up_country(telemetry: &Telemetry, address: &str) -> bool {
+    let address = format!("{address}/region");
+    let Ok(Some(asks)) = aside("telemetry", move |_| region(&address)).await else {
+        return false;
+    };
+    telemetry.set_country(asks);
+    true
 }
 
 /// Takes away what was sent. What was counted meanwhile stays.
-fn forget(
-    counts: &mut BTreeMap<String, BTreeMap<String, u32>>,
-    sent: &BTreeMap<String, BTreeMap<String, u32>>,
-) {
+fn forget(counts: &mut Counts, sent: &Counts) {
     for (property, names) in counts.iter_mut() {
         names.retain(|name, count| {
             let sent = sent.get(property).and_then(|names| names.get(name));
@@ -691,7 +707,10 @@ fn forget(
 
 /// Whether the law wants a question first where this machine is. The request says nothing about it.
 fn region(address: &str) -> Option<bool> {
-    let mut response = pocketop_alerts::http().get(address).call().ok()?;
+    let mut response = pocketop_alerts::http(PATIENCE, 0)
+        .get(address)
+        .call()
+        .ok()?;
     let text = response.body_mut().read_to_string().ok()?;
     serde_json::from_str::<Value>(&text).ok()?["asks"].as_bool()
 }
@@ -701,7 +720,7 @@ async fn send(address: &str, events: Vec<Value>) -> bool {
     let address = format!("{address}/service");
     let body = json!({ "events": events }).to_string();
     let sent = aside("telemetry", move |_| {
-        let request = pocketop_alerts::http().post(&address);
+        let request = pocketop_alerts::http(PATIENCE, 0).post(&address);
         let response = request
             .header("content-type", "application/json")
             .send(&body);
@@ -738,7 +757,6 @@ mod tests {
 
     #[test]
     fn requests_are_counted_by_their_name_alone() {
-        use pocketop_core::protocol::Request;
         let mut name = FirstWord::default();
         let request = Request::Kill { pid: 1, started: 2 };
         let _ = write!(name, "{request:?}");
