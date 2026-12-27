@@ -66,6 +66,9 @@ jobs:
 
   publish:
     needs: [check, build]
+    # Not `needs.build.result`: one cancelled job of the best effort ones, and it is not "success". There
+    # are only downloads when all required ones succeeded.
+    if: ${{ !cancelled() && needs.build.outputs.downloads }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
