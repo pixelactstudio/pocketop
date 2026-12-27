@@ -1,0 +1,9 @@
+{
+  "name": "@pocketop/telemetry",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./collected.json": "./collected.json"
+  }
+}

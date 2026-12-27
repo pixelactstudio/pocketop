@@ -74,6 +74,29 @@ export type Cpu = {
   watts: number | null;
 };
 
+/**
+ * What the terminal interface knows when it crashes. The agent takes private things out of it
+ * and sends it, if crash reports are on.
+ */
+export type Crash = {
+  message: string;
+  /** Such as `crates/tui/src/app.rs`. */
+  file: string;
+  line: number;
+  /** Addresses in the program, the innermost first. */
+  frames: Array<string>;
+  image: CrashImage | null;
+};
+
+/** Which program the addresses of a crash belong to. */
+export type CrashImage = {
+  debugId: string;
+  /** Where it was loaded, and where it wanted to be. */
+  address: string;
+  wanted: string;
+  size: number;
+};
+
 export type Device = {
   id: string;
   name: string;
@@ -518,6 +541,8 @@ export type Reply =
   | { type: "logActivity"; value: Array<LogMinute> }
   | { type: "names"; value: Array<HostName> }
   | { type: "recording"; value: Recording }
+  | { type: "telemetry"; value: Telemetry }
+  | { type: "telemetryReport"; value: string }
   | { type: "pairing"; value: Pairing }
   | { type: "devices"; value: Array<Device> }
   | { type: "processDetails"; value: ProcessDetails }
@@ -577,6 +602,11 @@ export type Request =
       started?: number | null;
     }
   | { type: "logs"; query: LogQuery }
+  | { type: "telemetry" }
+  | { type: "setTelemetry"; usage?: boolean | null; crashes?: boolean | null }
+  | { type: "telemetryReport" }
+  | { type: "used"; what: Array<string> }
+  | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
   | { type: "pair"; route: Route | null; permissions: Permissions }
   | { type: "devices" }
@@ -686,6 +716,28 @@ export type Status = {
    * follow it. Missing when the machine does not know, and from an older agent.
    */
   utcOffset: number | null;
+};
+
+/** Whether the machine sends usage data and crash reports to the makers of Pocketop. */
+export type Telemetry = {
+  /** Whether usage data is sent. */
+  usage: boolean;
+  /** Whether crash reports are sent. */
+  crashes: boolean;
+  /** Somebody has decided. Otherwise the country does, and a client can ask. */
+  chosen: boolean;
+  /**
+   * Whether nothing is sent before somebody has agreed, because of the country. Missing while
+   * the machine does not know its country yet. Nothing is sent then either.
+   */
+  asks: boolean | null;
+  /**
+   * `usage` and `crashes`, as far as the config file sets them. What is off there can only be
+   * turned on there.
+   */
+  inFile: Array<string>;
+  /** When something was sent last, in Unix milliseconds. */
+  lastSent: number | null;
 };
 
 export type Temperature = { label: string; celsius: number; critical: number | null };
