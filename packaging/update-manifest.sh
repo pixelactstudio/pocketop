@@ -23,6 +23,10 @@ if [ "$latest" != "v$version" ]; then
 fi
 gh release download "v$version" --repo pixelactstudio/pocketop --pattern SHA256SUMS --dir "$work"
 node "$root/packaging/manifests.mjs" "$version" "$work/SHA256SUMS" "$work/manifests"
+if [ ! -f "$work/manifests/$file" ]; then
+	echo "::warning::$file stays at the last version, because the release lacks a build that it needs."
+	exit 0
+fi
 git clone --depth 1 "$remote" "$work/repository"
 mkdir -p "$work/repository/$directory"
 cp "$work/manifests/$file" "$work/repository/$directory/$file"

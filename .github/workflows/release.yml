@@ -67,7 +67,10 @@ jobs:
           subject-path: dist/*
       - run: |
           gh release upload "$TAG" dist/* --clobber
-          gh release edit "$TAG" --draft=false --latest
+          # When jobs run again to add files, there can be a newer release by now.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$TAG" --draft=false --latest
+          fi
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

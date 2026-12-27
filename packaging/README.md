@@ -17,7 +17,9 @@ If a build fails, use "Re-run failed jobs" on that run.
 The builds for macOS and Windows on ARM, the faces and the Android app are best effort: a release comes
 out without them. When GitHub has no free machine for macOS, it cancels these jobs after about half an
 hour. "Re-run failed jobs" also works after the release is out, and adds what was missing. Until then,
-people on macOS keep the version they have, and Homebrew stays at the last one.
+Homebrew stays at the last version, also on Linux. On macOS, `pocketop update` and the install script
+say that the file is missing and change nothing. A nightly build without macOS is not tried again until
+`main` changes: start one by hand.
 
 ## Set up once
 
