@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # From release.yml, for the release pull request.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -152,6 +154,26 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
 
+  # The version that `rust-version` and the README promise.
+  oldest-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95 --profile minimal && rustup default 1.95
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            apps/agent
+            apps/frontends
+          cache-on-failure: true
+      - run: |
+          for manifest in apps/*/Cargo.toml; do
+            cargo check --workspace --locked --manifest-path "$manifest"
+          done
+
   # Everything that is not Rust.
   apps:
     runs-on: ubuntu-latest
@@ -168,3 +190,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run lint test --filter=!@pocketop/agent
       - run: shellcheck packaging/linux/*.sh packaging/*.sh apps/web/public/install.sh
+
+  # The only check that `main` requires, so the jobs above can change without touching that rule.
+  passed:
+    name: CI passed
+    needs: [agent, arm, build, frontends, oldest-rust, apps]
+    # A job that is skipped would count as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: jq --exit-status 'all(.[]; .result == "success")' <<< "$RESULTS"
+        env:
+          RESULTS: ${{ toJSON(needs) }}

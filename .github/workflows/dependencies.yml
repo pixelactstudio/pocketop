@@ -1,0 +1,69 @@
+# Known vulnerabilities and licences of what Pocketop is made of. Apart from CI, because a new
+# advisory can turn these red without any change of ours.
+name: Dependencies
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Advisories, licences and sources of the Rust crates. The rules are in apps/deny.toml.
+  cargo-deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: 0.22.3
+      SUM: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          name=cargo-deny-$VERSION-x86_64-unknown-linux-musl
+          curl -fsSLo "$RUNNER_TEMP/deny.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$name.tar.gz"
+          echo "$SUM  $RUNNER_TEMP/deny.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/deny.tar.gz" -C "$RUNNER_TEMP" --strip-components 1 "$name/cargo-deny"
+      - run: |
+          for manifest in apps/*/Cargo.toml; do
+            echo "== $manifest"
+            "$RUNNER_TEMP/cargo-deny" --manifest-path "$manifest" --locked check || failed=true
+          done
+          test -z "${failed:-}"
+
+  # Everything else: npm packages, mistakes in configuration files, and secrets. The result is under
+  # Security, Code scanning, where a finding that does not matter can be dismissed with a reason.
+  trivy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      VERSION: 0.77.0
+      SUM: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Not the action of Trivy: its tags have been taken over once, GHSA-69fq-xp46-6x23.
+      - run: |
+          curl -fsSLo "$RUNNER_TEMP/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v$VERSION/trivy_${VERSION}_Linux-64bit.tar.gz"
+          echo "$SUM  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+      - run: >
+          "$RUNNER_TEMP/trivy" fs --scanners vuln,misconfig,secret --skip-version-check
+          --format sarif --output "$RUNNER_TEMP/trivy.sarif" .
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy

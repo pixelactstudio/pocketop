@@ -20,9 +20,9 @@ If a build fails, use "Re-run failed jobs" on that run.
    requests".
 2. In Settings, General, allow only squash merging, with the title of the pull request as the
    message. Otherwise the changelog lists commits instead of pull requests.
-3. GitHub runs no checks on a pull request that was made with its own token. To get them on the
-   release pull request, add the secret `RELEASE_TOKEN`: a fine-grained token for this repository
-   that may write contents, pull requests and issues.
+3. Under Rules, protect `main`: only pull requests, squash merging, and the check `CI passed`.
+   release.yml starts that check for the release pull request itself, because GitHub runs none on a
+   pull request that was made with its own token.
 
 ## Nightly builds
 

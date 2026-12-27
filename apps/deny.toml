@@ -1,0 +1,47 @@
+# What the Rust crates may bring along. Both workspaces, `agent` and `frontends`, use this file:
+#
+#   cargo deny --manifest-path apps/agent/Cargo.toml check
+
+[graph]
+# The systems that Pocketop is built for.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+]
+
+[advisories]
+# Also stops at crates that nobody maintains any more, but only when Pocketop uses them directly.
+unmaintained = "workspace"
+
+[licenses]
+# All of them may be part of a program under GPL-3.0-only. Before adding one, look it up in
+# https://www.gnu.org/licenses/license-list.html
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CDLA-Permissive-2.0",
+  "GPL-3.0-only",
+  "ISC",
+  "MIT",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+# The two workspaces need different ones.
+unused-allowed-license = "allow"
+
+[bans]
+# Two versions of one crate are normal, and nothing that we could change.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
