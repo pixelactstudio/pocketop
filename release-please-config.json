@@ -39,6 +39,11 @@
           "jsonpath": "$.package[?(@.name.value.startsWith('pocketop'))].version"
         },
         {
+          "type": "toml",
+          "path": "apps/faces/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value.startsWith('pocketop'))].version"
+        },
+        {
           "type": "json",
           "path": "apps/mobile/app.json",
           "jsonpath": "$.expo.version"
