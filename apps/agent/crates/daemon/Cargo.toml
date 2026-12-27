@@ -14,7 +14,9 @@ pocketop-core.workspace = true
 pocketop-ipc.workspace = true
 pocketop-remote.workspace = true
 pocketop-store.workspace = true
+pocketop-telemetry.workspace = true
 pocketop-traffic.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 # Same version as pocketop-core uses.
 sysinfo = "0.40.5"

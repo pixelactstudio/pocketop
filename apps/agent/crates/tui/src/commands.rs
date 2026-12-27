@@ -120,6 +120,7 @@ pub const COMMANDS: &[Command] = &[
     command(&[char('?')], "Help", "All keys", Action::Help, &[]),
     command(&[char('w')], "", "Save this view under a name", Action::SaveView, &[]),
     command(&[], "", "About the agent", Action::About, &[]),
+    command(&[], "", "Usage data and crash reports", Action::UsageData, &[]),
     command(&[char('q'), (KeyCode::Char('c'), KeyModifiers::CONTROL)], "Quit", "Quit", Action::Quit, &[]),
     command(&[char('1')], "", "Overview", Action::Show(Overview), &[]),
     command(&[char('2')], "", "Processes", Action::Show(Processes), &[]),

@@ -1,5 +1,6 @@
 //! What lies on top of the screen: the palette, the help and dialogs.
 
+use pocketop_core::protocol::Telemetry;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
@@ -7,7 +8,7 @@ use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
 use super::{Targets, draw_buttons, draw_panel, draw_split, form, panel, wrap};
-use crate::app::{Action, App, Confirm, Overlay, Screen, Source};
+use crate::app::{Action, App, Confirm, Overlay, Screen, Source, telemetry_choices};
 use crate::commands::{COMMANDS, Command};
 use crate::palette::Palette;
 use crate::{format, theme};
@@ -193,6 +194,7 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             let buttons = [("y", yes, Some(Action::Confirm(false))), cancel];
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
+        Confirm::Telemetry(state) => draw_telemetry(frame, targets, area, state),
         Confirm::RemoveReceiver(name) => {
             let about = "Rules that only go there go where the config says instead.";
             let text = vec![
@@ -207,6 +209,48 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
     }
+}
+
+fn draw_telemetry(frame: &mut Frame, targets: &mut Targets, area: Rect, state: &Telemetry) {
+    let list = pocketop_telemetry::list();
+    let on = |on| if on { "on" } else { "off" };
+    let first = match state {
+        Telemetry {
+            chosen: true,
+            usage,
+            crashes,
+            ..
+        } => {
+            let (usage, crashes) = (on(*usage), on(*crashes));
+            format!("Usage data is {usage}. Crash reports are {crashes}.")
+        }
+        Telemetry {
+            asks: Some(false), ..
+        } => list.notice.clone(),
+        _ => list.question.clone(),
+    };
+    let mut text = vec![
+        Line::from(first).fg(theme::ACCENT).bold(),
+        Line::default(),
+        Line::from(&*list.why),
+        Line::default(),
+        Line::from(&*list.safe),
+        Line::default(),
+        Line::from("Exactly what is sent: pocketop telemetry show").fg(theme::DIM),
+        Line::from("All about it: pocketop.damnlabs.com/privacy").fg(theme::DIM),
+    ];
+    if !state.in_file.is_empty() {
+        let about = "What the config file turns off can only be turned on there.";
+        text.push(Line::from(about).fg(theme::DIM));
+    }
+    let choices = telemetry_choices(state);
+    let mut buttons: Vec<Button> = choices
+        .into_iter()
+        .map(|(key, label, action)| (key, label, Some(action)))
+        .collect();
+    let close = if state.chosen { "Close" } else { "Later" };
+    buttons.push(("Esc", close, Some(Action::Close)));
+    draw_dialog(frame, targets, area, "Usage data", text, &buttons);
 }
 
 fn draw_palette(frame: &mut Frame, targets: &mut Targets, area: Rect, palette: &mut Palette) {

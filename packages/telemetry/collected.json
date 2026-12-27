@@ -1,0 +1,127 @@
+{
+  "question": "May Pocketop send usage data and crash reports to its makers?",
+  "notice": "Pocketop sends usage data and crash reports to its makers.",
+  "why": "They show which systems and features matter and what breaks, so that we can fix and improve that first.",
+  "safe": "They are not linked to your name or account, and have little to no effect on you.",
+  "never": [
+    "Names of processes, services, containers and users, and command lines",
+    "Names of your machines, and IP addresses",
+    "What Pocketop has recorded, logs, and files",
+    "What you type, passwords and tokens"
+  ],
+  "collected": [
+    {
+      "id": "system",
+      "switch": "usage",
+      "from": ["service", "app"],
+      "label": "Your system",
+      "text": "The operating system with its version, the kind of processor, how many cores and how much memory there is, how many disks, batteries and fans, and the models of graphics cards and phones.",
+      "properties": ["os", "os_name", "os_version", "kernel", "arch", "cores", "memory_gb", "gpu_models", "disks", "batteries", "fans", "phone_model"]
+    },
+    {
+      "id": "pocketop",
+      "switch": "usage",
+      "from": ["service", "app"],
+      "label": "Pocketop itself",
+      "text": "Its version, how it was installed, for how many days it has been in use, and how much processor time, memory and disk it needs.",
+      "properties": ["version", "installed", "age_days", "own_cpu", "own_memory_mb", "database_mb", "history_days"]
+    },
+    {
+      "id": "settings",
+      "switch": "usage",
+      "from": ["service", "app"],
+      "label": "Settings you changed",
+      "text": "What is recorded and for how long when that is not the default, which kind of network paired devices use, which of the ready-made alert rules are off, and how many rules and receivers of each kind there are. Never the names and addresses that you gave them.",
+      "properties": ["recording", "quiet_hours", "remote", "rules", "rules_off", "receivers", "theme", "lock", "notifications", "widgets"]
+    },
+    {
+      "id": "use",
+      "switch": "usage",
+      "from": ["service", "app"],
+      "label": "What you use",
+      "text": "Which pages, actions and commands are used, and how often. Never what they show.",
+      "events": ["service day", "app opened", "screen", "action"],
+      "properties": ["interface", "requests", "requests_devices", "screen", "action", "machines"]
+    },
+    {
+      "id": "alerts",
+      "switch": "usage",
+      "from": ["service"],
+      "label": "Alerts",
+      "text": "Which of the ready-made alert rules have fired and how often. Of your own rules only the number.",
+      "properties": ["alerts"]
+    },
+    {
+      "id": "amounts",
+      "switch": "usage",
+      "from": ["service"],
+      "label": "How much there is",
+      "text": "How many processes, services, containers and open ports the machine has, and how many paired devices have which rights. Only the numbers.",
+      "properties": ["processes", "services", "containers", "ports", "devices", "rights"]
+    },
+    {
+      "id": "missing",
+      "switch": "usage",
+      "from": ["service"],
+      "label": "What does not work",
+      "text": "Which parts of Pocketop cannot do their work on this machine, such as the network use of programs. Only the name of the part.",
+      "properties": ["problems"]
+    },
+    {
+      "id": "visits",
+      "switch": "usage",
+      "from": ["website"],
+      "label": "Pages and visits",
+      "text": "Which pages of the website are opened, for how long and how far down they are read, how fast they load, which website led there, and the browser, the system and the size of the screen.",
+      "events": ["$pageview", "$pageleave", "$web_vitals", "download", "copied"]
+    },
+    {
+      "id": "clicks",
+      "switch": "usage",
+      "from": ["website"],
+      "label": "Clicks",
+      "text": "What is clicked on the website, where on the page people click, move and scroll, and clicks that do nothing. Never what is typed.",
+      "events": ["$autocapture", "$rageclick", "$dead_click", "$$heatmap"]
+    },
+    {
+      "id": "recordings",
+      "switch": "usage",
+      "from": ["website"],
+      "label": "Recordings of the website",
+      "text": "How a visit went: the page as it was shown, with the movements of the mouse, clicks and scrolling. What is typed is hidden. Never of the app or the terminal.",
+      "events": ["$snapshot"]
+    },
+    {
+      "id": "crash",
+      "switch": "crashes",
+      "from": ["service", "app", "website"],
+      "label": "Crashes",
+      "text": "The message of an error and the places in the code that led to it, with the version and the system. File paths, names of machines, addresses and everything in quotation marks are taken out first.",
+      "events": ["$exception"],
+      "properties": ["program", "version", "os", "os_version", "arch"]
+    },
+    {
+      "id": "stopped",
+      "switch": "crashes",
+      "from": ["service"],
+      "label": "The service did not stop cleanly",
+      "text": "When the service or the whole machine was stopped by force, the service says so at its next start.",
+      "events": ["$exception"]
+    },
+    {
+      "id": "country",
+      "switch": "both",
+      "from": ["service", "app", "website"],
+      "label": "Your country",
+      "text": "As Cloudflare reports it for your connection. Your IP address is not passed on and not stored.",
+      "properties": ["country"]
+    },
+    {
+      "id": "number",
+      "switch": "both",
+      "from": ["service", "app", "website"],
+      "label": "A random number",
+      "text": "So that each machine, phone and browser counts once. It is made up on the device and says nothing about you. Turning everything off throws it away."
+    }
+  ]
+}

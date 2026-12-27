@@ -37,6 +37,13 @@ enabled = false
 interface = "tailscale" # tailscale, lan or the name of an interface
 port = 7677
 
+[telemetry]
+# Usage data and crash reports, which show the makers of Pocketop what to improve. They are not linked
+# to your name or account. `pocketop telemetry` explains them, and turns them on and off too. Without
+# these lines they are on, except where the law wants a question first.
+# usage = false
+# crashes = false
+
 [alerting]
 # Ready-made rules: disk almost full, disk full, memory almost full, processor busy for hours,
 # overheating, graphics card overheating, service failed, process keeps cores busy, process fills

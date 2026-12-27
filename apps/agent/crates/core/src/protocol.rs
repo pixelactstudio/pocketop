@@ -21,7 +21,8 @@ pub const VERSION: u32 = 1;
 ///
 /// 1: everything before this number existed. 2: logs, details, recording, names, usage over time,
 /// runs, fans, watts of the processor, the busiest programs and the services that `watch` names.
-pub const LEVEL: u32 = 2;
+/// 3: usage data and crash reports.
+pub const LEVEL: u32 = 3;
 
 wire! {
     /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.
@@ -171,6 +172,48 @@ wire! {
         pub max_size: String,
         /// Such as `22:00-07:00`, in the time of the machine.
         pub quiet_hours: Option<String>,
+    }
+
+    /// Whether the machine sends usage data and crash reports to the makers of Pocketop.
+    pub struct Telemetry {
+        /// Whether usage data is sent.
+        pub usage: bool,
+        /// Whether crash reports are sent.
+        pub crashes: bool,
+        /// Somebody has decided. Otherwise the country does, and a client can ask.
+        pub chosen: bool,
+        /// Whether nothing is sent before somebody has agreed, because of the country. Missing while
+        /// the machine does not know its country yet. Nothing is sent then either.
+        pub asks: Option<bool>,
+        /// `usage` and `crashes`, as far as the config file turns them off. They can only be turned
+        /// on there. With a mistake in the file, it is both.
+        pub in_file: Vec<String>,
+        /// When something was sent last, in Unix milliseconds.
+        pub last_sent: Option<i64>,
+    }
+
+    /// What the terminal interface knows when it crashes. The agent takes private things out of it
+    /// and sends it, if crash reports are on.
+    #[derive(Default)]
+    #[serde(default)]
+    pub struct Crash {
+        pub message: String,
+        /// Such as `crates/tui/src/app.rs`.
+        pub file: String,
+        pub line: u32,
+        /// Addresses in the program, the innermost first.
+        pub frames: Vec<String>,
+        pub image: Option<CrashImage>,
+    }
+
+    /// Which program the addresses of a crash belong to.
+    pub struct CrashImage {
+        pub debug_id: String,
+        /// Where it was loaded, and where it wanted to be.
+        pub address: String,
+        pub wanted: String,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        pub size: u64,
     }
 
     /// How many lines there are in one minute.
@@ -352,6 +395,27 @@ pub enum Request {
         query: LogQuery,
     },
 
+    /// Whether usage data and crash reports are sent.
+    Telemetry,
+    /// Turns them on or off. What is left out stays. Every device may turn them off.
+    SetTelemetry {
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        usage: Option<bool>,
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        crashes: Option<bool>,
+    },
+    /// Exactly what would be sent now, as JSON.
+    TelemetryReport,
+    /// Counts what is used of the terminal interface, such as `page history`. Unknown names are
+    /// left out. Only on the machine itself.
+    Used {
+        what: Vec<String>,
+    },
+    /// The terminal interface has crashed. Only on the machine itself.
+    Crashed {
+        crash: Crash,
+    },
+
     TestReceiver {
         name: String,
     },
@@ -432,6 +496,8 @@ pub enum Reply {
     LogActivity(Vec<LogMinute>),
     Names(Vec<HostName>),
     Recording(Box<Recording>),
+    Telemetry(Telemetry),
+    TelemetryReport(String),
     Pairing(Pairing),
     Devices(Vec<Device>),
     ProcessDetails(Box<ProcessDetails>),
@@ -503,7 +569,17 @@ impl Access {
             | Request::Recording
             | Request::Alerts
             | Request::AlertRules
-            | Request::Receivers => true,
+            | Request::Receivers
+            | Request::Telemetry
+            | Request::TelemetryReport => true,
+            // Nobody needs a right to stop it.
+            Request::SetTelemetry { usage, crashes } => match self {
+                Self::Local { .. } => true,
+                Self::Device { permissions, .. } => {
+                    permissions.settings || ![usage, crashes].contains(&&Some(true))
+                }
+            },
+            Request::Used { .. } | Request::Crashed { .. } => matches!(self, Self::Local { .. }),
             Request::SetRule { .. }
             | Request::RemoveRule { .. }
             | Request::SwitchRule { .. }
@@ -836,6 +912,16 @@ mod tests {
             !editor.allows(&change(|_| {})),
             "no change needs what a change needs"
         );
+
+        let set = |usage, crashes| Request::SetTelemetry { usage, crashes };
+        for off in [set(Some(false), Some(false)), set(None, Some(false))] {
+            assert!(viewer.allows(&off) && user.allows(&off));
+        }
+        for on in [set(Some(true), Some(false)), set(None, Some(true))] {
+            assert!(!viewer.allows(&on) && !others.allows(&on));
+            assert!(keeper.allows(&on) && user.allows(&on));
+        }
+        assert!(!keeper.allows(&Request::Used { what: Vec::new() }));
 
         assert!(user.allows(&pair) && user.allows(&revoke) && !user.allows(&raise));
         let force = Request::ForceKill { pid: 1, started: 1 };

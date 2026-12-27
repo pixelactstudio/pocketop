@@ -13,7 +13,8 @@ Pocketop is a system monitor for Linux and Windows. One program does two jobs:
 The interface also works without the agent, only without history, alerts and network use per
 process. An [Android app](android.md) can pair with the agent. macOS builds, but gets best-effort support only.
 
-There are no accounts, there is no cloud, and nothing is sent anywhere unless you set it up.
+There are no accounts and there is no cloud. What Pocketop records stays on your machine. To make it better,
+it sends [usage data and crash reports](telemetry.md), which are not linked to your name and easy to turn off.
 
 ![Overview: processor, memory, network, disks, graphics card and temperatures](images/overview.png)
 
@@ -50,6 +51,7 @@ There are no accounts, there is no cloud, and nothing is sent anywhere unless yo
 - [Calculations](calculations.md): what each number means and how it is worked out
 - [History](history.md): what is kept, where, and for how long
 - [Security](security.md): who may do what, and what leaves the machine
+- [Usage data and crash reports](telemetry.md): what is sent to the makers, and how to turn it off
 - [Device protocol](protocol.md): how the Android app connects
 
 ## What each system reports

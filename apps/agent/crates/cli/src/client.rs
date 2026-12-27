@@ -21,7 +21,7 @@ pub fn run(command: impl Future<Output = Result>) -> Result {
         .block_on(command)
 }
 
-async fn connect() -> Result<Client> {
+pub async fn connect() -> Result<Client> {
     Client::connect().await.map_err(|error| match error.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused if install::installed() => {
             format!("the agent is not running. {}", install::advice("start")).into()
@@ -38,7 +38,7 @@ async fn connect() -> Result<Client> {
     })
 }
 
-async fn call(agent: &mut Client, request: Request) -> Result<Reply> {
+pub async fn call(agent: &mut Client, request: Request) -> Result<Reply> {
     // systemd accepts connections even while the agent cannot start.
     let reply = timeout(Duration::from_secs(60), agent.call(request))
         .await
@@ -89,7 +89,7 @@ pub async fn ask(request: Request, done: String) -> Result {
     Ok(())
 }
 
-fn unexpected<T>() -> Result<T> {
+pub fn unexpected<T>() -> Result<T> {
     Err("the agent has another version. Install both from the same release".into())
 }
 

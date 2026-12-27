@@ -17,6 +17,7 @@ pocketop-daemon = { path = "crates/daemon" }
 pocketop-ipc = { path = "crates/ipc" }
 pocketop-remote = { path = "crates/remote" }
 pocketop-store = { path = "crates/store" }
+pocketop-telemetry = { path = "crates/telemetry" }
 pocketop-traffic = { path = "crates/traffic" }
 pocketop-tui = { path = "crates/tui" }
 serde = { version = "1.0.230", features = ["derive"] }

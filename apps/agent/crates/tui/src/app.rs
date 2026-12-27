@@ -2,12 +2,14 @@
 //! the agent, or into `jobs` for a thread of its own.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs;
 use std::mem::take;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use pocketop_config::Ui;
 use pocketop_core::protocol::{
-    Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSource, Status, Update,
+    Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSource, Status, Telemetry, Update,
 };
 use pocketop_core::{
     Container, Event as Recorded, EventKind, GroupBy, HistoryQuery, LogLine, LogQuery, Metric,
@@ -44,6 +46,10 @@ const PAST: i64 = 24 * HOUR;
 const PAST_STEPS: i64 = 48;
 /// How often the agent looks at processes when nobody is watching, unless the config says more.
 const SCAN: i64 = 30_000;
+/// How often to ask whether the agent knows its country by now.
+const ASK_AGAIN: i64 = 5_000;
+/// How long the question about usage data takes no keys when it comes by itself.
+const TIME_TO_SEE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Screen {
@@ -164,6 +170,16 @@ pub enum Action {
     Choose(usize),
     Help,
     About,
+    /// Shows whether usage data and crash reports are sent.
+    UsageData,
+    /// Turns them on or off. What is missing stays.
+    SetTelemetry {
+        usage: Option<bool>,
+        crashes: Option<bool>,
+    },
+    /// Whoever has read that it is on has not decided anything, and gets the question in a country
+    /// that wants one.
+    SeenTelemetry,
     Close,
     Theme(usize),
     SaveView,
@@ -196,6 +212,37 @@ pub struct Target {
     pub name: String,
 }
 
+/// The keys of the question about usage data, with their labels. What the config file turns off is
+/// no choice, and is not in the request, because the agent would refuse all of it.
+pub fn telemetry_choices(state: &Telemetry) -> Vec<(&'static str, &'static str, Action)> {
+    let is_open = |name: &str| state.in_file.iter().all(|off| off != name);
+    let (usage, crashes) = (is_open("usage"), is_open("crashes"));
+    let set = |on: bool| Action::SetTelemetry {
+        usage: usage.then_some(on),
+        crashes: crashes.then_some(on),
+    };
+    let only_crashes = Action::SetTelemetry {
+        usage: Some(false),
+        crashes: Some(true),
+    };
+    let (yes, no) = match state {
+        Telemetry { chosen: true, .. } => (("Turn on", set(true)), "Turn off"),
+        Telemetry {
+            asks: Some(false), ..
+        } => (("OK", Action::SeenTelemetry), "Turn off"),
+        _ => (("Allow", set(true)), "No thanks"),
+    };
+    let mut choices = Vec::new();
+    if usage || crashes {
+        choices.push(("y", yes.0, yes.1));
+        if usage && crashes {
+            choices.push(("c", "Only crash reports", only_crashes));
+        }
+        choices.push(("n", no, set(false)));
+    }
+    choices
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Confirm {
     End {
@@ -210,6 +257,8 @@ pub enum Confirm {
         is_changed: bool,
     },
     RemoveReceiver(String),
+    /// Whether usage data and crash reports may be sent.
+    Telemetry(Telemetry),
 }
 
 /// What is on top of the screen and gets all input.
@@ -451,6 +500,15 @@ pub struct App {
     pub outbox: Outbox,
     pub jobs: Vec<Job>,
     pub status: Lookup<Status>,
+    telemetry: Lookup<Telemetry>,
+    /// When it was last asked for, and whether the question was on the screen.
+    telemetry_at: i64,
+    has_asked: bool,
+    /// When the question came by itself.
+    asked_at: Option<Instant>,
+    /// What was used and not told yet, and the page of the last time.
+    used: Vec<String>,
+    last_place: Option<Screen>,
 
     pub processes: Table,
     pub services: Table,
@@ -498,6 +556,12 @@ impl App {
             outbox: Outbox::default(),
             jobs: Vec::new(),
             status: Lookup::default(),
+            telemetry: Lookup::default(),
+            telemetry_at: 0,
+            asked_at: None,
+            has_asked: false,
+            used: vec!["face default".into()],
+            last_place: None,
             processes: Table::new::<Process>("CPU%"),
             services: Table::new::<Service>("STATE"),
             containers: Table::new::<Container>("STATE"),
@@ -726,6 +790,7 @@ impl App {
             details.sample.forget();
         }
         self.status.forget();
+        self.telemetry.forget();
         self.alerts.events.forget();
         self.alerts.rules.forget();
         self.alerts.receivers.forget();
@@ -787,6 +852,12 @@ impl App {
                 self.host.clone_from(&status.host_name);
                 self.status.settle(id, Ok(*status));
             }
+            Reply::Telemetry(telemetry) => {
+                if let Some(Overlay::Confirm(Confirm::Telemetry(state))) = &mut self.overlay {
+                    state.clone_from(&telemetry);
+                }
+                self.telemetry.settle(id, Ok(telemetry));
+            }
             Reply::Failed(problem) => self.on_problem(id, &problem),
             Reply::Denied => self.on_problem(id, "The agent does not permit this"),
             Reply::Alerts(alerts) => self.on_alerts(alerts),
@@ -800,7 +871,8 @@ impl App {
             | Reply::Runs(_)
             | Reply::LogActivity(_)
             | Reply::Names(_)
-            | Reply::Recording(_) => {}
+            | Reply::Recording(_)
+            | Reply::TelemetryReport(_) => {}
         }
         self.update_rows();
     }
@@ -825,7 +897,8 @@ impl App {
             || self.alerts.events.settle(id, Err(problem()))
             || self.alerts.rules.settle(id, Err(problem()))
             || self.alerts.receivers.settle(id, Err(problem()))
-            || self.status.settle(id, Err(problem()));
+            || self.status.settle(id, Err(problem()))
+            || self.telemetry.settle(id, Err(problem()));
     }
 
     /// Returns whether the answer was for a change.
@@ -927,9 +1000,11 @@ impl App {
     /// Asks the agent for what the screen needs. Call it after everything that changes the state.
     pub fn ask(&mut self) {
         if !self.has_agent() {
+            self.used.clear();
             return;
         }
         self.status.ask(Request::Status, &mut self.outbox);
+        self.ask_about_telemetry();
         let wanted = self.recent.answer.is_none() && self.recent.problem.is_none();
         if wanted && !self.recent.is_waiting() && self.ready {
             let to = self.snapshot.time;
@@ -970,6 +1045,55 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// An agent of another version may not know these requests, and hangs up then.
+    fn ask_about_telemetry(&mut self) {
+        let status = self.status.answer.as_ref();
+        if status.is_none_or(|status| status.version != env!("CARGO_PKG_VERSION")) {
+            return;
+        }
+        let place = self.place();
+        if self.last_place.replace(place) != Some(place) {
+            self.used
+                .push(format!("page {}", place.title().to_lowercase()));
+        }
+        if !self.used.is_empty() {
+            let what = take(&mut self.used);
+            self.outbox.call(Request::Used { what });
+        }
+
+        match &self.telemetry.answer {
+            // Right after its first start, the agent does not know the country yet.
+            Some(state) if !state.chosen && state.asks.is_none() => {
+                if self.snapshot.time - self.telemetry_at > ASK_AGAIN {
+                    self.telemetry.refresh();
+                }
+            }
+            Some(state)
+                if !(state.chosen || self.has_asked || self.filtering)
+                    && self.overlay.is_none() =>
+            {
+                self.has_asked = true;
+                let has_seen = || self.telemetry_seen().is_some_and(|file| file.exists());
+                if state.asks == Some(true) || !has_seen() {
+                    let confirm = Confirm::Telemetry(state.clone());
+                    self.overlay = Some(Overlay::Confirm(confirm));
+                    self.asked_at = Some(Instant::now());
+                }
+            }
+            _ => {}
+        }
+        self.telemetry.ask(Request::Telemetry, &mut self.outbox);
+        if self.telemetry.is_waiting() {
+            self.telemetry_at = self.snapshot.time;
+        }
+    }
+
+    /// There once somebody has read that usage data is sent.
+    fn telemetry_seen(&self) -> Option<PathBuf> {
+        let views = self.views_file.as_ref()?;
+        Some(views.with_file_name("usage-data-seen"))
     }
 
     // ---- Input ----
@@ -1137,6 +1261,20 @@ impl App {
             Some(Overlay::Help(offset)) if by != 0 => {
                 *offset = offset.saturating_add_signed(by);
             }
+            Some(Overlay::Confirm(Confirm::Telemetry(state))) => {
+                // Whoever was typing has not read it yet.
+                if self.asked_at.is_some_and(|at| at.elapsed() < TIME_TO_SEE) {
+                    return false;
+                }
+                let mut choices = telemetry_choices(state).into_iter();
+                let choice = choices.find(|(key, ..)| {
+                    matches!(event.code, KeyCode::Char(typed) if key.starts_with(typed))
+                });
+                let Some((.., action)) = choice else {
+                    return false;
+                };
+                return self.act(action);
+            }
             Some(Overlay::Confirm(_)) => match event.code {
                 KeyCode::Char('y') => return self.act(Action::Confirm(false)),
                 KeyCode::Char('f') => return self.act(Action::Confirm(true)),
@@ -1164,6 +1302,14 @@ impl App {
     }
 
     pub fn act(&mut self, action: Action) -> bool {
+        let used = match action {
+            Action::Palette => Some("action palette"),
+            Action::Filter => Some("action filter"),
+            Action::Theme(_) => Some("action theme"),
+            Action::SaveView => Some("action view"),
+            _ => None,
+        };
+        self.used.extend(used.map(String::from));
         match action {
             Action::Quit => self.quit = true,
             Action::Show(screen) => self.show(screen),
@@ -1364,6 +1510,39 @@ impl App {
             Action::About => {
                 self.status.refresh();
                 self.overlay = Some(Overlay::About);
+            }
+            Action::UsageData => match &self.telemetry.answer {
+                Some(state) => {
+                    let confirm = Confirm::Telemetry(state.clone());
+                    self.overlay = Some(Overlay::Confirm(confirm));
+                    // A phone can have changed it.
+                    self.telemetry.refresh();
+                }
+                None => {
+                    let text = "Only the agent sends something, and there is none of this version.";
+                    self.message("Usage data", text.into());
+                }
+            },
+            Action::SetTelemetry { usage, crashes } => {
+                self.overlay = None;
+                let done = match (usage, crashes) {
+                    (Some(true), Some(true)) => "Thank you. Usage data and crash reports are on",
+                    (Some(true), _) => "Thank you. Usage data is on",
+                    (_, Some(true)) => "Crash reports are on",
+                    _ => "Nothing is sent",
+                };
+                let request = Request::SetTelemetry { usage, crashes };
+                let failed = "Could not change it".into();
+                self.change(request, done.into(), failed);
+                self.telemetry.refresh();
+            }
+            Action::SeenTelemetry => {
+                self.overlay = None;
+                if let Some(file) = self.telemetry_seen() {
+                    // Without it, the notice only comes again.
+                    let _ = fs::create_dir_all(file.parent().unwrap_or(&file));
+                    let _ = fs::write(file, "");
+                }
             }
             Action::Close => match &mut self.overlay {
                 // Asks first, or goes back to the form after that.
@@ -1843,8 +2022,12 @@ impl App {
             Some(Overlay::Confirm(Confirm::End {
                 target,
                 gone: false,
-            })) => self.jobs.push(Job::End { target, force }),
+            })) => {
+                self.used.push("action end".into());
+                self.jobs.push(Job::End { target, force });
+            }
             Some(Overlay::Confirm(Confirm::Restart(name))) if !force => {
+                self.used.push("action restart".into());
                 self.notify(format!("Restarting {name}…"), false);
                 self.jobs.push(Job::Restart(name));
             }
@@ -2799,6 +2982,111 @@ mod tests {
             matches!(app.overlay, Some(Overlay::Message { .. })),
             "from the file"
         );
+    }
+
+    #[test]
+    fn asks_once_before_anything_is_sent() {
+        let status = |version: &str| {
+            Reply::Status(Box::new(Status {
+                version: version.into(),
+                host_name: "forge".into(),
+                system: "Arch Linux".into(),
+                kernel: None,
+                started: 0,
+                cpu: 0.0,
+                memory: 0,
+                database_bytes: 0,
+                oldest: None,
+                clients: 1,
+                address: None,
+                addresses: Vec::new(),
+                problems: Vec::new(),
+                utc_offset: None,
+            }))
+        };
+        let requests = |app: &mut App| -> Vec<(u32, Request)> {
+            app.ask();
+            let asks = app.outbox.asks.drain(..);
+            asks.filter_map(|ask| match ask {
+                Ask::Call(id, request) => Some((id, request)),
+                Ask::Watch(_) => None,
+            })
+            .collect()
+        };
+        let number = |requests: &[(u32, Request)], wanted: &Request| {
+            let found = requests.iter().find(|(_, request)| request == wanted);
+            found.map(|(id, _)| *id)
+        };
+        for (version, is_same) in [("0.0.1", false), (env!("CARGO_PKG_VERSION"), true)] {
+            let mut app = app(&[1]);
+            app.on_source(Source::Agent { silent: false });
+            let id = number(&requests(&mut app), &Request::Status).unwrap();
+            app.on_reply(id, status(version));
+            let asked = number(&requests(&mut app), &Request::Telemetry);
+            assert_eq!(asked.is_some(), is_same, "an older agent would hang up");
+            let Some(id) = asked else { continue };
+            app.on_reply(
+                id,
+                Reply::Telemetry(Telemetry {
+                    usage: false,
+                    crashes: false,
+                    chosen: false,
+                    asks: Some(true),
+                    in_file: Vec::new(),
+                    last_sent: None,
+                }),
+            );
+            requests(&mut app);
+            let is_open =
+                |app: &App| matches!(app.overlay, Some(Overlay::Confirm(Confirm::Telemetry(_))));
+            assert!(is_open(&app));
+            press(&mut app, KeyCode::Char('n'));
+            assert!(is_open(&app), "nobody can have read it yet");
+            app.asked_at = None;
+            press(&mut app, KeyCode::Char('n'));
+            let no = Request::SetTelemetry {
+                usage: Some(false),
+                crashes: Some(false),
+            };
+            assert!(number(&requests(&mut app), &no).is_some());
+            requests(&mut app);
+            assert!(!is_open(&app), "only once");
+        }
+    }
+
+    #[test]
+    fn a_notice_is_no_choice_and_the_config_file_leaves_fewer() {
+        let mut state = Telemetry {
+            usage: true,
+            crashes: true,
+            chosen: false,
+            asks: Some(false),
+            in_file: Vec::new(),
+            last_sent: None,
+        };
+        let choices = telemetry_choices(&state);
+        assert_eq!(choices.len(), 3);
+        assert_eq!(choices[0].2, Action::SeenTelemetry);
+
+        state.asks = Some(true);
+        state.in_file = vec!["crashes".into()];
+        let set = |on| Action::SetTelemetry {
+            usage: Some(on),
+            crashes: None,
+        };
+        let actions: Vec<_> = telemetry_choices(&state).iter().map(|one| one.2).collect();
+        assert_eq!(actions, [set(true), set(false)]);
+        state.in_file.push("usage".into());
+        assert_eq!(telemetry_choices(&state), []);
+    }
+
+    #[test]
+    fn the_agent_knows_the_names_of_all_pages() {
+        let places = Screen::TABS.into_iter();
+        for place in places.chain([Screen::Details, Screen::Rules, Screen::Receivers]) {
+            let page = format!("page {}", place.title().to_lowercase());
+            assert!(pocketop_telemetry::is_known(&page), "{page}");
+        }
     }
 
     #[test]

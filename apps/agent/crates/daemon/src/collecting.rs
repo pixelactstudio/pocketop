@@ -27,6 +27,7 @@ use crate::recorder::Recorder;
 use crate::recording::Changes;
 use crate::schedule::{Due, Schedule, union};
 use crate::settings::{File, Look};
+use crate::telemetry::Telemetry;
 
 /// How long a changed config file must stay the same.
 const SETTLE: Duration = Duration::from_secs(1);
@@ -110,6 +111,7 @@ pub struct Outputs {
     pub notifier: Arc<Notifier>,
     pub problems: Problems,
     pub own: Arc<Mutex<Own>>,
+    pub telemetry: Arc<Telemetry>,
     /// Nothing while nobody watches.
     pub live: watch::Sender<Option<Live>>,
     pub alerts: watch::Sender<Vec<Alert>>,
@@ -340,6 +342,7 @@ impl Worker {
                 let snapshot = Arc::make_mut(&mut snapshot);
                 self.recorder.complete_rates(&mut snapshot.processes);
             }
+            self.outputs.telemetry.see(needs, &snapshot);
             let missing = collector.containers_missing();
             self.record(due, needs, &snapshot, missing, at);
             self.outputs.notifier.alive();
@@ -399,6 +402,11 @@ impl Worker {
                 }),
             },
         );
+        for event in &changes.events {
+            if event.kind == EventKind::AlertFiring {
+                self.outputs.telemetry.count_alert(&event.subject);
+            }
+        }
         for event in recorded.events.into_iter().chain(changes.events) {
             self.outputs.history.event(event);
         }
@@ -433,6 +441,8 @@ impl Worker {
         let config = self.edits.apply(&self.config);
         self.engine.set_config(&config);
         self.outputs.notifier.set_config(&config);
+        let has_mistake = self.outputs.problems.get("config").is_some();
+        self.outputs.telemetry.set_config(&config, has_mistake);
         self.needs = idle_needs(&config.collectors, self.engine.needs());
         if !self.engine.needs().containers {
             self.outputs.problems.clear("containers");

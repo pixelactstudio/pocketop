@@ -93,10 +93,15 @@ On Linux it cannot reach the network, and starts only when it is asked.
 
 ## What leaves the machine
 
-Nothing, until you add a receiver, a heartbeat or a paired device. Then only messages go to that
-receiver, requests to that address, and data to that device. A phone also asks for data
-[while its app is closed](#the-android-app). Pocketop does not look for updates and
-reports nothing to its authors.
+Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device. Then only
+messages go to that receiver, requests to that address, and data to that device. A phone also asks for data
+[while its app is closed](#the-android-app).
+
+Two things go to the makers of Pocketop, or come from them, and both can be turned off:
+
+- [Usage data and crash reports](telemetry.md). They never hold names of processes or machines, command
+  lines or IP addresses. Where the law wants it, nothing is sent before you agree.
+- The look for a new version.
 
 One thing can go further: when somebody opens a list of remote addresses on a device, the agent asks
 the resolver of the machine for the names of these addresses. It does so only for addresses that this
