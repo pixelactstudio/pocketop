@@ -131,6 +131,9 @@ export const isCpu = object<Cpu>({
   cores: array(number, 4096),
   load: optional(load),
   watts: optional(number),
+  clockMhz: optional(number),
+  ioWait: optional(number),
+  steal: optional(number),
 });
 
 export const isMemory = object<Memory>({
@@ -138,6 +141,8 @@ export const isMemory = object<Memory>({
   used: number,
   swapTotal: number,
   swapUsed: number,
+  cache: optional(number),
+  free: optional(number),
 });
 
 export const isDisk = object<Disk>({
@@ -146,6 +151,8 @@ export const isDisk = object<Disk>({
   used: number,
   readRate: number,
   writeRate: number,
+  busy: optional(number),
+  inodesUsedPercent: optional(number),
 });
 
 export const isNetwork = object<Network>({
@@ -155,6 +162,8 @@ export const isNetwork = object<Network>({
   upRate: number,
   downTotal: number,
   upTotal: number,
+  // Far more than an interface has, so that one with many does not lose its entry.
+  addresses: optional(array(string, 1000)),
 });
 
 export const isTemperature = object<Temperature>({

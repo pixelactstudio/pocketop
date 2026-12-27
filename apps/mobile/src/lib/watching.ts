@@ -81,6 +81,7 @@ const UNIT_WORDS: Record<string, string> = {
   'disk.free_bytes': 'free',
   'disk.read_rate': 'read',
   'disk.write_rate': 'written',
+  'disk.busy_percent': 'busy',
   'network.down_rate': 'down',
   'network.up_rate': 'up',
 };

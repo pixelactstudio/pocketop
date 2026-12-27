@@ -17,4 +17,4 @@ downTotal: number, upTotal: number,
 /**
  * IP addresses, IPv4 first, without the link-local ones of IPv6.
  */
-addresses?: Array<string>, };
+addresses?: Array<string> | null, };
