@@ -1,7 +1,8 @@
 # The website
 
 The landing page, the downloads, and the docs at `/docs`. TanStack Start and
-[Fumadocs](https://fumadocs.dev), built to static files in `dist/client`. There is no server.
+[Fumadocs](https://fumadocs.dev), built to static files in `dist/client`. The only server code is a
+small worker for `/ingest`.
 
 ```sh
 pnpm dev      # http://localhost:3000
@@ -30,6 +31,11 @@ pnpm test     # builds, then checks pages and links
   the home page, with its `description` and two pictures, `docs/images/faces/<name>.png` and
   `<name>-history.png`. When there are more or less than ten, a test says so, because the texts do too.
 - **Marks** of systems and programs are `src/images/icons/<name>.svg`, from Simple Icons (CC0).
+- **Usage data and crash reports** of the website, the program and the app. What is collected is in
+  [`packages/telemetry/collected.json`](../../packages/telemetry/collected.json), from which the banner,
+  the switches and `/privacy` take their texts. `src/worker.ts` says where people are asked first, and
+  passes everything on to PostHog without addresses. `src/lib/consent.ts` says what the website may send,
+  and `src/lib/telemetry.ts` loads posthog-js once something is allowed. The build has no source maps.
 - **Downloads** are the files of the GitHub releases, listed in `src/lib/site.ts`. The page asks
   GitHub which of them the current release has.
 
@@ -37,6 +43,11 @@ pnpm test     # builds, then checks pages and links
 
 The Cloudflare Pages project `pocketop` builds this repository. Each push to `main` updates
 <https://pocketop.damnlabs.com>, and each pull request gets a preview.
+
+The build also puts `_worker.js` into the output (Pages advanced mode), and `public/_routes.json` runs
+it for `/ingest/*` only, so the pages stay static files and `public/_headers` applies. Only on
+`pocketop.damnlabs.com` does it send anything on. To try it, build and run
+`pnpm dlx wrangler pages dev dist/client`.
 
 | Setting | Value |
 |---|---|
