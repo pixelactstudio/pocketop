@@ -233,6 +233,50 @@ html:has([data-night]) {
   }
 }
 
+/* A piece of the bar that shows who used how much. The number is only there where it has room. */
+.piece {
+  container-type: size;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  flex: 0 1 0;
+  overflow: hidden;
+}
+.piece-inside {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  font-size: min(2rem, 62cqmin);
+  font-weight: 600;
+  line-height: 1;
+}
+.piece-number {
+  display: none;
+  font-size: 1.25rem;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@container (width >= 7.5rem) {
+  .piece-inside {
+    justify-content: space-between;
+    padding-inline: 1.25rem;
+  }
+  .piece-number {
+    display: block;
+  }
+}
+@container (width >= 7.5rem) and (height >= 7rem) {
+  .piece-inside {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 1.25rem;
+  }
+  .piece-number {
+    font-size: clamp(1.25rem, max(12cqw, min(2rem, 20cqw)), 3.75rem);
+  }
+}
+
 /* The slider over the graph of a day. It is invisible: the line and its handle show the value. */
 .scrub {
   appearance: none;

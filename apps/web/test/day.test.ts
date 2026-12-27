@@ -27,5 +27,6 @@ test("every moment has programs, and none uses more than there is", () => {
 test("every way to count the network use has the same total", () => {
   for (const [group, rows] of Object.entries(USAGE)) {
     assert.equal(rows.reduce((sum, [, , used]) => sum + used, 0), TOTAL, group);
+    assert.equal(rows[0]![2], Math.max(...rows.map(([, , used]) => used)), `${group} starts with the most`);
   }
 });
