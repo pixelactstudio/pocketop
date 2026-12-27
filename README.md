@@ -15,7 +15,7 @@ A system monitor for Linux and Windows, written in Rust. One program does two jo
 An Android app can pair with the agent. The interface also works without the agent, only
 without history, alerts and network use per process.
 
-There are no accounts, there is no cloud, and nothing is sent anywhere unless you set it up.
+There are no accounts and there is no cloud. What Pocketop records stays on your machine.
 
 Pocketop is in early development. macOS builds, but gets best-effort support only.
 
@@ -128,6 +128,22 @@ traffic = false
 ```
 
 `sudo pocketop uninstall --purge` removes the agent with everything it recorded.
+
+## Usage data and crash reports
+
+To show its makers what to improve, Pocketop sends usage data and crash reports: which systems and features
+are used, and where in the code something went wrong. They are not linked to your name or account. They
+never hold names of processes or machines, command lines or IP addresses. In the EU, the EEA, the UK,
+Switzerland and India, and when the country is unknown, nothing is sent before you agree. Elsewhere it is
+on by default.
+
+```sh
+pocketop telemetry         # what is collected, and whether it is on
+pocketop telemetry show    # exactly what gets sent
+pocketop telemetry off
+```
+
+[docs/telemetry.md](docs/telemetry.md) has the details.
 
 ## Security
 

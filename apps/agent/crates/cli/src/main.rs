@@ -221,7 +221,7 @@ fn run(cli: Cli) -> Result {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     }
     match command {
-        Command::Install { helper } => install::install(helper),
+        Command::Install { helper } => install::install(helper).map(|()| telemetry::mention()),
         Command::Uninstall { purge } => install::uninstall(purge),
         Command::Start => install::start(),
         Command::Stop => install::stop(),

@@ -127,6 +127,18 @@ Access for [paired devices](install.md#paired-devices).
 | `interface` | `"tailscale"` | `tailscale`, `lan` or the name of an interface. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
 | `port` | `7677` | TCP port |
 
+## `[telemetry]`
+
+[Usage data and crash reports](telemetry.md) for the makers of Pocketop.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `usage` | not set | Whether usage data is sent |
+| `crashes` | not set | Whether crash reports are sent |
+
+Without them, whoever uses the machine decides, and until then the country does. `false` is final: it can only be
+turned on again here. With `true`, nobody is asked, and it can still be turned off everywhere.
+
 ## `[alerting]`
 
 | Setting | Default | Meaning |

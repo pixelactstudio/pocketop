@@ -42,6 +42,17 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop alerts list` | The rules in use, and which ones are firing. `--json` for programs |
 | `pocketop alerts test <receiver>` | Sends a test message to a [receiver](alerts.md#receivers) |
 
+## Usage data and crash reports
+
+[Usage data](telemetry.md) explains them.
+
+| Command | Does |
+|---|---|
+| `pocketop telemetry` | Whether they are on, and what is collected |
+| `pocketop telemetry show` | Prints exactly what gets sent, as JSON |
+| `pocketop telemetry off` | Turns both off. `off usage` and `off crashes` turn off only one |
+| `pocketop telemetry on` | Turns both on, or one of them in the same way |
+
 ## Paired devices
 
 These need [`[remote]`](configuration.md#remote) to be on. [Android
@@ -69,4 +80,5 @@ The packages install them.
 | `POCKETOP_CONFIG` | Another config file. The interface then ignores your own one |
 | `POCKETOP_STATE` | Another directory for the history, the certificate and the paired devices, and for the saved views of the interface |
 | `POCKETOP_SOCKET` | Another socket or named pipe between the agent and the interface. Set it for both |
+| `POCKETOP_INGEST` | Another address for usage data and crash reports. When it is empty, nothing is sent |
 | `NO_COLOR` | Turns off all colors of the interface |

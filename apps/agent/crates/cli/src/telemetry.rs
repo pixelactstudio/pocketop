@@ -85,6 +85,15 @@ impl Command {
     }
 }
 
+/// After the installation, before anything is sent.
+pub fn mention() {
+    println!(
+        "\nPocketop can send usage data and crash reports to its makers, not linked to your name. \
+         Where the\nlaw wants a question first, the interface asks. Elsewhere it begins in an \
+         hour.\n`pocketop telemetry` shows what is sent, `pocketop telemetry off` turns it off."
+    );
+}
+
 fn undecided(asks: Option<bool>) -> &'static str {
     match asks {
         Some(true) => "Nobody has decided yet, so nothing is sent.",
