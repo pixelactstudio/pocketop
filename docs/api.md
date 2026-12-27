@@ -712,7 +712,7 @@ These need the agent. [Usage data](telemetry.md) explains what is sent, and when
 | `usage`, `crashes` | Whether usage data and crash reports are sent |
 | `chosen` | Somebody has decided. Otherwise the country does |
 | `asks` | Whether nothing is sent before somebody has agreed, because of the country. `null` while the machine does not know its country yet, and then nothing is sent either |
-| `inFile` | `usage` and `crashes`, as far as the config file sets them. What is off there can only be turned on there |
+| `inFile` | `usage` and `crashes`, as far as the config file turns them off. They can only be turned on there. With a mistake in the file, it is both |
 | `lastSent` | When something was sent last |
 
 `setTelemetry` turns them on or off. What you leave out stays as it is:

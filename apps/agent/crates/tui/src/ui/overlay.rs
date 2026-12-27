@@ -8,7 +8,7 @@ use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
 use super::{Targets, draw_buttons, draw_panel, draw_split, form, panel, wrap};
-use crate::app::{Action, App, Confirm, Overlay, Screen, Source};
+use crate::app::{Action, App, Confirm, Overlay, Screen, Source, telemetry_choices};
 use crate::commands::{COMMANDS, Command};
 use crate::palette::Palette;
 use crate::{format, theme};
@@ -213,28 +213,23 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
 
 fn draw_telemetry(frame: &mut Frame, targets: &mut Targets, area: Rect, state: &Telemetry) {
     let list = pocketop_telemetry::list();
-    let set = |usage, crashes| Some(Action::SetTelemetry { usage, crashes });
     let on = |on| if on { "on" } else { "off" };
-    let (first, yes, no) = match state {
+    let first = match state {
         Telemetry {
             chosen: true,
             usage,
             crashes,
             ..
         } => {
-            let first = format!(
-                "Usage data is {}. Crash reports are {}.",
-                on(*usage),
-                on(*crashes)
-            );
-            (first, "Turn on", "Turn off")
+            let (usage, crashes) = (on(*usage), on(*crashes));
+            format!("Usage data is {usage}. Crash reports are {crashes}.")
         }
         Telemetry {
             asks: Some(false), ..
-        } => (list.notice.clone(), "OK", "Turn off"),
-        _ => (list.question.clone(), "Allow", "No thanks"),
+        } => list.notice.clone(),
+        _ => list.question.clone(),
     };
-    let text = vec![
+    let mut text = vec![
         Line::from(first).fg(theme::ACCENT).bold(),
         Line::default(),
         Line::from(&*list.why),
@@ -244,12 +239,17 @@ fn draw_telemetry(frame: &mut Frame, targets: &mut Targets, area: Rect, state: &
         Line::from("Exactly what is sent: pocketop telemetry show").fg(theme::DIM),
         Line::from("All about it: pocketop.damnlabs.com/privacy").fg(theme::DIM),
     ];
-    let buttons = [
-        ("y", yes, set(true, true)),
-        ("c", "Only crash reports", set(false, true)),
-        ("n", no, set(false, false)),
-        ("Esc", "Later", Some(Action::Close)),
-    ];
+    if !state.in_file.is_empty() {
+        let about = "What the config file turns off can only be turned on there.";
+        text.push(Line::from(about).fg(theme::DIM));
+    }
+    let choices = telemetry_choices(state);
+    let mut buttons: Vec<Button> = choices
+        .into_iter()
+        .map(|(key, label, action)| (key, label, Some(action)))
+        .collect();
+    let close = if state.chosen { "Close" } else { "Later" };
+    buttons.push(("Esc", close, Some(Action::Close)));
     draw_dialog(frame, targets, area, "Usage data", text, &buttons);
 }
 

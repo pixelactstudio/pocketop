@@ -441,7 +441,8 @@ impl Worker {
         let config = self.edits.apply(&self.config);
         self.engine.set_config(&config);
         self.outputs.notifier.set_config(&config);
-        self.outputs.telemetry.set_config(&config);
+        let has_mistake = self.outputs.problems.get("config").is_some();
+        self.outputs.telemetry.set_config(&config, has_mistake);
         self.needs = idle_needs(&config.collectors, self.engine.needs());
         if !self.engine.needs().containers {
             self.outputs.problems.clear("containers");

@@ -188,6 +188,7 @@ jobs:
     uses: ./.github/workflows/mobile.yml
     with:
       ref: ${{ inputs.ref }}
+    secrets: inherit
 
   downloads:
     needs: [build, faces, android]

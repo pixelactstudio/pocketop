@@ -43,6 +43,8 @@ const RETRY: Duration = Duration::from_secs(3600);
 const PATIENCE: Duration = Duration::from_secs(20);
 /// A service that crashes at every start must not send all day.
 const MOST_CRASHES: usize = 5;
+/// On a machine without a network. The first ones say the most.
+const MOST_WAITING: usize = 10;
 
 pub struct Telemetry {
     shared: Mutex<Shared>,
@@ -62,6 +64,8 @@ struct Shared {
     remote: &'static str,
     /// When the server has said something about the country, since this start.
     country_at: Option<i64>,
+    /// Why the last change is not in the file.
+    unsaved: Option<String>,
     seen: Seen,
 }
 
@@ -104,6 +108,18 @@ struct Seen {
     services: usize,
     containers: usize,
     ports: usize,
+}
+
+/// A mistake can be in the line that forbids it. So nothing is sent before the file is right.
+fn in_file(config: &Config, has_mistake: bool) -> pocketop_config::Telemetry {
+    if has_mistake {
+        pocketop_config::Telemetry {
+            usage: Some(false),
+            crashes: Some(false),
+        }
+    } else {
+        config.telemetry
+    }
 }
 
 /// The config file can only forbid what somebody has decided, or decide when nobody has.
@@ -173,12 +189,15 @@ impl Shared {
         }
     }
 
-    fn save(&self) {
+    fn save(&mut self) {
         let written = serde_json::to_string(&self.saved)
             .map_err(io::Error::other)
             .and_then(|text| pocketop_alerts::write(&self.path, &text));
-        if let Err(error) = written {
-            log(&format!("Cannot write {}: {error}", self.path.display()));
+        self.unsaved = written
+            .err()
+            .map(|error| format!("Cannot write {}: {error}", self.path.display()));
+        if let Some(problem) = &self.unsaved {
+            log(problem);
         }
     }
 
@@ -188,15 +207,23 @@ impl Shared {
             .retain(|at| (0..DAY).contains(&(now() - at)));
         if self.crashes() && self.saved.crashed.len() < MOST_CRASHES {
             self.saved.crashed.push(now());
-            self.saved.waiting.push(report);
+            if self.saved.waiting.len() < MOST_WAITING {
+                self.saved.waiting.push(report);
+            }
         }
     }
 }
 
 impl Telemetry {
     /// Also finds out how the agent ended the last time. `uptime` is that of the machine in
-    /// seconds.
-    pub fn open(state_dir: &Path, config: &Config, host_name: &str, uptime: u64) -> Self {
+    /// seconds, and `has_mistake` is about the config file.
+    pub fn open(
+        state_dir: &Path,
+        config: &Config,
+        has_mistake: bool,
+        host_name: &str,
+        uptime: u64,
+    ) -> Self {
         let path = state_dir.join("telemetry.json");
         let saved = match fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).ok(),
@@ -223,9 +250,10 @@ impl Telemetry {
             shared: Mutex::new(Shared {
                 path,
                 saved,
-                in_file: config.telemetry,
+                in_file: in_file(config, has_mistake),
                 remote: remote(config),
                 country_at: None,
+                unsaved: None,
                 seen: Seen::default(),
             }),
             changed: Notify::new(),
@@ -272,11 +300,12 @@ impl Telemetry {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn set_config(&self, config: &Config) {
+    pub fn set_config(&self, config: &Config, has_mistake: bool) {
         let mut shared = self.lock();
         shared.remote = remote(config);
-        if shared.in_file != config.telemetry {
-            shared.in_file = config.telemetry;
+        let in_file = in_file(config, has_mistake);
+        if shared.in_file != in_file {
+            shared.in_file = in_file;
             shared.tidy();
             shared.save();
             self.changed.notify_one();
@@ -296,7 +325,7 @@ impl Telemetry {
             asks: shared.saved.asks,
             in_file: in_file
                 .iter()
-                .filter(|(_, set)| set.is_some())
+                .filter(|(_, set)| *set == Some(false))
                 .map(|(name, _)| (*name).to_owned())
                 .collect(),
             last_sent: shared.saved.last_sent,
@@ -312,7 +341,7 @@ impl Telemetry {
         ] {
             if wanted == Some(true) && in_file == Some(false) {
                 return Err(format!(
-                    "telemetry.{name} is off in {}, and can only be turned on there",
+                    "{} turns telemetry.{name} off, or has a mistake. It can only be turned on there",
                     pocketop_config::path().display()
                 ));
             }
@@ -322,7 +351,12 @@ impl Telemetry {
         shared.tidy();
         shared.save();
         self.changed.notify_one();
-        Ok(())
+        match &shared.unsaved {
+            None => Ok(()),
+            Some(problem) => Err(format!(
+                "It is changed, but a restart of the agent can undo that. {problem}"
+            )),
+        }
     }
 
     fn count(&self, property: &str, name: &str) {
@@ -338,7 +372,11 @@ impl Telemetry {
             Access::Local { .. } => "requests",
             Access::Device { .. } => "requests_devices",
         };
-        if matches!(request, Request::Used { .. } | Request::Telemetry) {
+        // Crashes have a switch of their own.
+        if matches!(
+            request,
+            Request::Used { .. } | Request::Telemetry | Request::Crashed { .. }
+        ) {
             return;
         }
         let mut name = FirstWord::default();
@@ -609,6 +647,14 @@ impl Telemetry {
         self.lock().wait()
     }
 
+    /// Such as after the disk was full.
+    fn save_again(&self) {
+        let mut shared = self.lock();
+        if shared.unsaved.is_some() {
+            shared.save();
+        }
+    }
+
     fn set_country(&self, asks: bool) {
         let mut shared = self.lock();
         shared.country_at = Some(now());
@@ -635,6 +681,7 @@ pub async fn keep(agent: Arc<Agent>) {
 /// Returns how long there is nothing to do.
 pub async fn step(agent: &Agent, address: &str) -> Duration {
     let telemetry = &agent.telemetry;
+    telemetry.save_again();
     // Once after the start, so that clients know whether they have to ask.
     if telemetry.needs_country(i64::MAX) && !look_up_country(telemetry, address).await {
         return RETRY_COUNTRY;
@@ -652,14 +699,19 @@ pub async fn step(agent: &Agent, address: &str) -> Duration {
     let crashes = telemetry.waiting();
     if !crashes.is_empty() {
         let sent = crashes.len();
-        if !send(address, crashes).await {
+        let status = send(address, crashes).await;
+        // Reports that the server refuses would be in the way of all that follow.
+        let is_refused = matches!(status, Some(400..=499)) && !matches!(status, Some(408 | 429));
+        if !has_arrived(status) && !is_refused {
             return RETRY;
         }
         let mut shared = telemetry.lock();
         // Somebody can have turned it off meanwhile, which empties the list.
         let sent = sent.min(shared.saved.waiting.len());
         shared.saved.waiting.drain(..sent);
-        shared.saved.last_sent = Some(now());
+        if !is_refused {
+            shared.saved.last_sent = Some(now());
+        }
         shared.save();
     }
     if telemetry.wait() == Some(0) {
@@ -669,7 +721,7 @@ pub async fn step(agent: &Agent, address: &str) -> Duration {
         };
         let (day, counted) = day(agent, turn).await;
         // Somebody can have turned it off while the report was made.
-        if !telemetry.state().usage || !send(address, vec![day]).await {
+        if !telemetry.state().usage || !has_arrived(send(address, vec![day]).await) {
             return RETRY;
         }
         let mut shared = telemetry.lock();
@@ -716,8 +768,12 @@ fn region(address: &str) -> Option<bool> {
     serde_json::from_str::<Value>(&text).ok()?["asks"].as_bool()
 }
 
-/// Whether it arrived.
-async fn send(address: &str, events: Vec<Value>) -> bool {
+fn has_arrived(status: Option<u16>) -> bool {
+    matches!(status, Some(200..=299))
+}
+
+/// The status of the answer, if there was one.
+async fn send(address: &str, events: Vec<Value>) -> Option<u16> {
     let address = format!("{address}/service");
     let body = json!({ "events": events }).to_string();
     let sent = aside("telemetry", move |_| {
@@ -725,9 +781,9 @@ async fn send(address: &str, events: Vec<Value>) -> bool {
         let response = request
             .header("content-type", "application/json")
             .send(&body);
-        response.is_ok_and(|response| response.status().is_success())
+        response.ok().map(|response| response.status().as_u16())
     });
-    sent.await.unwrap_or(false)
+    sent.await.ok().flatten()
 }
 
 #[cfg(test)]

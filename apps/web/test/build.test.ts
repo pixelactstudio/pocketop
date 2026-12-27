@@ -29,7 +29,7 @@ test("links between the pages lead somewhere", () => {
   let count = 0;
   for (const [address, html] of pages) {
     for (const [, link] of html.matchAll(/<a [^>]*href="([^"]+)"/g)) {
-      if (/^https?:/.test(link!)) continue;
+      if (/^(https?|mailto):/.test(link!)) continue;
       const [path, anchor] = link!.split("#");
       const target = pages.get((path || address).replace(/(.)\/$/, "$1"));
       assert.ok(target, `${address}: ${link}`);
@@ -64,7 +64,7 @@ test("every page of the docs is a Markdown file that can be read alone", () => {
     const links = [...prose.matchAll(/\]\(([^)\s]+)|^\[[^\]]+\]: (\S+)|(?:href|src)="([^"]+)"/gm)];
     for (const [, ...link] of links) {
       const address = link.find(Boolean)!;
-      assert.match(address, /^https?:/, name);
+      assert.match(address, /^(https?|mailto):/, name);
       const page = address.startsWith(`${SITE}/docs/`) && address.slice(SITE.length + 1).split("#")[0]!;
       if (page) assert.ok(existsSync(output + page), `${name}: ${address}`);
       const picture = address.split("/main/docs/")[1];

@@ -185,8 +185,8 @@ wire! {
         /// Whether nothing is sent before somebody has agreed, because of the country. Missing while
         /// the machine does not know its country yet. Nothing is sent then either.
         pub asks: Option<bool>,
-        /// `usage` and `crashes`, as far as the config file sets them. What is off there can only be
-        /// turned on there.
+        /// `usage` and `crashes`, as far as the config file turns them off. They can only be turned
+        /// on there. With a mistake in the file, it is both.
         pub in_file: Vec<String>,
         /// When something was sent last, in Unix milliseconds.
         pub last_sent: Option<i64>,

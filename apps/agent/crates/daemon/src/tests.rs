@@ -49,7 +49,7 @@ fn fixture(name: &str) -> Fixture {
         notifier: Arc::new(Notifier::start(&config, "test", &directory)),
         problems,
         own: Arc::new(Mutex::new(Own::new())),
-        telemetry: Arc::new(Telemetry::open(&directory, &config, "test", 0)),
+        telemetry: Arc::new(Telemetry::open(&directory, &config, false, "test", 0)),
         live: live_updates,
         alerts: watch::channel(Vec::new()).1,
         rules: watch::channel(Vec::new()).1,
@@ -902,6 +902,22 @@ fn server(asks: bool) -> (String, Receiver<(String, String)>) {
     (address, requests)
 }
 
+/// Everything that is sent is in the list that people can read.
+fn assert_listed(body: &str) {
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    let list = pocketop_telemetry::list();
+    let ours = list
+        .collected
+        .iter()
+        .filter(|one| one.from.contains(&"service".into()));
+    let ours: Vec<_> = ours.flat_map(|one| &one.properties).collect();
+    for name in body["events"][0]["properties"].as_object().unwrap().keys() {
+        // The crash itself, which the list describes in words.
+        let is_crash = name.starts_with("$exception") || name == "$debug_images";
+        assert!(is_crash || ours.contains(&name), "{name}");
+    }
+}
+
 #[tokio::test]
 async fn nothing_is_sent_where_the_law_wants_a_question_first() {
     let fixture = fixture("asks");
@@ -943,6 +959,7 @@ async fn nothing_is_sent_where_the_law_wants_a_question_first() {
     telemetry::step(&fixture.agent, &address).await;
     let (path, body) = requests.try_recv().unwrap();
     assert!(path == "/service" && body.contains("$exception") && !body.contains("service day"));
+    assert_listed(&body);
     telemetry::step(&fixture.agent, &address).await;
     assert!(requests.try_recv().is_err(), "it was sent once");
 }
@@ -971,20 +988,7 @@ async fn elsewhere_it_is_on_but_waits_so_that_it_can_be_turned_off() {
     telemetry::step(agent, &address).await;
     assert!(requests.try_recv().is_err(), "once a day");
 
-    // Everything that is sent is in the list that people can read.
-    let body: serde_json::Value = serde_json::from_str(&body).unwrap();
-    let list = pocketop_telemetry::list();
-    let named = |name: &str| {
-        let ours = list
-            .collected
-            .iter()
-            .filter(|one| one.from.contains(&"service".into()));
-        ours.flat_map(|one| &one.properties)
-            .any(|property| property == name)
-    };
-    for name in body["events"][0]["properties"].as_object().unwrap().keys() {
-        assert!(named(name), "{name}");
-    }
+    assert_listed(&body);
 }
 
 #[test]
@@ -992,7 +996,7 @@ fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
     let directory = fixture("telemetry-file").directory.clone();
     private_directory(&directory).unwrap();
     let config = Config::parse("[telemetry]\nusage = false").unwrap();
-    let telemetry = Telemetry::open(&directory, &config, "test", 0);
+    let telemetry = Telemetry::open(&directory, &config, false, "test", 0);
     assert!(
         telemetry
             .set(Some(true), None)
@@ -1006,11 +1010,28 @@ fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
 
     // What was decided is still there after a restart, and lost with a damaged file it is a no.
     drop(telemetry);
-    let telemetry = Telemetry::open(&directory, &Config::default(), "test", 0);
+    let telemetry = Telemetry::open(&directory, &Config::default(), false, "test", 0);
     assert!(telemetry.state().crashes && !telemetry.state().usage);
     fs::write(directory.join("telemetry.json"), "{").unwrap();
-    let telemetry = Telemetry::open(&directory, &Config::default(), "test", 0);
+    let telemetry = Telemetry::open(&directory, &Config::default(), false, "test", 0);
     let state = telemetry.state();
     assert!(state.chosen && !state.crashes && !state.usage);
+
+    // The mistake can be in the line that forbids it. What was decided comes back without it.
+    telemetry.set(Some(true), Some(true)).unwrap();
+    telemetry.set_config(&Config::default(), true);
+    let state = telemetry.state();
+    assert!(!state.crashes && !state.usage);
+    assert_eq!(state.in_file, ["usage", "crashes"]);
+    telemetry.set_config(&Config::default(), false);
+    assert!(telemetry.state().usage);
+
+    // Whoever turns it off has to know that it will not last. It is off all the same.
     let _ = fs::remove_dir_all(&directory);
+    let problem = telemetry.set(Some(false), Some(false)).unwrap_err();
+    assert!(
+        problem.contains("a restart of the agent can undo that"),
+        "{problem}"
+    );
+    assert!(!telemetry.state().usage);
 }

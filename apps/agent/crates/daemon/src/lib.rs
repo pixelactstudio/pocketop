@@ -85,7 +85,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         own::uptime(),
         problems.clone(),
     );
-    let telemetry = Telemetry::open(&state, &with_edits, &host_name, own::uptime());
+    let telemetry = Telemetry::open(&state, &with_edits, has_mistake, &host_name, own::uptime());
     let telemetry = Arc::new(telemetry);
     save_on_panic(history.clone(), state.clone());
     let notifier = Arc::new(Notifier::start(&with_edits, &host_name, &state));
@@ -173,12 +173,12 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     if commands.send(Command::Stop(done)).is_err() || stopped.recv_timeout(PATIENCE).is_err() {
         log("The last reading did not finish");
     }
-    telemetry.stopped();
     if history.close(PATIENCE) {
         log("The agent stopped");
     } else {
         log("The agent stopped, but could not write its last records");
     }
+    telemetry.stopped();
     Ok(())
 }
 

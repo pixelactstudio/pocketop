@@ -9,7 +9,7 @@ fix and improve first. It is not linked to your name or account, and has little 
 [pocketop.damnlabs.com/privacy](https://pocketop.damnlabs.com/privacy) lists everything that is collected, and
 so does `pocketop telemetry`. Both come from
 [one list](https://github.com/pixelactstudio/pocketop/blob/main/packages/telemetry/collected.json), and a test
-fails when the program sends something that is not in it.
+fails when the service sends a field that is not in it.
 
 ## See it
 
@@ -33,8 +33,9 @@ There are two switches: **usage data** and **crash reports**.
 Every device may turn a machine off. To turn it on, a device needs the right `--settings`. A machine that the
 phone cannot reach is **pending**, and is turned off as soon as the phone reaches it.
 
-Off means that nothing is sent. The random number that told the machine apart is thrown away, with everything
-that was counted.
+Off means that nothing is sent, except for a message that is already on its way. The random number that told
+the machine apart is thrown away, with everything that was counted. While the config file has a mistake, nothing
+is sent either, because the mistake can be in the line that forbids it.
 
 ## When something is sent
 
