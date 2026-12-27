@@ -57,7 +57,9 @@ impl Disks {
         // Before, because the counters are read first and a slow disk can make the rest wait.
         let elapsed = elapsed(&mut self.read_at);
         let mut found = self.source.read();
-        found.sort_by(|a, b| a.mount.cmp(&b.mount));
+        // On Windows, drive letters go before folders, so that a disk with both shows its letter.
+        let is_folder = |found: &Found| cfg!(windows) && found.mount.len() > r"C:\".len();
+        found.sort_by(|a, b| (is_folder(a), &a.mount).cmp(&(is_folder(b), &b.mount)));
         let mut totals = HashMap::new();
         let mut disks = Vec::new();
         for found in found {
@@ -476,13 +478,10 @@ fn found(disk: &sysinfo::Disk) -> Found {
     let mount = disk.mount_point().to_string_lossy().into_owned();
     let usage = disk.usage();
     Found {
-        // Windows names are volume labels, which are often empty, so there the drive letter
-        // tells disks apart.
-        disk: if cfg!(windows) {
-            mount.clone()
-        } else {
-            disk.name().to_string_lossy().into_owned()
-        },
+        #[cfg(windows)]
+        disk: volume(&mount).unwrap_or_else(|| mount.clone()),
+        #[cfg(not(windows))]
+        disk: disk.name().to_string_lossy().into_owned(),
         size: Size {
             total: disk.total_space(),
             free: disk.available_space(),
@@ -494,6 +493,34 @@ fn found(disk: &sysinfo::Disk) -> Found {
             busy: Vec::new(),
         },
         mount,
+    }
+}
+
+/// The name that Windows gave to a volume, which is the same wherever it is mounted. Its label would
+/// not do: it is often empty.
+#[cfg(windows)]
+fn volume(mount: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW;
+    use windows::core::HSTRING;
+
+    // Windows says that 50 characters are enough for `\\?\Volume{GUID}\`.
+    let mut name = [0; 50];
+    // SAFETY: the text and the buffer outlive the call, which gets the length of the buffer.
+    unsafe { GetVolumeNameForVolumeMountPointW(&HSTRING::from(mount), &mut name) }.ok()?;
+    let end = name.iter().position(|letter| *letter == 0)?;
+    Some(String::from_utf16_lossy(&name[..end]))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn a_volume_has_a_name_of_its_own() {
+        let name = super::volume(r"C:\").unwrap();
+        assert!(
+            name.starts_with(r"\\?\Volume{") && name.ends_with(r"}\"),
+            "{name}"
+        );
+        assert_eq!(super::volume(r"C:\Windows\"), None);
     }
 }
 
