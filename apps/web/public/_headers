@@ -1,3 +1,7 @@
+# Only our own scripts. Cloudflare puts its analytics into the pages of this domain, which asks nobody and has
+# no switch. The recorder of posthog-js makes a worker out of a blob.
+/*
+  Content-Security-Policy: script-src 'self' 'unsafe-inline' blob:
 /install.sh
   Content-Type: text/plain; charset=utf-8
 /install.ps1
