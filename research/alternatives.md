@@ -212,8 +212,8 @@ managers.
 These were gaps when this comparison began, and are built since: the rate of each interface, fan
 speeds, the control group and GPU memory per program in the terminal; cache and free memory, with the
 cache of ZFS apart from used memory; busy time and inodes of disks; clock speed, disk wait and steal;
-IP addresses; a key that pauses the display; a choice of signals; and Prometheus text for a textfile
-collector.
+IP addresses; a key that pauses the display; a choice of signals; Prometheus text for a textfile
+collector; and "or" and "not" in the filter.
 
 ## Gaps
 
@@ -228,16 +228,15 @@ line count leaves out. Paths are under `apps/agent/crates/`.
 | # | Missing | Who has it | Missed | Size | Where |
 |---|---|---|---|---|---|
 | 1 | Change the priority of a process | btop, htop, Glances | Low-medium | Small | `core/src/actions.rs`, `tui/src/commands.rs`, `tui/src/app.rs` |
-| 2 | "Or" and "not" in the filter | btop, htop, bottom, Glances, atop (most as regular expressions) | Low: all-words and fuzzy matching cover most | Small for `\|` and `!`; full regular expressions need a new dependency (medium) | `tui/src/table.rs` (`arrange`) |
-| 3 | Run your own command when an alert fires | Glances | Low-medium: the webhook covers many cases | Small; config file only, never set from a remote device | `alerts/src/receivers.rs`, `config/src/alerts.rs` |
-| 4 | Pressure stall information | htop, Netdata, atop | Low-medium | Small, Linux only | `core/src/collector.rs`, `tui/src/ui/overview.rs` |
-| 5 | Packet and error counts | htop, bottom, Glances, Netdata, atop | Low | Small | `core/src/collector.rs` (`networks`), `tui/src/ui/overview.rs` |
-| 6 | Wi-Fi signal | Glances, Netdata, Beszel | Low, laptops | Small on Linux | `core/src/collector.rs` |
-| 7 | zram and zswap | htop, bottom, Netdata, atop (zswap) | Low | Small, Linux only | `core/src/collector.rs` (`memory`) |
-| 8 | Environment variables of a process | htop | Low | Small, but they hold secrets: terminal only, never sent to a device | `core/src/details.rs`, `tui/src/ui/details.rs` |
-| 9 | CSV export of the history | Glances, Netdata, atop (text) | Low: `docs/examples.md` shows a way with `jq` | Small | `cli/src/client.rs` |
-| 10 | Start `strace` on a process | htop | Low | Small | `tui/src/app.rs` |
-| 11 | Voltages | Netdata | Low | Small, Linux only | sensor reading in `core/src/` |
+| 2 | Run your own command when an alert fires | Glances | Low-medium: the webhook covers many cases | Small; config file only, never set from a remote device | `alerts/src/receivers.rs`, `config/src/alerts.rs` |
+| 3 | Pressure stall information | htop, Netdata, atop | Low-medium | Small, Linux only | `core/src/collector.rs`, `tui/src/ui/overview.rs` |
+| 4 | Packet and error counts | htop, bottom, Glances, Netdata, atop | Low | Small | `core/src/collector.rs` (`networks`), `tui/src/ui/overview.rs` |
+| 5 | Wi-Fi signal | Glances, Netdata, Beszel | Low, laptops | Small on Linux | `core/src/collector.rs` |
+| 6 | zram and zswap | htop, bottom, Netdata, atop (zswap) | Low | Small, Linux only | `core/src/collector.rs` (`memory`) |
+| 7 | Environment variables of a process | htop | Low | Small, but they hold secrets: terminal only, never sent to a device | `core/src/details.rs`, `tui/src/ui/details.rs` |
+| 8 | CSV export of the history | Glances, Netdata, atop (text) | Low: `docs/examples.md` shows a way with `jq` | Small | `cli/src/client.rs` |
+| 9 | Start `strace` on a process | htop | Low | Small | `tui/src/app.rs` |
+| 10 | Voltages | Netdata | Low | Small, Linux only | sensor reading in `core/src/` |
 
 ### Medium
 

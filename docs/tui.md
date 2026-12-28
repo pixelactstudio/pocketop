@@ -41,7 +41,7 @@ themes and views. These are the ones to know:
 | Key | Does |
 |---|---|
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Move. `j` and `k` work as well |
-| `/` | Filter. All words must match. Without an exact match, similar names are shown |
+| `/` | Filter. All words must match. `a \| b` shows either, `!a` leaves out `a`. Without an exact match, similar names are shown |
 | `Tab` | Next tab |
 | `←` `→` `r` | Sort by the next column, reverse the order. In the history, `<` and `>` sort |
 | `c` | Choose columns |
