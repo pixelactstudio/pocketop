@@ -41,14 +41,17 @@ jobs:
           fi
           # Newer than the last release, older than the next one, also for apt and dnf.
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/agent/Cargo.toml | head -n 1)
-          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+          # The push that makes a release can get here before its tag is there.
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null ||
+            ! git diff --quiet HEAD^ HEAD -- .release-please-manifest.json; then
             version=${version%.*}.$((${version##*.} + 1))
           fi
           {
             echo "build=$build"
             echo "private=$private"
-            # The run number tells the builds of one day apart, and is what Android compares.
-            echo "version=$version-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+            # The day of the commit, so that a run that is started again keeps it. The run number tells the
+            # builds of one day apart, and is what Android compares.
+            echo "version=$version-nightly.$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d).$GITHUB_RUN_NUMBER"
           } | tee -a "$GITHUB_OUTPUT"
 
   build:
