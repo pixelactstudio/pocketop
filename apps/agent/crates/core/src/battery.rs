@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use crate::kept::{Folder, Kept};
 use crate::types::wire;
 
 wire! {
@@ -23,36 +25,78 @@ pub enum BatteryState {
 }
 }
 
+/// The batteries of this machine, with files that stay open.
 #[cfg(target_os = "linux")]
-pub(crate) fn read() -> Vec<Battery> {
-    read_from("/sys/class/power_supply".as_ref())
+pub(crate) struct Batteries {
+    path: std::path::PathBuf,
+    folder: Folder,
+    found: Vec<Files>,
+}
+
+/// The files of one battery by their names. Which ones there are depends on the driver.
+#[cfg(target_os = "linux")]
+type Files = std::collections::HashMap<&'static str, Kept>;
+
+#[cfg(target_os = "linux")]
+impl Default for Batteries {
+    fn default() -> Self {
+        Self::new("/sys/class/power_supply".into())
+    }
 }
 
 #[cfg(target_os = "linux")]
-fn read_from(root: &std::path::Path) -> Vec<Battery> {
-    let Ok(supplies) = std::fs::read_dir(root) else {
-        return Vec::new();
-    };
-    let mut paths: Vec<_> = supplies.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    paths.iter().filter_map(|path| read_one(path)).collect()
+impl Batteries {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self {
+            folder: Folder::new(&path),
+            path,
+            found: Vec::new(),
+        }
+    }
+
+    pub(crate) fn read(&mut self, buffer: &mut Vec<u8>) -> Vec<Battery> {
+        if self.folder.has_changed(buffer) {
+            let supplies = std::fs::read_dir(&self.path).into_iter().flatten();
+            let mut paths: Vec<_> = supplies.flatten().map(|entry| entry.path()).collect();
+            paths.sort();
+            self.found = paths.iter().filter_map(|path| files_of(path)).collect();
+        }
+        let found = self.found.iter_mut();
+        found.filter_map(|files| read_one(files, buffer)).collect()
+    }
 }
 
+/// Nothing for what is no battery of this machine.
 #[cfg(target_os = "linux")]
-fn read_one(path: &std::path::Path) -> Option<Battery> {
-    let text = |name: &str| {
-        std::fs::read_to_string(path.join(name))
-            .ok()
-            .map(|text| text.trim().to_owned())
-    };
-    // Some drivers report a negative current while discharging.
-    let number = |name: &str| text(name)?.parse::<f64>().ok().map(f64::abs);
-
+fn files_of(path: &std::path::Path) -> Option<Files> {
+    let text = |name| std::fs::read_to_string(path.join(name)).ok();
     // Scope "Device" is a mouse or headset, not this machine.
-    if text("type")? != "Battery" || text("scope").as_deref() == Some("Device") {
+    let is_other = text("scope").is_some_and(|scope| scope.trim() == "Device");
+    if text("type")?.trim() != "Battery" || is_other {
         return None;
     }
-    let state = match text("status")?.as_str() {
+    let names = [
+        "status",
+        "capacity",
+        "power_now",
+        "current_now",
+        "voltage_now",
+        "energy_now",
+        "energy_full",
+        "charge_now",
+        "charge_full",
+    ];
+    let files = names.into_iter().map(|name| (name, path.join(name)));
+    let files = files.filter(|(_, path)| path.exists());
+    Some(files.map(|(name, path)| (name, Kept::new(path))).collect())
+}
+
+#[cfg(target_os = "linux")]
+fn read_one(files: &mut Files, buffer: &mut Vec<u8>) -> Option<Battery> {
+    let status = files.get_mut("status")?.read(buffer)?.trim().to_owned();
+    // Some drivers report a negative current while discharging.
+    let mut number = |name: &str| files.get_mut(name)?.number(buffer).map(f64::abs);
+    let state = match status.as_str() {
         "Charging" => BatteryState::Charging,
         "Discharging" => BatteryState::Discharging,
         "Full" => BatteryState::Full,
@@ -187,7 +231,7 @@ mod tests {
             "mouse",
             &[("type", "Battery"), ("scope", "Device"), ("capacity", "9")],
         );
-        let batteries = read_from(&root);
+        let batteries = Batteries::new(root.clone()).read(&mut Vec::new());
         std::fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(

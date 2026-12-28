@@ -4,21 +4,40 @@
 use std::sync::OnceLock;
 
 use crate::Memory;
+use crate::kept::Kept;
 
-/// `None` when the system does not say how much memory there is or how much is available.
-pub(crate) fn read() -> Option<Memory> {
-    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
-    // Once, because a container does not move to another system while it runs.
-    static REPLACED: OnceLock<bool> = OnceLock::new();
-    let replaced = *REPLACED.get_or_init(|| {
-        let mounts = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
-        meminfo_is_replaced(&String::from_utf8_lossy(&mounts))
-    });
-    let arc = match replaced {
-        true => String::new(),
-        false => std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats").unwrap_or_default(),
-    };
-    parse(&meminfo, &arc)
+pub(crate) struct Source {
+    meminfo: Kept,
+    /// The cache of ZFS.
+    arc: Kept,
+    arc_buffer: Vec<u8>,
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Self {
+            meminfo: Kept::new("/proc/meminfo"),
+            arc: Kept::new("/proc/spl/kstat/zfs/arcstats"),
+            arc_buffer: Vec::new(),
+        }
+    }
+}
+
+impl Source {
+    /// `None` when the system does not say how much memory there is or how much is available.
+    pub(crate) fn read(&mut self, buffer: &mut Vec<u8>) -> Option<Memory> {
+        // Once, because a container does not move to another system while it runs.
+        static REPLACED: OnceLock<bool> = OnceLock::new();
+        let replaced = *REPLACED.get_or_init(|| {
+            let mounts = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+            meminfo_is_replaced(&String::from_utf8_lossy(&mounts))
+        });
+        let arc = match replaced {
+            true => None,
+            false => self.arc.read(&mut self.arc_buffer),
+        };
+        parse(self.meminfo.read(buffer)?, arc.unwrap_or_default())
+    }
 }
 
 /// lxcfs gives a container a meminfo of its own, while the numbers of ZFS stay those of the host.

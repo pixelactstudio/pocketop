@@ -16,6 +16,7 @@ use crate::{Process, procfs};
 pub(crate) struct Processes {
     /// By PID. Only processes that existed at the last reading.
     known: HashMap<u32, Known>,
+    pids: procfs::Pids,
     debts: Vec<Debt>,
     users: Users,
     /// Unix seconds of the start of the system.
@@ -90,6 +91,7 @@ impl Processes {
         };
         Self {
             known: HashMap::new(),
+            pids: procfs::Pids::default(),
             debts: Vec::new(),
             users: Users::default(),
             boot_time: procfs::boot_time(),
@@ -110,7 +112,7 @@ impl Processes {
         if boot_time.abs_diff(self.boot_time) > 1 {
             self.boot_time = boot_time;
         }
-        let pids = procfs::pids();
+        let pids = self.pids.read();
         let mut ended: HashMap<_, _> = self
             .known
             .extract_if(|pid, _| pids.binary_search(pid).is_err())

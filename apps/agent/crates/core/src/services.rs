@@ -22,22 +22,25 @@ pub(crate) struct Services {}
 
 #[cfg(not(any(target_os = "linux", windows)))]
 impl Services {
-    pub(crate) fn read(&mut self, _: &[Process]) -> Vec<Service> {
+    pub(crate) fn read(&mut self, _: &[Process], _: bool) -> Vec<Service> {
         Vec::new()
     }
 }
 
-/// Details cost systemd about 2 ms of CPU time per unit, and a list of all units almost nothing.
-/// So the details are only read again for units that have changed.
+/// Details cost systemd about 2 ms of CPU time per unit. So they are only read again for units that
+/// have changed, and the list only when systemd says that something has.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
 pub(crate) struct Services {
-    known: HashMap<String, Known>,
+    bus: Option<crate::systemd::Bus>,
+    known: Vec<Known>,
     all_read_at: Option<Instant>,
 }
 
 #[cfg(target_os = "linux")]
 struct Known {
+    name: String,
+    description: String,
     /// As in the list, such as `active running`.
     state: (String, String),
     details: Details,
@@ -64,79 +67,106 @@ pub(crate) struct Unit<'a> {
 
 #[cfg(target_os = "linux")]
 impl Services {
-    pub(crate) fn read(&mut self, _: &[Process]) -> Vec<Service> {
+    /// Without `with_memory` it costs less.
+    pub(crate) fn read(&mut self, _: &[Process], with_memory: bool) -> Vec<Service> {
         // Only systems that were started by systemd have this.
         if !std::path::Path::new("/run/systemd/system").exists() {
             return Vec::new();
         }
-        let answer = crate::systemd::list_services().unwrap_or_default();
+        let is_old = |time: Instant| time.elapsed().as_secs() > REMEMBERED_SECS;
+        let read_all = self.all_read_at.is_none_or(is_old);
+        let has_news = match self.bus.as_mut().map(crate::systemd::Bus::has_news) {
+            Some(Ok(has_news)) => has_news,
+            // The bus was started again.
+            Some(Err(_)) => {
+                self.bus = None;
+                true
+            }
+            None => true,
+        };
+        if read_all || has_news || self.known.is_empty() {
+            self.list(read_all);
+        }
+        let services = self.known.iter().map(|unit| {
+            let details = &unit.details;
+            let group = details.group.as_deref().filter(|_| with_memory);
+            Service {
+                name: unit.name.clone(),
+                description: unit.description.clone(),
+                state: state(&unit.state.0, &unit.state.1),
+                pid: details.pid,
+                enabled: details.enabled,
+                memory: group.and_then(crate::cgroup::memory),
+                restarts: details.restarts,
+                since: details.since,
+            }
+        });
+        services.collect()
+    }
+
+    fn list(&mut self, read_all: bool) {
+        if self.bus.is_none() {
+            self.bus = crate::systemd::Bus::connect().ok();
+        }
+        let answer = self.bus.as_mut().and_then(|bus| bus.list_services().ok());
+        if answer.is_none() {
+            self.bus = None;
+        }
         let list;
         // `systemctl` also works without the system bus, when it runs as root.
-        let units = match crate::systemd::units(&answer) {
-            Some(units) => units,
+        let units = match crate::systemd::units(&answer.unwrap_or_default()) {
+            Some(units) => units.into_iter().map(Known::from).collect(),
             None => {
                 list = systemctl(&LIST);
-                parse_units(&list)
+                parse_units(&list).into_iter().map(Known::from).collect()
             }
         };
-        if self
-            .all_read_at
-            .is_none_or(|time| time.elapsed().as_secs() > REMEMBERED_SECS)
-        {
-            self.known.clear();
+        let mut before: HashMap<_, _> = std::mem::replace(&mut self.known, units)
+            .into_iter()
+            .map(|known| (known.name, (known.state, known.details)))
+            .collect();
+        if read_all {
+            before.clear();
             self.all_read_at = Some(Instant::now());
         }
-        let mut known: HashMap<_, _> = units
-            .iter()
-            .filter_map(|unit| self.known.remove_entry(unit.name))
-            .filter(|(_, known)| {
-                // A service that was restarted between two readings has another main process.
-                let pid = known.details.pid;
-                pid.is_none_or(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists())
-            })
-            .collect();
-        let changed: Vec<_> = units
-            .iter()
-            .filter(|unit| {
-                known.get(unit.name).is_none_or(|known| {
-                    (known.state.0.as_str(), known.state.1.as_str()) != (unit.active, unit.sub)
-                })
-            })
-            .collect();
-        if !changed.is_empty() {
-            let mut arguments = vec![
-                "show",
-                "--property=Id,MainPID,ControlGroup,UnitFileState,NRestarts,StateChangeTimestamp",
-                "--",
-            ];
-            arguments.extend(changed.iter().map(|unit| unit.name));
-            let shown = systemctl(&arguments);
-            let mut details: HashMap<_, _> =
-                shown.split("\n\n").filter_map(parse_details).collect();
-            for unit in changed {
-                let details = details.remove(unit.name).unwrap_or_default();
-                let state = (unit.active.to_owned(), unit.sub.to_owned());
-                known.insert(unit.name.to_owned(), Known { state, details });
+        // A service that was restarted between two readings has another main process. The list of
+        // processes can be from before that.
+        let runs = |pid: u32| std::path::Path::new(&format!("/proc/{pid}")).exists();
+        let mut changed = Vec::new();
+        for unit in &mut self.known {
+            match before.remove(&unit.name) {
+                Some((state, details)) if state == unit.state && details.pid.is_none_or(runs) => {
+                    unit.details = details;
+                }
+                _ => changed.push(unit),
             }
         }
-        self.known = known;
-        units
-            .iter()
-            .map(|unit| {
-                let details = &self.known[unit.name].details;
-                let state = state(unit.active, unit.sub);
-                Service {
-                    name: unit.name.to_owned(),
-                    description: unit.description.to_owned(),
-                    state,
-                    pid: details.pid,
-                    enabled: details.enabled,
-                    memory: details.group.as_deref().and_then(crate::cgroup::memory),
-                    restarts: details.restarts,
-                    since: details.since,
-                }
-            })
-            .collect()
+        if changed.is_empty() {
+            return;
+        }
+        let mut arguments = vec![
+            "show",
+            "--property=Id,MainPID,ControlGroup,UnitFileState,NRestarts,StateChangeTimestamp",
+            "--",
+        ];
+        arguments.extend(changed.iter().map(|unit| unit.name.as_str()));
+        let shown = systemctl(&arguments);
+        let mut details: HashMap<_, _> = shown.split("\n\n").filter_map(parse_details).collect();
+        for unit in changed {
+            unit.details = details.remove(unit.name.as_str()).unwrap_or_default();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl From<Unit<'_>> for Known {
+    fn from(unit: Unit) -> Self {
+        Self {
+            name: unit.name.to_owned(),
+            description: unit.description.to_owned(),
+            state: (unit.active.to_owned(), unit.sub.to_owned()),
+            details: Details::default(),
+        }
     }
 }
 
@@ -265,7 +295,7 @@ pub(crate) struct Services {
 #[cfg(windows)]
 impl Services {
     /// Takes memory and start times from `processes`.
-    pub(crate) fn read(&mut self, processes: &[Process]) -> Vec<Service> {
+    pub(crate) fn read(&mut self, processes: &[Process], _: bool) -> Vec<Service> {
         let Ok(manager) = control_manager::connect() else {
             return Vec::new();
         };
@@ -514,7 +544,8 @@ sshd.service                                                    loaded    activa
         // A unit can come, go or change between the two questions.
         let mut tries = 0;
         loop {
-            let answer = crate::systemd::list_services().expect("the system bus answers");
+            let mut bus = crate::systemd::Bus::connect().expect("the system bus answers");
+            let answer = bus.list_services().unwrap();
             let bus = crate::systemd::units(&answer).expect("an answer that it can read");
             let list = systemctl(&LIST);
             let command = parse_units(&list);
