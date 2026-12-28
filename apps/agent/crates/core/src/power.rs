@@ -2,8 +2,10 @@
 //! and only root and the agent may read them.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use crate::kept::{Folder, Kept};
 
 /// Counts up to `range` and then starts over.
 #[derive(Clone, Copy)]
@@ -20,6 +22,7 @@ const COUNT_EVERY: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(crate) struct Power {
+    packages: Packages,
     /// By package. A machine with two processors has two.
     before: HashMap<String, Counter>,
     counted_at: Option<Instant>,
@@ -35,8 +38,8 @@ struct Sum {
 
 impl Power {
     /// The average since the last reading. Nothing the first time, or when nobody says it.
-    pub(crate) fn read(&mut self) -> Option<f32> {
-        self.count();
+    pub(crate) fn read(&mut self, buffer: &mut Vec<u8>) -> Option<f32> {
+        self.count(buffer);
         let Sum { joules, seconds } = self.sum.replace(Sum::default())?;
         (seconds > 0.0).then_some((joules / seconds) as f32)
     }
@@ -48,8 +51,8 @@ impl Power {
     }
 
     /// Looks at the counters before they can start over twice.
-    pub(crate) fn count(&mut self) {
-        let now = read_from("/sys/class/powercap".as_ref());
+    pub(crate) fn count(&mut self, buffer: &mut Vec<u8>) {
+        let now = self.packages.read(buffer);
         let elapsed = crate::processes::elapsed(&mut self.counted_at);
         self.add(now, elapsed.unwrap_or(0.0));
     }
@@ -89,24 +92,60 @@ fn watts(
     sum
 }
 
-/// Only whole packages. Cores and memory are parts of them, `psys` is the whole machine, and
-/// `intel-rapl-mmio` counts the same package again.
-fn read_from(root: &Path) -> HashMap<String, Counter> {
-    let mut packages = HashMap::new();
-    for zone in std::fs::read_dir(root).into_iter().flatten().flatten() {
-        let text = |name| std::fs::read_to_string(zone.path().join(name)).ok();
-        let number = |name| text(name)?.trim().parse().ok();
-        let id = zone.file_name().to_string_lossy().into_owned();
-        let is_package = id.starts_with("intel-rapl:")
-            && text("name").is_some_and(|name| name.starts_with("package"));
-        if is_package
-            && let Some(energy) = number("energy_uj")
-            && let Some(range) = number("max_energy_range_uj")
-        {
-            packages.insert(id, Counter { energy, range });
+/// The counters that the kernel has. They can come later, with the driver.
+struct Packages {
+    path: PathBuf,
+    folder: Folder,
+    found: Vec<Package>,
+}
+
+struct Package {
+    id: String,
+    energy: Kept,
+    range: u64,
+}
+
+impl Default for Packages {
+    fn default() -> Self {
+        Self::new("/sys/class/powercap".into())
+    }
+}
+
+impl Packages {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            folder: Folder::new(&path),
+            path,
+            found: Vec::new(),
         }
     }
-    packages
+
+    fn read(&mut self, buffer: &mut Vec<u8>) -> HashMap<String, Counter> {
+        if self.folder.has_changed(buffer) {
+            self.found = find(&self.path);
+        }
+        let packages = self.found.iter_mut().filter_map(|package| {
+            let energy = package.energy.number(buffer)?;
+            let range = package.range;
+            Some((package.id.clone(), Counter { energy, range }))
+        });
+        packages.collect()
+    }
+}
+
+/// Only whole packages. Cores and memory are parts of them, `psys` is the whole machine, and
+/// `intel-rapl-mmio` counts the same package again.
+fn find(root: &Path) -> Vec<Package> {
+    let zones = std::fs::read_dir(root).into_iter().flatten().flatten();
+    let packages = zones.filter_map(|zone| {
+        let text = |name| std::fs::read_to_string(zone.path().join(name)).ok();
+        let id = zone.file_name().to_string_lossy().into_owned();
+        let is_package = id.starts_with("intel-rapl:") && text("name")?.starts_with("package");
+        let range = text("max_energy_range_uj")?.trim().parse().ok()?;
+        let energy = Kept::new(zone.path().join("energy_uj"));
+        is_package.then_some(Package { id, energy, range })
+    });
+    packages.collect()
 }
 
 #[cfg(test)]
@@ -177,9 +216,11 @@ mod tests {
                 std::fs::write(zone.join(file), format!("{text}\n")).unwrap();
             }
         }
-        let found = read_from(&root);
+        let mut packages = Packages::new(root.clone());
+        let found = packages.read(&mut Vec::new());
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(found.keys().collect::<Vec<_>>(), ["intel-rapl:0"]);
+        assert!(packages.read(&mut Vec::new()).is_empty(), "it is gone");
         let counter = found["intel-rapl:0"];
         assert_eq!((counter.energy, counter.range), (5, 9));
     }

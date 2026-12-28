@@ -319,6 +319,8 @@ impl Worker {
         needs.processes |= needs.ports || needs.containers || (cfg!(windows) && needs.services);
         collector.gpu_programs = due.live && self.schedule.watched().gpus;
         collector.clock = due.live && self.schedule.watched().cpu;
+        collector.for_screen =
+            due.live && (self.schedule.watched().services || self.schedule.watched().ports);
         let mut snapshot = collector.collect(needs);
         let traffic = match &mut self.meter {
             Some(meter) if needs.processes => Some(meter.read()),

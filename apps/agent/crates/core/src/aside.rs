@@ -5,9 +5,12 @@
 #[cfg(target_os = "linux")]
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
+
+#[cfg(target_os = "linux")]
+use crate::kept::Kept;
 
 /// How long one answer may take.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -96,53 +99,166 @@ impl<Q: Send + 'static, A: Send + 'static> Aside<Q, A> {
     }
 }
 
-/// Reads files that ask a driver, such as the ones in sysfs. Each kind of question about a folder has
-/// a thread of its own, so that one driver that hangs does not hide what the others say.
+/// The same for many things that can each hang, such as the mounts of disks. One thread asks about all
+/// of them, because waking one costs more than most answers. When one hangs, that thread is left to
+/// it, and another one goes on with the rest.
 #[cfg(target_os = "linux")]
-#[derive(Default)]
-pub(crate) struct Files {
-    drivers: HashMap<(PathBuf, &'static str), Driver>,
+pub(crate) struct Many<K, Q, A> {
+    name: &'static str,
+    start: fn() -> Answers<Q, A>,
+    thread: Option<ManyThread<Q, A>>,
+    /// Those that have not answered yet. Each one keeps a thread, and is not asked about again until
+    /// it has.
+    stuck: HashMap<K, Receiver<(A, Duration)>>,
 }
 
 #[cfg(target_os = "linux")]
-struct Driver {
-    files: Aside<(PathBuf, Vec<String>), Texts>,
-    /// What the driver calls its sensors, from the last answer.
-    labels: Texts,
+type ManyThread<Q, A> = (Sender<Vec<Q>>, Receiver<(A, Duration)>);
+
+#[cfg(target_os = "linux")]
+impl<K, Q, A> Many<K, Q, A>
+where
+    K: Clone + Eq + std::hash::Hash,
+    Q: Clone + Send + 'static,
+    A: Send + 'static,
+{
+    pub(crate) fn new(name: &'static str, start: fn() -> Answers<Q, A>) -> Self {
+        Self {
+            name,
+            start,
+            thread: None,
+            stuck: HashMap::new(),
+        }
+    }
+
+    /// An answer for each question, in the same order, and how long it took. Nothing for those that do
+    /// not answer in time. For those that are slow, the answer to the question before.
+    pub(crate) fn ask(&mut self, questions: &[(K, Q)]) -> Vec<Option<(A, Duration)>> {
+        /// More than this many that hang are only possible when something goes very wrong.
+        const MOST_STUCK: usize = 16;
+
+        self.stuck
+            .retain(|key, _| questions.iter().any(|(asked, _)| asked == key));
+        let mut answers: Vec<_> = questions.iter().map(|_| None).collect();
+        let mut open = Vec::new();
+        for (index, (key, question)) in questions.iter().enumerate() {
+            let answer = match self.stuck.get(key).map(Receiver::try_recv) {
+                Some(Err(TryRecvError::Empty)) => continue,
+                Some(Ok(answer)) => Some(answer),
+                Some(Err(TryRecvError::Disconnected)) | None => None,
+            };
+            self.stuck.remove(key);
+            match answer {
+                // The next answer can take as long, so nobody waits for it.
+                Some((answer, took)) if took >= PATIENCE => {
+                    answers[index] = Some((answer, took));
+                    if let Some((ask, answer)) = self.spawn()
+                        && ask.send(vec![question.clone()]).is_ok()
+                    {
+                        self.stuck.insert(key.clone(), answer);
+                    }
+                }
+                _ => open.push(index),
+            }
+        }
+        let mut open = &open[..];
+        while !open.is_empty() && self.stuck.len() < MOST_STUCK {
+            let Some(thread) = self.thread.take().or_else(|| self.spawn()) else {
+                break;
+            };
+            let asked = open.iter().map(|index| questions[*index].1.clone());
+            if thread.0.send(asked.collect()).is_err() {
+                break;
+            }
+            let hangs = open.iter().position(|index| {
+                answers[*index] = thread.1.recv_timeout(PATIENCE).ok();
+                answers[*index].is_none()
+            });
+            match hangs {
+                None => {
+                    self.thread = Some(thread);
+                    break;
+                }
+                // Nobody asks this thread any more, so it ends after this answer.
+                Some(place) => {
+                    let (key, _) = &questions[open[place]];
+                    self.stuck.insert(key.clone(), thread.1);
+                    open = &open[place + 1..];
+                }
+            }
+        }
+        answers
+    }
+
+    fn spawn(&self) -> Option<ManyThread<Q, A>> {
+        let (questions, asked) = channel::<Vec<Q>>();
+        let (send, answers) = channel();
+        let start = self.start;
+        let work = move || {
+            let mut answer = start();
+            for question in asked.into_iter().flatten() {
+                let asked = Instant::now();
+                let answer = answer(question);
+                if send.send((answer, asked.elapsed())).is_err() {
+                    break;
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().name(self.name.into());
+        thread.spawn(work).ok()?;
+        Some((questions, answers))
+    }
 }
+
+/// Reads files that ask a driver, such as the ones in /sys. They are asked by folder, so that one
+/// driver that hangs does not hide what the others say.
+#[cfg(target_os = "linux")]
+pub(crate) struct Files(Many<InFolder, Wanted, Texts>);
+
+/// A folder, and what kind of question it is. For each there can be one that hangs.
+#[cfg(target_os = "linux")]
+pub(crate) type InFolder = (PathBuf, &'static str);
+/// A folder, and names of files in it.
+#[cfg(target_os = "linux")]
+type Wanted = (PathBuf, Vec<String>);
 
 /// The content of each file that could be read and has any.
 #[cfg(target_os = "linux")]
 pub(crate) type Texts = HashMap<String, String>;
 
 #[cfg(target_os = "linux")]
-impl Files {
-    /// When the driver does not answer, only the labels are left.
-    pub(crate) fn read(&mut self, folder: &Path, kind: &'static str, names: Vec<String>) -> Texts {
-        let key = (folder.to_owned(), kind);
-        if !self.drivers.contains_key(&key) {
-            self.drivers.retain(|(folder, _), _| folder.exists());
-        }
-        let start = || -> Answers<(PathBuf, Vec<String>), Texts> {
-            Box::new(|(folder, names)| {
+impl Default for Files {
+    fn default() -> Self {
+        Self(Many::new("drivers", || {
+            let mut files: HashMap<PathBuf, Kept> = HashMap::new();
+            let mut buffer = Vec::new();
+            Box::new(move |(folder, names): Wanted| {
                 let texts = names.into_iter().filter_map(|name| {
-                    let text = std::fs::read_to_string(folder.join(&name)).ok()?;
-                    let text = text.trim_end();
+                    let path = folder.join(&name);
+                    let file = files.entry(path);
+                    let file = file.or_insert_with_key(|path| Kept::new(path));
+                    let text = file.read(&mut buffer)?.trim_end();
                     (!text.is_empty()).then(|| (name, text.to_owned()))
                 });
-                texts.collect()
+                let texts = texts.collect();
+                files.retain(|_, file| file.is_open());
+                texts
             })
-        };
-        let driver = self.drivers.entry(key).or_insert_with(|| Driver {
-            files: Aside::new("driver", start),
-            labels: Texts::new(),
+        }))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Files {
+    /// Nothing for a driver that does not answer.
+    pub(crate) fn read(&mut self, wanted: Vec<(InFolder, Vec<String>)>) -> Vec<Option<Texts>> {
+        let wanted = wanted.into_iter().map(|(folder, names)| {
+            let path = folder.0.clone();
+            (folder, (path, names))
         });
-        let Some(texts) = driver.files.ask((folder.to_owned(), names)) else {
-            return driver.labels.clone();
-        };
-        driver.labels.clone_from(&texts);
-        driver.labels.retain(|name, _| name.ends_with("_label"));
-        texts
+        let answers = self.0.ask(&wanted.collect::<Vec<_>>()).into_iter();
+        let in_time = |(texts, took)| (took < LATE).then_some(texts);
+        answers.map(|answer| answer.and_then(in_time)).collect()
     }
 }
 

@@ -68,6 +68,9 @@ impl Own {
     }
 
     fn measure(&mut self) -> Option<(u64, u64)> {
+        if let Some(usage) = pocketop_core::own_usage() {
+            return Some(usage);
+        }
         let process = look_at(self.system.as_mut()?, std::process::id())?;
         Some((process.accumulated_cpu_time(), process.memory()))
     }

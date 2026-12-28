@@ -7,9 +7,6 @@ use pocketop_core::{
     Container, Event, EventKind, Port, PortProtocol, Service, ServiceState, Severity,
 };
 
-/// UDP ports from here on are mostly the near ends of outgoing traffic, which come and go.
-const FIRST_EPHEMERAL: u16 = 32_768;
-
 const HOUR: f64 = 3_600_000.0;
 
 /// What the previous scan showed. Nothing before the first one, which reports no changes.
@@ -141,7 +138,7 @@ impl Changes {
         let mut seen: BTreeMap<PortKey, String> = BTreeMap::new();
         for port in ports {
             let udp = port.protocol == PortProtocol::Udp;
-            if udp && port.port >= FIRST_EPHEMERAL {
+            if !port.is_lasting() {
                 continue;
             }
             let local = port

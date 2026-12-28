@@ -16,11 +16,17 @@ mod details;
 mod disks;
 mod gpu;
 mod history;
+#[cfg(target_os = "linux")]
+mod interfaces;
+#[cfg(target_os = "linux")]
+mod kept;
 mod logs;
 #[cfg(target_os = "linux")]
 mod memory;
 mod metric;
 mod names;
+#[cfg(target_os = "linux")]
+mod netlink;
 mod ports;
 #[cfg(target_os = "linux")]
 mod power;
@@ -79,6 +85,15 @@ pub fn kernel() -> Option<String> {
     }
     #[cfg(not(windows))]
     sysinfo::System::kernel_version().ok()
+}
+
+/// Milliseconds of CPU time that this process has used, and its bytes in memory. Nothing where only
+/// sysinfo can tell.
+pub fn own_usage() -> Option<(u64, u64)> {
+    #[cfg(target_os = "linux")]
+    return procfs::own_usage();
+    #[cfg(not(target_os = "linux"))]
+    None
 }
 
 /// Writes a line to the log. A log that is full or gone is no reason to end, which is what

@@ -34,22 +34,56 @@ impl Socket {
 /// Remembers who owns a socket, because finding out means looking at every open file.
 #[derive(Default)]
 pub(crate) struct Ports {
-    /// PID and file descriptor by socket. Nothing when the owner cannot be seen.
+    /// By socket. Nothing when the owner cannot be seen.
     #[cfg(target_os = "linux")]
-    owners: HashMap<u64, Option<(u32, u32)>>,
+    owners: HashMap<u64, Option<Owner>>,
     #[cfg(target_os = "linux")]
     opened: HashMap<u32, Opened>,
+    #[cfg(target_os = "linux")]
+    pids: crate::procfs::Pids,
+    #[cfg(target_os = "linux")]
+    tables: diag::Tables,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+struct Owner {
+    pid: u32,
+    /// The file descriptor.
+    file: u32,
+    /// The CPU time of the process when it was seen to have the socket.
+    seen_at: u64,
 }
 
 /// The CPU time of a process at the last look, and its sockets with their file descriptors.
 #[cfg(target_os = "linux")]
 type Opened = (u64, Vec<(u64, u32)>);
 
+/// UDP ports from here on are mostly the near ends of outgoing traffic, which come and go.
+const FIRST_EPHEMERAL: u16 = 32_768;
+
+impl Port {
+    /// Whether it is one that a program offers. The others are not recorded.
+    pub fn is_lasting(&self) -> bool {
+        is_lasting(self.protocol, self.port)
+    }
+}
+
+fn is_lasting(protocol: PortProtocol, port: u16) -> bool {
+    protocol == PortProtocol::Tcp || port < FIRST_EPHEMERAL
+}
+
 impl Ports {
-    /// Takes the names of the owners from `processes`.
-    pub(crate) fn read(&mut self, processes: &[Process]) -> Vec<Port> {
-        let sockets = listening();
-        self.find_owners(&sockets);
+    /// Takes the names of the owners from `processes`. Without `every_owner`, only for ports that
+    /// last, because for the others it means a look at every open file again and again.
+    pub(crate) fn read(
+        &mut self,
+        processes: &[Process],
+        every_owner: bool,
+        buffer: &mut Vec<u8>,
+    ) -> Vec<Port> {
+        let sockets = self.listening(buffer);
+        self.find_owners(&sockets, every_owner);
         let mut ports: Vec<_> = sockets
             .iter()
             .map(|socket| {
@@ -67,14 +101,37 @@ impl Ports {
     }
 
     #[cfg(target_os = "linux")]
-    fn find_owners(&mut self, sockets: &[Socket]) {
-        // A process can pass its socket on to another one and end, so check that it is still there.
+    fn listening(&mut self, buffer: &mut Vec<u8>) -> Vec<Socket> {
+        self.tables.listening(buffer).unwrap_or_else(listening)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn listening(&mut self, _: &mut Vec<u8>) -> Vec<Socket> {
+        listening()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn find_owners(&mut self, sockets: &[Socket], every_owner: bool) {
+        let mut open: Vec<_> = sockets.iter().map(|socket| socket.owner).collect();
+        open.sort_unstable();
+        // A process can pass its socket on to another one and end or close it, so check that it
+        // still has it. One that has not run since the last look does.
+        let mut times: HashMap<u32, Option<u64>> = HashMap::new();
         self.owners.retain(|socket, owner| {
-            sockets.iter().any(|open| open.owner == *socket)
-                && owner.is_none_or(|(pid, file)| socket_at(pid, file) == Some(*socket))
+            if open.binary_search(socket).is_err() {
+                return false;
+            }
+            let Some(owner) = owner else { return true };
+            let time = times.entry(owner.pid);
+            let time = *time.or_insert_with(|| crate::procfs::cpu_time(owner.pid));
+            let has_it = time == Some(owner.seen_at)
+                || (time.is_some() && socket_at(owner.pid, owner.file) == Some(*socket));
+            owner.seen_at = time.unwrap_or(0);
+            has_it
         });
         let mut missing: Vec<_> = sockets
             .iter()
+            .filter(|socket| every_owner || is_lasting(socket.protocol, socket.local.port()))
             .map(|socket| socket.owner)
             .filter(|socket| !self.owners.contains_key(socket))
             .collect();
@@ -85,21 +142,22 @@ impl Ports {
         }
         // Whoever has a port often opens the next one. After that, low PIDs come first, which
         // finds the main process of a server before its workers.
-        let mut likely: Vec<_> = self
-            .owners
-            .values()
-            .flatten()
-            .map(|(pid, _)| *pid)
-            .collect();
+        let owners = self.owners.values().flatten();
+        let mut likely: Vec<_> = owners.map(|owner| owner.pid).collect();
         likely.sort_unstable();
         likely.dedup();
-        let pids = crate::procfs::pids();
+        let pids = self.pids.read();
         self.opened.retain(|pid, _| pids.binary_search(pid).is_ok());
         for pid in likely.into_iter().chain(pids) {
-            for (socket, file) in look_at(&mut self.opened, pid) {
+            let Some((seen_at, sockets)) = look_at(&mut self.opened, pid) else {
+                continue;
+            };
+            for (socket, file) in sockets {
                 if let Ok(index) = missing.binary_search(socket) {
                     missing.remove(index);
-                    self.owners.insert(*socket, Some((pid, *file)));
+                    let (file, seen_at) = (*file, *seen_at);
+                    let owner = Owner { pid, file, seen_at };
+                    self.owners.insert(*socket, Some(owner));
                 }
             }
             if missing.is_empty() {
@@ -112,11 +170,14 @@ impl Ports {
 
     #[cfg(target_os = "linux")]
     fn owner(&self, socket: &Socket) -> Option<u32> {
-        self.owners.get(&socket.owner).copied()?.map(|(pid, _)| pid)
+        self.owners
+            .get(&socket.owner)
+            .copied()?
+            .map(|owner| owner.pid)
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn find_owners(&mut self, _: &[Socket]) {}
+    fn find_owners(&mut self, _: &[Socket], _: bool) {}
 
     #[cfg(not(target_os = "linux"))]
     fn owner(&self, socket: &Socket) -> Option<u32> {
@@ -127,11 +188,10 @@ impl Ports {
 /// Remembers the sockets of a process, because one that has not run since the last look cannot
 /// have opened another.
 #[cfg(target_os = "linux")]
-fn look_at(opened: &mut HashMap<u32, Opened>, pid: u32) -> &[(u64, u32)] {
-    let Some(cpu_time) = crate::procfs::cpu_time(pid) else {
-        return &[];
-    };
-    let (seen_at, sockets) = opened.entry(pid).or_insert((u64::MAX, Vec::new()));
+fn look_at(opened: &mut HashMap<u32, Opened>, pid: u32) -> Option<&Opened> {
+    let cpu_time = crate::procfs::cpu_time(pid)?;
+    let known = opened.entry(pid).or_insert((u64::MAX, Vec::new()));
+    let (seen_at, sockets) = &mut *known;
     if *seen_at != cpu_time {
         *seen_at = cpu_time;
         *sockets = open_files(pid)
@@ -140,7 +200,7 @@ fn look_at(opened: &mut HashMap<u32, Opened>, pid: u32) -> &[(u64, u32)] {
             .filter_map(|file| Some((socket_at(pid, file)?, file)))
             .collect();
     }
-    sockets
+    Some(known)
 }
 
 /// Several sockets of one process can share a port. That is one line for a person.
@@ -184,6 +244,124 @@ pub(crate) fn socket_number(link: &str) -> Option<u64> {
         .strip_suffix(']')?
         .parse()
         .ok()
+}
+
+/// Asks the kernel for the sockets that listen. Its files in /proc/net take as long as the machine has
+/// room for connections, whether there are any or not.
+#[cfg(target_os = "linux")]
+mod diag {
+    use std::net::SocketAddr;
+
+    use super::{Socket, address};
+    use crate::PortProtocol;
+    use crate::netlink::{self, number};
+
+    #[derive(Default)]
+    pub(super) struct Tables {
+        socket: Option<netlink::Socket>,
+        /// A kernel can be built without it, or not be allowed to load that part.
+        is_missing: bool,
+    }
+
+    /// `SOCK_DIAG_BY_FAMILY`.
+    const QUESTION: u16 = 20;
+    /// Of a TCP socket that listens, and of a UDP socket without another side.
+    const LISTEN: u8 = 10;
+    const CLOSE: u8 = 7;
+    /// Of `struct inet_diag_req_v2`, the last 48 bytes of which are for one socket and stay empty.
+    const ASKED: usize = 56;
+
+    impl Tables {
+        /// Nothing when the kernel does not say it this way.
+        pub(super) fn listening(&mut self, buffer: &mut Vec<u8>) -> Option<Vec<Socket>> {
+            if self.is_missing {
+                return None;
+            }
+            let found = self.ask(buffer);
+            if found.is_none() {
+                self.socket = None;
+                self.is_missing = true;
+            }
+            found
+        }
+
+        fn ask(&mut self, buffer: &mut Vec<u8>) -> Option<Vec<Socket>> {
+            let socket = match self.socket.take() {
+                Some(socket) => socket,
+                None => netlink::Socket::open(libc::NETLINK_SOCK_DIAG, 0).ok()?,
+            };
+            let mut sockets = Vec::new();
+            for (protocol, number, state) in [
+                (PortProtocol::Tcp, libc::IPPROTO_TCP, LISTEN),
+                (PortProtocol::Udp, libc::IPPROTO_UDP, CLOSE),
+            ] {
+                for family in [libc::AF_INET, libc::AF_INET6] {
+                    let mut question = [0; ASKED];
+                    (question[0], question[1]) = (family as u8, number as u8);
+                    question[4..8].copy_from_slice(&(1_u32 << state).to_ne_bytes());
+                    let each = |body: &[u8]| {
+                        sockets.extend(parse(body, protocol).filter(|socket| socket.listens));
+                    };
+                    socket.ask(QUESTION, &question, buffer, each).ok()?;
+                }
+            }
+            self.socket = Some(socket);
+            Some(sockets)
+        }
+    }
+
+    /// Takes a `struct inet_diag_msg`.
+    fn parse(body: &[u8], protocol: PortProtocol) -> Option<Socket> {
+        let is_v4 = i32::from(*body.first()?) == libc::AF_INET;
+        let state = *body.get(1)?;
+        let port = |at| Some(u16::from_be_bytes([*body.get(at)?, *body.get(at + 1)?]));
+        let ip = |at| address(body.get(at..at + if is_v4 { 4 } else { 16 })?);
+        let remote = SocketAddr::new(ip(24)?, port(6)?);
+        Some(Socket {
+            protocol,
+            local: SocketAddr::new(ip(8)?, port(4)?),
+            remote,
+            state: super::state(state),
+            listens: super::listens(protocol, state, remote),
+            owner: number(body, 68)?.into(),
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn says_the_same_as_the_files() {
+            let _tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let _tcp6 = std::net::TcpListener::bind("[::]:0").unwrap();
+            let _udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            let me: Vec<_> = super::super::open_files(std::process::id())
+                .unwrap()
+                .filter_map(|file| super::super::socket_at(std::process::id(), file))
+                .collect();
+            // Other programs open and close sockets meanwhile.
+            let mine = |sockets: Vec<Socket>| {
+                let mut mine: Vec<_> = sockets.into_iter().collect();
+                mine.retain(|socket| me.contains(&socket.owner));
+                mine.sort_by_key(|socket| socket.owner);
+                mine
+            };
+            let Some(asked) = Tables::default().listening(&mut Vec::new()) else {
+                println!("this kernel does not tell its sockets");
+                return;
+            };
+            let asked = mine(asked);
+            assert!(asked.len() >= 3, "{asked:?}");
+            assert_eq!(asked, mine(super::super::listening()));
+        }
+
+        #[test]
+        fn a_short_answer_is_none() {
+            assert_eq!(parse(&[2; 40], PortProtocol::Tcp), None);
+            assert_eq!(parse(&[], PortProtocol::Udp), None);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -246,7 +424,30 @@ fn parse_line(line: &str, protocol: PortProtocol) -> Option<Socket> {
     let mut fields = line.split_ascii_whitespace().skip(1);
     let local = parse_address(fields.next()?)?;
     let remote = parse_address(fields.next()?)?;
-    let state = match u8::from_str_radix(fields.next()?, 16).ok()? {
+    let state = u8::from_str_radix(fields.next()?, 16).ok()?;
+    Some(Socket {
+        protocol,
+        local,
+        remote,
+        state: self::state(state),
+        listens: listens(protocol, state, remote),
+        owner: fields.nth(5)?.parse().ok()?,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn listens(protocol: PortProtocol, state: u8, remote: SocketAddr) -> bool {
+    match protocol {
+        PortProtocol::Tcp => state == 10,
+        // UDP has no connections, but a socket can be tied to one other side.
+        PortProtocol::Udp => remote.port() == 0,
+    }
+}
+
+/// As `ss` and `netstat` call them.
+#[cfg(target_os = "linux")]
+fn state(state: u8) -> &'static str {
+    match state {
         1 => "ESTABLISHED",
         2 => "SYN_SENT",
         3 => "SYN_RECV",
@@ -259,19 +460,7 @@ fn parse_line(line: &str, protocol: PortProtocol) -> Option<Socket> {
         10 => "LISTEN",
         11 => "CLOSING",
         _ => "UNKNOWN",
-    };
-    Some(Socket {
-        protocol,
-        local,
-        remote,
-        state,
-        listens: match protocol {
-            PortProtocol::Tcp => state == "LISTEN",
-            // UDP has no connections, but a socket can be tied to one other side.
-            PortProtocol::Udp => remote.port() == 0,
-        },
-        owner: fields.nth(5)?.parse().ok()?,
-    })
+    }
 }
 
 /// `0100007F:1F90` is 127.0.0.1:8080: groups of four bytes, each written as one number.
@@ -283,14 +472,24 @@ fn parse_address(text: &str) -> Option<SocketAddr> {
         let digits = address.get(index * 8..index * 8 + 8)?;
         Some(u32::from_str_radix(digits, 16).ok()?.to_ne_bytes())
     };
-    let ip: std::net::IpAddr = if address.len() == 8 {
-        group(0)?.into()
+    let ip = if address.len() == 8 {
+        self::address(&group(0)?)
     } else {
-        let groups = [group(0)?, group(1)?, group(2)?, group(3)?];
-        let bytes: [u8; 16] = groups.concat().try_into().ok()?;
-        std::net::IpAddr::from(bytes).to_canonical()
+        self::address(&[group(0)?, group(1)?, group(2)?, group(3)?].concat())
     };
-    Some(SocketAddr::new(ip, port))
+    Some(SocketAddr::new(ip?, port))
+}
+
+/// IPv4 on an IPv6 socket reads better as IPv4.
+#[cfg(target_os = "linux")]
+fn address(bytes: &[u8]) -> Option<std::net::IpAddr> {
+    match bytes.len() {
+        4 => Some(<[u8; 4]>::try_from(bytes).ok()?.into()),
+        _ => {
+            let bytes = <[u8; 16]>::try_from(bytes).ok()?;
+            Some(std::net::IpAddr::from(bytes).to_canonical())
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -507,7 +706,7 @@ mod tests {
         }];
         let mut ports = Ports::default();
         for _ in 0..2 {
-            let found = ports.read(&me);
+            let found = ports.read(&me, true, &mut Vec::new());
             let mine = found.iter().find(|port| port.port == number).unwrap();
             assert_eq!(mine.pid, Some(std::process::id()));
             assert_eq!(mine.process.as_deref(), Some("me"));
@@ -517,7 +716,10 @@ mod tests {
         // Another test can be starting a program right now, which holds the port until it runs.
         let is_gone = (0..500).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(10));
-            ports.read(&me).iter().all(|port| port.port != number)
+            ports
+                .read(&me, true, &mut Vec::new())
+                .iter()
+                .all(|port| port.port != number)
         });
         assert!(is_gone);
     }

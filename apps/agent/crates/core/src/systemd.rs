@@ -1,10 +1,11 @@
-//! Asks systemd for its services over the system bus. Starting `systemctl` for it costs many times
-//! as much, and the agent asks twice a minute.
+//! Asks systemd for its services over the system bus, and hears from it when one of them changes.
+//! Starting `systemctl` for it costs many times as much, and the agent looks twice a minute.
 //!
-//! It asks only this one question, so it needs no D-Bus library. The format is described in the
+//! It needs only this, so it needs no D-Bus library. The format is described in the
 //! [specification](https://dbus.freedesktop.org/doc/dbus-specification.html).
 
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -17,67 +18,161 @@ const LARGEST: usize = 16 << 20;
 
 const METHOD_CALL: u8 = 1;
 const METHOD_RETURN: u8 = 2;
-const ERROR: u8 = 3;
 const REPLY_SERIAL: u8 = 5;
 
-/// The answer to `ListUnitsByPatterns`, for [`units`].
-pub(crate) fn list_services() -> io::Result<Vec<u8>> {
-    let mut bus = UnixStream::connect(BUS)?;
-    bus.set_read_timeout(Some(PATIENCE))?;
-    bus.set_write_timeout(Some(PATIENCE))?;
+const SIGNAL: u8 = 4;
 
-    // SAFETY: only returns a number.
-    let user = unsafe { libc::getuid() }.to_string();
-    let user: String = user.bytes().map(|byte| format!("{byte:02x}")).collect();
-    write!(bus, "\0AUTH EXTERNAL {user}\r\n")?;
-    let mut line = Vec::new();
-    while !line.ends_with(b"\n") && line.len() < 512 {
-        let mut byte = [0];
-        bus.read_exact(&mut byte)?;
-        line.push(byte[0]);
+const SYSTEMD: &str = "org.freedesktop.systemd1";
+const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+/// Whatever is new about a service is said in the name of this.
+const SERVICE: &str = "org.freedesktop.systemd1.Service";
+
+/// A connection that stays open.
+pub(crate) struct Bus {
+    stream: UnixStream,
+    /// The number of the last call.
+    last: u32,
+    /// systemd says when a service changes.
+    is_told: bool,
+}
+
+impl Bus {
+    pub(crate) fn connect() -> io::Result<Self> {
+        let mut stream = UnixStream::connect(BUS)?;
+        stream.set_read_timeout(Some(PATIENCE))?;
+        stream.set_write_timeout(Some(PATIENCE))?;
+
+        // SAFETY: only returns a number.
+        let user = unsafe { libc::getuid() }.to_string();
+        let user: String = user.bytes().map(|byte| format!("{byte:02x}")).collect();
+        write!(stream, "\0AUTH EXTERNAL {user}\r\n")?;
+        let mut line = Vec::new();
+        while !line.ends_with(b"\n") && line.len() < 512 {
+            let mut byte = [0];
+            stream.read_exact(&mut byte)?;
+            line.push(byte[0]);
+        }
+        if !line.starts_with(b"OK ") {
+            return Err(io::Error::other("the bus does not know this user"));
+        }
+        stream.write_all(b"BEGIN\r\n")?;
+
+        let mut bus = Self {
+            stream,
+            last: 0,
+            is_told: false,
+        };
+        let of_bus = ["/org/freedesktop/DBus", "org.freedesktop.DBus"];
+        bus.call(of_bus, of_bus[1], "Hello", "", &[])?;
+        // Before the first list, so that nothing gets lost between the two.
+        let listen = |bus: &mut Self| -> io::Result<()> {
+            for rule in [
+                format!("member='PropertiesChanged',arg0='{SERVICE}'"),
+                "member='UnitNew'".into(),
+                "member='UnitRemoved'".into(),
+            ] {
+                let mut rule_text = Vec::new();
+                text(
+                    &mut rule_text,
+                    &format!("type='signal',sender='{SYSTEMD}',{rule}"),
+                );
+                bus.call(of_bus, of_bus[1], "AddMatch", "s", &rule_text)?;
+            }
+            bus.call(OF_SYSTEMD, MANAGER, "Subscribe", "", &[])?;
+            Ok(())
+        };
+        bus.is_told = listen(&mut bus).is_ok();
+        Ok(bus)
     }
-    if !line.starts_with(b"OK ") {
-        return Err(io::Error::other("the bus does not know this user"));
+
+    /// Whether a service can have changed since the last call.
+    pub(crate) fn has_news(&mut self) -> io::Result<bool> {
+        let mut has_news = !self.is_told;
+        loop {
+            let mut byte = 0_u8;
+            // SAFETY: the pointer is valid for one byte, which also stays in the queue.
+            let read = unsafe {
+                let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT;
+                libc::recv(self.stream.as_raw_fd(), (&raw mut byte).cast(), 1, flags)
+            };
+            match read {
+                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                1.. => has_news |= receive(&mut self.stream)?.is_about_a_service(),
+                _ => {
+                    let error = io::Error::last_os_error();
+                    return match error.kind() {
+                        io::ErrorKind::WouldBlock => Ok(has_news),
+                        _ => Err(error),
+                    };
+                }
+            }
+        }
     }
 
-    // No states means every state.
-    let mut arguments = Vec::new();
-    arguments.extend(0_u32.to_le_bytes());
-    let pattern = "*.service";
-    arguments.extend((4 + pattern.len() as u32 + 1).to_le_bytes());
-    text(&mut arguments, pattern);
+    /// The answer to `ListUnitsByPatterns`, for [`units`].
+    pub(crate) fn list_services(&mut self) -> io::Result<Vec<u8>> {
+        // No states means every state.
+        let mut arguments = Vec::new();
+        arguments.extend(0_u32.to_le_bytes());
+        let pattern = "*.service";
+        arguments.extend((4 + pattern.len() as u32 + 1).to_le_bytes());
+        text(&mut arguments, pattern);
+        self.call(
+            OF_SYSTEMD,
+            MANAGER,
+            "ListUnitsByPatterns",
+            "asas",
+            &arguments,
+        )
+    }
 
-    let mut send = b"BEGIN\r\n".to_vec();
-    send.extend(call(
-        1,
-        ["/org/freedesktop/DBus", "org.freedesktop.DBus"],
-        "org.freedesktop.DBus",
-        "Hello",
-        "",
-        &[],
-    ));
-    send.extend(call(
-        2,
-        ["/org/freedesktop/systemd1", "org.freedesktop.systemd1"],
-        "org.freedesktop.systemd1.Manager",
-        "ListUnitsByPatterns",
-        "asas",
-        &arguments,
-    ));
-    bus.write_all(&send)?;
-
-    loop {
-        let (kind, answers, body) = receive(&mut bus)?;
-        match (kind, answers) {
-            (METHOD_RETURN, Some(2)) => return Ok(body),
-            (ERROR, _) => return Err(io::Error::other("systemd did not answer")),
-            // The answer to `Hello`, and signals.
-            _ => {}
+    /// Returns the body of the answer. What comes before it is thrown away: an answer to an earlier
+    /// call, or news that the answer has too.
+    fn call(
+        &mut self,
+        target: [&str; 2],
+        interface: &str,
+        member: &str,
+        signature: &str,
+        body: &[u8],
+    ) -> io::Result<Vec<u8>> {
+        self.last += 1;
+        let message = call(self.last, target, interface, member, signature, body);
+        self.stream.write_all(&message)?;
+        loop {
+            let message = receive(&mut self.stream)?;
+            if message.answers == Some(self.last) {
+                return match message.kind {
+                    METHOD_RETURN => Ok(message.body),
+                    _ => Err(io::Error::other("the bus refused a call")),
+                };
+            }
         }
     }
 }
 
-/// The units in an answer of [`list_services`]. Nothing when it is not one.
+const OF_SYSTEMD: [&str; 2] = ["/org/freedesktop/systemd1", SYSTEMD];
+
+struct Message {
+    kind: u8,
+    /// The call that it answers.
+    answers: Option<u32>,
+    body: Vec<u8>,
+}
+
+impl Message {
+    fn is_about_a_service(&self) -> bool {
+        let mut body = Cursor {
+            bytes: &self.body,
+            at: 0,
+        };
+        // All that it can be begin with a text: what has changed, or the name of the unit.
+        let about = |text: &str| text == SERVICE || text.ends_with(".service");
+        self.kind == SIGNAL && body.text().is_some_and(about)
+    }
+}
+
+/// The units in an answer of [`Bus::list_services`]. Nothing when it is not one.
 pub(crate) fn units(body: &[u8]) -> Option<Vec<Unit<'_>>> {
     let mut read = Cursor { bytes: body, at: 0 };
     let length = read.number()? as usize;
@@ -162,8 +257,7 @@ fn call(
     message
 }
 
-/// The kind of the next message, the call that it answers, and its body.
-fn receive(bus: &mut impl Read) -> io::Result<(u8, Option<u32>, Vec<u8>)> {
+fn receive(bus: &mut impl Read) -> io::Result<Message> {
     let broken = || io::Error::other("the bus sent something else");
     let mut start = [0; 16];
     bus.read_exact(&mut start)?;
@@ -205,7 +299,11 @@ fn receive(bus: &mut impl Read) -> io::Result<(u8, Option<u32>, Vec<u8>)> {
             _ => return Err(broken()),
         }
     }
-    Ok((start[1], answers, body))
+    Ok(Message {
+        kind: start[1],
+        answers,
+        body,
+    })
 }
 
 /// Reads the values of a message one after the other. Nothing when it ends early.
@@ -308,11 +406,40 @@ mod tests {
         pad(&mut message, 8);
         message.extend([1, 2, 3, 4]);
 
-        let (kind, answers, body) = receive(&mut &message[..]).unwrap();
-        assert_eq!(
-            (kind, answers, body),
-            (METHOD_RETURN, Some(2), vec![1, 2, 3, 4])
-        );
+        let found = receive(&mut &message[..]).unwrap();
+        assert_eq!((found.kind, found.answers), (METHOD_RETURN, Some(2)));
+        assert_eq!(found.body, [1, 2, 3, 4]);
         assert!(receive(&mut &message[..20]).is_err());
+    }
+
+    #[test]
+    fn news_are_only_those_about_services() {
+        let about = |kind, first: &str| {
+            let mut body = Vec::new();
+            text(&mut body, first);
+            let answers = None;
+            Message {
+                kind,
+                answers,
+                body,
+            }
+            .is_about_a_service()
+        };
+        assert!(about(SIGNAL, "org.freedesktop.systemd1.Service"));
+        assert!(about(SIGNAL, "nginx.service"));
+        assert!(!about(SIGNAL, "run-docker.mount"));
+        assert!(!about(SIGNAL, ":1.7"), "the name on the bus");
+        assert!(!about(METHOD_RETURN, "nginx.service"));
+    }
+
+    /// Only where the tests run on a system with systemd.
+    #[test]
+    fn a_connection_answers_again_and_again() {
+        let Ok(mut bus) = Bus::connect() else { return };
+        for _ in 0..2 {
+            let answer = bus.list_services().unwrap();
+            assert!(!units(&answer).unwrap().is_empty());
+            bus.has_news().unwrap();
+        }
     }
 }
