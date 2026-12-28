@@ -1,407 +1,644 @@
 {
- "machine": {
-  "date": "2026-12-28",
-  "processor": "AMD Ryzen 5 3500 6-Core Processor, 6 threads",
-  "kernel": "7.3.6-arch1-2",
-  "processes": 218,
-  "versions": [
-   "pocketop 0.1.0",
-   "btop version: \u001b[1m1.4.8\u001b[0m",
-   "htop 3.5.3-1-arch",
-   "bottom 0.16.1",
-   "Glances version:\t5.0.1",
-   "Version: 2.13.0 - 2026/07/18 19:38:52     <gerlof.langeveld@atoptool.nl>"
-  ],
-  "pocketop build": "main 36b0cb8"
- },
- "results": {
-  "pocketop-service": {
-   "every": "10 s, processes 30 s",
-   "runs": [
-    {
-     "cpu": 0.0615,
-     "private": 2383872,
-     "privateMax": 3207168,
-     "kernel": 6148096,
-     "seconds": 600.0
-    },
-    {
-     "cpu": 0.0675,
-     "private": 2293760,
-     "privateMax": 3158016,
-     "kernel": 6119424,
-     "seconds": 600.0
-    }
-   ]
+  "machine": {
+    "date": "2026-12-28",
+    "processor": "AMD Ryzen 5 3500 6-Core Processor, 6 threads",
+    "kernel": "7.3.6-arch1-2",
+    "processes": 233,
+    "versions": [
+      "pocketop 0.1.0",
+      "btop version: \u001b[1m1.4.8\u001b[0m",
+      "htop 3.5.3-1-arch",
+      "bottom 0.16.1",
+      "Glances version:\t5.0.1",
+      "Version: 2.13.0 - 2026/07/18 19:38:52     <gerlof.langeveld@atoptool.nl>"
+    ],
+    "pocketop build": "main 3c7fa9e"
   },
-  "netdata": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 2.6805,
-     "private": 132251648,
-     "privateMax": 134823936,
-     "kernel": 13746176,
-     "seconds": 600.0
+  "results": {
+    "pocketop-service": {
+      "every": "10 s, processes 30 s",
+      "runs": [
+        {
+          "at": "2026-12-28T11:37:15.855Z",
+          "cpu": 0.012492415582730725,
+          "private": 1986560,
+          "privateMax": 2093056,
+          "kernel": 6160384,
+          "seconds": 600.004054489
+        },
+        {
+          "at": "2026-12-28T13:41:04.116Z",
+          "cpu": 0.013708636701026237,
+          "private": 2093056,
+          "privateMax": 2170880,
+          "kernel": 6119424,
+          "seconds": 600.0013115370003
+        },
+        {
+          "at": "2026-12-28T15:44:52.661Z",
+          "cpu": 0.012463909457009946,
+          "private": 1941504,
+          "privateMax": 2043904,
+          "kernel": 6115328,
+          "seconds": 600.0043586480003
+        }
+      ]
     },
-    {
-     "cpu": 2.7005,
-     "private": 135528448,
-     "privateMax": 138448896,
-     "kernel": 13623296,
-     "seconds": 600.0
-    }
-   ]
-  },
-  "beszel": {
-   "every": "60 s",
-   "runs": [
-    {
-     "cpu": 0.0115,
-     "private": 25358336,
-     "privateMax": 26112000,
-     "kernel": 1200128,
-     "seconds": 600.0
+    "pocketop-service-60s": {
+      "every": "60 s",
+      "runs": [
+        {
+          "at": "2026-12-28T11:50:17.834Z",
+          "cpu": 0.00494296665237434,
+          "private": 1847296,
+          "privateMax": 1990656,
+          "kernel": 6127616,
+          "seconds": 600.004047888
+        },
+        {
+          "at": "2026-12-28T13:54:05.127Z",
+          "cpu": 0.005851291622761821,
+          "private": 1933312,
+          "privateMax": 2019328,
+          "kernel": 6127616,
+          "seconds": 600.0042770630009
+        },
+        {
+          "at": "2026-12-28T15:57:53.689Z",
+          "cpu": 0.005433961171078002,
+          "private": 1998848,
+          "privateMax": 2007040,
+          "kernel": 6119424,
+          "seconds": 600.0042873609997
+        }
+      ]
     },
-    {
-     "cpu": 0.0123,
-     "private": 22876160,
-     "privateMax": 23945216,
-     "kernel": 1220608,
-     "seconds": 600.0
-    }
-   ]
-  },
-  "atop-service": {
-   "every": "600 s",
-   "runs": [
-    {
-     "cpu": 0.004,
-     "private": 5013504,
-     "privateMax": 7450624,
-     "kernel": 3211264,
-     "seconds": 600.0
+    "pocketop-service-600s": {
+      "every": "600 s",
+      "runs": [
+        {
+          "at": "2026-12-28T12:03:18.894Z",
+          "cpu": 0.001096164642103554,
+          "private": 1445888,
+          "privateMax": 1695744,
+          "kernel": 6103040,
+          "seconds": 600.0011081709999
+        },
+        {
+          "at": "2026-12-28T14:07:05.781Z",
+          "cpu": 0.000996659299135219,
+          "private": 1445888,
+          "privateMax": 1699840,
+          "kernel": 6094848,
+          "seconds": 600.0044353359993
+        },
+        {
+          "at": "2026-12-28T16:10:54.501Z",
+          "cpu": 0.0011914949313408469,
+          "private": 1437696,
+          "privateMax": 1708032,
+          "kernel": 6098944,
+          "seconds": 600.0025524199996
+        }
+      ]
     },
-    {
-     "cpu": 0.004,
-     "private": 5464064,
-     "privateMax": 7897088,
-     "kernel": 3182592,
-     "seconds": 600.0
-    }
-   ]
-  },
-  "atop-service-10s": {
-   "every": "10 s",
-   "runs": [
-    {
-     "cpu": 0.2986,
-     "private": 7606272,
-     "privateMax": 8011776,
-     "kernel": 3301376,
-     "seconds": 600.0
+    "netdata": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T12:16:19.599Z",
+          "cpu": 2.7580765511837533,
+          "private": 141733888,
+          "privateMax": 145838080,
+          "kernel": 14082048,
+          "seconds": 600.0044484950001
+        },
+        {
+          "at": "2026-12-28T14:20:06.441Z",
+          "cpu": 2.693298072108057,
+          "private": 137523200,
+          "privateMax": 143540224,
+          "kernel": 14069760,
+          "seconds": 600.0040681480002
+        },
+        {
+          "at": "2026-12-28T16:23:55.266Z",
+          "cpu": 2.623913469761712,
+          "private": 137216000,
+          "privateMax": 140705792,
+          "kernel": 13983744,
+          "seconds": 600.0045421250015
+        }
+      ]
     },
-    {
-     "cpu": 0.2872,
-     "private": 6787072,
-     "privateMax": 7290880,
-     "kernel": 3280896,
-     "seconds": 600.0
-    }
-   ]
-  },
-  "pocketop": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 0.313,
-     "private": 1617920,
-     "privateMax": 1630208,
-     "kernel": 540672,
-     "seconds": 120.0
+    "beszel": {
+      "every": "60 s",
+      "runs": [
+        {
+          "at": "2026-12-28T12:29:25.918Z",
+          "cpu": 0.01150175640230208,
+          "private": 25817088,
+          "privateMax": 26050560,
+          "kernel": 1216512,
+          "seconds": 600.0040131799998
+        },
+        {
+          "at": "2026-12-28T14:33:12.305Z",
+          "cpu": 0.011558580170112501,
+          "private": 23629824,
+          "privateMax": 26124288,
+          "kernel": 1216512,
+          "seconds": 600.0044899920001
+        },
+        {
+          "at": "2026-12-28T16:37:01.031Z",
+          "cpu": 0.012194583939605094,
+          "private": 25128960,
+          "privateMax": 25952256,
+          "kernel": 1232896,
+          "seconds": 600.0040703510009
+        }
+      ]
     },
-    {
-     "cpu": 0.3109,
-     "private": 1626112,
-     "privateMax": 1642496,
-     "kernel": 532480,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "btop": {
-   "every": "2 s",
-   "runs": [
-    {
-     "cpu": 0.2101,
-     "private": 1310720,
-     "privateMax": 1359872,
-     "kernel": 1277952,
-     "seconds": 120.0
+    "atop-service": {
+      "every": "600 s",
+      "runs": [
+        {
+          "at": "2026-12-28T12:42:26.773Z",
+          "cpu": 0.004035309810342208,
+          "private": 7090176,
+          "privateMax": 8159232,
+          "kernel": 3227648,
+          "seconds": 600.0034975740001
+        },
+        {
+          "at": "2026-12-28T14:46:12.986Z",
+          "cpu": 0.004135992611159489,
+          "private": 5013504,
+          "privateMax": 7380992,
+          "kernel": 3239936,
+          "seconds": 600.0010718840007
+        },
+        {
+          "at": "2026-12-28T16:50:01.791Z",
+          "cpu": 0.0044251371027977,
+          "private": 5644288,
+          "privateMax": 7471104,
+          "kernel": 3264512,
+          "seconds": 600.0040085359998
+        }
+      ]
     },
-    {
-     "cpu": 0.2036,
-     "private": 1335296,
-     "privateMax": 1359872,
-     "kernel": 1273856,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "htop": {
-   "every": "1.5 s",
-   "runs": [
-    {
-     "cpu": 0.8761,
-     "private": 1912832,
-     "privateMax": 1912832,
-     "kernel": 3100672,
-     "seconds": 120.0
+    "atop-service-10s": {
+      "every": "10 s",
+      "runs": [
+        {
+          "at": "2026-12-28T12:55:27.325Z",
+          "cpu": 0.37307488161118163,
+          "private": 7102464,
+          "privateMax": 7540736,
+          "kernel": 3342336,
+          "seconds": 600.003406912
+        },
+        {
+          "at": "2026-12-28T14:59:13.556Z",
+          "cpu": 0.40598663046595473,
+          "private": 7696384,
+          "privateMax": 8081408,
+          "kernel": 3350528,
+          "seconds": 600.0012850679998
+        },
+        {
+          "at": "2026-12-28T17:03:02.368Z",
+          "cpu": 0.4078913907851901,
+          "private": 7565312,
+          "privateMax": 7970816,
+          "kernel": 3350528,
+          "seconds": 600.0035929390006
+        }
+      ]
     },
-    {
-     "cpu": 0.8435,
-     "private": 1896448,
-     "privateMax": 1933312,
-     "kernel": 3063808,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "bottom": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 0.8522,
-     "private": 2166784,
-     "privateMax": 2199552,
-     "kernel": 1163264,
-     "seconds": 120.0
+    "pocketop": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:05:57.922Z",
+          "cpu": 0.11899822747474975,
+          "private": 765952,
+          "privateMax": 786432,
+          "kernel": 544768,
+          "seconds": 120.00430849299953
+        },
+        {
+          "at": "2026-12-28T15:09:44.278Z",
+          "cpu": 0.15480434630224332,
+          "private": 761856,
+          "privateMax": 778240,
+          "kernel": 540672,
+          "seconds": 120.0030906349998
+        },
+        {
+          "at": "2026-12-28T17:13:32.869Z",
+          "cpu": 0.14894176294599965,
+          "private": 765952,
+          "privateMax": 778240,
+          "kernel": 544768,
+          "seconds": 120.00126523599774
+        }
+      ]
     },
-    {
-     "cpu": 0.8509,
-     "private": 2154496,
-     "privateMax": 2236416,
-     "kernel": 1159168,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "glances": {
-   "every": "2 s",
-   "runs": [
-    {
-     "cpu": 3.2596,
-     "private": 37449728,
-     "privateMax": 40632320,
-     "kernel": 2920448,
-     "seconds": 120.0
+    "btop": {
+      "every": "2 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:08:28.508Z",
+          "cpu": 0.21649598268250356,
+          "private": 1343488,
+          "privateMax": 1359872,
+          "kernel": 1298432,
+          "seconds": 120.00222673000023
+        },
+        {
+          "at": "2026-12-28T15:12:14.909Z",
+          "cpu": 0.203572618375766,
+          "private": 1314816,
+          "privateMax": 1359872,
+          "kernel": 1310720,
+          "seconds": 120.0048424730003
+        },
+        {
+          "at": "2026-12-28T17:16:03.333Z",
+          "cpu": 0.21009744076499146,
+          "private": 1323008,
+          "privateMax": 1372160,
+          "kernel": 1335296,
+          "seconds": 120.00241368100048
+        }
+      ]
     },
-    {
-     "cpu": 3.265,
-     "private": 39317504,
-     "privateMax": 40157184,
-     "kernel": 2920448,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "atop": {
-   "every": "10 s",
-   "runs": [
-    {
-     "cpu": 0.2578,
-     "private": 6463488,
-     "privateMax": 7159808,
-     "kernel": 3325952,
-     "seconds": 120.0
+    "htop": {
+      "every": "1.5 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:10:58.924Z",
+          "cpu": 0.9377021738053483,
+          "private": 1929216,
+          "privateMax": 1929216,
+          "kernel": 3162112,
+          "seconds": 120.00452077800036
+        },
+        {
+          "at": "2026-12-28T15:14:45.773Z",
+          "cpu": 0.9271797608874403,
+          "private": 1925120,
+          "privateMax": 1929216,
+          "kernel": 3149824,
+          "seconds": 120.00456081300042
+        },
+        {
+          "at": "2026-12-28T17:18:33.858Z",
+          "cpu": 0.7801971254022089,
+          "private": 1953792,
+          "privateMax": 1953792,
+          "kernel": 3190784,
+          "seconds": 120.00339010699838,
+          "disturbed": true
+        },
+        {
+          "at": "2026-12-28T17:46:53.268Z",
+          "cpu": 1.0327336573424246,
+          "private": 2068480,
+          "privateMax": 2097152,
+          "kernel": 2236416,
+          "seconds": 120.00064016400002
+        }
+      ]
     },
-    {
-     "cpu": 0.2666,
-     "private": 6631424,
-     "privateMax": 7811072,
-     "kernel": 3342336,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "btop-1s": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 0.4235,
-     "private": 1368064,
-     "privateMax": 1413120,
-     "kernel": 1282048,
-     "seconds": 120.0
+    "bottom": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:13:29.363Z",
+          "cpu": 0.8273285411077681,
+          "private": 2191360,
+          "privateMax": 2211840,
+          "kernel": 1183744,
+          "seconds": 120.00468383099977
+        },
+        {
+          "at": "2026-12-28T15:17:16.466Z",
+          "cpu": 0.7824292263271242,
+          "private": 2195456,
+          "privateMax": 2236416,
+          "kernel": 1191936,
+          "seconds": 120.0044640980009
+        },
+        {
+          "at": "2026-12-28T17:21:04.295Z",
+          "cpu": 0.8400489999288604,
+          "private": 2199552,
+          "privateMax": 2301952,
+          "kernel": 1232896,
+          "seconds": 120.00049998099729,
+          "disturbed": true
+        },
+        {
+          "at": "2026-12-28T17:49:24.294Z",
+          "cpu": 0.9064160612505676,
+          "private": 2220032,
+          "privateMax": 2633728,
+          "kernel": 1236992,
+          "seconds": 120.004272486
+        }
+      ]
     },
-    {
-     "cpu": 0.4037,
-     "private": 1384448,
-     "privateMax": 1421312,
-     "kernel": 1290240,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "htop-1s": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 1.0243,
-     "private": 1908736,
-     "privateMax": 1908736,
-     "kernel": 3096576,
-     "seconds": 120.0
+    "glances": {
+      "every": "2 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:15:59.822Z",
+          "cpu": 3.2737522954224754,
+          "private": 38019072,
+          "privateMax": 38862848,
+          "kernel": 3407872,
+          "seconds": 120.00486431100033
+        },
+        {
+          "at": "2026-12-28T15:19:47.143Z",
+          "cpu": 3.1251548188290372,
+          "private": 38195200,
+          "privateMax": 40411136,
+          "kernel": 2936832,
+          "seconds": 120.00474272200093
+        },
+        {
+          "at": "2026-12-28T17:23:34.764Z",
+          "cpu": 3.3692289702044875,
+          "private": 39890944,
+          "privateMax": 41132032,
+          "kernel": 3035136,
+          "seconds": 119.99982891499997,
+          "disturbed": true
+        },
+        {
+          "at": "2026-12-28T17:51:55.642Z",
+          "cpu": 3.166784604984084,
+          "private": 37687296,
+          "privateMax": 38268928,
+          "kernel": 2985984,
+          "seconds": 120.00228856800001
+        }
+      ]
     },
-    {
-     "cpu": 0.9282,
-     "private": 1921024,
-     "privateMax": 1921024,
-     "kernel": 3084288,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "glances-1s": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 6.2781,
-     "private": 40890368,
-     "privateMax": 41320448,
-     "kernel": 2920448,
-     "seconds": 120.0
+    "atop": {
+      "every": "10 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:18:30.272Z",
+          "cpu": 0.266400113974388,
+          "private": 6680576,
+          "privateMax": 7184384,
+          "kernel": 3395584,
+          "seconds": 120.00482853799966
+        },
+        {
+          "at": "2026-12-28T15:22:18.210Z",
+          "cpu": 0.27732642017438464,
+          "private": 6496256,
+          "privateMax": 6504448,
+          "kernel": 3387392,
+          "seconds": 120.00407310299948
+        },
+        {
+          "at": "2026-12-28T17:26:05.413Z",
+          "cpu": 0.29773338832406393,
+          "private": 7008256,
+          "privateMax": 7008256,
+          "kernel": 3743744,
+          "seconds": 120.00232893299685,
+          "disturbed": true
+        },
+        {
+          "at": "2026-12-28T17:54:26.108Z",
+          "cpu": 0.28688124215398775,
+          "private": 6701056,
+          "privateMax": 6701056,
+          "kernel": 3420160,
+          "seconds": 120.00366333300003
+        }
+      ]
     },
-    {
-     "cpu": 5.9805,
-     "private": 40206336,
-     "privateMax": 40747008,
-     "kernel": 2932736,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "atop-1s": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 2.692,
-     "private": 6668288,
-     "privateMax": 7970816,
-     "kernel": 3342336,
-     "seconds": 120.0
+    "btop-1s": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:21:00.887Z",
+          "cpu": 0.42780198933297764,
+          "private": 1380352,
+          "privateMax": 1421312,
+          "kernel": 1310720,
+          "seconds": 120.00388329199981
+        },
+        {
+          "at": "2026-12-28T15:24:49.170Z",
+          "cpu": 0.43111261227990333,
+          "private": 1388544,
+          "privateMax": 1425408,
+          "kernel": 1302528,
+          "seconds": 120.00483986399881
+        },
+        {
+          "at": "2026-12-28T17:28:35.934Z",
+          "cpu": 0.43045028718766054,
+          "private": 1400832,
+          "privateMax": 1441792,
+          "kernel": 1355776,
+          "seconds": 120.00410160600022
+        }
+      ]
     },
-    {
-     "cpu": 2.6667,
-     "private": 6631424,
-     "privateMax": 6643712,
-     "kernel": 3330048,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "pocketop-with-service": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 0.3369,
-     "private": 3600384,
-     "privateMax": 3674112,
-     "kernel": 6340608,
-     "seconds": 120.0
+    "htop-1s": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:23:31.301Z",
+          "cpu": 1.2653013496958787,
+          "private": 1966080,
+          "privateMax": 1966080,
+          "kernel": 3162112,
+          "seconds": 120.00113651700039
+        },
+        {
+          "at": "2026-12-28T15:27:19.816Z",
+          "cpu": 1.2757995631399626,
+          "private": 1966080,
+          "privateMax": 1970176,
+          "kernel": 3170304,
+          "seconds": 120.00058976599946
+        },
+        {
+          "at": "2026-12-28T17:31:06.336Z",
+          "cpu": 1.3612217423014261,
+          "private": 2068480,
+          "privateMax": 2068480,
+          "kernel": 3457024,
+          "seconds": 120.0038134300001
+        }
+      ]
     },
-    {
-     "cpu": 0.3703,
-     "private": 3596288,
-     "privateMax": 3698688,
-     "kernel": 6344704,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "pocketop-list": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 0.4814,
-     "private": 2629632,
-     "privateMax": 3137536,
-     "kernel": 1138688,
-     "seconds": 120.0
+    "glances-1s": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:26:01.746Z",
+          "cpu": 6.620915379774357,
+          "private": 38490112,
+          "privateMax": 39010304,
+          "kernel": 2953216,
+          "seconds": 120.00284770700056
+        },
+        {
+          "at": "2026-12-28T15:29:50.265Z",
+          "cpu": 6.027858034968659,
+          "private": 37408768,
+          "privateMax": 37879808,
+          "kernel": 2949120,
+          "seconds": 120.00239484800026
+        },
+        {
+          "at": "2026-12-28T17:33:36.766Z",
+          "cpu": 6.265245623799444,
+          "private": 41697280,
+          "privateMax": 42225664,
+          "kernel": 2985984,
+          "seconds": 120.00404216300323
+        }
+      ]
     },
-    {
-     "cpu": 0.4801,
-     "private": 2613248,
-     "privateMax": 3133440,
-     "kernel": 1126400,
-     "seconds": 120.0
-    }
-   ]
-  },
-  "pocketop-list-with-service": {
-   "every": "1 s",
-   "runs": [
-    {
-     "cpu": 0.5831,
-     "private": 4562944,
-     "privateMax": 5173248,
-     "kernel": 6373376,
-     "seconds": 120.0
+    "atop-1s": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:28:32.239Z",
+          "cpu": 2.5477662822627627,
+          "private": 6676480,
+          "privateMax": 6680576,
+          "kernel": 3395584,
+          "seconds": 120.00033210599982
+        },
+        {
+          "at": "2026-12-28T15:32:20.802Z",
+          "cpu": 2.6720313627128833,
+          "private": 7192576,
+          "privateMax": 7200768,
+          "kernel": 3391488,
+          "seconds": 120.00446719099953
+        },
+        {
+          "at": "2026-12-28T17:36:07.219Z",
+          "cpu": 3.1647945863832376,
+          "private": 7536640,
+          "privateMax": 8388608,
+          "kernel": 3747840,
+          "seconds": 120.00443935099989,
+          "disturbed": true
+        },
+        {
+          "at": "2026-12-28T17:56:56.842Z",
+          "cpu": 2.6533657028136814,
+          "private": 6742016,
+          "privateMax": 8052736,
+          "kernel": 3416064,
+          "seconds": 120.00392545300001
+        }
+      ]
     },
-    {
-     "cpu": 0.5452,
-     "private": 4599808,
-     "privateMax": 5185536,
-     "kernel": 6365184,
-     "seconds": 120.0
+    "pocketop-list": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:31:02.697Z",
+          "cpu": 0.30317195784445905,
+          "private": 1159168,
+          "privateMax": 1253376,
+          "kernel": 1155072,
+          "seconds": 120.00417274300008
+        },
+        {
+          "at": "2026-12-28T15:34:51.224Z",
+          "cpu": 0.27268770358632904,
+          "private": 1159168,
+          "privateMax": 1662976,
+          "kernel": 1163264,
+          "seconds": 120.00284416799992
+        },
+        {
+          "at": "2026-12-28T17:38:37.702Z",
+          "cpu": 0.29696366258544404,
+          "private": 1175552,
+          "privateMax": 1282048,
+          "kernel": 1208320,
+          "seconds": 120.0039078510031
+        }
+      ]
+    },
+    "pocketop-with-service": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:33:33.184Z",
+          "cpu": 0.1973757275289008,
+          "private": 2600960,
+          "privateMax": 2699264,
+          "kernel": 6352896,
+          "seconds": 120.00411751000024
+        },
+        {
+          "at": "2026-12-28T15:37:21.720Z",
+          "cpu": 0.15326425536450775,
+          "private": 2572288,
+          "privateMax": 2617344,
+          "kernel": 6365184,
+          "seconds": 120.00449782799929
+        },
+        {
+          "at": "2026-12-28T17:41:08.180Z",
+          "cpu": 0.16784703595904066,
+          "private": 2584576,
+          "privateMax": 2633728,
+          "kernel": 6381568,
+          "seconds": 120.00152332100272
+        }
+      ]
+    },
+    "pocketop-list-with-service": {
+      "every": "1 s",
+      "runs": [
+        {
+          "at": "2026-12-28T13:36:03.599Z",
+          "cpu": 0.29722573836272614,
+          "private": 3014656,
+          "privateMax": 3182592,
+          "kernel": 6414336,
+          "seconds": 120.0034027889995
+        },
+        {
+          "at": "2026-12-28T15:39:52.181Z",
+          "cpu": 0.30259486257724627,
+          "private": 3035136,
+          "privateMax": 3215360,
+          "kernel": 6406144,
+          "seconds": 120.00468114599958
+        },
+        {
+          "at": "2026-12-28T17:43:38.637Z",
+          "cpu": 0.29321411960762944,
+          "private": 3108864,
+          "privateMax": 3330048,
+          "kernel": 6705152,
+          "seconds": 120.00479392699897
+        }
+      ]
     }
-   ]
   }
- },
- "faces": {
-  "blocks": {
-   "cpu": "0.630%",
-   "private": "6.1MB"
-  },
-  "columns": {
-   "cpu": "0.637%",
-   "private": "6.9MB"
-  },
-  "headline": {
-   "cpu": "0.671%",
-   "private": "8.6MB"
-  },
-  "panels": {
-   "cpu": "0.669%",
-   "private": "7.7MB"
-  },
-  "split": {
-   "cpu": "0.743%",
-   "private": "7.1MB"
-  },
-  "spotlight": {
-   "cpu": "0.819%",
-   "private": "9.8MB"
-  },
-  "tiles": {
-   "cpu": "0.912%",
-   "private": "9.0MB"
-  },
-  "timeline": {
-   "cpu": "0.678%",
-   "private": "7.9MB"
-  },
-  "traces": {
-   "cpu": "0.694%",
-   "private": "8.8MB"
-  },
-  "tracks": {
-   "cpu": "0.647%",
-   "private": "7.3MB"
-  }
- },
- "units": {
-  "cpu": "percent of one core",
-  "private, privateMax, kernel": "bytes"
- }
 }

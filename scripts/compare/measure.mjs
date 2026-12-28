@@ -321,6 +321,7 @@ async function measure(tool) {
     const { ids, check } = await tool.start();
     const folders = ids.map(counters);
     await sleep(warmup * 1000);
+    const at = new Date().toISOString();
     const start = { time: performance.now(), ...sum(folders) };
     const samples = [start];
     while (performance.now() - start.time < window * 1000) {
@@ -336,6 +337,7 @@ async function measure(tool) {
     await check?.();
     const seconds = (end.time - start.time) / 1000;
     return {
+      at,
       cpu: ((end.cpu - start.cpu) / seconds) * 100,
       private: median(samples.map((sample) => sample.private)),
       privateMax: Math.max(...samples.map((sample) => sample.private)),
