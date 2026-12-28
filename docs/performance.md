@@ -68,6 +68,14 @@ The [faces](faces.md) are other screens for Pocketop. Each one, counted together
 `pocketop api` that it starts, needs 0.41% to 0.52% of a core, 4.8 to 6.1 MB, and 3.4 MB in the kernel.
 These were measured once, for 90 seconds each, and are not in the raw results.
 
+## Both in one picture
+
+![Pocketop is the lightest at each interval: further left and further down than every other tool that looks as often](images/weight.svg)
+
+A dotted line is the same tool, looking more and more often. Both axes grow by ten times with each step,
+because Netdata and Pocketop would not fit into one picture otherwise. The memory is what a tool holds
+itself, without the part in the kernel.
+
 ## The limits that every change has to keep
 
 Every change is measured on GitHub's machines, and refused when the service needs more than 0.5% of a
@@ -128,12 +136,30 @@ v2, Docker that runs as root, Node.js 20 or newer, a `pocketop` binary, and the 
 node scripts/compare/measure.mjs /path/to/pocketop --rounds 3 --out results.json
 ```
 
-It takes about seven hours, and btop, htop and atop come in the newest version that Arch Linux has. The
+`scripts/compare/chart.mjs` draws the picture from the results. Measuring takes about seven hours, and btop, htop and atop come in the newest version that Arch Linux has. The
 script and
 [our raw results](https://github.com/pixelactstudio/pocketop/blob/main/scripts/compare/results-2026-12-28.json)
 are in the repository. In these we joined the repeated runs by hand, and added the commit and the marks.
 What each tool can and cannot do, with a source for every cell, is in
 [the feature comparison](https://github.com/pixelactstudio/pocketop/blob/main/research/alternatives.md).
+
+## Half a block on the home page
+
+The table on the [home page](https://pocketop.damnlabs.com) shows half a block where a tool does a part
+of something:
+
+| | Tool | What it does |
+|---|---|---|
+| What ran last Tuesday | Netdata | groups of processes, not each one |
+| Network use of each program | atop | only with the extra module netatop |
+| | Beszel | each container |
+| | Netdata | each service and container |
+| Where each one connects | Netdata | connections of this moment, after signing in to Netdata Cloud |
+| Alerts that reach you | Glances | runs a command that you write |
+| An app for your phone | Netdata | on a paid plan |
+
+htop and bottom are not in that table. They can do the same of these things as btop, and need more
+processor time and memory.
 
 ## What others have that Pocketop does not
 

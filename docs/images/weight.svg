@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="740" viewBox="0 0 1000 740" role="img">
+<title>Processor time and memory of each tool</title>
+<style>
+svg { --back: #f4f4f4; --line: #dcdcdc; --text: #161616; --quiet: #5f5f5f; --other: #8a8a8a; --ours: #1c69d0; font: 21px ui-sans-serif, system-ui, sans-serif }
+@media (prefers-color-scheme: dark) { svg { --back: #1f1f1f; --line: #353535; --text: #fafafa; --quiet: #a9a9a9; --other: #969696; --ours: #58a0f2 } }
+text { fill: var(--quiet); stroke: var(--back); stroke-width: 6; paint-order: stroke } .name { fill: var(--text); font-weight: 600 } .grid { stroke: var(--line) } .way { fill: none; stroke: var(--other); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round }
+circle { fill: var(--other); stroke: var(--back); stroke-width: 3 } .open { fill: var(--back); stroke: var(--other); stroke-width: 5 }
+circle.ours { fill: var(--ours) } circle.ours.open { fill: var(--back); stroke: var(--ours) } .way.ours { stroke: var(--ours) } .name.ours { fill: var(--ours) }
+</style>
+<rect width="1000" height="740" rx="24" fill="var(--back)"/>
+<circle cx="104" cy="46" r="8"/><text x="122" y="52">records, as often as it says</text>
+<circle cx="444" cy="46" r="7" class="open"/><text x="462" y="52">on the screen, every second</text>
+<path class="grid" d="M141.2 124V640"/><text x="141.2" y="670" text-anchor="middle">0.001%</text>
+<path class="grid" d="M344.9 124V640"/><text x="344.9" y="670" text-anchor="middle">0.01%</text>
+<path class="grid" d="M548.5 124V640"/><text x="548.5" y="670" text-anchor="middle">0.1%</text>
+<path class="grid" d="M752.2 124V640"/><text x="752.2" y="670" text-anchor="middle">1%</text>
+<path class="grid" d="M955.9 124V640"/><text x="955.9" y="670" text-anchor="middle">10%</text>
+<path class="grid" d="M96 608.0H972"/><text x="84" y="614" text-anchor="end">1 MB</text>
+<path class="grid" d="M96 401.4H972"/><text x="84" y="407.4" text-anchor="end">10 MB</text>
+<path class="grid" d="M96 194.8H972"/><text x="84" y="200.8" text-anchor="end">100 MB</text>
+<text x="96" y="706">Processor time, percent of one core</text><text x="96" y="106">Memory</text>
+<text x="972" y="706" text-anchor="end">Left and down is lighter. Each step is 10 times.</text>
+<path class="way ours" d="M149.3 579.2L290.9 553.1L364.5 550.7L435.3 540"/>
+<path class="way " d="M266.8 457L672.5 430.7"/>
+<circle cx="149.3" cy="579.2" r="8" class="ours"/>
+<text x="149.3" y="611.2" text-anchor="middle"><tspan class="name ours"></tspan>10 min</text>
+<circle cx="290.9" cy="553.1" r="8" class="ours"/>
+<text x="290.9" y="585.1" text-anchor="middle"><tspan class="name ours"></tspan>1 min</text>
+<circle cx="364.5" cy="550.7" r="11" class="ours large"/>
+<text x="378.5" y="526.7" text-anchor="end"><tspan class="name ours">Pocketop</tspan> as installed</text>
+<circle cx="435.3" cy="540" r="8" class="ours"/>
+<text x="435.3" y="572" text-anchor="middle"><tspan class="name ours"></tspan>10 s</text>
+<circle cx="266.8" cy="457" r="8" class=""/>
+<text x="266.8" y="437" text-anchor="middle"><tspan class="name">atop</tspan> 10 min</text>
+<circle cx="672.5" cy="430.7" r="8" class=""/>
+<text x="672.5" y="410.7" text-anchor="middle"><tspan class="name"></tspan>10 s</text>
+<circle cx="357.7" cy="322.9" r="8" class=""/>
+<text x="357.7" y="302.9" text-anchor="middle"><tspan class="name">Beszel</tspan> 1 min</text>
+<circle cx="839.8" cy="170.4" r="8" class=""/>
+<text x="819.8" y="176.4" text-anchor="end"><tspan class="name">Netdata</tspan> 1 s</text>
+<circle cx="644.8" cy="599" r="11" class="ours large open"/>
+<text x="624.8" y="605" text-anchor="end"><tspan class="name ours">Pocketop</tspan></text>
+<circle cx="677.6" cy="582.8" r="8" class="open"/>
+<text x="695.6" y="588.8" text-anchor="start"><tspan class="name">btop</tspan></text>
+<circle cx="735.4" cy="541.7" r="8" class="open"/>
+<text x="735.4" y="521.7" text-anchor="middle"><tspan class="name">bottom</tspan></text>
+<circle cx="773.7" cy="551.6" r="8" class="open"/>
+<text x="791.7" y="557.6" text-anchor="start"><tspan class="name">htop</tspan></text>
+<circle cx="838.5" cy="441" r="8" class="open"/>
+<text x="856.5" y="447" text-anchor="start"><tspan class="name">atop</tspan></text>
+<circle cx="914.5" cy="284.7" r="8" class="open"/>
+<text x="894.5" y="290.7" text-anchor="end"><tspan class="name">Glances</tspan></text>
+</svg>
