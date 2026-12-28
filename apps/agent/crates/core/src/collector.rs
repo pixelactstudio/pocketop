@@ -133,7 +133,9 @@ impl Collector {
             uptime_secs: self.uptime(),
             cpu: needs.cpu.then(|| self.cpu()),
             memory: needs.memory.then(|| self.memory()).flatten(),
-            disks: when(needs.disks, || self.disks.read(&mut self.buffer)),
+            disks: when(needs.disks, || {
+                self.disks.read(self.screen.disks, &mut self.buffer)
+            }),
             networks: when(needs.networks, || self.networks()),
             temperatures,
             batteries: when(needs.batteries, || self.batteries()),

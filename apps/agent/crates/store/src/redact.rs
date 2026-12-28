@@ -175,6 +175,15 @@ const WEBHOOKS: &[&str] = &[
     "api.telegram.org/bot",
 ];
 
+const PRIVATE_KEY: &str = "-----BEGIN";
+
+/// What is somewhere in the command line. Looking for it once costs less than in each word.
+#[derive(Clone, Copy)]
+struct Has {
+    key: bool,
+    webhook: bool,
+}
+
 /// What to do with the next word.
 #[derive(Clone, Copy, PartialEq)]
 enum Next {
@@ -196,6 +205,11 @@ pub fn redact(command: &str) -> String {
     let mut out = String::with_capacity(command.len());
     let mut next = Next::Show;
     let mut tool = None;
+    // None of them has a space in it, so a word can only have one when the whole text does.
+    let has = Has {
+        key: command.contains(PRIVATE_KEY),
+        webhook: WEBHOOKS.iter().any(|webhook| command.contains(webhook)),
+    };
     for piece in command.split_inclusive(char::is_whitespace) {
         let word = piece.trim_end();
         let bare = word.trim_matches(['"', '\'']);
@@ -222,7 +236,7 @@ pub fn redact(command: &str) -> String {
             };
         } else {
             tool = find_tool(bare).or(tool);
-            let (shown, then) = look(word, tool);
+            let (shown, then) = look(word, tool, has);
             out.push_str(&shown);
             next = then;
         }
@@ -232,8 +246,8 @@ pub fn redact(command: &str) -> String {
 }
 
 /// What to show of a word, and what it says about the next one.
-fn look(word: &str, tool: Option<(&[&str], bool)>) -> (String, Next) {
-    if word.contains("-----BEGIN") {
+fn look(word: &str, tool: Option<(&[&str], bool)>, has: Has) -> (String, Next) {
+    if has.key && word.contains(PRIVATE_KEY) {
         return (HIDDEN.into(), Next::Rest);
     }
     if let Some((flags, separate)) = tool {
@@ -268,7 +282,7 @@ fn look(word: &str, tool: Option<(&[&str], bool)>) -> (String, Next) {
         if !telling || path || value.starts_with("//") {
             continue;
         }
-        let shown = format!("{}{separator}", scrub(before));
+        let shown = format!("{}{separator}", scrub(before, has));
         let bare = value.trim_matches(['"', '\'']);
         return if bare.is_empty() && separator == ":" {
             (format!("{shown}{value}"), Next::First)
@@ -281,13 +295,13 @@ fn look(word: &str, tool: Option<(&[&str], bool)>) -> (String, Next) {
         };
     }
 
-    let next = match kind(last_name(word)) {
-        _ if !word.starts_with('-') || word.contains(['=', ':']) => Next::Show,
-        Kind::Harmless => Next::Show,
-        Kind::Maybe => Next::ValueOrPath,
-        Kind::Secret => Next::Value,
+    let announces = word.starts_with('-') && !word.contains(['=', ':']);
+    let next = match announces.then(|| kind(last_name(word))) {
+        None | Some(Kind::Harmless) => Next::Show,
+        Some(Kind::Maybe) => Next::ValueOrPath,
+        Some(Kind::Secret) => Next::Value,
     };
-    (scrub(word), next)
+    (scrub(word, has), next)
 }
 
 fn find_tool(word: &str) -> Option<(&'static [&'static str], bool)> {
@@ -381,8 +395,8 @@ fn kind(name: &str) -> Kind {
 }
 
 /// Hides credentials in addresses, and tokens that give themselves away.
-fn scrub(word: &str) -> String {
-    for webhook in WEBHOOKS {
+fn scrub(word: &str, has: Has) -> String {
+    for webhook in WEBHOOKS.iter().filter(|_| has.webhook) {
         if let Some(at) = word.find(webhook) {
             return format!("{}{HIDDEN}", &word[..at + webhook.len()]);
         }

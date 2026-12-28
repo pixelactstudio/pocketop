@@ -39,6 +39,9 @@ pub(crate) struct Ports {
     owners: HashMap<u64, Option<Owner>>,
     #[cfg(target_os = "linux")]
     opened: HashMap<u32, Opened>,
+    /// How often the owners were looked at.
+    #[cfg(target_os = "linux")]
+    looks: u32,
     #[cfg(target_os = "linux")]
     pids: crate::procfs::Pids,
     #[cfg(target_os = "linux")]
@@ -75,7 +78,8 @@ fn is_lasting(protocol: PortProtocol, port: u16) -> bool {
 
 impl Ports {
     /// Takes the names of the owners from `processes`. Without `every_owner`, only for ports that
-    /// last, because for the others it means a look at every open file again and again.
+    /// last, because for the others it means a look at every open file again and again. Then a new
+    /// owner of the same port can also be noticed a few readings later.
     pub(crate) fn read(
         &mut self,
         processes: &[Process],
@@ -112,6 +116,11 @@ impl Ports {
 
     #[cfg(target_os = "linux")]
     fn find_owners(&mut self, sockets: &[Socket], every_owner: bool) {
+        /// How often owners that go on running are checked.
+        const CHECK: u32 = 4;
+
+        self.looks = self.looks.wrapping_add(1);
+        let check = every_owner || self.looks.is_multiple_of(CHECK);
         let mut open: Vec<_> = sockets.iter().map(|socket| socket.owner).collect();
         open.sort_unstable();
         // A process can pass its socket on to another one and end or close it, so check that it
@@ -123,11 +132,13 @@ impl Ports {
             }
             let Some(owner) = owner else { return true };
             let time = times.entry(owner.pid);
-            let time = *time.or_insert_with(|| crate::procfs::cpu_time(owner.pid));
-            let has_it = time == Some(owner.seen_at)
-                || (time.is_some() && socket_at(owner.pid, owner.file) == Some(*socket));
-            owner.seen_at = time.unwrap_or(0);
-            has_it
+            let time = time.or_insert_with(|| crate::procfs::cpu_time(owner.pid));
+            let Some(time) = *time else { return false };
+            if time == owner.seen_at || !check {
+                return true;
+            }
+            owner.seen_at = time;
+            socket_at(owner.pid, owner.file) == Some(*socket)
         });
         let mut missing: Vec<_> = sockets
             .iter()

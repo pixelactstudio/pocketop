@@ -57,10 +57,11 @@ struct Size {
 }
 
 impl Disks {
-    pub(crate) fn read(&mut self, buffer: &mut Vec<u8>) -> Vec<Disk> {
+    /// Without `every_size`, how full a disk is can be from up to half a minute before.
+    pub(crate) fn read(&mut self, every_size: bool, buffer: &mut Vec<u8>) -> Vec<Disk> {
         // Before, because the counters are read first and a slow disk can make the rest wait.
         let elapsed = elapsed(&mut self.read_at);
-        let mut found = self.source.read(buffer);
+        let mut found = self.source.read(every_size, buffer);
         // On Windows, drive letters go before folders, so that a disk with both shows its letter.
         let is_folder = |found: &Found| cfg!(windows) && found.mount.len() > r"C:\".len();
         found.sort_by(|a, b| (is_folder(a), &a.mount).cmp(&(is_folder(b), &b.mount)));
@@ -119,6 +120,7 @@ struct Source {
     found_at: Option<Instant>,
     traffic: Kept,
     sizes: Sizes,
+    sizes_read_at: Option<Instant>,
 }
 
 #[cfg(target_os = "linux")]
@@ -130,18 +132,22 @@ impl Default for Source {
             found_at: None,
             traffic: Kept::new("/proc/diskstats"),
             sizes: Sizes::new(|| Box::new(|mount: String| size_of_mount(&mount))),
+            sizes_read_at: None,
         }
     }
 }
 
 #[cfg(target_os = "linux")]
 impl Source {
-    fn read(&mut self, buffer: &mut Vec<u8>) -> Vec<Found> {
+    fn read(&mut self, every_size: bool, buffer: &mut Vec<u8>) -> Vec<Found> {
         /// Btrfs can get another disk while it is mounted, and nothing tells that.
         const LOOK_AGAIN: Duration = Duration::from_secs(60);
+        /// Disks fill slowly, and asking wakes another thread. A bit less than every third reading.
+        const SIZES: Duration = Duration::from_secs(25);
 
-        let is_old = |at: Instant| at.elapsed() >= LOOK_AGAIN;
-        if self.list.has_changed() || self.found_at.is_none_or(is_old) {
+        let is_older = |at: Option<Instant>, than| at.is_none_or(|at| at.elapsed() >= than);
+        let has_changed = self.list.has_changed();
+        if has_changed || is_older(self.found_at, LOOK_AGAIN) {
             self.mounts = parse_mounts(self.list.read_parts(buffer).unwrap_or_default());
             self.found_at = Some(Instant::now());
             for mount in &mut self.mounts {
@@ -149,8 +155,11 @@ impl Source {
             }
         }
         let traffic = parse_traffic(self.traffic.read_parts(buffer).unwrap_or_default());
-        self.sizes
-            .refresh(self.mounts.iter().map(|mount| &*mount.path).collect());
+        if every_size || has_changed || is_older(self.sizes_read_at, SIZES) {
+            self.sizes
+                .refresh(self.mounts.iter().map(|mount| &*mount.path).collect());
+            self.sizes_read_at = Some(Instant::now());
+        }
         let datasets = match self.mounts.iter().any(|mount| mount.kind == "zfs") {
             true => traffic_of_datasets("/proc/spl/kstat/zfs".as_ref()),
             false => HashMap::new(),
@@ -414,7 +423,7 @@ struct Source {
 
 #[cfg(not(target_os = "linux"))]
 impl Source {
-    fn read(&mut self, _: &mut Vec<u8>) -> Vec<Found> {
+    fn read(&mut self, _: bool, _: &mut Vec<u8>) -> Vec<Found> {
         use std::sync::mpsc::RecvTimeoutError;
 
         let (answer, patience) = match self.asked.take() {
