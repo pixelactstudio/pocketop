@@ -1,6 +1,8 @@
 //! An invented machine, for the demo and for tests. Everything is a function of the time, so its
 //! past always tells the same story.
 
+use std::sync::LazyLock;
+
 use pocketop_core::protocol::{
     Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSettings, RuleSource, Status,
 };
@@ -36,7 +38,17 @@ struct Load {
     backup: f64,
 }
 
+/// `DEMO_AT`, in seconds since 1970, makes the machine as busy as it was at that moment, so that every
+/// recording shows the same load.
+static SHIFT: LazyLock<i64> = LazyLock::new(|| {
+    let at = std::env::var("DEMO_AT")
+        .ok()
+        .and_then(|at| at.parse::<i64>().ok());
+    at.map_or(0, |at| at * 1000 - now())
+});
+
 fn load(time: i64) -> Load {
+    let time = time + *SHIFT;
     let hour = time.rem_euclid(DAY) as f64 / HOUR as f64;
     let day = time.div_euclid(DAY);
     let between = |from: f64, to: f64| f64::from(u8::from((from..to).contains(&hour)));
@@ -84,6 +96,11 @@ fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
             ("/", (0.4 + 60.0 * load.build * jitter) * MB as f64),
             ("/media", 38.0 * load.video * MB as f64),
         ],
+        // The backups fill up, past the limit of the rule about three days ago.
+        Metric::DiskUsed => vec![(
+            "/backup",
+            (94.5 - 1.45 * (now() - time) as f64 / DAY as f64).clamp(81.0, 94.5),
+        )],
         Metric::GpuUsed => vec![("Radeon RX 7800 XT", 4.0 + 74.0 * load.video + 5.0 * jitter)],
         Metric::Temperature => vec![
             (
@@ -330,7 +347,10 @@ fn processes(time: i64) -> Vec<Process> {
     let load = load(time);
     // Everything about a process stays the same while it runs.
     let started = |index: usize| match index {
-        11 | 15 | 22..=24 => (time.div_euclid(40 * MINUTE) * 40 * 60) as u64,
+        11 | 15 | 22..=24 => {
+            let step = (time + *SHIFT).div_euclid(40 * MINUTE);
+            ((step * 40 * MINUTE - *SHIFT) / 1000) as u64
+        }
         _ => (boot(time) / 1000) as u64 + index as u64 * 40,
     };
     let mut processes = Vec::new();
@@ -759,7 +779,7 @@ pub fn alerts(time: i64) -> Vec<Alert> {
 }
 
 /// The same week again and again, newest first.
-fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
+fn events(range: TimeRange, kinds: &[EventKind], limit: usize, now: i64) -> Vec<Event> {
     use EventKind::*;
     use Severity::*;
     let story: [(i64, EventKind, Severity, &str, &str); 16] = [
@@ -788,6 +808,13 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
             "backup-check.service has failed",
         ),
         (
+            DAY + 4 * HOUR,
+            AlertResolved,
+            Info,
+            "service failed",
+            "backup-check.service runs again",
+        ),
+        (
             DAY + 11 * HOUR + 22 * MINUTE,
             AlertFiring,
             Warning,
@@ -810,13 +837,6 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
         ),
         (DAY + 13 * HOUR, Port, Info, "TCP 9925", "opened by recipes"),
         (2 * DAY + 7 * HOUR, Device, Info, "Pixel 9", "connected"),
-        (
-            3 * DAY + 12 * HOUR,
-            AlertFiring,
-            Critical,
-            "disk almost full",
-            "/backup is 94% full, 205G left",
-        ),
         (
             4 * DAY + 18 * HOUR,
             Action,
@@ -852,9 +872,28 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
                     severity: *severity,
                     subject: (*subject).into(),
                     message: (*message).into(),
-                    about: None,
+                    // By this, an alert finds its end.
+                    about: match *subject {
+                        "service failed" => Some("backup-check.service".into()),
+                        "CPU busy for long" => Some("cpu".into()),
+                        _ => None,
+                    },
                 });
             }
+        }
+    }
+    // What fires now is not part of the week: it started when `alerts` says, and has not ended.
+    for alert in alerts(now) {
+        let wanted = kinds.is_empty() || kinds.contains(&AlertFiring);
+        if wanted && (range.from..range.to).contains(&alert.since) {
+            events.push(Event {
+                time: alert.since,
+                kind: AlertFiring,
+                severity: alert.severity,
+                subject: alert.rule,
+                message: alert.message,
+                about: Some(alert.subject),
+            });
         }
     }
     events.sort_by_key(|event| std::cmp::Reverse(event.time));
@@ -1116,7 +1155,7 @@ pub fn answer(request: &Request, now: i64) -> Reply {
                 from: range.from.max(now - 30 * DAY),
                 to: range.to.min(now),
             };
-            Reply::Events(events(range, kinds, *limit as usize))
+            Reply::Events(events(range, kinds, *limit as usize, now))
         }
         Request::Alerts => Reply::Alerts(alerts(now)),
         Request::AlertRules => Reply::AlertRules(rules()),

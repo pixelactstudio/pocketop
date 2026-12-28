@@ -5,7 +5,21 @@
   </picture>
 </h1>
 
-A system monitor for Linux and Windows, written in Rust. One program does two jobs:
+A system monitor for Linux and Windows, written in Rust. It shows what a machine does now and what
+it did before, in the terminal and on your Android phone.
+
+![The terminal interface: the live overview, the processes, a day of history and the alerts](docs/images/demo.gif)
+
+<p>
+  <img src="docs/images/app/overview.png" width="24%" alt="Android app: the live CPU use of a machine, with memory, network, disks and graphics card">
+  <img src="docs/images/app/history.png" width="24%" alt="Android app: charts of one day">
+  <img src="docs/images/app/running.png" width="24%" alt="Android app: the processes, sorted by CPU use">
+  <img src="docs/images/app/alerts.png" width="24%" alt="Android app: alerts, with the chart of a disk that is almost full">
+</p>
+
+<sub>The machine in these pictures is invented.</sub>
+
+One program does two jobs:
 
 - `pocketop` opens an interface in the terminal: CPU, memory, disks, network, GPU, temperatures,
   battery, processes, services, containers, open ports and logs.
@@ -19,8 +33,6 @@ There are no accounts and there is no cloud. What Pocketop records stays on your
 It asks GitHub once a day whether there is a newer version, which you can turn off.
 
 Pocketop is in early development. macOS builds, but gets best-effort support only.
-
-![Overview: processor, memory, network, disks, graphics card and temperatures](docs/images/overview.png)
 
 History shows what the machine did, and what was running at that moment:
 
