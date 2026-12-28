@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 pocketop-alerts = { path = "crates/alerts" }
+pocketop-bpf = { path = "crates/bpf" }
 pocketop-config = { path = "crates/config" }
 pocketop-core = { path = "crates/core" }
 pocketop-daemon = { path = "crates/daemon" }

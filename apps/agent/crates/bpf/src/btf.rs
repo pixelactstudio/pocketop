@@ -68,6 +68,12 @@ impl<'a> Btf<'a> {
         i32::try_from(self.member(start, name)? / 8).ok()
     }
 
+    /// Bytes of a struct. Nothing when the kernel does not have it.
+    pub fn size(&self, structure: &str) -> Option<i32> {
+        let start = self.find(STRUCT, structure)?;
+        i32::try_from(word(self.types, start + 8)?).ok()
+    }
+
     pub fn function(&self, name: &str) -> Option<Function<'a>> {
         let start = self.find(FUNCTION, name)?;
         let index = self.starts.binary_search(&(start as u32)).ok()?;
@@ -172,6 +178,7 @@ mod tests {
         assert_eq!(btf.field("s", "d"), Some(8));
         assert_eq!(btf.field("s", "f"), None);
         assert_eq!(btf.field("t", "a"), None);
+        assert_eq!((btf.size("s"), btf.size("f")), (Some(16), None));
         let function = btf.function("f").unwrap();
         assert_eq!(function.number, 6);
         assert_eq!(function.parameters, [b"c", b"d"]);

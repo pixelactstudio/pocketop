@@ -2,8 +2,8 @@
 //! <https://man7.org/linux/man-pages/man2/bpf.2.html>
 
 use super::asm::Instruction;
-use super::programs::{Bytes, Key};
 use std::ffi::CStr;
+use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::ptr;
@@ -20,6 +20,8 @@ const MAP_UPDATE_ELEM: libc::c_int = 2;
 const PROG_LOAD: libc::c_int = 5;
 const RAW_TRACEPOINT_OPEN: libc::c_int = 17;
 const MAP_LOOKUP_AND_DELETE_BATCH: libc::c_int = 25;
+const LINK_CREATE: libc::c_int = 28;
+const ITER_CREATE: libc::c_int = 33;
 
 #[repr(C)]
 struct MapCreate {
@@ -76,21 +78,32 @@ pub fn use_map(array: BorrowedFd, index: u32, map: BorrowedFd) -> io::Result<()>
 }
 
 #[repr(C)]
-struct MapBatch {
+struct MapBatch<K, V> {
     start: *const u32,
     next: *mut u32,
-    keys: *mut Key,
-    values: *mut Bytes,
+    keys: *mut K,
+    values: *mut V,
     count: u32,
     map: RawFd,
     element_flags: u64,
     flags: u64,
 }
 
-/// Takes all entries out of a map of at most `capacity` entries that no program uses.
-pub fn empty_map(map: BorrowedFd, capacity: usize, found: &mut impl FnMut(Key, Bytes)) {
-    let mut keys = vec![Key::default(); capacity];
-    let mut values = vec![Bytes::default(); capacity];
+/// Something without pointers or gaps, which may have any content.
+///
+/// # Safety
+/// Every pattern of bits has to be valid.
+pub unsafe trait Plain: Copy + Default + PartialEq {}
+
+/// Takes all entries out of a map of at most `capacity` entries that no program uses. `K` and `V` must be
+/// what `create_map` was told.
+pub fn empty_map<K: Plain, V: Plain>(
+    map: BorrowedFd,
+    capacity: usize,
+    found: &mut impl FnMut(K, V),
+) {
+    let mut keys = vec![K::default(); capacity];
+    let mut values = vec![V::default(); capacity];
     let mut next = 0;
     let mut attributes = MapBatch {
         start: ptr::null(),
@@ -104,12 +117,12 @@ pub fn empty_map(map: BorrowedFd, capacity: usize, found: &mut impl FnMut(Key, B
     };
     // The end of the map is reported as an error. After any other error the kernel has still
     // written the entries that it removed. The rest stays in the map for the next time.
-    // SAFETY: both buffers have room for `count` entries, and Key and Bytes may have any content.
+    // SAFETY: both buffers have room for `count` entries, which may have any content.
     let _ = unsafe { bpf(MAP_LOOKUP_AND_DELETE_BATCH, &mut attributes) };
     // Without an answer from the kernel these are all zero, which counts nothing.
     let count = (attributes.count as usize).min(capacity);
     for (key, bytes) in keys.into_iter().zip(values).take(count) {
-        if bytes != Bytes::default() {
+        if bytes != V::default() {
             found(key, bytes);
         }
     }
@@ -120,6 +133,9 @@ pub enum Place<'a> {
     Tracepoint(&'a CStr),
     /// Where a function returns, by its number in the description of the kernel.
     Return(u32),
+    /// For each entry of a list that the kernel goes through, by the number of the function that stands
+    /// for the list.
+    Each(u32),
 }
 
 #[repr(C)]
@@ -144,6 +160,7 @@ struct ProgramLoad {
 const PROG_TYPE_RAW_TRACEPOINT: u32 = 17;
 const PROG_TYPE_TRACING: u32 = 26;
 const TRACE_FEXIT: u32 = 25;
+const TRACE_ITER: u32 = 28;
 
 /// On failure also returns what the verifier of the kernel says about the program. Without that
 /// text the program was not looked at.
@@ -155,6 +172,7 @@ pub fn load_program(
     let (kind, attach_kind, attach_function) = match place {
         Place::Tracepoint(_) => (PROG_TYPE_RAW_TRACEPOINT, 0, 0),
         Place::Return(function) => (PROG_TYPE_TRACING, TRACE_FEXIT, function),
+        Place::Each(function) => (PROG_TYPE_TRACING, TRACE_ITER, function),
     };
     let mut attributes = ProgramLoad {
         kind,
@@ -195,18 +213,48 @@ pub fn load_program(
 }
 
 #[repr(C)]
+struct LinkCreate {
+    program: RawFd,
+    target: RawFd,
+    attach_kind: u32,
+    flags: u32,
+    /// Which part of the list, for some lists.
+    _options: [u64; 2],
+}
+
+/// A file with what the program writes about each entry, from the start. The program runs while it is
+/// read.
+pub fn list(attached: BorrowedFd) -> io::Result<File> {
+    let mut attributes = [attached.as_raw_fd() as u32, 0];
+    // SAFETY: the attributes hold no pointers.
+    new_fd(unsafe { bpf(ITER_CREATE, &mut attributes) }).map(File::from)
+}
+
+#[repr(C)]
 struct TracepointOpen {
     name: *const libc::c_char,
     program: RawFd,
     _padding: u32,
 }
 
-/// The program runs until the returned file is closed.
+/// The program runs until the returned file is closed. For a list, it only runs when that is read, see
+/// [`list`].
 pub fn attach(program: BorrowedFd, place: Place) -> io::Result<OwnedFd> {
+    if let Place::Each(_) = place {
+        let mut attributes = LinkCreate {
+            program: program.as_raw_fd(),
+            target: 0,
+            attach_kind: TRACE_ITER,
+            flags: 0,
+            _options: [0; 2],
+        };
+        // SAFETY: the attributes hold no pointers.
+        return new_fd(unsafe { bpf(LINK_CREATE, &mut attributes) });
+    }
     let mut attributes = TracepointOpen {
         name: match place {
             Place::Tracepoint(name) => name.as_ptr(),
-            Place::Return(_) => ptr::null(),
+            Place::Return(_) | Place::Each(_) => ptr::null(),
         },
         program: program.as_raw_fd(),
         _padding: 0,

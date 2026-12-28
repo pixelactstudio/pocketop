@@ -1,18 +1,16 @@
 //! Counts in the kernel with eBPF programs. The meter only collects the sums.
 
-mod asm;
-mod btf;
 mod programs;
-mod sys;
 
 use crate::{ADDRESSES, Totals};
-use btf::Btf;
+use pocketop_bpf::asm;
+use pocketop_bpf::btf::Btf;
+use pocketop_bpf::sys::{self, HASH, LRU_HASH, Place};
 use programs::{Bytes, Call, Key, Layout, Maps, TABLES};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::{AsFd, OwnedFd};
 use std::time::Duration;
-use sys::{HASH, LRU_HASH, Place};
 
 /// TCP sockets that are remembered.
 /// shortcut: when more than these are in use at the same time, what new connections receive is

@@ -13,7 +13,7 @@ pub struct Instruction {
     pub value: i32,
 }
 
-/// Helpers and memory reads leave their result in `R0` and destroy `R1` to `R5`. `R7` to `R9` keep
+/// Helpers and memory reads leave their result in `R0` and destroy `R1` to `R5`. `R6` to `R9` keep
 /// their value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -23,7 +23,8 @@ pub enum Register {
     R2,
     R3,
     R4,
-    R7 = 7,
+    R6 = 6,
+    R7,
     R8,
     R9,
     /// The end of the 512 bytes of stack. Read only.
@@ -71,6 +72,8 @@ pub enum Helper {
     MapDelete = 3,
     CurrentProcessAndThread = 14,
     ReadKernel = 113,
+    /// Passes something on to whoever reads the list.
+    Write = 127,
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +107,10 @@ impl Assembler {
 
     pub fn math(&mut self, operation: Math, to: Register, value: i32) {
         self.push(operation as u8, to, R0, 0, value);
+    }
+
+    pub fn add(&mut self, to: Register, from: Register) {
+        self.push(0x0f, to, from, 0, 0);
     }
 
     pub fn subtract(&mut self, to: Register, from: Register) {
@@ -212,6 +219,7 @@ mod tests {
         a.math(Math::ShiftLeft, R7, 32);
         a.math(Math::ShiftRight, R0, 32);
         a.math(Math::ShiftRightSigned, R7, 32);
+        a.add(R7, R2);
         a.subtract(R7, R2);
         a.subtract_32(R7, R2);
         a.load(Size::Double, R8, R1, 104);
@@ -240,6 +248,7 @@ mod tests {
             [0x67, 0x07, 0, 0, 32, 0, 0, 0],
             [0x77, 0x00, 0, 0, 32, 0, 0, 0],
             [0xc7, 0x07, 0, 0, 32, 0, 0, 0],
+            [0x0f, 0x27, 0, 0, 0, 0, 0, 0],
             [0x1f, 0x27, 0, 0, 0, 0, 0, 0],
             [0x1c, 0x27, 0, 0, 0, 0, 0, 0],
             [0x79, 0x18, 104, 0, 0, 0, 0, 0],

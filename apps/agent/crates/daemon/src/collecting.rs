@@ -317,10 +317,10 @@ impl Worker {
         // The collector takes names from the processes. What they used since the last reading is
         // only told once, so it has to be added up here.
         needs.processes |= needs.ports || needs.containers || (cfg!(windows) && needs.services);
-        collector.gpu_programs = due.live && self.schedule.watched().gpus;
-        collector.clock = due.live && self.schedule.watched().cpu;
-        collector.for_screen =
-            due.live && (self.schedule.watched().services || self.schedule.watched().ports);
+        collector.screen = match due.live {
+            true => self.schedule.watched(),
+            false => Needs::default(),
+        };
         let mut snapshot = collector.collect(needs);
         let traffic = match &mut self.meter {
             Some(meter) if needs.processes => Some(meter.read()),

@@ -1,4 +1,5 @@
-//! Reads /proc directly, and leaves processes alone that have not run since the last reading.
+//! Asks the kernel for all processes in one go, see [`Tasks`]. Without the rights for that, reads /proc
+//! directly, and leaves processes alone that have not run since the last reading.
 //!
 //! When a process ends and its parent waits for it, the kernel adds everything that it used, and
 //! what it got from its own children, to counters of the parent. CPU time of children has its own
@@ -9,14 +10,16 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use super::kernel::{Task, Tasks};
 use super::{command, elapsed, rate};
 use crate::cgroup::ContainerGroup;
+use crate::procfs::Stat;
 use crate::{Process, procfs};
 
 pub(crate) struct Processes {
     /// By PID. Only processes that existed at the last reading.
     known: HashMap<u32, Known>,
-    pids: procfs::Pids,
+    source: Source,
     debts: Vec<Debt>,
     users: Users,
     /// Unix seconds of the start of the system.
@@ -26,6 +29,98 @@ pub(crate) struct Processes {
     buffer: Vec<u8>,
     readings: u32,
     read_at: Option<Instant>,
+}
+
+/// Where the counters come from.
+enum Source {
+    /// The files in /proc, with the PIDs that there are.
+    Files(procfs::Pids),
+    /// Everything at once, with what it said last.
+    Kernel(Tasks, Vec<Task>),
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        match Tasks::start() {
+            Some(tasks) => Self::Kernel(tasks, Vec::new()),
+            None => Self::Files(procfs::Pids::default()),
+        }
+    }
+}
+
+impl Source {
+    /// In ascending order. Everything else is about the processes that were there at this moment.
+    fn pids(&mut self) -> Vec<u32> {
+        if let Self::Kernel(tasks, last) = self {
+            match tasks.read() {
+                Ok(tasks) => {
+                    *last = tasks;
+                    return last.iter().map(|task| task.pid).collect();
+                }
+                Err(_) => *self = Self::Files(procfs::Pids::default()),
+            }
+        }
+        match self {
+            Self::Files(pids) => pids.read(),
+            Self::Kernel(..) => Vec::new(),
+        }
+    }
+
+    /// Nothing for a process that has ended.
+    fn cpu_time(&self, pid: u32) -> Option<u64> {
+        match self {
+            Self::Files(_) => procfs::cpu_time(pid),
+            Self::Kernel(_, tasks) => Some(find(tasks, pid)?.used.cpu),
+        }
+    }
+
+    /// `with_work` is for the name of a worker of the kernel, which says what it does right now.
+    fn stat(&self, pid: u32, with_work: bool, buffer: &mut [u8]) -> Option<Stat> {
+        let Self::Kernel(_, tasks) = self else {
+            return procfs::stat(pid, buffer);
+        };
+        let task = find(tasks, pid)?;
+        let end = task.comm.iter().position(|byte| *byte == 0);
+        let name = &task.comm[..end.unwrap_or(task.comm.len())];
+        if with_work
+            && name.starts_with(b"kworker/")
+            && let Some(stat) = procfs::stat(pid, buffer)
+        {
+            return Some(stat);
+        }
+        Some(Stat {
+            name: String::from_utf8_lossy(name).into_owned(),
+            parent: task.parent,
+            kernel: task.kernel,
+            children_time: task.children_time,
+            started: task.started / 1_000_000_000,
+            // Only for a close look at one process.
+            threads: 0,
+        })
+    }
+
+    fn io(&self, pid: u32, buffer: &mut [u8]) -> Option<(u64, u64)> {
+        match self {
+            Self::Files(_) => io(pid, buffer),
+            Self::Kernel(_, tasks) => {
+                let used = find(tasks, pid)?.used;
+                Some((used.read, used.written))
+            }
+        }
+    }
+
+    /// Stays the same for as long as the memory does. Nothing when only the files say it.
+    fn pages(&self, pid: u32) -> Option<u64> {
+        match self {
+            Self::Files(_) => None,
+            Self::Kernel(_, tasks) => Some(find(tasks, pid)?.pages),
+        }
+    }
+}
+
+fn find(tasks: &[Task], pid: u32) -> Option<&Task> {
+    let place = tasks.binary_search_by_key(&pid, |task| task.pid).ok()?;
+    tasks.get(place)
 }
 
 #[derive(Default)]
@@ -41,6 +136,8 @@ struct Known {
     settled: bool,
     /// Nanoseconds of its own.
     cpu_time: u64,
+    /// What [`Source::pages`] said when its memory was read.
+    pages: Option<u64>,
     /// Nanoseconds of children that have ended, with everything they got from theirs.
     children_time: u64,
     /// Bytes read and written that are counted, including those of children that have ended.
@@ -91,7 +188,7 @@ impl Processes {
         };
         Self {
             known: HashMap::new(),
-            pids: procfs::Pids::default(),
+            source: Source::default(),
             debts: Vec::new(),
             users: Users::default(),
             boot_time: procfs::boot_time(),
@@ -103,8 +200,9 @@ impl Processes {
         }
     }
 
-    /// `container` is the full ID here.
-    pub(crate) fn read(&mut self) -> Vec<Process> {
+    /// `container` is the full ID here. `with_work` is for a screen: workers of the kernel then have
+    /// the names of what they do.
+    pub(crate) fn read(&mut self, with_work: bool) -> Vec<Process> {
         let elapsed = elapsed(&mut self.read_at);
         self.readings = self.readings.wrapping_add(1);
         // Someone set the clock. Rounding alone can make a difference of one second.
@@ -112,7 +210,7 @@ impl Processes {
         if boot_time.abs_diff(self.boot_time) > 1 {
             self.boot_time = boot_time;
         }
-        let pids = self.pids.read();
+        let pids = self.source.pids();
         let mut ended: HashMap<_, _> = self
             .known
             .extract_if(|pid, _| pids.binary_search(pid).is_err())
@@ -120,9 +218,12 @@ impl Processes {
         // The oldest first. Whoever waits for a process is older than it, so its counters are read
         // while the child is still there, or the child is found to have ended.
         let mut by_age = pids.clone();
-        by_age.sort_by_key(|pid| self.known.get(pid).map_or(u64::MAX, |known| known.started));
+        by_age.sort_by_cached_key(|pid| {
+            let known = self.known.get(pid);
+            known.map_or(u64::MAX, |known| known.started)
+        });
         for pid in by_age {
-            if let Some(mut gone) = self.read_one(pid) {
+            if let Some(mut gone) = self.read_one(pid, with_work) {
                 gone.just_ended = true;
                 ended.insert(pid, gone);
             }
@@ -150,8 +251,8 @@ impl Processes {
     }
 
     /// Returns the process that had this PID before, when it has ended.
-    fn read_one(&mut self, pid: u32) -> Option<Known> {
-        let Some(cpu_time) = procfs::cpu_time(pid) else {
+    fn read_one(&mut self, pid: u32, with_work: bool) -> Option<Known> {
+        let Some(cpu_time) = self.source.cpu_time(pid) else {
             return self.known.remove(&pid);
         };
         if let Some(known) = self.known.get(&pid)
@@ -166,22 +267,21 @@ impl Processes {
             let known = self.known.get_mut(&pid)?;
             known.used = Used::default();
             known.is_asleep = true;
-            // The system can still move its memory to swap, so look every fourth time.
-            if !known.kernel && pid.wrapping_add(self.readings).is_multiple_of(4) {
-                known.process.memory = memory(pid, self.page_size, &mut self.buffer);
+            if !known.kernel {
+                self.memory(pid);
             }
             return None;
         }
 
-        let Some(stat) = procfs::stat(pid, &mut self.buffer) else {
+        let Some(stat) = self.source.stat(pid, with_work, &mut self.buffer) else {
             return self.known.remove(&pid);
         };
         // The list of PIDs misses a process that starts while it is read, but can have its child.
         // `settle` needs both. The parent comes first, for the same reason as in `read`.
         if stat.parent != 0 && !self.known.contains_key(&stat.parent) {
-            self.read_one(stat.parent);
+            self.read_one(stat.parent, with_work);
             if self.known.contains_key(&stat.parent) {
-                return self.read_one(pid);
+                return self.read_one(pid, with_work);
             }
         }
         let before = self.known.remove(&pid);
@@ -214,7 +314,7 @@ impl Processes {
         known.children_time = children_time;
         // What another user reads and writes is private. Trying again each time costs too much.
         if !known.kernel && (known.sees_io || identify) {
-            let now = io(pid, &mut self.buffer);
+            let now = self.source.io(pid, &mut self.buffer);
             if let Some(now) = now {
                 if known.sees_io || is_new {
                     known.used.read = now.0.saturating_sub(known.io.0);
@@ -224,13 +324,32 @@ impl Processes {
             }
             known.sees_io = now.is_some();
         }
-        if !known.kernel {
-            known.process.memory = memory(pid, self.page_size, &mut self.buffer);
-        }
         known.process.parent = parent;
         known.comm = comm;
+        let has_memory = !known.kernel;
         self.known.insert(pid, known);
+        if has_memory {
+            self.memory(pid);
+        }
         gone
+    }
+
+    /// Reads how much memory a process uses, if that can have changed.
+    fn memory(&mut self, pid: u32) {
+        let Some(known) = self.known.get_mut(&pid) else {
+            return;
+        };
+        let pages = self.source.pages(pid);
+        let can_differ = match pages {
+            Some(_) => pages != known.pages,
+            None => !known.is_asleep,
+        };
+        // The system can move the memory of one that sleeps to swap, and what the kernel says can be
+        // a little behind, so look every fourth time without a reason.
+        if can_differ || pid.wrapping_add(self.readings).is_multiple_of(4) {
+            known.process.memory = memory(pid, self.page_size, &mut self.buffer);
+            known.pages = pages;
+        }
     }
 
     /// Reads what stays the same for as long as a process runs one program. False when it does not
@@ -410,7 +529,7 @@ fn memory(pid: u32, page_size: u64, buffer: &mut [u8]) -> u64 {
         .map_or(0, |pages: u64| pages * page_size)
 }
 
-fn io(pid: u32, buffer: &mut [u8]) -> Option<(u64, u64)> {
+pub(super) fn io(pid: u32, buffer: &mut [u8]) -> Option<(u64, u64)> {
     parse_io(str::from_utf8(procfs::read(&format!("/proc/{pid}/io"), buffer).ok()?).ok()?)
 }
 
@@ -566,7 +685,7 @@ mod tests {
         let find = |list: Vec<Process>| list.into_iter().find(|process| process.pid == pid);
         let deadline = Instant::now() + Duration::from_secs(10);
         let process = loop {
-            let found = find(processes.read());
+            let found = find(processes.read(true));
             if let Some(process) = found.filter(|process| process.command == "sleep 60") {
                 break process;
             }
@@ -576,14 +695,14 @@ mod tests {
         assert_eq!(process.parent, Some(std::process::id()));
         assert!(process.memory > 0);
         // It sleeps, so this one comes from memory instead of files.
-        let again = find(processes.read()).unwrap();
+        let again = find(processes.read(true)).unwrap();
         assert_eq!(again.command, process.command);
         assert_eq!(again.started, process.started);
         assert_eq!(again.user, process.user);
 
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(find(processes.read()).is_none());
+        assert!(find(processes.read(true)).is_none());
         assert!(!processes.known.contains_key(&pid));
     }
 
@@ -737,7 +856,7 @@ mod tests {
             .unwrap();
         let pid = parent.id();
         let mut processes = Processes::new();
-        processes.read();
+        processes.read(true);
         let mut family = vec![pid];
         let start = processes
             .known
@@ -751,7 +870,7 @@ mod tests {
         let (mut cpu, mut io) = (0, (0, 0));
         let mut last = false;
         loop {
-            processes.read();
+            processes.read(true);
             // Parents are older, so they come before their children.
             let mut list: Vec<_> = processes.known.iter().collect();
             list.sort_by_key(|(pid, known)| (known.started, **pid));
