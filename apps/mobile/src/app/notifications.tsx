@@ -19,7 +19,7 @@ import {
   type Filter,
   type Note,
 } from '@/lib/notifications';
-import { capital, repeated, saidOf, timesText } from '@/lib/said';
+import { capital, repeated, saidOf, thingKey, timesText } from '@/lib/said';
 import { useLocked } from '@/locking';
 import { useMachines } from '@/machines';
 import { changeNotifications, getNotifications, useNotifications } from '@/notifications';
@@ -153,7 +153,7 @@ function Notes() {
           onPress={() =>
             router.push(
               notes.length > 1
-                ? { pathname: '/machine/[id]/repeated', params: { id: note.machine, rule, subject } }
+                ? { pathname: '/machine/[id]/repeated', params: { id: note.machine, rule, subject: thingKey(note) } }
                 : { pathname: '/machine/[id]/alert', params: { id: note.machine, rule, subject, since: String(since) } },
             )
           }

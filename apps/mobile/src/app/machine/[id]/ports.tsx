@@ -99,7 +99,7 @@ export default function Ports() {
                     const opened = isNew(first) ? `Opened ${when(first.opened!, now)}` : undefined;
                     return (
                       <PortRow
-                        key={`${first.protocol} ${first.port} ${first.process}`}
+                        key={`${first.protocol} ${first.port} ${first.process} ${ownerOf(first)}`}
                         name={first.process ?? '?'}
                         inside={ownerOf(first)}
                         title={first.process === null ? 'Unknown program' : clean(first.process)}

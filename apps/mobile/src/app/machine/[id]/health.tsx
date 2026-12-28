@@ -8,7 +8,7 @@ import { since } from '@/lib/format';
 import { byArea, fine, health, relevant, type Nearness } from '@/lib/health';
 import { watchedWords } from '@/lib/measures';
 import { needsOf } from '@/lib/readings';
-import { saidOf, severalText } from '@/lib/said';
+import { repeated, saidOf, severalText } from '@/lib/said';
 import { limitText, nowText } from '@/lib/sentence';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
@@ -67,7 +67,7 @@ function List({ rules }: { rules: AlertRule[] }) {
   const good = all.filter(({ alert }) => alert === null);
   const worst = bad[0]?.alert;
   const message = worst ? cleanText(worst.message, 200) : '';
-  const alike = alerts.filter(({ rule }) => rule === worst?.rule).length;
+  const alike = repeated(alerts.filter(({ rule }) => rule === worst?.rule)).length;
   const wrong = (alike > 1 && severalText(message, alike)) || saidOf(message).line;
   if (all.length === 0) return <Says text="No rule is on. Turn one on in the tab Alerts." />;
   return (

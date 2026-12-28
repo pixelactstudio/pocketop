@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { repeated, saidOf, severalText, timesText, unitName } from './said.ts';
+import { repeated, saidOf, severalText, thingKey, timesText, unitName } from './said.ts';
 
 test('the number of a run goes, a name after the @ stays', () => {
   assert.equal(unitName('systemd-coredump@12-3456-0.service'), 'systemd-coredump');
@@ -31,6 +31,11 @@ test('the runs of one service are one entry', () => {
   assert.equal(timesText(all[0]!.message, 14), 'Failed 14 times');
   assert.equal(timesText('Process db: not running', 2), 'Stopped twice');
   assert.equal(timesText('Memory: 96% used', 3), 'Fired 3 times');
+  assert.equal(timesText('Memory: 96% used', 1), 'Fired once');
+  // An alert about the whole machine has no subject, and its page finds it again by its key.
+  const memory = thingKey({ subject: '', message: 'Memory: 96% used' });
+  assert.equal(memory, 'Memory');
+  assert.equal(thingKey({ subject: memory, message: '' }), memory);
 });
 
 test('several things in the same state are counted, values are not', () => {

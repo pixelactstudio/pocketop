@@ -34,7 +34,7 @@ export function saidOf(message: string): Said {
 
 type Alerting = { rule: string; subject: string; message: string };
 
-/** What a rule is about in an alert, the same for each run of a service. */
+/** What a rule is about in an alert, the same for each run of a service. It can stand for the subject. */
 export const thingKey = ({ subject, message }: Omit<Alerting, 'rule'>): string => unitName(subject || thingOf(message));
 
 /** Alerts of one rule about one thing as one entry, in the order in which the first of each stands. */
@@ -52,7 +52,7 @@ export function repeated<T extends Alerting>(alerts: readonly T[], also: (alert:
 /** `Failed 14 times`, or `Fired 14 times` when it is not about a state. */
 export function timesText(message: string, times: number): string {
   const state = /^\w+ (failed|stopped|not running)$/.exec(saidOf(message).what)?.[1];
-  return `${state === 'failed' ? 'Failed' : state ? 'Stopped' : 'Fired'} ${times === 2 ? 'twice' : `${times} times`}`;
+  return `${state === 'failed' ? 'Failed' : state ? 'Stopped' : 'Fired'} ${times === 1 ? 'once' : times === 2 ? 'twice' : `${times} times`}`;
 }
 
 /** `2 services failed`. Null when the alert is about a value, which each thing has its own of. */

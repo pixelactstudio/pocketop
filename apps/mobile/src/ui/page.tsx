@@ -94,16 +94,16 @@ const COMES_BACK_MS = 2000;
 export function LostLine({ state, live = true }: { state: State; /** Whether the page shows the values of now. */ live?: boolean }) {
   const { status } = state;
   if (status === 'online' || status === 'off' || state.live.time === 0) return null;
-  if (status === 'refused') return <Refused state={state} />;
+  if (status === 'refused') return <Refused state={state} live={live} />;
   return <Lost state={state} live={live} />;
 }
 
 /** It does not come back by itself, so this says why and what to do. */
-function Refused({ state }: { state: State }) {
+function Refused({ state, live }: { state: State; live: boolean }) {
   const router = useRouter();
   return (
     <View>
-      <AlertLine severity="connection" text={lostText(state)} since={`Values from ${clockExactly(state.live.time)}`} />
+      <AlertLine severity="connection" text={lostText(state)} since={live ? `Values from ${clockExactly(state.live.time)}` : undefined} />
       <View style={styles.why}>
         <Text kind="paragraph" color="textQuiet">
           {state.problem}

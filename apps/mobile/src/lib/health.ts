@@ -40,9 +40,9 @@ export function relevant(rules: AlertRule[], has: Has): AlertRule[] {
   );
 }
 
-/** What a rule of Pocketop watches, so that two about the room of a disk are one. Own rules stand alone. */
+/** What a rule of Pocketop watches, so that two about the room of a disk are one. Rules that somebody wrote stand alone. */
 function areaOf({ settings, source }: AlertRule): string {
-  const condition = source === 'own' ? null : testsOf(settings.when);
+  const condition = source === 'own' || source === 'file' ? null : testsOf(settings.when);
   if (!condition) return `own ${settings.name}`;
   const what = condition.state ?? condition.tests[0]!.what;
   return `${what === 'disk.free_bytes' ? 'disk.used_percent' : what} ${condition.which}`;

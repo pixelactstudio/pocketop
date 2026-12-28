@@ -213,6 +213,15 @@ test('watches what the visible screens need together', async () => {
   await settle();
   assert.deepEqual(watched().at(-1), '');
 
+  // Two pages with the same needs: the first one that goes leaves them to the other.
+  const same = { networks: true };
+  const first = connection.watch(same);
+  const second = connection.watch(same);
+  first();
+  await settle();
+  assert.deepEqual(watched().at(-1), 'networks');
+  second();
+
   // Again after the connection was lost.
   connection.watch({ disks: true });
   await settle();

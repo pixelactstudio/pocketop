@@ -1,7 +1,7 @@
 // One line of text that is never cut: where it is too long, it rests, slides to its end and back.
 import { useIsFocused } from 'expo-router';
-import { useEffect, useId, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useId, useRef, useState } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -37,31 +37,41 @@ export function Slide({
   const focused = useIsFocused();
   const [room, setRoom] = useState(0);
   const [wide, setWide] = useState(0);
+  const large = useWindowDimensions().fontScale > 1.15;
   const move = useSharedValue(0);
   const over = room > 0 ? Math.max(0, Math.ceil(wide - room)) : 0;
+  const slides = over > 0 && !still && focused;
+  const latest = useRef(over);
   useEffect(() => {
-    if (over === 0 || still || !focused) return;
-    const duration = over * MS_FOR_ONE;
+    latest.current = over;
+  }, [over]);
+  // Not again with each new text: a value in it can change each second, and it would never leave.
+  useEffect(() => {
+    if (!slides) return;
     const easing = Easing.linear;
+    let timer: ReturnType<typeof setTimeout>;
     const go = () => {
+      const end = latest.current;
+      const duration = end * MS_FOR_ONE;
+      timer = setTimeout(go, REST_MS + END_MS + 2 * duration);
       if (isAway()) return;
       const back = withDelay(END_MS, withTiming(0, { duration, easing }));
-      move.set(withSequence(withDelay(REST_MS, withTiming(-over, { duration, easing })), back));
+      move.set(withSequence(withDelay(REST_MS, withTiming(-end, { duration, easing })), back));
     };
     go();
-    const timer = setInterval(go, REST_MS + END_MS + 2 * duration);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       cancelAnimation(move);
       move.set(0);
     };
-  }, [over, still, focused, move, text]);
+  }, [slides, move]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: move.get() }] }));
   const left = useAnimatedStyle(() => ({ opacity: Math.min(1, -move.get() / FADE) }));
   const right = useAnimatedStyle(() => ({ opacity: Math.min(1, (over + move.get()) / FADE) }));
+  // Without movement it takes more lines instead.
   if (still) {
     return (
-      <Text kind={kind} color={color} numberOfLines={1} ellipsizeMode="middle" style={styles.fill} accessibilityLiveRegion={live}>
+      <Text kind={kind} color={color} numberOfLines={large ? 3 : 2} style={styles.fill} accessibilityLiveRegion={live}>
         {text}
       </Text>
     );

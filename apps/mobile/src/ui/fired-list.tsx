@@ -3,7 +3,7 @@
 import { clean, cleanText } from '../lib/check.ts';
 import type { PastAlert } from '../lib/events.ts';
 import { span, when } from '../lib/format.ts';
-import { capital, saidOf, timesText } from '../lib/said.ts';
+import { capital, saidOf, thingKey, timesText } from '../lib/said.ts';
 import { FiredStrip } from './alert-stage.tsx';
 import { useNow } from './now.ts';
 import { useOpenPage } from './program-rows.tsx';
@@ -17,7 +17,7 @@ export function useOpenAlerts() {
   return ([first, ...others]: readonly PastAlert[]) => {
     const { rule, subject, from } = first!;
     if (others.length === 0) open('alert', { rule, subject, since: String(from) });
-    else open('repeated', { rule, subject });
+    else open('repeated', { rule, subject: thingKey(first!) });
   };
 }
 
