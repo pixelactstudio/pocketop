@@ -146,7 +146,7 @@ message is sent.
 | Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
-| Services | `systemctl` | Service control manager |
+| Services | systemd, over the system bus and with `systemctl` | Service control manager |
 | Containers | Docker or Podman socket, and control groups | Docker |
 | Open ports | `/proc/net` and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |

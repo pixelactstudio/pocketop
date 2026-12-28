@@ -55,11 +55,11 @@ struct Details {
 
 #[cfg(target_os = "linux")]
 #[derive(Debug, PartialEq)]
-struct Unit<'a> {
-    name: &'a str,
-    active: &'a str,
-    sub: &'a str,
-    description: &'a str,
+pub(crate) struct Unit<'a> {
+    pub name: &'a str,
+    pub active: &'a str,
+    pub sub: &'a str,
+    pub description: &'a str,
 }
 
 #[cfg(target_os = "linux")]
@@ -69,17 +69,16 @@ impl Services {
         if !std::path::Path::new("/run/systemd/system").exists() {
             return Vec::new();
         }
-        // Not `list-unit-files`, which would add services that are not loaded: it costs systemd
-        // more than a second of CPU time.
-        let list = systemctl(&[
-            "list-units",
-            "--type=service",
-            "--all",
-            "--full",
-            "--plain",
-            "--no-legend",
-        ]);
-        let units = parse_units(&list);
+        let answer = crate::systemd::list_services().unwrap_or_default();
+        let list;
+        // `systemctl` also works without the system bus, when it runs as root.
+        let units = match crate::systemd::units(&answer) {
+            Some(units) => units,
+            None => {
+                list = systemctl(&LIST);
+                parse_units(&list)
+            }
+        };
         if self
             .all_read_at
             .is_none_or(|time| time.elapsed().as_secs() > REMEMBERED_SECS)
@@ -140,6 +139,18 @@ impl Services {
             .collect()
     }
 }
+
+/// Not `list-unit-files`, which would add services that are not loaded: it costs systemd more than
+/// a second of CPU time.
+#[cfg(target_os = "linux")]
+const LIST: [&str; 6] = [
+    "list-units",
+    "--type=service",
+    "--all",
+    "--full",
+    "--plain",
+    "--no-legend",
+];
 
 /// What it prints, or nothing when it fails.
 #[cfg(target_os = "linux")]
@@ -485,6 +496,37 @@ sshd.service                                                    loaded    activa
             ]
         );
         assert_eq!(units[1].description, "Docker Application Container Engine");
+    }
+
+    #[test]
+    fn the_bus_lists_what_systemctl_lists() {
+        if !std::path::Path::new("/run/systemd/system").exists() {
+            return;
+        }
+        let same = |bus: &[Unit], command: &[Unit]| {
+            bus.len() == command.len()
+                && bus.iter().zip(command).all(|(bus, command)| {
+                    (bus.name, bus.active, bus.sub) == (command.name, command.active, command.sub)
+                        // With a job that waits, `systemctl` has a column for it in front.
+                        && command.description.ends_with(bus.description)
+                })
+        };
+        // A unit can come, go or change between the two questions.
+        let mut tries = 0;
+        loop {
+            let answer = crate::systemd::list_services().expect("the system bus answers");
+            let bus = crate::systemd::units(&answer).expect("an answer that it can read");
+            let list = systemctl(&LIST);
+            let command = parse_units(&list);
+            assert!(!bus.is_empty());
+            if same(&bus, &command) {
+                println!("Both list {} services.", bus.len());
+                return;
+            }
+            tries += 1;
+            assert!(tries < 5, "{bus:#?}\n{command:#?}");
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
     }
 
     #[test]

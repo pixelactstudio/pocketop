@@ -33,6 +33,8 @@ mod sensors;
 mod services;
 #[cfg(windows)]
 mod swap;
+#[cfg(target_os = "linux")]
+mod systemd;
 mod types;
 
 pub use battery::{Battery, BatteryState};
