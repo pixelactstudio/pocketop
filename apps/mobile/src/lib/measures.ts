@@ -280,5 +280,6 @@ export function diskWords({ used, total, readRate, writeRate, busy, inodesUsedPe
 /** The first address of an interface, which is an IPv4 one where there is one. */
 export function addressLine(addresses: string[] | null | undefined): string | undefined {
   if (!addresses?.length) return undefined;
-  return addresses.length > 1 ? `${addresses[0]} and ${addresses.length - 1} more` : addresses[0];
+  // Where the line wraps, the count goes down as one.
+  return addresses.length > 1 ? `${addresses[0]} and\u00a0${addresses.length - 1}\u00a0more` : addresses[0];
 }

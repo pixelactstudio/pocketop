@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import type { Network, Program } from '@pocketop/protocol';
 
+import { copy } from '@/copy';
 import { clean } from '@/lib/check';
 import { midnight, size, speed, speedParts } from '@/lib/format';
 import { sum } from '@/lib/live';
@@ -15,7 +16,7 @@ import { DataFigures, useDataSpan } from '@/ui/data-used';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { MachinePage } from '@/ui/page';
+import { MachinePage, useSay } from '@/ui/page';
 import { ofWhom, useOpenPage, useOpenProgram } from '@/ui/program-rows';
 import { RecordedSection } from '@/ui/recorded-section';
 import { FactRow, SectionTitle } from '@/ui/rows';
@@ -121,8 +122,9 @@ function Now() {
 /** Each with its address. A tap shows all of them. */
 function Interfaces({ networks }: { networks: Network[] }) {
   const [open, setOpen] = useState(false);
-  // Kept after closing, so that the sheet does not empty while it leaves.
-  const [picked, setPicked] = useState('');
+  // As it was when tapped, and kept after closing: the sheet does not empty while it leaves, or when the interface goes.
+  const [picked, setPicked] = useState<Network>();
+  const say = useSay();
   const virtual = networks.filter((one) => !one.physical);
   const rows = (of: Network[]) =>
     of.map((one) => (
@@ -130,12 +132,13 @@ function Interfaces({ networks }: { networks: Network[] }) {
         key={one.name}
         title={clean(one.name)}
         second={one.addresses?.length ? clean(addressLine(one.addresses)!) : undefined}
+        secondLines={2}
         first={speed(one.downRate)}
         last={speed(one.upRate)}
         onPress={
           one.addresses?.length
             ? () => {
-                setPicked(one.name);
+                setPicked(one);
                 setOpen(true);
               }
             : undefined
@@ -152,12 +155,18 @@ function Interfaces({ networks }: { networks: Network[] }) {
           {rows(virtual)}
         </>
       ) : null}
-      <SheetOverPage visible={open} title={clean(picked)} sub="Hold an address to copy it" onClose={() => setOpen(false)}>
-        {networks
-          .find((one) => one.name === picked)
-          ?.addresses?.map((address) => (
-            <FactRow key={address} name={address.includes(':') ? 'IPv6' : 'IPv4'} value={clean(address)} selectable />
-          ))}
+      <SheetOverPage visible={open} title={clean(picked?.name ?? '')} sub="Hold an address to copy it" onClose={() => setOpen(false)}>
+        {picked?.addresses?.map((address) => (
+          <FactRow
+            key={address}
+            name={address.includes(':') ? 'IPv6' : 'IPv4'}
+            value={clean(address)}
+            onLongPress={() => {
+              setOpen(false);
+              copy(clean(address)).then(() => say({ text: 'Copied' }));
+            }}
+          />
+        ))}
       </SheetOverPage>
     </View>
   );

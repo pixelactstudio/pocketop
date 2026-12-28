@@ -24,6 +24,7 @@ export function RowFrame({
   role,
   state,
   onPress,
+  onLongPress,
   style,
   children,
 }: PropsWithChildren<{
@@ -32,10 +33,11 @@ export function RowFrame({
   role?: AccessibilityRole;
   state?: AccessibilityState;
   onPress?: () => void;
+  onLongPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }>) {
   const theme = useTheme();
-  if (!onPress) {
+  if (!onPress && !onLongPress) {
     return (
       <View accessible accessibilityLabel={label} style={[styles.row, style]}>
         {children}
@@ -49,6 +51,7 @@ export function RowFrame({
       accessibilityLabel={label}
       disabled={state?.disabled}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [styles.row, style, pressed && { backgroundColor: theme.pressed }]}
     >
       {children}
@@ -63,6 +66,7 @@ export function Words({
   color = 'text',
   secondColor = 'textQuiet',
   lines = 1,
+  secondLines = 1,
   beside,
   children,
 }: PropsWithChildren<{
@@ -72,6 +76,7 @@ export function Words({
   secondColor?: Color;
   /** Of the title. */
   lines?: number;
+  secondLines?: number;
   /** After the title, such as a sign or a tag. */
   beside?: ReactNode;
 }>) {
@@ -93,7 +98,7 @@ export function Words({
         name
       )}
       {second ? (
-        <Text kind="secondLine" color={secondColor} numberOfLines={large ? 2 : 1}>
+        <Text kind="secondLine" color={secondColor} numberOfLines={large ? secondLines + 1 : secondLines}>
           {second}
         </Text>
       ) : null}
@@ -538,7 +543,7 @@ export function SectionTitle({
 }) {
   return (
     <View style={styles.section}>
-      <Text kind="section" accessibilityRole="header" numberOfLines={1} style={styles.grow}>
+      <Text kind="section" accessibilityRole="header" numberOfLines={1} style={styles.sectionTitle}>
         {title}
       </Text>
       {note ? <Text color="textQuiet">{note}</Text> : null}
@@ -594,16 +599,15 @@ export function FactRow({
   value,
   second,
   longterm = false,
-  selectable = false,
   onPress,
+  onLongPress,
 }: {
   name: string;
   value: string;
   second?: string;
   longterm?: boolean;
-  /** The value can be held to copy it. */
-  selectable?: boolean;
   onPress?: () => void;
+  onLongPress?: () => void;
 }) {
   // With large system text the name may take one more line, not a cut end.
   const large = useWindowDimensions().fontScale > 1.15;
@@ -611,6 +615,7 @@ export function FactRow({
     <RowFrame
       label={spoken(name, value, longterm && 'long term support', second)}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={styles.fact}
     >
       {/* A name stays whole and a long value wraps. With a second line the name takes what is left. */}
@@ -625,7 +630,7 @@ export function FactRow({
         ) : null}
       </View>
       {longterm ? <LongtermMark /> : null}
-      <Text kind="rowName" selectable={selectable} style={styles.factValue}>
+      <Text kind="rowName" style={styles.factValue}>
         {value}
       </Text>
       {onPress ? <Arrow /> : null}
@@ -661,7 +666,9 @@ const styles = StyleSheet.create({
   waitingMark: { width: 40, height: 40, borderRadius: 12 },
   waiting: { flex: 1, gap: 8 },
   event: { minHeight: 60, paddingVertical: 8 },
-  section: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.margin, gap: 8 },
+  // With large system text a note or a link goes below the title, which stays whole.
+  section: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: space.margin, columnGap: 8 },
+  sectionTitle: { flexGrow: 1, flexShrink: 1 },
   link: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
   foot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, paddingHorizontal: space.margin },
   fact: { minHeight: 44, gap: 6 },

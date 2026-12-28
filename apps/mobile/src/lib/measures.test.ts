@@ -171,5 +171,5 @@ test('the first address, and how many more there are', () => {
   assert.equal(addressLine(undefined), undefined);
   assert.equal(addressLine([]), undefined);
   assert.equal(addressLine(['192.168.1.20']), '192.168.1.20');
-  assert.equal(addressLine(['192.168.1.20', 'fd00::1', 'fd00::2']), '192.168.1.20 and 2 more');
+  assert.equal(addressLine(['192.168.1.20', 'fd00::1', 'fd00::2']), '192.168.1.20 and\u00a02\u00a0more');
 });

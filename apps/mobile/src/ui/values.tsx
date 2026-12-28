@@ -195,6 +195,7 @@ export function TwoValuesRow({
   kind,
   title,
   second,
+  secondLines,
   first,
   last,
   columns = ['down', 'up'],
@@ -207,6 +208,7 @@ export function TwoValuesRow({
   kind?: Fallback;
   title: string;
   second?: string;
+  secondLines?: number;
   first: string;
   last: string;
   /** What the two are, for TalkBack. */
@@ -220,7 +222,7 @@ export function TwoValuesRow({
       style={name ? undefined : styles.plain}
     >
       {name ? <Mark name={name} inside={inside} kind={kind} /> : null}
-      <Words title={title} second={second} />
+      <Words title={title} second={second} secondLines={secondLines} />
       <View style={styles.right}>
         <View style={styles.two}>
           {[first, last].map((value, column) => (
