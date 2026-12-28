@@ -12,6 +12,7 @@ pocketop-alerts.workspace = true
 pocketop-config.workspace = true
 pocketop-core.workspace = true
 pocketop-ipc.workspace = true
+pocketop-lean.workspace = true
 pocketop-telemetry.workspace = true
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 serde.workspace = true

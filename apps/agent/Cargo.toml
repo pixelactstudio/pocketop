@@ -16,6 +16,7 @@ pocketop-config = { path = "crates/config" }
 pocketop-core = { path = "crates/core" }
 pocketop-daemon = { path = "crates/daemon" }
 pocketop-ipc = { path = "crates/ipc" }
+pocketop-lean = { path = "crates/lean" }
 pocketop-remote = { path = "crates/remote" }
 pocketop-store = { path = "crates/store" }
 pocketop-telemetry = { path = "crates/telemetry" }

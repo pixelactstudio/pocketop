@@ -89,27 +89,6 @@ pub fn kernel() -> Option<String> {
     sysinfo::System::kernel_version().ok()
 }
 
-/// Without this, glibc keeps the memory of the largest answer that a client ever got. Measured
-/// after some queries: 19 MB, and 4 MB with it. It has to come before the first thread.
-pub fn keep_heap_small() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: only changes options of the allocator.
-    unsafe {
-        // Large blocks go back to the system at once. A fixed value stops glibc from raising it.
-        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 << 10);
-        libc::mallopt(libc::M_ARENA_MAX, 1);
-    }
-}
-
-/// Gives free parts of the heap back to the system, which the allocator keeps otherwise.
-pub fn give_back_memory() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: only touches memory that nobody uses.
-    unsafe {
-        libc::malloc_trim(0);
-    }
-}
-
 /// Milliseconds of CPU time that this process has used, and its bytes in memory. Nothing where only
 /// sysinfo can tell.
 pub fn own_usage() -> Option<(u64, u64)> {

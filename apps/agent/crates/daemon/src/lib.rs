@@ -52,7 +52,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 ///
 /// Paths come from `pocketop_config::{path, state_dir}` and `pocketop_ipc::address`.
 pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
-    pocketop_core::keep_heap_small();
+    pocketop_lean::keep_heap_small();
     // First, because two agents must not write to one database.
     let server = match Server::open().await {
         Err(error) if error.kind() == io::ErrorKind::AddrInUse => return Err(error),

@@ -1551,6 +1551,7 @@ dependencies = [
  "pocketop-config",
  "pocketop-core",
  "pocketop-ipc",
+ "pocketop-lean",
  "pocketop-remote",
  "pocketop-store",
  "pocketop-telemetry",
@@ -1571,6 +1572,14 @@ dependencies = [
  "serde_json",
  "tokio",
  "windows",
+]
+
+[[package]]
+name = "pocketop-lean"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "ratatui",
 ]
 
 [[package]]
@@ -1634,6 +1643,7 @@ dependencies = [
  "pocketop-config",
  "pocketop-core",
  "pocketop-ipc",
+ "pocketop-lean",
  "pocketop-remote",
  "pocketop-telemetry",
  "ratatui",

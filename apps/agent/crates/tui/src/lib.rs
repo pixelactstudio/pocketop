@@ -14,7 +14,6 @@ mod format;
 mod fuzzy;
 mod logs;
 mod lookup;
-mod output;
 mod palette;
 mod past;
 mod processes;
@@ -33,6 +32,7 @@ use std::{panic, thread};
 use pocketop_config::Ui;
 use pocketop_core::protocol::{Alert, Reply, Update};
 use pocketop_core::{Needs, Snapshot, actions};
+use pocketop_lean::Output;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
@@ -41,7 +41,6 @@ use ratatui::crossterm::execute;
 
 use app::{App, Done, Job, Source};
 use lookup::Ask;
-use output::Output;
 use theme::Depth;
 
 enum Event {
@@ -63,7 +62,7 @@ enum Event {
 /// Runs until the user quits, and always gives the terminal back as it was. `face` says why this
 /// opens and not the face that the user chose.
 pub fn run(face: Option<String>) -> io::Result<()> {
-    pocketop_core::keep_heap_small();
+    pocketop_lean::keep_heap_small();
     // A mistake in the config file is no reason to show nothing.
     let (config, problem) = match Ui::load() {
         Ok(config) => (config, None),
@@ -150,7 +149,7 @@ fn run_app(output: &mut Output<CrosstermBackend<Stdout>>, app: &mut App) -> io::
         }
         if changed {
             output.draw(|frame| ui::draw(frame, app))?;
-            pocketop_core::give_back_memory();
+            pocketop_lean::give_back_memory();
         }
         // After drawing, because the questions depend on the size of what was drawn.
         app.ask();
