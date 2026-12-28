@@ -933,7 +933,7 @@ mod tests {
             while !STOP.load(Ordering::Relaxed) {
                 let thread = std::thread::spawn(|| {
                     let start = Instant::now();
-                    while start.elapsed() < Duration::from_millis(5) {}
+                    while start.elapsed() < Duration::from_millis(20) {}
                 });
                 thread.join().unwrap();
             }
@@ -941,14 +941,14 @@ mod tests {
         let threads = [(); 3].map(|()| std::thread::spawn(busy));
         processes.read(false);
         let start = processes.known[&me].cpu_time;
-        let (mut counted, mut last) = (0, start);
-        for _ in 0..2_000 {
+        let mut counted = 0;
+        let until = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < until {
             processes.read(false);
-            let known = &processes.known[&me];
-            assert!(known.cpu_time >= last);
-            last = known.cpu_time;
-            counted += known.used.cpu;
+            counted += processes.known[&me].used.cpu;
         }
+        // Each time that the total goes back, the difference is counted again.
+        assert_eq!(counted, processes.known[&me].cpu_time - start);
         STOP.store(true, Ordering::Relaxed);
         for thread in threads {
             thread.join().unwrap();
