@@ -139,7 +139,7 @@ function Light() {
       </dl>
       <p className="mt-14 max-w-[72ch] text-pretty text-quiet">
         Measured on a Linux desktop with the default settings. On Windows we have so far only measured it on
-        GitHub’s machines: 0.13% of a core and 35 MB of memory. Every change is measured there, on Linux and
+        GitHub’s machines: 0.13% of a core and 35 MB of memory, 15 MB of it private. Every change is measured there, on Linux and
         Windows, and refused when it needs more than 0.5% of a core or 20 MB of private memory.{" "}
         <a href={`${GITHUB}/blob/main/scripts/measure-idle.mjs`} className="link">
           Measure it yourself
