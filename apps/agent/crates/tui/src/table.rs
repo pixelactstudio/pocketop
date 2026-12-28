@@ -176,6 +176,30 @@ pub struct Row {
     pub branch: String,
 }
 
+/// The words that must all be in a text, and those that must not be.
+type Side<'a> = (Vec<&'a str>, Vec<&'a str>);
+
+/// What a filter asks for: any of the sides that `|` separates. A `!` before a word means "not".
+/// A side or a `!` that is still being typed asks for nothing, so the list does not empty.
+fn sides(filter: &str) -> Vec<Side<'_>> {
+    fn side(text: &str) -> Option<Side<'_>> {
+        let (mut wanted, mut unwanted) = (Vec::new(), Vec::new());
+        for word in text.split_whitespace() {
+            match word.strip_prefix('!') {
+                Some("") => {}
+                Some(word) => unwanted.push(word),
+                None => wanted.push(word),
+            }
+        }
+        (!wanted.is_empty() || !unwanted.is_empty()).then_some((wanted, unwanted))
+    }
+    filter.split('|').filter_map(side).collect()
+}
+
+fn has_any(text: &str, words: &[&str]) -> bool {
+    words.iter().any(|word| text.contains(word))
+}
+
 pub struct Table {
     pub columns: &'static [Column],
     pub sort: usize,
@@ -360,19 +384,39 @@ impl Table {
         self.similar = false;
         let mut matching = order.clone();
         matching.retain(|&index| items[index].severity() >= self.least);
-        if !self.filter.trim().is_empty() {
-            let words = self.filter.to_lowercase();
-            let words: Vec<&str> = words.split_whitespace().collect();
+        let filter = self.filter.to_lowercase();
+        let sides = sides(&filter);
+        if !sides.is_empty() {
             matching.retain(|&index| {
                 let text = items[index].text().to_lowercase();
-                words.iter().all(|word| text.contains(word))
+                sides.iter().any(|(wanted, unwanted)| {
+                    wanted.iter().all(|word| text.contains(word)) && !has_any(&text, unwanted)
+                })
             });
             if matching.is_empty() {
-                let mut fuzzy = Fuzzy::new(&self.filter);
+                // A side with only "not" has nothing that a text could look like.
+                let mut alike: Vec<(Fuzzy, &[&str])> = sides
+                    .iter()
+                    .filter(|(wanted, _)| !wanted.is_empty())
+                    .map(|(wanted, unwanted)| (Fuzzy::new(&wanted.join(" ")), unwanted.as_slice()))
+                    .collect();
                 let mut scores: Vec<(u32, usize)> = order
                     .iter()
                     .filter(|&&index| items[index].severity() >= self.least)
-                    .filter_map(|&index| Some((fuzzy.score(items[index].short())?, index)))
+                    .filter_map(|&index| {
+                        let item = &items[index];
+                        let score = alike.iter_mut().filter_map(|(fuzzy, unwanted)| {
+                            // The long text is only worth building when something is left out.
+                            let left_out = !unwanted.is_empty()
+                                && has_any(&item.text().to_lowercase(), unwanted);
+                            if left_out {
+                                None
+                            } else {
+                                fuzzy.score(item.short())
+                            }
+                        });
+                        Some((score.max()?, index))
+                    })
                     .collect();
                 // Stable, so equal scores stay in the order of the table.
                 scores.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
@@ -479,6 +523,45 @@ mod tests {
         assert!(table.similar);
         table.filter = "zzz".into();
         assert!(names(&mut table, &items).is_empty() && !table.similar);
+    }
+
+    #[test]
+    fn a_filter_can_say_or_and_not() {
+        let items = [
+            Item(1, "firefox --profile work", 0.0),
+            Item(2, "chrome --type=gpu", 0.0),
+            Item(3, "kworker/0:1", 0.0),
+            Item(4, "bash", 0.0),
+        ];
+        let mut table = Table::new::<Item>("NAME");
+        let mut found = |filter: &str| {
+            table.filter = filter.into();
+            (names(&mut table, &items), table.similar)
+        };
+        let (firefox, chrome) = (items[0].1, items[1].1);
+        let (kworker, bash) = (items[2].1, items[3].1);
+        let exact = |names: &[&'static str]| (names.to_vec(), false);
+
+        assert_eq!(found("firefox | CHROME"), exact(&[chrome, firefox]));
+        assert_eq!(found("firefox|chrome"), exact(&[chrome, firefox]));
+        assert_eq!(found("!kworker"), exact(&[bash, chrome, firefox]));
+        assert_eq!(found("!kworker !--"), exact(&[bash]));
+        // Words side by side belong together, more tightly than "or".
+        assert_eq!(found("fire work | bash"), exact(&[bash, firefox]));
+        assert_eq!(found("-- !gpu | kworker"), exact(&[firefox, kworker]));
+        // Half typed.
+        for filter in ["|", "!", " ! | ", "| !"] {
+            assert_eq!(found(filter).0.len(), 4, "{filter:?}");
+        }
+        for filter in ["bash |", "| bash", "bash !", "bash | !"] {
+            assert_eq!(found(filter), exact(&[bash]), "{filter:?}");
+        }
+        // A `!` inside a word is a letter like any other.
+        assert_eq!(found("a!b"), exact(&[]));
+        // Similar names keep what was left out away.
+        assert_eq!(found("frfx | chrm"), (vec![chrome, firefox], true));
+        assert_eq!(found("frfx !work"), exact(&[]));
+        assert_eq!(found("!a !e !/"), exact(&[]));
     }
 
     #[test]
