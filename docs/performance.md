@@ -41,7 +41,8 @@ between is only there as a sum.
 
 These are the first 13 minutes of a service with an empty history. Its memory grows in the first
 hours: the service that we use on the same machine held 3.7 MB after six and a half hours, with five
-days of history and the app connected. We did not let the other tools run that long.
+days of history and the app connected. After nine and a half hours it was 3.8 MB, the same as an hour
+before. We did not let the other tools run that long.
 
 ## On the screen
 
@@ -164,8 +165,9 @@ of something:
 | Alerts that reach you | Glances | runs a command that you write |
 | An Android app | Netdata | on a paid plan, and for the iPhone, too |
 
-htop and bottom are not in that table. They need more processor time and memory than btop. Of these
-things they also only show the machine live, and htop can list the connections of a process with lsof.
+htop and bottom are not on the home page. They need more processor time and memory than btop. Of the
+things in its table, they only show the machine live, except that htop can list the connections of a
+process with lsof.
 
 ## What others have that Pocketop does not
 

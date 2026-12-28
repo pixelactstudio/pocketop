@@ -113,7 +113,7 @@ export function Compare() {
                   <span
                     className={`relative mt-1.5 w-full border-t border-line pt-2 text-center text-sm whitespace-nowrap tabular-nums ${index ? "" : "text-accent"}`}
                   >
-                    <strong className="block font-semibold tracking-tight sm:text-xl lg:text-2xl">
+                    <strong className="block font-semibold tracking-tight max-[22rem]:text-xs sm:text-xl lg:text-2xl">
                       {cost ? `${cost.memory} MB` : <span className="text-quiet"><span aria-hidden="true">–</span><span className="sr-only">does not</span></span>}
                     </strong>
                     <span className="block min-h-[1lh] text-xs text-quiet sm:text-base">
@@ -137,9 +137,10 @@ export function Compare() {
           partly
         </Link>
         . We measured all of them on one Linux machine on 28 December 2026, with the Pocketop of that day. The
-        processor is in percent of one core, and memory is what a tool holds itself, without its part in the
-        kernel. To watch, each one looks every second. While it records, Pocketop looks every 10 seconds and at
-        processes every 30, Beszel every minute, atop every 10 minutes and Netdata every second.{" "}
+        processor is in percent of one core. Memory is what a tool holds itself in the first minutes, without its
+        program file and its part in the kernel. The service of Pocketop grows to about 4 MB within hours. To
+        watch, each one looks every second. While it records, Pocketop looks every 10 seconds and at processes
+        every 30, Beszel every minute, atop every 10 minutes and Netdata every second.{" "}
         <Link to="/docs/$" params={{ _splat: "performance" }} className="link">
           How we measured, and where others are better
         </Link>
