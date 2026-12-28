@@ -77,7 +77,8 @@ fn rate(value: f64) -> String {
 
 pub fn size(bytes: u64) -> String {
     let megabytes = bytes as f64 / f64::from(1 << 20);
-    if megabytes < 1024.0 {
+    // From here on it would be rounded to 1024.0 MB.
+    if megabytes < 1023.95 {
         return format!("{megabytes:.1} MB");
     }
     format!("{:.1} GB", megabytes / 1024.0)
