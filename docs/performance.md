@@ -27,7 +27,7 @@ do and also sees less. So we also set them to the same interval:
 
 | Both read everything every | Pocketop | The other tool |
 |---|---|---|
-| 10 s | @TEN@ | atop 0.41%, 7.2 MB |
+| 10 s | 0.028%, 2.1 MB | atop 0.41%, 7.2 MB |
 | 60 s | 0.005%, 1.8 MB | Beszel 0.012%, 24 MB |
 | 10 min | 0.001%, 1.4 MB | atop 0.004%, 5.4 MB |
 

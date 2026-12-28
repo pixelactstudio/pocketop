@@ -10,7 +10,7 @@
       "htop 3.5.3-1-arch",
       "bottom 0.16.1",
       "Glances version:\t5.0.1",
-      "Version: 2.13.0 - 2026/07/18 19:38:52     <gerlof.langeveld@atoptool.nl>"
+      "Version: 2.13.0 - 2026/07/18"
     ],
     "pocketop build": "main 3c7fa9e"
   },
@@ -41,6 +41,35 @@
           "privateMax": 2043904,
           "kernel": 6115328,
           "seconds": 600.0043586480003
+        }
+      ]
+    },
+    "pocketop-service-10s": {
+      "every": "10 s",
+      "runs": [
+        {
+          "at": "2026-12-28T18:20:49.374Z",
+          "cpu": 0.026653830238334647,
+          "private": 2236416,
+          "privateMax": 2351104,
+          "kernel": 6180864,
+          "seconds": 600.0038214769999
+        },
+        {
+          "at": "2026-12-28T18:33:50.074Z",
+          "cpu": 0.027806016308784823,
+          "private": 2174976,
+          "privateMax": 2310144,
+          "kernel": 6504448,
+          "seconds": 600.003244432
+        },
+        {
+          "at": "2026-12-28T18:46:50.835Z",
+          "cpu": 0.028621630877177853,
+          "private": 2281472,
+          "privateMax": 2359296,
+          "kernel": 6352896,
+          "seconds": 600.0042441220002
         }
       ]
     },
