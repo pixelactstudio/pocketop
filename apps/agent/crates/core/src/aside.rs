@@ -144,6 +144,10 @@ impl<A> Round<A> {
         self.answers.lock().unwrap().get_mut(place)?.take()
     }
 
+    fn has_answered(&self, place: usize) -> bool {
+        self.answers.lock().unwrap().len() > place
+    }
+
     /// Waits until there are this many answers, or none came for a while. Returns how many there are.
     fn wait(&self, count: usize) -> usize {
         let mut answers = self.answers.lock().unwrap();
@@ -183,8 +187,10 @@ where
         /// More than this many that hang are only possible when something goes very wrong.
         const MOST_STUCK: usize = 16;
 
-        self.stuck
-            .retain(|key, _| questions.iter().any(|(asked, _)| asked == key));
+        // Whoever asks about something else in between does not free the thread.
+        self.stuck.retain(|key, (round, place)| {
+            !round.has_answered(*place) || questions.iter().any(|(asked, _)| asked == key)
+        });
         let mut answers: Vec<_> = questions.iter().map(|_| None).collect();
         let mut open = Vec::new();
         for (index, (key, question)) in questions.iter().enumerate() {
@@ -379,5 +385,35 @@ mod tests {
         // It is fast again. Only when this machine is slow, the answer to 2 comes first.
         assert!([Some(3), Some(2)].contains(&driver.ask(3)));
         assert_eq!(driver.ask(4), Some(4));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn asking_about_another_thing_does_not_forget_the_one_that_hangs() {
+        static HANGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static STARTED: AtomicUsize = AtomicUsize::new(0);
+
+        let mut cards = Many::new("cards", || {
+            STARTED.fetch_add(1, Ordering::SeqCst);
+            Box::new(|hangs: bool| {
+                if hangs {
+                    drop(HANGS.lock().unwrap());
+                }
+                hangs
+            })
+        });
+        let hangs = HANGS.lock().unwrap();
+        for _ in 0..20 {
+            assert!(cards.ask(&[("stuck", true)])[0].is_none());
+            assert!(cards.ask(&[("fine", false)])[0].is_some());
+        }
+        assert_eq!(STARTED.load(Ordering::SeqCst), 2, "one is stuck, one works");
+
+        drop(hangs);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cards.stuck.is_empty() {
+            assert!(Instant::now() < deadline);
+            cards.ask(&[("fine", false)]);
+        }
     }
 }

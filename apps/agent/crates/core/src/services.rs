@@ -67,8 +67,8 @@ pub(crate) struct Unit<'a> {
 
 #[cfg(target_os = "linux")]
 impl Services {
-    /// `processes` are in the order of their PIDs. Without `with_memory` it costs less.
-    pub(crate) fn read(&mut self, processes: &[Process], with_memory: bool) -> Vec<Service> {
+    /// Without `with_memory` it costs less.
+    pub(crate) fn read(&mut self, _: &[Process], with_memory: bool) -> Vec<Service> {
         // Only systems that were started by systemd have this.
         if !std::path::Path::new("/run/systemd/system").exists() {
             return Vec::new();
@@ -85,7 +85,7 @@ impl Services {
             None => true,
         };
         if read_all || has_news || self.known.is_empty() {
-            self.list(processes, read_all);
+            self.list(read_all);
         }
         let services = self.known.iter().map(|unit| {
             let details = &unit.details;
@@ -104,7 +104,7 @@ impl Services {
         services.collect()
     }
 
-    fn list(&mut self, processes: &[Process], read_all: bool) {
+    fn list(&mut self, read_all: bool) {
         if self.bus.is_none() {
             self.bus = crate::systemd::Bus::connect().ok();
         }
@@ -129,13 +129,9 @@ impl Services {
             before.clear();
             self.all_read_at = Some(Instant::now());
         }
-        // A service that was restarted between two readings has another main process.
-        let runs = |pid: u32| match processes {
-            [] => std::path::Path::new(&format!("/proc/{pid}")).exists(),
-            _ => processes
-                .binary_search_by_key(&pid, |process| process.pid)
-                .is_ok(),
-        };
+        // A service that was restarted between two readings has another main process. The list of
+        // processes can be from before that.
+        let runs = |pid: u32| std::path::Path::new(&format!("/proc/{pid}")).exists();
         let mut changed = Vec::new();
         for unit in &mut self.known {
             match before.remove(&unit.name) {

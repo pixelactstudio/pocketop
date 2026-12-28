@@ -101,6 +101,10 @@ impl Socket {
             for (kind, flags, body) in messages(part) {
                 is_whole &= flags & libc::NLM_F_DUMP_INTR as u16 == 0;
                 match i32::from(kind) {
+                    // Such as when the part of the kernel for it cannot be loaded.
+                    libc::NLMSG_DONE if number(body, 0).is_some_and(|error| (error as i32) < 0) => {
+                        return Err(io::Error::other("the kernel gave up"));
+                    }
                     libc::NLMSG_DONE => return Ok(is_whole),
                     libc::NLMSG_ERROR => return Err(io::Error::other("the kernel refused it")),
                     _ => each(body),
@@ -149,5 +153,18 @@ mod tests {
         let addresses = socket.ask(libc::RTM_GETADDR, &[0; 8], &mut buffer, |_| found += 1);
         assert!(addresses.unwrap() && found > 0);
         assert!(!socket.has_news(), "it did not ask for any");
+    }
+
+    /// It says so only at the end of the list.
+    #[test]
+    fn a_missing_part_of_the_kernel_is_an_error() {
+        const SOCK_DIAG_BY_FAMILY: u16 = 20;
+        const NO_PROTOCOL: u8 = 253;
+
+        let socket = Socket::open(libc::NETLINK_SOCK_DIAG, 0).unwrap();
+        let mut question = [0; 56];
+        (question[0], question[1]) = (libc::AF_INET as u8, NO_PROTOCOL);
+        let answer = socket.ask(SOCK_DIAG_BY_FAMILY, &question, &mut Vec::new(), |_| {});
+        assert!(answer.is_err());
     }
 }

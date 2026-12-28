@@ -51,12 +51,13 @@ impl Interfaces {
         // Without anybody who says it, they can always have changed.
         let has_news = self.changes.as_ref().is_none_or(Socket::has_news);
         if has_news || self.known.is_empty() {
-            self.known = list()?;
+            // Without an answer, the next reading asks again.
+            self.known = list().unwrap_or_default();
         }
         let mut bytes = self.bytes(buffer)?;
         // One that came a moment ago, before the kernel has told it.
         if self.known.len() != bytes.len() {
-            self.known = list()?;
+            self.known = list().unwrap_or_default();
             bytes = self.bytes(buffer)?;
         }
         let networks = self.known.iter().filter_map(|interface| {
