@@ -72,7 +72,7 @@ function stopAll() {
   for (const container of started) docker("rm", "-f", "-v", container);
   started = [];
 }
-for (const signal of ["SIGINT", "SIGTERM"]) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => {
     stopAll();
     process.exit(130);
@@ -178,9 +178,10 @@ function ownScreen(name, config) {
 
 // `every` is how often a tool reads the machine.
 const TOOLS = [
-  // In the background, keeping a history. As installed, and as seldom as Beszel and atop do it.
+  // In the background, keeping a history. At its default, and at the intervals of atop and Beszel.
   ...[
     ["pocketop-service", "10 s, processes 30 s", ""],
+    ["pocketop-service-10s", "10 s", "[sampling]\\nprocesses = \"10s\"\\n"],
     ["pocketop-service-60s", "60 s", "[sampling]\\nsystem = \"60s\"\\nprocesses = \"60s\"\\n"],
     ["pocketop-service-600s", "600 s", "[sampling]\\nsystem = \"10m\"\\nprocesses = \"10m\"\\n"],
   ].map(([name, every, sampling]) => ({
@@ -363,7 +364,7 @@ const machine = {
   processes: Number(execFileSync("sh", ["-c", "ps -e --no-headers | wc -l"], { encoding: "utf8" })),
   versions: version(
     "pocketop --version; btop --version | head -1; htop --version; btm --version; " +
-      "/opt/glances/bin/glances --version | head -1; atop -V | head -1",
+      "/opt/glances/bin/glances --version | head -1; atop -V | head -1 | cut -d' ' -f1-4",
   ).split("\n"),
 };
 console.log(machine);
