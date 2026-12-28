@@ -7,6 +7,7 @@ mod report;
 mod service;
 mod telemetry;
 mod update;
+mod why;
 
 use std::error::Error;
 use std::io::{IsTerminal, stdout};
@@ -60,6 +61,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Say what is out of the ordinary now, and which programs cause it
+    Why,
     /// Write a file for a bug report, with status, config and log. Without names, addresses and
     /// passwords, and nothing is sent
     Report,
@@ -253,6 +256,7 @@ fn run(cli: Cli) -> Result {
         Command::Start => install::start(),
         Command::Stop => install::stop(),
         Command::Status { json } => client::run(client::status(json)),
+        Command::Why => client::run(why::explain()),
         Command::Report => client::run(report::write()),
         Command::Pair {
             tailscale,
