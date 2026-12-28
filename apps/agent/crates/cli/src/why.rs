@@ -128,8 +128,12 @@ mod tests {
 
     #[test]
     fn large_sizes_are_in_gigabytes() {
-        let sizes = [23 << 20, 1023 << 20, (1 << 30) - 1, 1 << 30, 12_700 << 20].map(crate::client::size);
-        assert_eq!(sizes, ["23.0 MB", "1023.0 MB", "1.0 GB", "1.0 GB", "12.4 GB"]);
+        let sizes =
+            [23 << 20, 1023 << 20, (1 << 30) - 1, 1 << 30, 12_700 << 20].map(crate::client::size);
+        assert_eq!(
+            sizes,
+            ["23.0 MB", "1023.0 MB", "1.0 GB", "1.0 GB", "12.4 GB"]
+        );
     }
 
     #[test]
