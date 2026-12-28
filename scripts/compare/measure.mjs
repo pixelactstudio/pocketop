@@ -50,6 +50,8 @@ function run(name, args, image, command = []) {
     "-d",
     "--name",
     container,
+    // The service needs root for its few rights, and the screens read what root may read.
+    ...(image === IMAGE ? ["--user=root"] : []),
     "--log-opt",
     "max-size=1m",
     "--log-opt",
@@ -308,7 +310,7 @@ const directory = dirname(fileURLToPath(import.meta.url));
 execFileSync("docker", ["build", "-q", "-t", IMAGE, directory], { stdio: "inherit" });
 
 const version = (command) =>
-  docker("run", "--rm", "-v", `${binary}:/usr/local/bin/pocketop:ro`, IMAGE, "sh", "-c", command);
+  docker("run", "--rm", "--user=root", "-v", `${binary}:/usr/local/bin/pocketop:ro`, IMAGE, "sh", "-c", command);
 const machine = {
   date: new Date().toISOString().slice(0, 10),
   processor: `${cpus()[0].model.trim()}, ${cpus().length} threads`,
