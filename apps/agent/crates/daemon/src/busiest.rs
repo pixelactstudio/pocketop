@@ -24,9 +24,9 @@ pub fn busiest(processes: &[Process]) -> Busiest {
         let place = *index.entry(key).or_insert_with(|| {
             programs.push(Program {
                 name: name.to_owned(),
-                user: process.user.clone(),
-                service: process.service.clone(),
-                container: process.container.clone(),
+                user: process.user.to_string(),
+                service: process.service.as_deref().map(str::to_owned),
+                container: process.container.as_deref().map(str::to_owned),
                 ..Program::default()
             });
             programs.len() - 1

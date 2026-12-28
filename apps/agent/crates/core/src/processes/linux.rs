@@ -14,7 +14,7 @@ use super::kernel::{Task, Tasks};
 use super::{command, elapsed, rate};
 use crate::cgroup::ContainerGroup;
 use crate::procfs::Stat;
-use crate::{ByNumber, Process, procfs};
+use crate::{ByNumber, Process, Text, procfs};
 
 pub(crate) struct Processes {
     /// By PID. Only processes that existed at the last reading.
@@ -374,8 +374,8 @@ impl Processes {
         process.pid = pid;
         if known.kernel {
             // Workers of the kernel are named after what they do right now.
-            process.name = comm.to_owned();
-            process.command = comm.to_owned();
+            process.name = comm.into();
+            process.command = process.name.clone();
             process.user = self.users.name(0);
             return true;
         }
@@ -386,15 +386,15 @@ impl Processes {
         // shortcut: cuts a command line after 4 KB, process details have all of it.
         let text = procfs::read(&format!("/proc/{pid}/cmdline"), &mut self.buffer);
         let arguments: Vec<_> = text.unwrap_or_default().split(|byte| *byte == 0).collect();
-        process.name = program_name(comm, &arguments);
-        process.command = command(&arguments);
+        process.name = program_name(comm, &arguments).into();
+        process.command = command(&arguments).into();
         if process.command.is_empty() {
             process.command.clone_from(&process.name);
         }
         if let Ok(text) = procfs::read(&format!("/proc/{pid}/cgroup"), &mut self.buffer) {
             let group = crate::cgroup::parse(&String::from_utf8_lossy(text));
-            process.service = group.service;
-            process.container = group.container.as_ref().map(|(id, _)| id.clone());
+            process.service = group.service.map(Text::from);
+            process.container = group.container.as_ref().map(|(id, _)| id.as_str().into());
             known.container = group.container;
         }
         true
@@ -557,14 +557,14 @@ fn parse_io(text: &str) -> Option<(u64, u64)> {
 /// Names of users by their ID.
 #[derive(Default)]
 struct Users {
-    names: HashMap<u32, String>,
+    names: HashMap<u32, Text>,
     /// When the list last changed, so that users created later are found.
     changed: Option<std::time::SystemTime>,
 }
 
 impl Users {
     /// The number when it has no name. That is normal for users inside containers.
-    fn name(&mut self, id: u32) -> String {
+    fn name(&mut self, id: u32) -> Text {
         if !self.names.contains_key(&id) {
             let changed = std::fs::metadata("/etc/passwd").and_then(|file| file.modified());
             if self.changed != changed.as_ref().ok().copied() {
@@ -575,18 +575,18 @@ impl Users {
         self.names
             .get(&id)
             .cloned()
-            .unwrap_or_else(|| id.to_string())
+            .unwrap_or_else(|| id.to_string().into())
     }
 }
 
 /// Lines look like `dev:x:1000:1000:Dev:/home/dev:/bin/bash`.
-fn parse_users(text: &[u8]) -> HashMap<u32, String> {
+fn parse_users(text: &[u8]) -> HashMap<u32, Text> {
     let mut names = HashMap::new();
     for line in String::from_utf8_lossy(text).lines() {
         let mut fields = line.split(':');
         if let (Some(name), Some(Ok(id))) = (fields.next(), fields.nth(1).map(str::parse)) {
             // The system uses the first name when there are several, too.
-            names.entry(id).or_insert_with(|| name.to_owned());
+            names.entry(id).or_insert_with(|| name.into());
         }
     }
     names
@@ -973,7 +973,7 @@ mod tests {
         let mut buffer = [0; 4096];
         // A worker can go on with something else in between.
         let mut is_other = |process: &&Process| {
-            procfs::stat(process.pid, &mut buffer).is_some_and(|stat| stat.name != process.name)
+            procfs::stat(process.pid, &mut buffer).is_some_and(|stat| process.name != stat.name)
         };
         let others: Vec<_> = all
             .iter()

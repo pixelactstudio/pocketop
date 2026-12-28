@@ -218,7 +218,10 @@ fn names(term: &str, now: &Snapshot) -> Vec<String> {
     let term = term.trim_start();
     let quantity = &term[..term.find(|c| !is_name(c)).unwrap_or(term.len())];
     let mut names: Vec<String> = match quantity.split('.').next() {
-        Some("process") => now.processes.iter().map(|item| item.name.clone()).collect(),
+        Some("process") => {
+            let processes = now.processes.iter();
+            processes.map(|item| item.name.to_string()).collect()
+        }
         Some("service") => now.services.iter().map(|item| item.name.clone()).collect(),
         Some("container") => {
             let containers = now.containers.iter();

@@ -1520,7 +1520,7 @@ impl App {
                     None => self.selected_process(),
                 };
                 match process.map(|process| process.service.clone()) {
-                    Some(Some(service)) => self.open_logs(Some(service)),
+                    Some(Some(service)) => self.open_logs(Some(service.into())),
                     Some(None) => self.notify("This process belongs to no service", false),
                     None => return false,
                 }
@@ -1529,8 +1529,7 @@ impl App {
                 let Some(details) = &self.details else {
                     return false;
                 };
-                let name = details.process.name.clone();
-                self.past.moment_table.filter = name;
+                self.past.moment_table.filter = details.process.name.to_string();
                 self.past.pane = Pane::Moment;
                 self.show(Screen::History);
             }
@@ -1840,7 +1839,7 @@ impl App {
                 };
                 let process = Process {
                     pid,
-                    name: port.process.clone().unwrap_or_default(),
+                    name: port.process.clone().unwrap_or_default().into(),
                     ..Process::default()
                 };
                 self.look_at(process, false);
@@ -2154,7 +2153,7 @@ impl App {
         let target = Target {
             pid: process.pid,
             started: process.started,
-            name: process.name.clone(),
+            name: process.name.to_string(),
         };
         let (gone, signal) = (false, None);
         self.overlay = Some(Overlay::Confirm(Confirm::End {
@@ -2401,8 +2400,8 @@ mod tests {
             .enumerate()
             .map(|(index, &pid)| Process {
                 pid,
-                name: format!("process {pid}"),
-                command: format!("process {pid}"),
+                name: format!("process {pid}").into(),
+                command: format!("process {pid}").into(),
                 cpu: 100.0 - index as f32,
                 started: 7,
                 ..Process::default()

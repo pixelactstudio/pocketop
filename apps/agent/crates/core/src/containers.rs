@@ -6,12 +6,12 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use crate::processes::{elapsed, rate};
-use crate::{Container, Process};
+use crate::{Container, Process, Text};
 
 #[derive(Default)]
 pub(crate) struct Containers {
     /// Full ID and name of every container with a process in it. No name when nobody knows it.
-    names: HashMap<String, Option<String>>,
+    names: HashMap<String, Option<Text>>,
     /// The last answer of the engines.
     listed: Vec<Listed>,
     /// A question that was not answered in time. Another one waits until this one is, so an
@@ -108,22 +108,23 @@ impl Containers {
                 self.ask(processes);
             }
             for (id, name) in unknown.into_iter().zip(&mut names) {
-                self.names.insert((*id).to_owned(), name.take());
+                self.names
+                    .insert((*id).to_owned(), name.take().map(Text::from));
             }
         }
         for listed in &self.listed {
             if let (Some(known), Some(name)) = (self.names.get_mut(&listed.id), listed.name()) {
                 // Also after a container was given another name.
-                *known = Some(name.to_owned());
+                *known = Some(name.into());
             }
         }
         for id in processes
             .iter_mut()
             .filter_map(|process| process.container.as_mut())
         {
-            *id = match self.names.get(id) {
+            *id = match self.names.get(&**id) {
                 Some(Some(name)) => name.clone(),
-                _ => short(id).to_owned(),
+                _ => short(id).into(),
             };
         }
     }
@@ -373,7 +374,7 @@ mod tests {
         let other = "f".repeat(64);
         let groups = HashMap::from([(WEB, "/nowhere"), (other.as_str(), "/nowhere")]);
         let process = |id: &str| Process {
-            container: Some(id.to_owned()),
+            container: Some(id.into()),
             ..Process::default()
         };
         // Known to be nameless, so nothing asks a real engine.

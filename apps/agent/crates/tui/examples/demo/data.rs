@@ -1067,17 +1067,17 @@ fn usage(range: TimeRange, by: GroupBy) -> Vec<UsageTotal> {
         for process in processes(range.from + sample * part) {
             let amount = |rate: Option<f64>| (rate.unwrap_or(0.0) * seconds) as u64;
             let names: Vec<(String, f64, f64)> = match by {
-                GroupBy::App => vec![(process.name.clone(), 1.0, 1.0)],
-                GroupBy::User => vec![(process.user.clone(), 1.0, 1.0)],
+                GroupBy::App => vec![(process.name.to_string(), 1.0, 1.0)],
+                GroupBy::User => vec![(process.user.to_string(), 1.0, 1.0)],
                 GroupBy::Service => process
                     .service
                     .iter()
-                    .map(|name| (name.clone(), 1.0, 1.0))
+                    .map(|name| (name.to_string(), 1.0, 1.0))
                     .collect(),
                 GroupBy::Container => process
                     .container
                     .iter()
-                    .map(|name| (name.clone(), 1.0, 1.0))
+                    .map(|name| (name.to_string(), 1.0, 1.0))
                     .collect(),
                 GroupBy::Remote => REMOTES
                     .map(|(name, down, up)| (name.into(), down, up))

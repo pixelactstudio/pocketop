@@ -96,7 +96,7 @@ impl Ports {
                     .and_then(|pid| processes.iter().find(|process| process.pid == pid));
                 socket.port(
                     owner.map(|process| process.pid),
-                    owner.map(|process| process.name.clone()),
+                    owner.map(|process| process.name.to_string()),
                 )
             })
             .collect();
