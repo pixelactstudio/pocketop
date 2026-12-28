@@ -178,18 +178,27 @@ function ownScreen(name, config) {
 
 // `every` is how often a tool reads the machine.
 const TOOLS = [
-  // In the background, keeping a history.
-  {
-    name: "pocketop-service",
+  // In the background, keeping a history. As installed, and as seldom as Beszel and atop do it.
+  ...[
+    ["pocketop-service", "10 s, processes 30 s", ""],
+    ["pocketop-service-60s", "60 s", "[sampling]\\nsystem = \"60s\"\\nprocesses = \"60s\"\\n"],
+    ["pocketop-service-600s", "600 s", "[sampling]\\nsystem = \"10m\"\\nprocesses = \"10m\"\\n"],
+  ].map(([name, every, sampling]) => ({
+    name,
     group: "service",
-    every: "10 s, processes 30 s",
+    every,
     start: () => {
-      const command = ["sh", "-c", `${CONFIG}; exec pocketop agent`];
-      const id = run("pocketop", [...AGENT, ...POCKETOP], IMAGE, command);
-      const check = () => working(`${PREFIX}-pocketop`);
+      const config = `${CONFIG} && printf '${sampling}' >> /tmp/config.toml`;
+      const command = ["sh", "-c", `${config}; exec pocketop agent`];
+      const id = run(name, [...AGENT, ...POCKETOP], IMAGE, command);
+      const container = `${PREFIX}-${name}`;
+      const check = () => {
+        docker("exec", container, "pocketop", "config", "check");
+        working(container);
+      };
       return { ids: [id], check };
     },
-  },
+  })),
   {
     name: "netdata",
     group: "service",
