@@ -1,9 +1,17 @@
 import { Link } from "@tanstack/react-router";
 import { motion } from "motion/react";
 import { EASE, Reveal } from "#/components/motion";
-import { COSTS, FEATURES, TOOLS } from "#/lib/compare";
+import { BOTH, COSTS, FEATURES, TOOLS } from "#/lib/compare";
 
 const HEAVIEST = Math.max(...COSTS.flatMap(({ of }) => Object.values(of).map(({ memory }) => memory)));
+
+/** The area says how much it is, so the width is its root. */
+const ball = (memory: number) => ({ width: `calc(var(--heaviest) * ${Math.sqrt(memory / HEAVIEST).toFixed(3)})` });
+
+const UP = {
+  below: { opacity: 0, y: "100%" },
+  there: (delay: number) => ({ opacity: 1, y: 0, transition: { duration: 0.6, delay, ease: EASE } }),
+};
 
 /** On a small screen the name of a row is above it, because six tools need the whole width. */
 const ROW = "col-span-full grid grid-cols-subgrid items-center";
@@ -14,7 +22,7 @@ export function Compare() {
   return (
     <>
       <Reveal>
-        <h2 className="title">More than a viewer, and lighter</h2>
+        <h2 className="title">More than a viewer, and it weighs next to nothing</h2>
       </Reveal>
       <div
         role="table"
@@ -45,10 +53,13 @@ export function Compare() {
               const it = can[tool];
               const partly = typeof it === "string";
               return (
-                <span
+                <motion.span
                   key={tool}
                   role="cell"
                   title={partly ? `${tool}: ${it}` : undefined}
+                  initial="below"
+                  whileInView="there"
+                  viewport={{ once: true }}
                   className="relative h-10 overflow-hidden rounded-lg lg:h-11 lg:rounded-xl"
                 >
                   <span className="sr-only">{partly ? `Partly: ${it}` : it ? "Yes" : "No"}</span>
@@ -56,10 +67,8 @@ export function Compare() {
                   {it && (
                     <motion.span
                       data-reveal
-                      initial={{ opacity: 0, y: "100%" }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true }}
-                      transition={{ duration: 0.6, delay: (FEATURES.length - row) * 0.06 + index * 0.05, ease: EASE }}
+                      variants={UP}
+                      custom={(FEATURES.length - row) * 0.06 + index * 0.05}
                       className={`absolute inset-x-0 bottom-0 grid place-items-center ${partly ? "h-1/2" : "h-full"} ${
                         index ? "bg-text/18 text-text/70" : "bg-accent text-fd-primary-foreground"
                       }`}
@@ -67,13 +76,13 @@ export function Compare() {
                       {!partly && <Check />}
                     </motion.span>
                   )}
-                </span>
+                </motion.span>
               );
             })}
           </div>
         ))}
-        {COSTS.map(({ when, of }) => (
-          <div key={when} role="row" className={`${ROW} mt-6 items-end!`}>
+        {COSTS.map(({ when, of }, row) => (
+          <div key={when} role="row" className={`${ROW} mt-6 items-end! ${row ? "" : "pb-4"}`}>
             <span role="rowheader" className={`${NAME} max-lg:mb-2 lg:pr-6 lg:text-xl lg:font-medium`}>
               <span className="lg:block lg:leading-8">Memory {when}</span>{" "}
               <span className="text-quiet lg:block lg:text-base lg:font-normal">
@@ -83,6 +92,7 @@ export function Compare() {
             </span>
             {TOOLS.map((tool, index) => {
               const cost = of[tool];
+              const both = !row && !index;
               return (
                 <span key={tool} role="cell" className="flex flex-col items-center">
                   {cost && (
@@ -92,20 +102,28 @@ export function Compare() {
                       whileInView={{ opacity: 1, y: 0 }}
                       viewport={{ once: true }}
                       transition={{ duration: 0.7, delay: 0.1 + index * 0.06, ease: EASE }}
-                      // The area says how much it is, so the width is its root.
-                      style={{ width: `calc(var(--heaviest) * ${Math.sqrt(cost.memory / HEAVIEST).toFixed(3)})` }}
-                      className={`aspect-square rounded-full ${index ? "bg-text/18" : "bg-accent"}`}
-                    />
+                      style={ball(both ? BOTH.memory : cost.memory)}
+                      className={`flex aspect-square items-end justify-center rounded-full ${
+                        index ? "bg-text/18" : both ? "bg-accent/35" : "bg-accent"
+                      }`}
+                    >
+                      {both && <span style={ball(cost.memory)} className="aspect-square shrink-0 rounded-full bg-accent" />}
+                    </motion.span>
                   )}
                   <span
-                    className={`mt-1.5 w-full border-t border-line pt-2 text-center text-sm whitespace-nowrap tabular-nums ${index ? "" : "text-accent"}`}
+                    className={`relative mt-1.5 w-full border-t border-line pt-2 text-center text-sm whitespace-nowrap tabular-nums ${index ? "" : "text-accent"}`}
                   >
                     <strong className="block font-semibold tracking-tight sm:text-xl lg:text-2xl">
-                      {cost ? `${cost.memory} MB` : <span className="text-quiet">–</span>}
+                      {cost ? `${cost.memory} MB` : <span className="text-quiet"><span aria-hidden="true">–</span><span className="sr-only">does not</span></span>}
                     </strong>
                     <span className="block min-h-[1lh] text-xs text-quiet sm:text-base">
                       {cost && `${cost.cpu.toFixed(cost.cpu < 0.1 ? 3 : cost.cpu < 1 ? 2 : 1)}%`}
                     </span>
+                    {both && (
+                      <span className="absolute top-full left-0 text-xs text-text sm:left-1/2 sm:-translate-x-1/2 sm:text-base">
+                        {BOTH.memory} MB with history
+                      </span>
+                    )}
                   </span>
                 </span>
               );
@@ -114,10 +132,14 @@ export function Compare() {
         ))}
       </div>
       <p className="mt-10 max-w-[96ch] text-pretty text-quiet">
-        Half a block means partly. We measured all of them on one Linux machine, the processor in percent of one
-        core. To watch, Pocketop needs no service: with its service running too, it takes 2.9 MB and 0.30%. While
-        it records, Pocketop looks every 10 seconds and at processes every 30, Beszel every minute, atop every 10
-        minutes and Netdata every second. htop and bottom are like btop here, and take more.{" "}
+        Half a block means{" "}
+        <Link to="/docs/$" params={{ _splat: "performance" }} hash="half-a-block-on-the-home-page" className="link">
+          partly
+        </Link>
+        . We measured all of them on one Linux machine, Pocketop in the state after release 0.1.0. The processor is
+        in percent of one core, and memory is what a tool holds itself, without its part in the kernel. To watch,
+        each one looks every second. While it records, Pocketop looks every 10 seconds and at processes every 30,
+        Beszel every minute, atop every 10 minutes and Netdata every second.{" "}
         <Link to="/docs/$" params={{ _splat: "performance" }} className="link">
           How we measured, and where others are better
         </Link>

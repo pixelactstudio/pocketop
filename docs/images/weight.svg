@@ -21,6 +21,7 @@ circle.ours { fill: var(--ours) } circle.ours.open { fill: var(--back); stroke: 
 <text x="96" y="706">Processor time, percent of one core</text><text x="96" y="106">Memory</text>
 <text x="972" y="706" text-anchor="end">Left and down is lighter. Each step is ×10.</text>
 <path class="way ours" d="M149.3 579.2L290.9 553.1L364.5 550.7L435.3 540"/>
+<path class="way ours" d="M644.8 599L644.9 512.6"/>
 <path class="way " d="M266.8 457L672.5 430.7"/>
 <circle cx="149.3" cy="579.2" r="8" class="ours"/>
 <text x="149.3" y="611.2" text-anchor="middle"><tspan class="name ours"></tspan>10 min</text>
@@ -40,6 +41,8 @@ circle.ours { fill: var(--ours) } circle.ours.open { fill: var(--back); stroke: 
 <text x="819.8" y="176.4" text-anchor="end"><tspan class="name">Netdata</tspan> 1 s</text>
 <circle cx="644.8" cy="599" r="11" class="ours large open"/>
 <text x="624.8" y="605" text-anchor="end"><tspan class="name ours">Pocketop</tspan></text>
+<circle cx="644.9" cy="512.6" r="8" class="ours open"/>
+<text x="624.9" y="518.6" text-anchor="end"><tspan class="name ours"></tspan>with its service</text>
 <circle cx="677.6" cy="582.8" r="8" class="open"/>
 <text x="695.6" y="588.8" text-anchor="start"><tspan class="name">btop</tspan></text>
 <circle cx="735.4" cy="541.7" r="8" class="open"/>

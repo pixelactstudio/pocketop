@@ -18,7 +18,7 @@ export const FEATURES: { name: string; can: Record<(typeof TOOLS)[number], Can> 
     can: {
       Pocketop: true,
       btop: false,
-      Glances: false,
+      Glances: "containers",
       atop: "with an extra module",
       Beszel: "containers",
       Netdata: "services and containers",
@@ -33,7 +33,7 @@ export const FEATURES: { name: string; can: Record<(typeof TOOLS)[number], Can> 
     can: { Pocketop: true, btop: false, Glances: "runs your command", atop: false, Beszel: true, Netdata: true },
   },
   {
-    name: "An app for your phone",
+    name: "An Android app",
     can: { Pocketop: true, btop: false, Glances: false, atop: false, Beszel: false, Netdata: "on a paid plan" },
   },
   {
@@ -47,6 +47,9 @@ export const FEATURES: { name: string; can: Record<(typeof TOOLS)[number], Can> 
  * the raw results, which a test compares with these.
  */
 type Cost = { cpu: number; memory: number; from: string };
+
+/** Our screen and the service at the same time. The screens of the others keep no history. */
+export const BOTH: Cost = { cpu: 0.3, memory: 2.9, from: "pocketop-list-with-service" };
 
 export const COSTS: { when: string; of: Partial<Record<(typeof TOOLS)[number], Cost>> }[] = [
   {

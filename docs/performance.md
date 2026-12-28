@@ -70,11 +70,15 @@ These were measured once, for 90 seconds each, and are not in the raw results.
 
 ## Both in one picture
 
-![Pocketop is the lightest at each interval: further left and further down than every other tool that looks as often](images/weight.svg)
+![While it records, Pocketop is further left and further down than every other tool that looks as often](images/weight.svg)
 
-A dotted line is the same tool, looking more and more often. Both axes grow by ten times with each step,
-because Netdata and Pocketop would not fit into one picture otherwise. The memory is what a tool holds
-itself, without the part in the kernel.
+While it records, Pocketop is lighter than each tool that looks as often. On the screen it is the
+lightest one on its own. Together with its service it still needs the least processor time, but more
+memory than btop, htop and bottom.
+
+A dotted line is the same tool: looking more and more often, or with its service. Both axes grow by ten
+times with each step, because Netdata and Pocketop would not fit into one picture otherwise. The memory
+is what a tool holds itself, without the part in the kernel.
 
 ## The limits that every change has to keep
 
@@ -136,10 +140,11 @@ v2, Docker that runs as root, Node.js 20 or newer, a `pocketop` binary, and the 
 node scripts/compare/measure.mjs /path/to/pocketop --rounds 3 --out results.json
 ```
 
-`scripts/compare/chart.mjs` draws the picture from the results. Measuring takes about seven hours, and btop, htop and atop come in the newest version that Arch Linux has. The
-script and
+Measuring takes about seven hours, and btop, htop and atop come in the newest version that Arch Linux
+has. The script and
 [our raw results](https://github.com/pixelactstudio/pocketop/blob/main/scripts/compare/results-2026-12-28.json)
-are in the repository. In these we joined the repeated runs by hand, and added the commit and the marks.
+are in the repository, and `chart.mjs` next to them draws the picture above. In the results we joined
+the repeated runs by hand, and added the commit and the marks.
 What each tool can and cannot do, with a source for every cell, is in
 [the feature comparison](https://github.com/pixelactstudio/pocketop/blob/main/research/alternatives.md).
 
@@ -152,14 +157,15 @@ of something:
 |---|---|---|
 | What ran last Tuesday | Netdata | groups of processes, not each one |
 | Network use of each program | atop | only with the extra module netatop |
+| | Glances | each container |
 | | Beszel | each container |
 | | Netdata | each service and container |
 | Where each one connects | Netdata | connections of this moment, after signing in to Netdata Cloud |
 | Alerts that reach you | Glances | runs a command that you write |
-| An app for your phone | Netdata | on a paid plan |
+| An Android app | Netdata | on a paid plan, and for the iPhone, too |
 
-htop and bottom are not in that table. They can do the same of these things as btop, and need more
-processor time and memory.
+htop and bottom are not in that table. They need more processor time and memory than btop. Of these
+things they also only show the machine live, and htop can list the connections of a process with lsof.
 
 ## What others have that Pocketop does not
 

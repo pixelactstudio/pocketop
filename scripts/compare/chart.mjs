@@ -30,15 +30,17 @@ const DOTS = [
   ["beszel", "Beszel", "1 min", "above", ""],
   ["netdata", "Netdata", "1 s", "left", ""],
   ["pocketop-list", "Pocketop", "", "left", "ours large open"],
+  ["pocketop-list-with-service", "", "with its service", "left", "ours open"],
   ["btop-1s", "btop", "", "right", "open"],
   ["bottom", "bottom", "", "above", "open"],
   ["htop-1s", "htop", "", "right", "open"],
   ["atop-1s", "atop", "", "right", "open"],
   ["glances-1s", "Glances", "", "left", "open"],
 ];
-// The same tool, looking more and more often.
+// The same tool, looking more and more often, or with its service.
 const LINES = [
   ["ours", "pocketop-service-600s", "pocketop-service-60s", "pocketop-service", "pocketop-service-10s"],
+  ["ours", "pocketop-list", "pocketop-list-with-service"],
   ["", "atop-service", "atop-service-10s"],
 ];
 

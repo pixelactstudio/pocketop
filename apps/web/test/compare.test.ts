@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { COSTS } from "../src/lib/compare.ts";
+import { BOTH, COSTS } from "../src/lib/compare.ts";
 
 const file = (path: string) => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
 
@@ -14,8 +14,9 @@ test("the comparison shows what was measured", () => {
     assert.equal(runs.length, 3, name);
     return runs.map((run: any) => run[key]).toSorted((a: number, b: number) => a - b)[1];
   };
-  for (const { of } of COSTS) {
-    for (const { cpu, memory, from } of Object.values(of)) {
+  for (const of of [...COSTS.map(({ of }) => of), { Pocketop: BOTH }]) {
+    for (const [tool, { cpu, memory, from }] of Object.entries(of)) {
+      assert.ok(from.startsWith(tool.toLowerCase()), `${tool}: ${from}`);
       assert.equal(cpu, Number(middle(from, "cpu").toPrecision(cpu < 0.01 ? 1 : 2)), from);
       const measured = middle(from, "private") / 2 ** 20;
       assert.equal(memory, Number(measured.toFixed(measured < 10 ? 1 : 0)), from);
