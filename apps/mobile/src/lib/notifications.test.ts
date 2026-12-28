@@ -201,6 +201,20 @@ test('ignored until it changes', () => {
   assert.equal(phone.rows[0], '/', 'it got worse');
 });
 
+test('another run of an ignored service stays ignored', () => {
+  const phone = new Phone();
+  const run = (number: string, since: number) => ({ ...alert(`dump@${number}-0.service`, since), rule: 'service failed' });
+  phone.hear([run('1-22', NOW - 9), run('2-33', NOW - 5)]);
+  const newest = phone.state.notes.find(({ since }) => since === NOW - 5)!;
+  const before = phone.state;
+  phone.state = ignore(before, newest, 'change', NOW);
+  assert.equal(hasNew(phone.state, NOW), false, 'those before it go with it');
+  assert.deepEqual(phone.hear([run('1-22', NOW - 9), run('2-33', NOW - 5), run('3-44', NOW + 1)]), ['firing dump@3-44-0.service']);
+  phone.state = ignore(before, newest, 'day', NOW);
+  assert.deepEqual(phone.hear([run('3-44', NOW + 1)]), []);
+  assert.deepEqual(phone.hear([{ ...run('3-44', NOW + 1), subject: 'web.service' }]), ['firing web.service']);
+});
+
 test('ignored for a day or always, and undone', () => {
   const phone = new Phone();
   phone.hear([alert('/', NOW - 5)]);

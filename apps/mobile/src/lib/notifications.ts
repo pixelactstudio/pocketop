@@ -4,6 +4,7 @@ import type { Alert, Event, EventKind, Severity } from '@pocketop/protocol';
 
 import { isAlert } from './check.ts';
 import { pastAlerts, thingOf } from './events.ts';
+import { unitName } from './said.ts';
 import type { Tell } from './settings.ts';
 
 const DAY = 86_400_000;
@@ -65,6 +66,10 @@ export const idOf = ({ machine, rule, subject }: Key): string => JSON.stringify(
 
 const isOne = (a: Key, b: Key) =>
   a.machine === b.machine && a.rule === b.rule && a.subject === b.subject;
+
+/** Also another run of the same service, which systemd gives a name of its own. */
+const isAlike = (a: Key, b: Key) =>
+  a.machine === b.machine && a.rule === b.rule && unitName(a.subject) === unitName(b.subject);
 
 const RANK: Record<string, number> = { info: 0, warning: 1, critical: 2 };
 const isWorse = (now: Severity, before: Severity | null) =>
@@ -199,9 +204,10 @@ function tidy(notes: Note[], now: number): Note[] {
 
 export function isIgnored(ignored: Ignored[], note: Note, now: number): boolean {
   return ignored.some((one) => {
-    if (!isOne(one, note)) return false;
+    if (!isAlike(one, note)) return false;
     if (one.until === 'always') return true;
-    if (one.until === 'change') return one.since === note.since && !isWorse(note.severity, one.severity);
+    // Those before it stand in the same row, so they go with it.
+    if (one.until === 'change') return note.since <= one.since && !isWorse(note.severity, one.severity);
     return now < one.until;
   });
 }
@@ -281,12 +287,12 @@ export function ignore(
   const { machine, rule, subject, severity, message, since } = note;
   const until = how === 'day' ? now + DAY : note.ended === null ? how : 'always';
   const one = { machine, rule, subject, severity, message, since, until };
-  return { ...state, ignored: [one, ...state.ignored.filter((other) => !isOne(other, note))] };
+  return { ...state, ignored: [one, ...state.ignored.filter((other) => !isAlike(other, note))] };
 }
 
 /** For "Bring back", and to undo `ignore`. */
 export function bringBack(state: Notifications, note: Key): Notifications {
-  return { ...state, ignored: state.ignored.filter((one) => !isOne(one, note)) };
+  return { ...state, ignored: state.ignored.filter((one) => !isAlike(one, note)) };
 }
 
 /** For the page Ignored and its number. */

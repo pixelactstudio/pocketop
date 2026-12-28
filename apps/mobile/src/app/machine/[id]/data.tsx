@@ -3,18 +3,19 @@ import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 
 import { placeName } from '@/lib/addresses';
-import { clean } from '@/lib/check';
+import { clean, cleanText } from '@/lib/check';
 import { hourOf } from '@/lib/energy';
 import { midnight, size } from '@/lib/format';
 import { sum } from '@/lib/live';
 import { appName, momentText, trafficPer } from '@/lib/measures';
+import { shortService } from '@/lib/running';
 import { niceTop } from '@/lib/series';
 import { DataFigures, useDataSpan } from '@/ui/data-used';
 import { RecordedGraph } from '@/ui/graphs/recorded';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { MachinePage } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
-import { FactRow } from '@/ui/rows';
+import { FactRow, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { useFrame } from '@/ui/use-live';
 import { TitleOfTwoColumns, TwoValuesRow } from '@/ui/values';
@@ -34,7 +35,7 @@ export default function Data() {
   const online = frame.status === 'online';
   const open = useOpenPage();
   const choice = useDataSpan();
-  const { data, error } = useAnswer(`data of ${app} ${choice.id}`, online, async () => {
+  const { data, error, reload } = useAnswer(`data of ${app} ${choice.id}`, online, async () => {
     const range = choice.range();
     // Bars of an hour today, of a day otherwise.
     const [step, startOf] = choice.days === 1 ? [HOUR, hourOf] : [DAY, (time: number) => midnight(time)];
@@ -79,7 +80,8 @@ export default function Data() {
       <Sheet>
         <View>
           <DataFigures {...choice} received={data?.received} sent={data?.sent} />
-          {error && !data ? <Says text={error} /> : null}
+          {error && !data ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
+          {!data && !error ? <WaitingRow /> : null}
           {data ? <Bars {...data} /> : null}
         </View>
         {data && data.addresses.length > 0 ? (
@@ -100,7 +102,7 @@ export default function Data() {
         {data && (data.service || data.user) ? (
           <View>
             {data.service ? (
-              <FactRow name="Service" value={clean(data.service)} onPress={() => open('service', { name: data.service! })} />
+              <FactRow name="Service" value={clean(shortService(data.service))} onPress={() => open('service', { name: data.service! })} />
             ) : null}
             {data.user ? <FactRow name="User" value={clean(data.user)} /> : null}
           </View>

@@ -189,11 +189,24 @@ export function wasSeen(id: string, host: string | null): void {
   change(id, { lastSeen: Date.now(), ...(host && { lastHost: host }) });
 }
 
+/** How long a page takes to give way to the next, and more. */
+const LINGER_MS = 3000;
+
+/**
+ * Watches a little longer than the screen is there. The next one mostly needs the same, and without
+ * this its graphs would begin with a gap.
+ */
+export function watchAWhile(connection: Connection, needs: Partial<Needs>): () => void {
+  const stop = connection.watch(needs);
+  // Services can be named, and the names of two screens at once would be watched anew afterwards.
+  return needs.services ? stop : () => void setTimeout(stop, LINGER_MS);
+}
+
 /** The state of a machine. Watches what the screen needs, and rests while the screen is hidden. */
 export function useMachineState(connection: Connection, needs?: Partial<Needs>): State {
   const focused = useIsFocused();
   useEffect(
-    () => (focused && needs ? connection.watch(needs) : undefined),
+    () => (focused && needs ? watchAWhile(connection, needs) : undefined),
     [focused, connection, needs],
   );
   return useSyncExternalStore(focused ? connection.subscribe : subscribeToNothing, connection.getState);

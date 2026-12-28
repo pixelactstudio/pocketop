@@ -21,9 +21,11 @@ import {
 } from '../lib/condition.ts';
 import type { State } from '../lib/connection.ts';
 import { periodMs } from '../lib/format.ts';
+import { batteryName } from '../lib/measures.ts';
 import { needsOf } from '../lib/readings.ts';
 import { kindLabel } from '../lib/receivers.ts';
 import { withSimple, type RuleForm } from '../lib/rules.ts';
+import { capital } from '../lib/said.ts';
 import { LASTING, nameOf, type Part } from '../lib/sentence.ts';
 import { optionValue } from '../lib/watching.ts';
 import { useMachineState } from '../machines.ts';
@@ -151,7 +153,7 @@ function Which({ simple, onChange, onClose }: OfSimple) {
     if (!isState(what)) return optionValue(live, what, name, scale);
     if (thing === 'container') return live.containers.find((one) => one.name === name)?.running ? 'Running' : 'Stopped';
     if (thing !== 'service') return undefined;
-    return clean(live.services.find((one) => same(one.name, name))?.state ?? '');
+    return capital(clean(live.services.find((one) => same(one.name, name))?.state ?? ''));
   };
   return (
     <View>
@@ -166,7 +168,7 @@ function Which({ simple, onChange, onClose }: OfSimple) {
       {names.map((name) => (
         <OptionRow
           key={name}
-          title={clean(name)}
+          title={thing === 'battery' ? batteryName(name) || 'Battery' : clean(name)}
           value={now(name)}
           chosen={which !== '' && same(name, which)}
           onPress={() => choose(name)}

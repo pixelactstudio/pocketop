@@ -2,6 +2,7 @@
 import { cleanText } from './check.ts';
 import { since, span } from './format.ts';
 import { alertLink } from './links.ts';
+import { saidOf } from './said.ts';
 import type { Tell } from './settings.ts';
 import { idOf, ignore, isIgnored, type Message, type Note, type Notifications } from './notifications.ts';
 
@@ -37,7 +38,7 @@ export function androidMessage({ id, kind, note }: Message, machine: string, now
     id,
     kind,
     channel: kind === 'ended' ? 'ended' : note.severity === 'critical' ? 'critical' : 'warning',
-    title: cleanText(note.message, 200),
+    title: saidOf(cleanText(note.message, 200)).line,
     text: `${cleanText(machine, 100)}, ${state}`,
     time: isOver ? note.ended! : note.since,
     link: alertLink(note),

@@ -40,7 +40,7 @@ export function Unusual() {
       {first ? (
         <AlertLine
           severity="info"
-          oneLine
+          remark
           text={`Last 10 min: ${shortly(cleanText(first.says, 200))}`}
           since={found.length > 1 ? `+${found.length - 1}` : undefined}
           onPress={() => {

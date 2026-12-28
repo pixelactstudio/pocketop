@@ -3,6 +3,7 @@ import { Tabs as Router, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { StyleSheet, View } from 'react-native';
 
 import { firingOn } from '@/lib/notifications';
+import { repeated } from '@/lib/said';
 import { useNotifications } from '@/notifications';
 import { Tabs, type Tab } from '@/ui/bars';
 import { useEntry } from '@/ui/machine';
@@ -36,7 +37,7 @@ function Bar({ state, navigateToTab }: BottomTabBarProps) {
     <View style={styles.over}>
       <Tabs
         value={value}
-        alerts={{ count: firing.length, critical: firing[0]?.severity === 'critical' }}
+        alerts={{ count: repeated(firing).length, critical: firing[0]?.severity === 'critical' }}
         onChange={(tab) => {
           const route = state.routes.find((one) => one.name === ROUTES[tab]);
           if (route) navigateToTab(route.key);

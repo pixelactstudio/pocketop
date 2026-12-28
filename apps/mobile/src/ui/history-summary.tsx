@@ -30,14 +30,15 @@ export function UsedMost({
   const { connection } = useEntry();
   const frame = useFrame(connection);
   const open = useOpenPage();
-  const { data } = useAnswer(`most ${id}`, frame.status === 'online', () => connection.usage(range));
+  const { data, error, reload } = useAnswer(`most ${id}`, frame.status === 'online', () => connection.usage(range));
   const apps = [...(data ?? [])].sort((a, b) => b.cpuMs - a.cpuMs).filter((app) => app.cpuMs > 0);
   const all = sum(apps, (app) => app.cpuMs);
   const time = String(Math.round(range.to));
   return (
     <View>
       <SectionTitle title="What used the most" note="CPU time" />
-      {!data ? <WaitingRow /> : null}
+      {!data && !error ? <WaitingRow /> : null}
+      {!data && error ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
       {data && apps.length === 0 ? <Says text="Nothing was recorded in this time." /> : null}
       {apps.slice(0, 3).map((app) => (
         <ShareRow

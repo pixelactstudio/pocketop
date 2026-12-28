@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { Event, Port } from '@pocketop/protocol';
 
-import { groupPorts, lastFirst, placeName, placeOf, wayTo } from './addresses.ts';
+import { byProgram, isFresh, groupPorts, lastFirst, placeName, placeOf, wayTo, type OpenPort } from './addresses.ts';
 import { isLongterm, LONGTERM_CHECKED, shortKernel } from './kernels.ts';
 import { inOrder, matching, tagsOf, type Listed } from './order.ts';
 
@@ -40,6 +40,28 @@ test('open ports by who can reach them', () => {
       ['machine', 1, [[3000, 9]]],
     ],
   );
+});
+
+test('a program with several ports is one entry', () => {
+  const open = (port: number, process: string | null, protocol: 'tcp' | 'udp' = 'tcp'): OpenPort => ({ protocol, address: '::', port, pid: 1, process, opened: null });
+  const found = byProgram([open(22, 'sshd'), open(443, 'web'), open(444, 'web'), open(5353, 'dns'), open(5353, 'dns', 'udp'), open(8000, 'web'), open(8001, 'web'), open(8002, 'web')]);
+  assert.deepEqual(
+    found.map(({ ports, protocols, numbers }) => [ports.length, protocols, numbers]),
+    [
+      [1, 'tcp', '22'],
+      [5, 'tcp', '443, 444, 8000 to 8002'],
+      [2, 'tcp, udp', '5353'],
+    ],
+  );
+});
+
+test('what opened with the machine is not new', () => {
+  const at = (opened: number | null): OpenPort => ({ protocol: 'tcp', address: '::', port: 1, pid: 1, process: 'a', opened });
+  const [yesterday, booted, minute] = [1000, 5_000_000, 60_000];
+  assert.ok(!isFresh(at(null), yesterday, booted));
+  assert.ok(!isFresh(at(booted + 2 * minute), yesterday, booted));
+  assert.ok(isFresh(at(booted + 20 * minute), yesterday, booted));
+  assert.ok(!isFresh(at(500), yesterday, 0));
 });
 
 test('longterm kernels', () => {

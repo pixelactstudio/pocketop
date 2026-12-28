@@ -390,10 +390,12 @@ export class Connection {
 
   /** Streams these metrics until the returned function is called. */
   watch(needs: Watching): () => void {
-    this.#watchers.add(needs);
+    // Two pages may pass the same object, and each stops for itself.
+    const own = { ...needs };
+    this.#watchers.add(own);
     this.#scheduleWatch();
     return () => {
-      this.#watchers.delete(needs);
+      this.#watchers.delete(own);
       this.#scheduleWatch();
     };
   }

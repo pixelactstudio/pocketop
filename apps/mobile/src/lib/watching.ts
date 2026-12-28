@@ -7,6 +7,7 @@ import { gaps, ran, type RunState } from './events.ts';
 import type { Firing, Track } from './fired.ts';
 import { count, diskName, type Scale } from './format.ts';
 import type { Live } from './live.ts';
+import { batteryName } from './measures.ts';
 import { valuesOf, type Value } from './readings.ts';
 import { nowText } from './sentence.ts';
 import { niceTop } from './series.ts';
@@ -103,6 +104,7 @@ export function thingLabel(what: string): string | null {
 export function laneName(what: string, name: string): string {
   if (what.startsWith('temperature.')) return 'Heat';
   if (what.startsWith('disk.')) return name ? diskName(name) : 'Disk';
+  if (what.startsWith('battery.')) return batteryName(name) || 'Battery';
   return name || (WATCHED.find((watched) => watched.name === what)?.area ?? what);
 }
 

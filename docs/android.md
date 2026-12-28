@@ -94,7 +94,8 @@ sudo pocketop devices allow <id> --kill --services  # a phone that is already pa
 
 Turn on **Tell me on this phone** under **Settings**, **Notifications**. The app then asks your
 machines for alerts every 15 minutes, also when it is closed, and shows new ones as notifications.
-**Ignore for a day** in a notification silences that alert on this phone only.
+**Ignore for a day** in a notification silences that alert on this phone only. For a
+service that systemd starts again and again under a new number, it covers each of its runs.
 
 Such a notification comes late: up to 15 minutes, or hours while the phone lies still with its
 screen off, and only when the phone can reach the machine. A machine that did not answer three times is

@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Run, UsageTotal } from '@pocketop/protocol';
 
 import { placeName } from '@/lib/addresses';
-import { clean } from '@/lib/check';
+import { clean, cleanText } from '@/lib/check';
 import { gaps } from '@/lib/events';
 import { clock, cpuHours, date, dates, share, size, weekday } from '@/lib/format';
 import { numberOf } from '@/lib/links';
@@ -60,7 +60,7 @@ export default function App() {
 
   const turn = end === null ? Math.floor(now / 300_000) : 0;
   const key = `${name} ${span} ${end}`;
-  const { data, error } = useAnswer(`app ${key} ${turn}`, frame.status === 'online', async () => {
+  const { data, error, reload } = useAnswer(`app ${key} ${turn}`, frame.status === 'online', async () => {
     const range = windowOf(span, end, Date.now());
     const older = connection.state.tooOldFor;
     const [totals, addresses, series, runs, events] = await Promise.all([
@@ -155,7 +155,7 @@ export default function App() {
         <Waiting state={frame} />
       ) : (
         <Sheet>
-          {error && !found ? <Says text={error} /> : null}
+          {error && !found ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
           {found && !total ? <Says text="Nothing was recorded for it in this time." /> : null}
           {total ? (
             <View>
@@ -199,7 +199,7 @@ export default function App() {
                 <TwoValuesRow
                   key={`${run.pid} ${run.started}`}
                   title={ranFor(run, now)}
-                  second={String(run.pid)}
+                  second={`Process ${run.pid}`}
                   first={cpuHours(run.cpuMs)}
                   last={size(run.memoryPeak)}
                   columns={['CPU time', 'memory']}

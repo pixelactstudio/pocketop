@@ -15,6 +15,7 @@ export function ThirtyDays({
   ground = 'sheet',
   bad = 'critical',
   quiet = 'layer3',
+  height = 36,
   label,
 }: {
   range: { from: number; to: number };
@@ -26,6 +27,7 @@ export function ThirtyDays({
   bad?: 'critical' | 'warningFill' | 'accent';
   /** Of what is `running`. */
   quiet?: 'layer3' | 'track';
+  height?: number;
   /** Such as "Running 98% of the last 30 days, failed twice". */
   label: string;
 }) {
@@ -39,9 +41,9 @@ export function ThirtyDays({
       accessibilityLabel={label}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
-      <Svg width={width} height={36}>
+      <Svg width={width} height={height}>
         {parts.map(({ from, to, state }) =>
-          state === 'running' ? <Rect key={from} x={x(from)} width={x(to) - x(from)} height={36} fill={theme[quiet]} /> : null,
+          state === 'running' ? <Rect key={from} x={x(from)} width={x(to) - x(from)} height={height} fill={theme[quiet]} /> : null,
         )}
         {parts.map(({ from, to, state }) => {
           if (state === 'running') return null;
@@ -50,11 +52,11 @@ export function ThirtyDays({
           const left = Math.min(x(from), width - wide - 1);
           return state === 'failed' ? (
             [
-              <Rect key={`${from}-gap`} x={left - 1} width={wide + 2} height={36} fill={theme[ground]} />,
-              <Rect key={from} x={left} width={wide} height={36} fill={theme[bad]} />,
+              <Rect key={`${from}-gap`} x={left - 1} width={wide + 2} height={height} fill={theme[ground]} />,
+              <Rect key={from} x={left} width={wide} height={height} fill={theme[bad]} />,
             ]
           ) : (
-            <Rect key={from} x={left} width={wide} height={36} fill={theme[ground]} />
+            <Rect key={from} x={left} width={wide} height={height} fill={theme[ground]} />
           );
         })}
       </Svg>

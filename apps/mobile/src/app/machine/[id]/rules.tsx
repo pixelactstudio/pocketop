@@ -5,6 +5,7 @@ import type { AlertRule } from '@pocketop/protocol';
 import { clean, cleanText } from '@/lib/check';
 import { testsOf } from '@/lib/condition';
 import type { State } from '@/lib/connection';
+import { capital } from '@/lib/said';
 import { ruleLine } from '@/lib/sentence';
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
@@ -13,7 +14,7 @@ import { IconButton } from '@/ui/button';
 import type { IconName } from '@/ui/icon';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { SectionTitle, WaitingRow } from '@/ui/rows';
 import { SheetList } from '@/ui/sheet-list';
@@ -95,7 +96,7 @@ function List({ state }: { state: State }) {
     return (
       <RuleRow
         icon={signOf(settings.when)}
-        name={clean(settings.name)}
+        name={capital(clean(settings.name))}
         when={cleanText(ruleLine(rule, alert, now, scale), 200)}
         on={pending[settings.name] ?? on}
         firing={alert && alert.severity !== 'info' ? alert.severity : undefined}
@@ -122,7 +123,6 @@ function List({ state }: { state: State }) {
       actions={may && online ? <IconButton icon="add" label="Add a rule" onPress={() => open('rule')} /> : undefined}
     >
       <SheetList
-        above={<LostLine state={state} />}
         data={items}
         keyExtractor={(item) => ('title' in item ? item.title : 'rule' in item ? `rule ${item.rule.settings.name}` : 'end')}
         extraData={[asked, alerts, now, scale, may, problem]}
@@ -131,7 +131,7 @@ function List({ state }: { state: State }) {
         }
         empty={
           rules.error ? (
-            <Says text={cleanText(rules.error, 300)} />
+            <Says text={cleanText(rules.error, 300)} onRetry={rules.reload} />
           ) : !online && state.status !== 'connecting' ? (
             <Says text={state.problem ?? 'The machine cannot be reached.'} />
           ) : (

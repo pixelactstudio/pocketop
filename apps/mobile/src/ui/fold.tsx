@@ -5,6 +5,8 @@ import { View } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedRef, useScrollOffset, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { Pull } from './pull.tsx';
+
 type ViewRef = ComponentRef<typeof View>;
 
 /** How far the page is scrolled. */
@@ -18,7 +20,7 @@ export function FoldingScroll({ children, ...props }: ComponentProps<typeof Anim
   const offset = useScrollOffset(ref);
   return (
     <Scrolled value={offset}>
-      <Animated.ScrollView {...props} ref={ref}>
+      <Animated.ScrollView refreshControl={use(Pull)} {...props} ref={ref}>
         {children}
       </Animated.ScrollView>
     </Scrolled>

@@ -19,7 +19,7 @@ import { Sheet } from '@/ui/sheet';
 import { Groups, Headline } from '@/ui/stage';
 import { useFrame, useWatch } from '@/ui/use-live';
 import { BarRow, TitleOfTwoColumns, TwoValuesRow } from '@/ui/values';
-import { Waiting } from '@/ui/waiting';
+import { Says, Waiting } from '@/ui/waiting';
 
 const NEEDS = { disks: true, busiest: true };
 /** With more disks, each one gets one line less. */
@@ -77,6 +77,7 @@ function Now() {
             title={disks.length === 1 ? '1 disk' : `${disks.length} disks`}
             note={roomy ? undefined : 'fullest first'}
           />
+          {disks.length === 0 ? <Says text="This machine tells of no disks." /> : null}
           {fullest.map((disk) => {
             const alert = alerts.find((one) => one.subject === disk.mount);
             const used = percent(disk.used, disk.total);

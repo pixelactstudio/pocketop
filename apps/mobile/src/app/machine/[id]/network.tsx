@@ -22,6 +22,7 @@ import { RecordedSection } from '@/ui/recorded-section';
 import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet, SheetOverPage } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
+import { space } from '@/ui/theme';
 import { useFrame, usePick, useWatch } from '@/ui/use-live';
 import { TitleOfTwoColumns, TwoValuesRow } from '@/ui/values';
 import { Says, Waiting } from '@/ui/waiting';
@@ -131,6 +132,7 @@ function Interfaces({ networks }: { networks: Network[] }) {
       <TwoValuesRow
         key={one.name}
         title={clean(one.name)}
+        lines={2}
         second={one.addresses?.length ? clean(addressLine(one.addresses)!) : undefined}
         secondLines={2}
         first={speed(one.downRate)}
@@ -150,10 +152,10 @@ function Interfaces({ networks }: { networks: Network[] }) {
       <TitleOfTwoColumns title="Interfaces" first="Down" last="Up" />
       {rows(networks.filter((one) => one.physical))}
       {virtual.length > 0 ? (
-        <>
+        <View style={{ marginTop: space.groups }}>
           <SectionTitle title="Virtual" note="Not added to the total" />
           {rows(virtual)}
-        </>
+        </View>
       ) : null}
       <SheetOverPage visible={open} title={clean(picked?.name ?? '')} sub="Hold an address to copy it" onClose={() => setOpen(false)}>
         {picked?.addresses?.map((address) => (

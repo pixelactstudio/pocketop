@@ -14,25 +14,27 @@ import { numberOf } from '@/lib/links';
 import { ALERT_EVENTS } from '@/lib/notifications';
 import { kindLabel } from '@/lib/receivers';
 import { isQuiet, minutesAhead } from '@/lib/recording';
+import { shortService } from '@/lib/running';
+import { capital, thingKey } from '@/lib/said';
 import { ruleShort } from '@/lib/sentence';
 import { thingLabel } from '@/lib/watching';
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
 import { AlertStage } from '@/ui/alert-stage';
 import { ReceiverRow } from '@/ui/alerts';
-import { FiredList } from '@/ui/fired-list';
+import { TimeRows, WhenFired } from '@/ui/fired-list';
 import { Stage } from '@/ui/fold';
 import { LogLine } from '@/ui/logs';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { LostLine, MachinePage } from '@/ui/page';
+import { MachinePage } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
 import { useFrame } from '@/ui/use-live';
-import { Says } from '@/ui/waiting';
+import { Says, Waiting } from '@/ui/waiting';
 
 const DAY = 86_400_000;
 const MOST_EVENTS = 5000;
@@ -60,36 +62,30 @@ export default function AlertPage() {
 
   // A rule on memory has no subject, but its events name the thing of its message.
   const same = pastAlerts(events.data ?? [], alerts).filter(
-    (one) => one.rule === name && (subject === '' || one.subject === subject),
+    (one) => one.rule === name && (subject === '' || thingKey(one) === thingKey({ subject, message: '' })),
   );
   // A link can carry the time since the condition held, and the rule fires only later, after as long
   // as it waits. So it is the first one that was not over then.
+  const own = same.filter((one) => subject === '' || one.subject === subject);
   const alert = at
-    ? [...same].reverse().find(({ from, to }) => (to ?? Infinity) >= at && from - at < DAY)
-    : same.find(({ to }) => to === null);
+    ? [...own].reverse().find(({ from, to }) => (to ?? Infinity) >= at && from - at < DAY)
+    : own.find(({ to }) => to === null);
   const rule = rules.data?.find(({ settings }) => settings.name === name) ?? null;
 
   return (
-    <MachinePage title={clean(name)} state={frame}>
+    <MachinePage title={capital(clean(name))} state={frame}>
       {alert && (rules.data || rules.error || frame.old || !online) ? (
         <Shown alert={alert} rule={rule} same={same} events={events.data ?? []} state={frame} />
+      ) : events.error ? (
+        <Sheet>
+          <Says text={cleanText(events.error, 300)} onRetry={events.reload} />
+        </Sheet>
+      ) : events.data && !events.loading && !alert ? (
+        <Sheet>
+          <Says text="This alert is not recorded any more." />
+        </Sheet>
       ) : (
-        <>
-          <LostLine state={frame} />
-          <Sheet>
-            {events.error ? (
-              <Says text={cleanText(events.error, 300)} />
-            ) : events.data && !events.loading && !alert ? (
-              <Says text="This alert is not recorded any more." />
-            ) : (
-              <>
-                <WaitingRow />
-                <WaitingRow />
-                <WaitingRow />
-              </>
-            )}
-          </Sheet>
-        </>
+        <Waiting state={frame} />
       )}
     </MachinePage>
   );
@@ -109,7 +105,6 @@ function Shown({
   events: Event[];
   state: State;
 }) {
-  const open = useOpenPage();
   const now = useNow();
   const online = state.status === 'online';
   const condition = rule ? testsOf(rule.settings.when) : null;
@@ -122,7 +117,6 @@ function Shown({
   return (
     <>
       <Stage>
-        <LostLine state={state} />
         <AlertStage alert={alert} rule={rule} fired={same} old={!online} />
       </Stage>
       <Sheet>
@@ -133,13 +127,12 @@ function Shown({
         {before.length > 0 ? (
           <View>
             <SectionTitle title="Before" note={`${times} in ${year}`} />
-            <FiredList
-              alerts={before.slice(0, MOST_BEFORE)}
+            <WhenFired
+              alerts={before}
               range={{ from: new Date(year, 0, 1).getTime(), to: Math.max(now, new Date(year + 1, 0, 1).getTime()) }}
               axis="Year"
-              named={false}
-              onOpen={({ rule, subject, from }) => open('alert', { rule, subject, since: String(from) })}
             />
+            <TimeRows alerts={before.slice(0, MOST_BEFORE)} />
           </View>
         ) : null}
       </Sheet>
@@ -161,7 +154,7 @@ function Said({ alert, state }: { alert: PastAlert; state: State }) {
   const online = state.status === 'online';
   const may = state.permissions.logs;
   const old = state.tooOldFor.includes('logs');
-  const { data, error } = useAnswer(
+  const { data, error, reload } = useAnswer(
     may && !old ? `said ${alert.subject} ${alert.from}` : null,
     online,
     () => connection.logs({ service: alert.subject, before: alert.from + 60_000, limit: 3 }),
@@ -184,7 +177,7 @@ function Said({ alert, state }: { alert: PastAlert; state: State }) {
           />
         ))
       ) : error ? (
-        <Says text={cleanText(error, 300)} />
+        <Says text={cleanText(error, 300)} onRetry={reload} />
       ) : (
         <WaitingRow />
       )}
@@ -313,10 +306,10 @@ function ThisAlert({ alert, rule, what }: { alert: PastAlert; rule: AlertRule | 
       <SectionTitle title="This alert" />
       <FactRow
         name="Rule"
-        value={cleanText(rule ? ruleShort(rule, scale) : alert.rule, 200)}
+        value={capital(cleanText(rule ? ruleShort(rule, scale) : alert.rule, 200))}
         onPress={rule ? () => open('rule', { name: alert.rule }) : undefined}
       />
-      {label && alert.subject ? <FactRow name={label} value={clean(alert.subject)} onPress={pages[label]} /> : null}
+      {label && alert.subject ? <FactRow name={label} value={clean(shortService(alert.subject))} onPress={pages[label]} /> : null}
       <FactRow name={alert.to === null ? 'Fires since' : 'Fired'} value={stamp(alert.from)} />
       {alert.to === null ? null : <FactRow name="Ended" value={stamp(alert.to)} />}
     </View>

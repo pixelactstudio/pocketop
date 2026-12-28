@@ -84,6 +84,41 @@ export function groupPorts(ports: Port[], events: Event[] = []): PortGroup[] {
   });
 }
 
+/** What runs at the start of a machine opens its ports then, which is nothing new. */
+const STARTS = 10 * 60_000;
+
+/** Opened since the day before, and not because the machine started. `booted` is when it did. */
+export const isFresh = ({ opened }: OpenPort, yesterday: number, booted: number): boolean =>
+  opened !== null && opened >= yesterday && opened > booted + STARTS;
+
+export type ProgramPorts = { ports: OpenPort[]; protocols: string; /** Such as `443, 8443, 10000 to 10003`. */ numbers: string };
+
+/** One entry for each program, in the order of its first port. `ownerOf` tells its container or service. */
+export function byProgram(ports: OpenPort[], ownerOf: (port: OpenPort) => string | null | undefined = () => null): ProgramPorts[] {
+  const found = new Map<string, OpenPort[]>();
+  for (const port of ports) {
+    const key = JSON.stringify([port.process, ownerOf(port) ?? null]);
+    found.set(key, [...(found.get(key) ?? []), port]);
+  }
+  return [...found.values()].map((own) => ({
+    ports: own,
+    protocols: [...new Set(own.map(({ protocol }) => protocol))].sort().join(', '),
+    numbers: numbersOf(own),
+  }));
+}
+
+function numbersOf(ports: OpenPort[]): string {
+  const runs: [from: number, to: number][] = [];
+  for (const number of [...new Set(ports.map(({ port }) => port))].sort((a, b) => a - b)) {
+    const last = runs.at(-1);
+    if (last && last[1] === number - 1) last[1] = number;
+    else runs.push([number, number]);
+  }
+  return runs
+    .flatMap(([from, to]) => (to - from > 1 ? [`${from} to ${to}`] : [...new Set([from, to])].map(String)))
+    .join(', ');
+}
+
 /** The agent writes `node opened TCP port 3000 to the network` or `to this machine`. */
 function openedAt({ protocol, port }: Port, place: Place, events: Event[]): number | null {
   const subject = `${protocol.toUpperCase()} port ${port}`;

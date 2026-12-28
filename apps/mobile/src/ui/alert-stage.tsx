@@ -11,6 +11,7 @@ import { capacity, clock, since, span, when } from '../lib/format.ts';
 import { ticksOf } from '../lib/measures.ts';
 import { needsOf, valuesOf } from '../lib/readings.ts';
 import { nowText, valueText } from '../lib/sentence.ts';
+import { capital, saidOf } from '../lib/said.ts';
 import { boundsOf, isRoom, metricOf, unitWord } from '../lib/watching.ts';
 import { useSettings } from '../settings.ts';
 import { ThirtyDays } from './graphs/days.tsx';
@@ -37,8 +38,6 @@ function rangeOf({ from, to }: PastAlert, now: number) {
 
 const spanName = ({ from, to }: { from: number; to: number }) => (to - from > 36 * HOUR ? 'Week' : 'Day');
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
 export function AlertStage({
   alert,
   rule,
@@ -63,16 +62,16 @@ export function AlertStage({
   return <StateStage alert={alert} fired={fired} onPress={onPress} />;
 }
 
-function Lasted({ alert }: { alert: PastAlert }) {
+export function Lasted({ alert }: { alert: PastAlert }) {
   const now = useNow();
   const firing = alert.to === null;
   return <SmallFigure value={span((alert.to ?? now) - alert.from)} label={firing ? 'firing' : 'lasted'} />;
 }
 
-/** `media disk, since 05:20`, and for one that is over `media disk, 05:20 to 08:14`. */
+/** `Media disk, since 05:20`, and for one that is over `Media disk, 05:20 to 08:14`. */
 function useSaid({ rule, from, to }: PastAlert): string {
   const now = useNow();
-  return `${clean(rule)}, ${to === null ? since(from, now) : `${when(from, now)} to ${when(to, now)}`}`;
+  return `${capital(clean(rule))}, ${to === null ? since(from, now) : `${when(from, now)} to ${when(to, now)}`}`;
 }
 
 function ValueStage({
@@ -170,30 +169,30 @@ function StateStage({
   onPress?: () => void;
 }) {
   const now = useNow();
-  const said = useSaid(alert);
-  const message = cleanText(alert.message, 200);
-  const thing = thingOf(message);
-  const rest = capital(message.slice(thing.length + 2)) || message;
+  const { thing, what } = saidOf(cleanText(alert.message, 200));
   const firing = alert.to === null;
   const kind = firing ? ({ critical: 'failed', warning: 'warning', info: 'info' } as const)[alert.severity] : 'ended';
   return (
     <View>
       <StateWord
         state={kind}
-        word={onPress ? message : rest}
-        second={onPress ? said : thing}
+        word={what || capital(clean(alert.rule))}
+        second={onPress && firing ? `${thing}, ${since(alert.from, now)}` : thing}
         onPress={onPress}
       >
         <Lasted alert={alert} />
       </StateWord>
-      <FiredStrip
-        range={rangeOf(alert, now)}
-        fired={fired}
-        severity={alert.severity}
-        // Only when the rule fired is known, not whether the thing ran at all other times.
-        word={null}
-        mark={onPress ? undefined : alert.from}
-      />
+      {/* The tab has one strip for all alerts of the week. */}
+      {onPress ? null : (
+        <FiredStrip
+          range={rangeOf(alert, now)}
+          fired={fired}
+          severity={alert.severity}
+          // Only when the rule fired is known, not whether the thing ran at all other times.
+          word={null}
+          mark={alert.from}
+        />
+      )}
     </View>
   );
 }
@@ -206,6 +205,9 @@ export function FiredStrip({
   word,
   mark,
   keys = true,
+  axis = spanName(range),
+  height,
+  ground = 'stage',
 }: {
   range: { from: number; to: number };
   fired: readonly { from: number; to: number | null }[];
@@ -215,6 +217,10 @@ export function FiredStrip({
   /** A moment that stands out. */
   mark?: number;
   keys?: boolean;
+  /** What the labels below name. */
+  axis?: 'Day' | 'Week' | 'Year';
+  height?: number;
+  ground?: 'stage' | 'sheet';
 }) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
@@ -244,8 +250,9 @@ export function FiredStrip({
         parts={parts}
         bad={bad}
         quiet={word === null ? 'track' : 'layer3'}
-        ground="stage"
-        ticks={ticksOf(spanName(range), range).ticks}
+        ground={ground}
+        height={height}
+        ticks={ticksOf(axis, range).ticks}
         label={`Fired ${times} ${times === 1 ? 'time' : 'times'} in the time that is shown`}
       />
       {mark !== undefined && width > 0 ? (

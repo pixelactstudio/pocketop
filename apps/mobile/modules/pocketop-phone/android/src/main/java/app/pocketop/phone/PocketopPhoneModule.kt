@@ -151,12 +151,14 @@ class PocketopPhoneModule : Module() {
 
     AsyncFunction("confirmUpdate") { Updater.confirm(appContext.currentActivity) }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("copy") { text: String ->
+    AsyncFunction("copy") { text: String, hidden: Boolean ->
       val clipboard = context.getSystemService(ClipboardManager::class.java)
       val clip = ClipData.newPlainText("Pocketop", text)
-      // Lines of a log can hold passwords, and Android would show a preview. The name of the extra
-      // counts before Android 13 too, only its constant is new.
-      clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+      // Android shows a preview, which this keeps out. The name of the extra counts before Android 13
+      // too, only its constant is new.
+      if (hidden) {
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+      }
       clipboard.setPrimaryClip(clip)
     }.runOnQueue(Queues.MAIN)
 

@@ -34,7 +34,7 @@ export function Members({ of, measure }: { of: (process: Process) => boolean; me
           name={process.name}
           inside={process.container ?? process.service}
           title={clean(process.name)}
-          second={String(process.pid)}
+          second={`Process ${process.pid}`}
           value={cores(process.cpu)}
           other={size(process.memory)}
           state={state.status === 'online' ? undefined : 'old'}

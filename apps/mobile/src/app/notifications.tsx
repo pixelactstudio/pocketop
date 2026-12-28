@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { clean } from '@/lib/check';
-import { thingOf } from '@/lib/events';
+import { clean, cleanText } from '@/lib/check';
 import { plural, since, span, when } from '@/lib/format';
 import { messagesUnseen } from '@/lib/messages';
 import {
@@ -20,6 +19,7 @@ import {
   type Filter,
   type Note,
 } from '@/lib/notifications';
+import { capital, repeated, saidOf, thingKey, timesText } from '@/lib/said';
 import { useLocked } from '@/locking';
 import { useMachines } from '@/machines';
 import { changeNotifications, getNotifications, useNotifications } from '@/notifications';
@@ -28,6 +28,7 @@ import { Chips, IconButton } from '@/ui/button';
 import { NotificationRow, StateWord, Swipe } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
 import { Page, useSay } from '@/ui/page';
+import { RANK } from '@/ui/fired-list';
 import { ListRow, SectionTitle } from '@/ui/rows';
 import { Sheet, SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
@@ -79,7 +80,9 @@ export default function Notifications() {
   );
 }
 
-type Item = { key: string } & ({ title: string } | { note: Note } | { ignored: number } | { foot: true });
+const said = ({ message }: Note) => saidOf(cleanText(message, 200));
+
+type Item = { key: string } & ({ title: string } | { notes: [Note, ...Note[]] } | { ignored: number } | { foot: true });
 
 function Notes() {
   const router = useRouter();
@@ -100,7 +103,8 @@ function Notes() {
   const group = (title: string, notes: Note[]): Item[] => {
     const shown = notes.filter((note) => matches(note, wanted));
     if (shown.length === 0) return [];
-    return [{ key: title, title }, ...shown.map((note) => ({ key: `${idOf(note)} ${note.since}`, note }))];
+    const rows = repeated(shown, ({ machine }) => machine);
+    return [{ key: title, title }, ...rows.map((notes) => ({ key: `${title} ${idOf(notes[0])} ${notes[0].since}`, notes }))];
   };
   const ignored = ignoredNow(state, now).length;
   const items: Item[] = [
@@ -114,39 +118,53 @@ function Notes() {
   const ignoreIt = (note: Note, how: 'change' | 'day' | 'always') => {
     setOpen(false);
     changeNotifications((s) => ignore(s, note, how, Date.now()));
-    say({ text: `${clean(thingOf(note.message))} is ignored`, action: undo(note) });
+    say({ text: `${said(note).thing} is ignored`, action: undo(note) });
   };
   const keep = (note: Note) => {
     changeNotifications((s) => setInFront(s, note, true));
     say({
-      text: `${clean(thingOf(note.message))} is kept in front`,
+      text: `${said(note).thing} is kept in front`,
       action: { label: 'Undo', onPress: () => changeNotifications((s) => setInFront(s, note, false)) },
     });
   };
 
-  const row = (note: Note) => (
-    <Swipe onIgnore={() => ignoreIt(note, 'change')} onKeep={note.ended === null ? () => keep(note) : undefined}>
-      <NotificationRow
-        severity={note.severity}
-        ended={note.ended !== null}
-        isNew={!note.seen}
-        title={note.message}
-        machine={names.get(note.machine) ?? ''}
-        what={note.ended === null ? note.rule : `ended after ${span(note.ended - note.since)}`}
-        time={when(note.ended ?? note.since, now)}
-        onPress={() =>
-          router.push({
-            pathname: '/machine/[id]/alert',
-            params: { id: note.machine, rule: note.rule, subject: note.subject, since: String(note.since) },
-          })
-        }
-        onMore={() => {
-          setChosen(note);
-          setOpen(true);
-        }}
-      />
-    </Swipe>
-  );
+  const row = (notes: [Note, ...Note[]]) => {
+    const firing = notes.filter(({ ended }) => ended === null);
+    // Where one still fires, the row is about that one.
+    const note = firing[0] ?? notes[0];
+    const { rule, subject, since } = note;
+    const { thing, what } = said(note);
+    return (
+      <Swipe onIgnore={() => ignoreIt(note, 'change')} onKeep={note.ended === null ? () => keep(note) : undefined}>
+        <NotificationRow
+          severity={firing.reduce((worst, { severity }) => (RANK[severity] > RANK[worst] ? severity : worst), note.severity)}
+          ended={note.ended !== null}
+          isNew={notes.some(({ seen }) => !seen)}
+          title={thing}
+          machine={names.get(note.machine) ?? ''}
+          what={
+            notes.length > 1
+              ? timesText(note.message, notes.length)
+              : note.ended === null
+                ? what || capital(clean(rule))
+                : `Ended after ${span(note.ended - since)}`
+          }
+          time={when(note.ended ?? since, now)}
+          onPress={() =>
+            router.push(
+              notes.length > 1
+                ? { pathname: '/machine/[id]/repeated', params: { id: note.machine, rule, subject: thingKey(note) } }
+                : { pathname: '/machine/[id]/alert', params: { id: note.machine, rule, subject, since: String(since) } },
+            )
+          }
+          onMore={() => {
+            setChosen(note);
+            setOpen(true);
+          }}
+        />
+      </Swipe>
+    );
+  };
 
   // The sheet shows the note as it is now.
   const current = chosen && (state.notes.find((note) => idOf(note) === idOf(chosen) && note.since === chosen.since) ?? chosen);
@@ -186,8 +204,8 @@ function Notes() {
               <View style={index > 0 && styles.group}>
                 <SectionTitle title={item.title} />
               </View>
-            ) : 'note' in item ? (
-              row(item.note)
+            ) : 'notes' in item ? (
+              row(item.notes)
             ) : 'ignored' in item ? (
               <View style={styles.group}>
                 <ListRow icon="muted" title="Ignored" value={String(item.ignored)} onPress={() => router.push('/ignored')} />
@@ -203,10 +221,10 @@ function Notes() {
       {current ? (
         <SheetOverPage
           visible={open}
-          title={current.message}
+          title={said(current).line}
           sub={[
             name,
-            current.rule,
+            clean(current.rule),
             current.ended === null ? since(current.since, now) : `ended ${when(current.ended, now)}`,
           ].join(', ')}
           onClose={() => setOpen(false)}
@@ -244,7 +262,7 @@ function Notes() {
           <ListRow
             icon="muted"
             title="Always"
-            second={`The rule ${current.rule} on ${name}`}
+            second={`${said(current).thing}, on ${name}`}
             arrow={false}
             onPress={() => ignoreIt(current, 'always')}
           />

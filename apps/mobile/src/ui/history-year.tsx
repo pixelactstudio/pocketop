@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Metric } from '@pocketop/protocol';
 
+import { cleanText } from '../lib/check.ts';
 import { inSteps } from '../lib/fired.ts';
 import { date, dates, energy, heat, month, share, size, sizeParts, type Scale } from '../lib/format.ts';
 import { inUnit } from '../lib/measures.ts';
@@ -86,7 +87,7 @@ export function Year({
   const [picked, setPicked] = useState<number | null>(null);
   const place = picked ?? (year === current ? new Date(now).getMonth() : 11);
   const kind = KINDS[shown];
-  const { data, error } = useAnswer(
+  const { data, error, reload } = useAnswer(
     `year ${year} ${shown} ${Math.floor(now / 1_800_000)}`,
     frame.status === 'online',
     async () => {
@@ -156,8 +157,8 @@ export function Year({
         </Headline>
         <Chips label="What the days show" options={SHOWN} value={shown} onChange={setShown} top={8} bottom={14} />
         {!found ? (
-          <View accessible accessibilityLabel="Reading" style={styles.wait}>
-            {error ? <Says text={error} /> : null}
+          <View accessible={!error} accessibilityLabel={error ? undefined : 'Reading'} style={styles.wait}>
+            {error ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
           </View>
         ) : values.length === 0 ? (
           <Says text={shown === 'Power' ? 'Not measured in this year.' : 'Nothing was recorded in this year.'} />

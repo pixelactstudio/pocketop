@@ -31,7 +31,7 @@ export function NotificationRow({
   isNew?: boolean;
   title: string;
   machine: string;
-  /** Such as the rule, or when it ended and how long it took. */
+  /** Such as `Service failed`, or how long it took. */
   what: string;
   time: string;
   onPress: () => void;
@@ -51,7 +51,7 @@ export function NotificationRow({
       >
         <Circle icon={sign.icon} color={sign.color} />
         <View style={styles.words}>
-          <Text kind="rowName" color={ended ? 'textQuiet' : 'text'} numberOfLines={2}>
+          <Text kind="rowName" color={ended ? 'textQuiet' : 'text'} numberOfLines={1} ellipsizeMode="middle">
             {title}
           </Text>
           <View style={styles.where}>

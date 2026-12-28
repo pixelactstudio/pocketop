@@ -2,17 +2,17 @@
 import { View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
 
-import { clean } from '@/lib/check';
+import { clean, cleanText } from '@/lib/check';
 import { testsOf } from '@/lib/condition';
 import { since } from '@/lib/format';
-import { fine, health, relevant, type Nearness } from '@/lib/health';
-import { thingWords } from '@/lib/measures';
+import { byArea, fine, health, relevant, type Nearness } from '@/lib/health';
+import { watchedWords } from '@/lib/measures';
 import { needsOf } from '@/lib/readings';
+import { repeated, saidOf, severalText } from '@/lib/said';
 import { limitText, nowText } from '@/lib/sentence';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { Stage } from '@/ui/fold';
-import { KeyLine } from '@/ui/graphs/frame';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage, OldMachine } from '@/ui/page';
@@ -31,7 +31,7 @@ export default function Health() {
   const { connection } = useEntry();
   const frame = useFrame(connection);
   const ruled = !frame.tooOldFor.includes('rules');
-  const { data: rules, error } = useAnswer(ruled ? `rules ${frame.edits}` : null, frame.status === 'online', () =>
+  const { data: rules, error, reload } = useAnswer(ruled ? `rules ${frame.edits}` : null, frame.status === 'online', () =>
     connection.rules(),
   );
   // Only what the rules compare, so processes only when a rule is about one.
@@ -47,7 +47,7 @@ export default function Health() {
       ) : rules && frame.live.time > 0 ? (
         <List rules={rules} />
       ) : error && !rules ? (
-        <Says text={error} />
+        <Says text={cleanText(error, 300)} onRetry={reload} />
       ) : (
         <Waiting state={frame} />
       )}
@@ -62,8 +62,13 @@ function List({ rules }: { rules: AlertRule[] }) {
   const now = useNow();
   const { live } = state;
   const has = { battery: live.batteries.length > 0, gpu: live.gpus.length > 0, temperature: live.temperatures.length > 0 };
-  const all = health(relevant(rules, has), live, alerts);
-  const firing = all.find(({ alert }) => alert !== null);
+  const all = byArea(health(relevant(rules, has), live, alerts));
+  const bad = all.filter(({ alert }) => alert !== null);
+  const good = all.filter(({ alert }) => alert === null);
+  const worst = bad[0]?.alert;
+  const message = worst ? cleanText(worst.message, 200) : '';
+  const alike = repeated(alerts.filter(({ rule }) => rule === worst?.rule)).length;
+  const wrong = (alike > 1 && severalText(message, alike)) || saidOf(message).line;
   if (all.length === 0) return <Says text="No rule is on. Turn one on in the tab Alerts." />;
   return (
     <>
@@ -71,20 +76,27 @@ function List({ rules }: { rules: AlertRule[] }) {
         <Headline
           value={String(fine(all))}
           unit={`of ${all.length} fine`}
-          below={
-            firing ? `${clean(firing.rule.settings.name)} fires ${since(firing.alert!.since, now)}` : 'Nothing fires'
-          }
+          below={worst ? `${wrong} ${since(worst.since, now)}` : 'Nothing is out of its limits'}
           old={state.status !== 'online'}
         />
       </Stage>
       <Sheet>
-        <View>
-          <SectionTitle title="Nearest to its limit first" />
-          <KeyLine entries={[{ color: 'limit', name: 'Limit of the rule' }]} />
-          {all.map((nearness) => (
-            <Rule key={nearness.rule.settings.name} nearness={nearness} />
-          ))}
-        </View>
+        {bad.length > 0 ? (
+          <View>
+            <SectionTitle title="Needs a look" />
+            {bad.map((nearness) => (
+              <Rule key={nearness.rule.settings.name} nearness={nearness} />
+            ))}
+          </View>
+        ) : null}
+        {good.length > 0 ? (
+          <View>
+            <SectionTitle title="Fine" note="nearest to its limit first" />
+            {good.map((nearness) => (
+              <Rule key={nearness.rule.settings.name} nearness={nearness} />
+            ))}
+          </View>
+        ) : null}
       </Sheet>
     </>
   );
@@ -101,24 +113,18 @@ function Rule({ nearness }: { nearness: Nearness }) {
   const open = useOpenPage();
   const { scale } = useSettings();
   const { rule, test, value, near, alert } = nearness;
-  const { name, when, lasting } = rule.settings;
+  const { name, when } = rule.settings;
+  const { title, which } = watchedWords(nearness);
+  const limit = test && limitText(test, null, scale);
   const state = testsOf(when)?.state ?? null;
   return (
     <BarRow
-      title={clean(name)}
+      title={clean(title)}
+      beside={[clean(which), limit].filter(Boolean).join(', ')}
       value={test ? (value === null ? '–' : nowText(test.what, value, scale)) : stateText(state, value)}
       share={near * LIMIT}
       mark={LIMIT}
       sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
-      note={clean(thingWords(nearness))}
-      note2={
-        test
-          ? limitText(test, lasting, scale)
-          : // One failed service is one too many. Something stopped has no number.
-            state === 'service failed'
-            ? limitText({ what: '', compare: '>=', limit: 1 }, lasting, scale)
-            : undefined
-      }
       onPress={() => open('rule', { name })}
     />
   );

@@ -3,11 +3,12 @@
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { clean } from '@/lib/check';
+import { clean, cleanText } from '@/lib/check';
 import { partOf, share, since, size, speed } from '@/lib/format';
 import { percent } from '@/lib/live';
 import { diskLimit, momentText, samplesOf, together } from '@/lib/measures';
 import { summary } from '@/lib/range';
+import { saidOf } from '@/lib/said';
 import { niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
 import { AlertLine } from '@/ui/alerts';
@@ -66,7 +67,7 @@ function Firing({ mount }: { mount: string }) {
   return (
     <AlertLine
       severity={alert.severity === 'critical' ? 'critical' : 'warning'}
-      text={clean(said!.message)}
+      text={saidOf(cleanText(said!.message, 200)).line}
       since={since(alert.since, now)}
       onPress={() => open('alert', { rule: alert.rule, subject: alert.subject, since: String(alert.since) })}
     />

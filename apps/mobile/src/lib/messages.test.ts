@@ -25,7 +25,7 @@ test('writes a message as in the design', () => {
   assert.deepEqual(shown, {
     kind: 'firing',
     channel: 'critical',
-    title: 'Service nginx: failed',
+    title: 'nginx failed',
     text: 'forge, since 06:52',
     time: SINCE,
   });

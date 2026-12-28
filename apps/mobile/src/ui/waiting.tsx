@@ -46,17 +46,25 @@ export function Waiting({ state }: { state: State }) {
   );
 }
 
-/** A sentence in place of a list or a graph, such as why it is empty. */
-export function Says({ text }: { text: string }) {
+/** A sentence in place of a list or a graph, such as why it is empty. With `onRetry` it asks again. */
+export function Says({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
-    <Text kind="paragraph" color="textQuiet" accessibilityLiveRegion="polite" style={styles.says}>
-      {text}
-    </Text>
+    <View style={styles.says}>
+      <Text kind="paragraph" color="textQuiet" accessibilityLiveRegion="polite">
+        {text}
+      </Text>
+      {onRetry ? (
+        <View style={styles.retry}>
+          <Button kind="small" label="Try again" onPress={onRetry} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  says: { paddingHorizontal: space.margin },
+  says: { paddingHorizontal: space.margin, gap: space.mark },
+  retry: { flexDirection: 'row', paddingBottom: space.inner },
   sheet: { flexGrow: 1, marginTop: space.inner },
   why: { paddingHorizontal: space.margin, gap: space.mark },
 });

@@ -1,5 +1,5 @@
 // Rows of the sheet. They have no card and no line around them.
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useState, type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -82,8 +82,10 @@ export function Words({
 }>) {
   // With large system text both lines may take one more, not a cut end.
   const large = useWindowDimensions().fontScale > 1.15;
+  // Names of one kind differ at their end, so where there is one line, the middle gives way.
+  const cut = (most: number) => ({ numberOfLines: most, ellipsizeMode: most === 1 ? ('middle' as const) : undefined });
   const name = (
-    <Text kind="rowName" color={color} numberOfLines={large ? lines + 1 : lines} style={beside ? styles.shrink : undefined}>
+    <Text kind="rowName" color={color} {...cut(large ? lines + 1 : lines)} style={beside ? styles.shrink : undefined}>
       {title}
     </Text>
   );
@@ -98,7 +100,7 @@ export function Words({
         name
       )}
       {second ? (
-        <Text kind="secondLine" color={secondColor} numberOfLines={large ? secondLines + 1 : secondLines}>
+        <Text kind="secondLine" color={secondColor} {...cut(large ? secondLines + 1 : secondLines)}>
           {second}
         </Text>
       ) : null}
@@ -347,7 +349,7 @@ export function TreeRow({
 export function FileRow({ name, path }: { name: string; path: string }) {
   return (
     <View accessible accessibilityLabel={`${name}, in ${path}`} style={styles.file}>
-      <Text kind="rowName" numberOfLines={1}>
+      <Text kind="rowName" numberOfLines={1} ellipsizeMode="middle">
         {name}
       </Text>
       <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle">
@@ -357,13 +359,13 @@ export function FileRow({ name, path }: { name: string; path: string }) {
   );
 }
 
-/** A program that listens on a port. */
+/** A program that listens on one port, or on several. */
 export function PortRow({
   name,
   inside,
   title = name,
   second,
-  port,
+  value,
   protocol,
   isNew = false,
   onPress,
@@ -373,18 +375,19 @@ export function PortRow({
   inside?: string | null;
   title?: string;
   second?: string;
-  port: number;
+  /** `443`, or `5 ports` with their numbers as the second line. */
+  value: string;
   protocol: string;
   /** Was not there yesterday. */
   isNew?: boolean;
   onPress?: () => void;
 }) {
   return (
-    <RowFrame label={spoken(title, isNew && 'new', `port ${port} ${protocol}`, second)} onPress={onPress}>
+    <RowFrame label={spoken(title, isNew && 'new', value.includes(' ') ? value : `port ${value}`, protocol, second)} onPress={onPress}>
       <Mark name={name} inside={inside} />
       <Words title={title} second={second} beside={isNew ? <Tag label="New" /> : undefined} />
       <View style={styles.right}>
-        <Values value={String(port)} other={protocol} />
+        <Values value={value} other={protocol} />
         {onPress ? <Arrow /> : null}
       </View>
     </RowFrame>
@@ -526,7 +529,7 @@ export function EventRow({
   return (
     <RowFrame label={spoken(severity !== 'info' && severity, title, time)} onPress={onPress} style={styles.event}>
       <Circle icon={severity === 'info' && icon ? icon : sign.icon} color={sign.color} />
-      <Words title={title} lines={2} />
+      <Words title={title} lines={3} />
       <Text color="textQuiet">{time}</Text>
     </RowFrame>
   );
@@ -563,6 +566,41 @@ export function SectionTitle({
           </Text>
           <Arrow size={16} color="accent" />
         </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Title of a group of open ports. The addresses that it listens on are long, so the eye shows them. */
+export function PlaceTitle({ title, count, addresses }: { title: string; count: number; addresses: string[] }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.place}>
+      <View style={styles.placeLine}>
+        <Text kind="section" accessibilityRole="header" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
+          {title}
+        </Text>
+        <Text kind="section" color="textQuiet">
+          {count}
+        </Text>
+        <View style={styles.grow} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`Addresses of ${title}`}
+          onPress={() => setOpen(!open)}
+          style={styles.eye}
+        >
+          <View style={[styles.eyeCircle, open && { backgroundColor: theme.raised }]}>
+            <Icon name="eye" color={open ? 'text' : 'textQuiet'} />
+          </View>
+        </Pressable>
+      </View>
+      {open ? (
+        <Text kind="logLine" color="textQuiet" selectable style={styles.addresses}>
+          {addresses.join('\n')}
+        </Text>
       ) : null}
     </View>
   );
@@ -673,6 +711,11 @@ const styles = StyleSheet.create({
   section: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: space.margin, columnGap: 8 },
   sectionTitle: { flexGrow: 1, flexShrink: 1 },
   link: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  place: { paddingBottom: 4 },
+  placeLine: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: space.margin, paddingRight: 4 },
+  eye: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  eyeCircle: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  addresses: { paddingHorizontal: space.margin, paddingBottom: 8 },
   foot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, paddingHorizontal: space.margin },
   fact: { minHeight: 44, gap: 6 },
   factName: { flexGrow: 1, maxWidth: '60%' },

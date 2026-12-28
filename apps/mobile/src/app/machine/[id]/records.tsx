@@ -26,13 +26,13 @@ import type { IconName } from '@/ui/icon';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
 import { StateWord } from '@/ui/notifications';
-import { LostAlert, MachinePage, MayNot, OldMachine, useSay } from '@/ui/page';
+import { MachinePage, MayNot, OldMachine, useSay } from '@/ui/page';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Question, Sheet, SheetOverPage } from '@/ui/sheet';
 import { Headline } from '@/ui/stage';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
-import { Waiting } from '@/ui/waiting';
+import { Says, Waiting } from '@/ui/waiting';
 
 type Kept = 'maxSize' | 'keepRaw' | 'keepMinute' | 'keepQuarterHour' | 'keepEvents' | 'keepAlerts';
 type Amount = Kept | 'everySystem' | 'everyProcesses';
@@ -201,7 +201,6 @@ function Current({ state, things }: { state: ReturnType<typeof useMachineState>;
         ) : undefined
       }
     >
-      {data && !online && state.status !== 'connecting' ? <LostAlert state={state} /> : null}
       {/* A failed switch of the bar has no sheet to say it. */}
       {problem && !open ? <Result kind="wrong" text={problem} /> : null}
       {data ? (
@@ -212,7 +211,7 @@ function Current({ state, things }: { state: ReturnType<typeof useMachineState>;
         <Sheet>
           <View>
             {recording.error ? (
-              <Result kind="wrong" text={cleanText(recording.error, 300)} />
+              <Says text={cleanText(recording.error, 300)} onRetry={recording.reload} />
             ) : (
               [0, 1, 2, 3].map((row) => <WaitingRow key={row} />)
             )}

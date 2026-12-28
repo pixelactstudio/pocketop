@@ -97,11 +97,11 @@ export function BarRow({
         <View style={styles.left}>
           {swatch ? <View style={[styles.swatch, { backgroundColor: theme[swatch] }]} /> : null}
           {sign ? <Icon name={SIGNS[sign].icon} size={16} color={SIGNS[sign].color} /> : null}
-          <Text kind="rowName" numberOfLines={1} style={styles.shrink}>
+          <Text kind="rowName" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
             {title}
           </Text>
           {beside ? (
-            <Text kind="secondLine" color="textQuiet" numberOfLines={1} style={styles.grow}>
+            <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={styles.grow}>
               {beside}
             </Text>
           ) : null}
@@ -116,7 +116,7 @@ export function BarRow({
       </View>
       {note || note2 ? (
         <View style={styles.notes}>
-          <Text kind="secondLine" color="textQuiet" numberOfLines={1} style={styles.note}>
+          <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={styles.note}>
             {note}
           </Text>
           {note2 ? (
@@ -165,7 +165,7 @@ export function ShareRow({
       <View style={styles.share}>
         <View style={styles.line}>
           <View style={styles.left}>
-            <Text kind="rowName" numberOfLines={1} style={styles.shrink}>
+            <Text kind="rowName" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
               {title}
             </Text>
             {part ? (
@@ -194,6 +194,7 @@ export function TwoValuesRow({
   inside,
   kind,
   title,
+  lines,
   second,
   secondLines,
   first,
@@ -207,6 +208,8 @@ export function TwoValuesRow({
   inside?: string | null;
   kind?: Fallback;
   title: string;
+  /** Of the title. */
+  lines?: number;
   second?: string;
   secondLines?: number;
   first: string;
@@ -222,7 +225,7 @@ export function TwoValuesRow({
       style={name ? undefined : styles.plain}
     >
       {name ? <Mark name={name} inside={inside} kind={kind} /> : null}
-      <Words title={title} second={second} secondLines={secondLines} />
+      <Words title={title} lines={lines} second={second} secondLines={secondLines} />
       <View style={styles.right}>
         <View style={styles.two}>
           {[first, last].map((value, column) => (
