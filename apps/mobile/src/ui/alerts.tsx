@@ -17,12 +17,15 @@ export function AlertLine({
   severity,
   text,
   since,
+  oneLine = false,
   onPress,
 }: {
   severity: Severity | 'connection';
   text: string;
   /** Such as "since 05:20". */
   since?: string;
+  /** For what is only said, not an alert: it never takes a second line, its middle gives way. */
+  oneLine?: boolean;
   onPress?: () => void;
 }) {
   const theme = useTheme();
@@ -37,7 +40,15 @@ export function AlertLine({
       style={[styles.alert, lost && { backgroundColor: theme.track }]}
     >
       <Icon name={sign.icon} color={sign.color} />
-      <Text kind="alertLine" color={sign.color} numberOfLines={large ? 3 : 2} style={styles.grow} accessibilityLiveRegion="polite">
+      <Text
+        kind="alertLine"
+        color={oneLine ? 'text' : sign.color}
+        numberOfLines={oneLine ? 1 : large ? 3 : 2}
+        ellipsizeMode={oneLine ? 'middle' : 'tail'}
+        style={styles.grow}
+        // Its numbers change while nothing new happens, which is nothing to read out each time.
+        accessibilityLiveRegion={oneLine ? 'none' : 'polite'}
+      >
         {text}
       </Text>
       <View style={styles.right}>

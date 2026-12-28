@@ -29,6 +29,7 @@ import type {
   UsageQuery,
   UsageSeries,
   UsageTotal,
+  Why,
 } from '@pocketop/protocol';
 
 import {
@@ -50,6 +51,7 @@ import {
   isTelemetry,
   isUsage,
   isUsageSeries,
+  isWhy,
   isWelcome,
   list,
   type Welcome,
@@ -107,6 +109,7 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
     setRecording: 2,
     telemetry: 3,
     setTelemetry: 3,
+    why: 5,
   },
   metrics: { 'cpu.watts': 2, 'fan.rpm': 2, 'disk.busy_percent': 3, 'disk.inodes_used_percent': 3 },
 };
@@ -533,6 +536,13 @@ export class Connection {
     const value = await this.#ask({ type: 'status' }, 'status');
     if (!isStatus(value)) throw new Error(explain('protocol'));
     return { ...value, addresses: value.addresses ?? [] };
+  }
+
+  /** What is out of the ordinary, against the week before. From level 5 on. */
+  async why(): Promise<Why> {
+    const value = await this.#ask({ type: 'why' }, 'why');
+    if (!isWhy(value)) throw new Error(explain('protocol'));
+    return value;
   }
 
   /** Whether the machine sends usage data and crash reports. */

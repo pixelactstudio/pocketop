@@ -19,6 +19,7 @@ import {
   heat,
   listed,
   money,
+  offsetName,
   partOf,
   percentage,
   period,
@@ -139,4 +140,10 @@ test('moments', () => {
 test('names a disk', async () => {
   const { diskName } = await import('./format.ts');
   assert.deepEqual(['/', 'C:\\', '/srv/media'].map(diskName), ['Disk /', 'Disk C:', '/srv/media']);
+});
+
+test('names the offset of a clock from UTC', () => {
+  assert.equal(offsetName(60), 'UTC+01:00');
+  assert.equal(offsetName(-210), 'UTC-03:30');
+  assert.equal(offsetName(0), 'UTC+00:00');
 });

@@ -8,9 +8,11 @@ import type {
   Connection,
   Container,
   Cpu,
+  Culprit,
   Disk,
   Event,
   Fan,
+  Finding,
   Gpu,
   GpuProgram,
   HostName,
@@ -40,6 +42,7 @@ import type {
   UsagePoint,
   UsageSeries,
   UsageTotal,
+  Why,
 } from '@pocketop/protocol';
 
 import type { Busy, Curve, Miss, Picked, Reading, Space } from './reading.ts';
@@ -438,6 +441,20 @@ export const isProcessesAt = object<ProcessesAt>({
   range: object<TimeRange>({ from: number, to: number }),
   exact: boolean,
   processes: array(isProcessUsage, 20_000),
+});
+
+const isCulprit = object<Culprit>({ name: string, now: string, usual: string });
+const isFinding = object<Finding>({
+  metric: word,
+  says: string,
+  usual: string,
+  programs: array(isCulprit, 10),
+});
+export const isWhy = object<Why>({
+  recorded: boolean,
+  known: number,
+  unusual: array(isFinding, 100),
+  ordinary: array(isFinding, 100),
 });
 
 /** An older agent does not send `addresses`, `utcOffset` or `update`. */

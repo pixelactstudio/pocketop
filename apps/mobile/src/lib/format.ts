@@ -236,6 +236,12 @@ export function span(milliseconds: number): string {
     .join(' ');
 }
 
+/** `UTC+01:00`, of a clock that is so many minutes ahead of UTC. */
+export function offsetName(minutes: number): string {
+  const [hours, rest] = [Math.floor(Math.abs(minutes) / 60), Math.abs(minutes) % 60];
+  return `UTC${minutes < 0 ? '-' : '+'}${two(hours)}:${two(rest)}`;
+}
+
 /** `43 days`, `2 hours`. */
 export function uptime(seconds: number): string {
   if (seconds >= 86_400) return plural(Math.floor(seconds / 86_400), 'day');

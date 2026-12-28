@@ -4,14 +4,28 @@ import { StyleSheet, View } from 'react-native';
 import { copy } from '@/copy';
 import { allowAllCommand, asAdministrator } from '@/lib/admin';
 import { clean, cleanText } from '@/lib/check';
-import { dateAndYear, partOf, plural, size, sizeParts } from '@/lib/format';
+import {
+  capacity,
+  clock,
+  dateAndYear,
+  offsetName,
+  partOf,
+  plural,
+  share,
+  size,
+  sizeParts,
+  uptime,
+  when,
+} from '@/lib/format';
 import { isLongterm } from '@/lib/kernels';
 import { splitHost } from '@/lib/link';
-import { sizeBytes } from '@/lib/recording';
+import { batteryWords } from '@/lib/measures';
+import { minutesAhead, sizeBytes } from '@/lib/recording';
 import { useMachineState } from '@/machines';
 import { Result } from '@/ui/alerts';
 import { Command } from '@/ui/first-run';
 import { useAnswer, useEntry } from '@/ui/machine';
+import { useNow } from '@/ui/now';
 import { LostAlert, MachinePage, useSay } from '@/ui/page';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
@@ -19,7 +33,7 @@ import { Figure } from '@/ui/stage';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
 
-const NEEDS = { cpu: true };
+const NEEDS = { cpu: true, memory: true, disks: true, networks: true, gpus: true, batteries: true };
 
 export default function About() {
   const { connection } = useEntry();
@@ -40,21 +54,31 @@ const RIGHTS = [
   ['settings', 'Change what is recorded', 2],
 ] as const;
 
+const wrapping = (addresses: string[]) => addresses.join('\n').replaceAll(':', ':\u200b');
+
 function Facts({ state }: { state: ReturnType<typeof useMachineState> }) {
   const { machine, connection } = useEntry();
   const router = useRouter();
   const say = useSay();
   const online = state.status === 'online';
-  const { data: status } = useAnswer('status', online, () => connection.status());
+  const now = useNow();
+  // Again each minute: who is connected changes, and the agent can have started anew.
+  const { data: status } = useAnswer(`status ${Math.floor(now / 60_000)}`, online, () => connection.status());
   const records = !state.tooOldFor.includes('recording');
   const { data: recording } = useAnswer(records ? 'recording' : null, online, () => connection.recording());
 
   const system = status ? clean(status.system) : '';
   const kernel = status?.kernel ? clean(status.kernel) : null;
-  const { cpu } = state.live;
+  const { cpu, memory, disks, networks, gpus, batteries, uptimeSecs, time } = state.live;
+  const ahead = minutesAhead(status?.utcOffset, now);
   const addresses = status?.addresses.length
     ? status.addresses.map((address) => clean(address))
     : machine.hosts.map((host) => splitHost(host)?.host ?? host);
+  // The interfaces that a phone can reach it over, and those with a cable or a radio.
+  const reached = new Set(status?.addresses);
+  const interfaces = networks.filter(
+    (one) => one.addresses?.length && (one.physical || one.addresses.some((address) => reached.has(address))),
+  );
   const problems = status?.problems.map((problem) => cleanText(problem, 500)) ?? [];
   // Says nothing before the machine has said what this phone may do, nor once it refused the phone.
   const rights = state.hostName && state.status !== 'refused' ? RIGHTS.filter(([, , level]) => state.level >= level) : [];
@@ -96,26 +120,83 @@ function Facts({ state }: { state: ReturnType<typeof useMachineState> }) {
         ) : online ? (
           <WaitingRow />
         ) : null}
-        {cpu ? <FactRow name="Processor" value={`${clean(cpu.model)}, ${plural(cpu.cores.length, 'thread')}`} /> : null}
-        {/* One a line. A long one of IPv6 may wrap, after a colon and not inside a group. */}
-        <FactRow name={addresses.length > 1 ? 'Addresses' : 'Address'} value={addresses.join('\n').replaceAll(':', ':\u200b')} />
-        <FactRow name="Certificate" value={machine.fingerprint.slice(0, 16)} />
-        {status ? <FactRow name="Version of Pocketop" value={clean(status.version)} /> : null}
-        {status?.update ? <FactRow name="New version" value={`${clean(status.update)} is out`} /> : null}
+        {uptimeSecs > 0 ? (
+          <FactRow name="Up" value={uptime(uptimeSecs)} second={`since ${when(time - uptimeSecs * 1000, now)}`} />
+        ) : null}
+        {ahead === null || status?.utcOffset == null ? null : (
+          <FactRow name="Time there" value={clock(now + ahead * 60_000)} second={offsetName(status.utcOffset)} />
+        )}
       </View>
-      {status ? (
+      {cpu || memory ? (
         <View>
-          <SectionTitle title="What Pocketop uses there" />
-          <View style={styles.figures}>
-            <View style={styles.figure}>
-              <Figure start name="CPU" value={status.cpu.toFixed(1)} unit="% of one core" />
-            </View>
-            <View style={styles.figure}>
-              <Figure start name="Memory" value={sizeParts(status.memory).number} unit={sizeParts(status.memory).unit} />
-            </View>
-          </View>
+          <SectionTitle title="Hardware" />
+          {cpu ? <FactRow name="Processor" value={`${clean(cpu.model)}, ${plural(cpu.cores.length, 'thread')}`} /> : null}
+          {memory ? (
+            <>
+              <FactRow name="Memory" value={capacity(memory.total)} />
+              <FactRow name="Swap" value={memory.swapTotal > 0 ? capacity(memory.swapTotal) : 'None'} />
+            </>
+          ) : null}
+          {gpus.map((gpu, index) => (
+            <FactRow
+              key={index}
+              name="Graphics card"
+              value={[clean(gpu.name), gpu.memoryTotal && capacity(gpu.memoryTotal)].filter(Boolean).join(', ')}
+            />
+          ))}
+          {batteries.map((battery, index) => (
+            <FactRow key={index} name="Battery" value={share(battery.percent)} second={batteryWords(battery)} />
+          ))}
         </View>
       ) : null}
+      {disks.length > 0 ? (
+        <View>
+          <SectionTitle title="Disks" />
+          {disks.map((disk) => (
+            <FactRow
+              key={disk.mount}
+              name={clean(disk.mount)}
+              value={capacity(disk.total)}
+              second={disk.total > 0 ? `${share((disk.used / disk.total) * 100)} used` : undefined}
+            />
+          ))}
+        </View>
+      ) : null}
+      <View>
+        <SectionTitle title="Network" />
+        {/* One address a line. A long one of IPv6 may wrap, after a colon and not inside a group. */}
+        {interfaces.length > 0 ? (
+          interfaces.map((one) => (
+            <FactRow
+              key={one.name}
+              name={clean(one.name)}
+              value={wrapping(one.addresses!.map((address) => clean(address)))}
+            />
+          ))
+        ) : (
+          <FactRow name={addresses.length > 1 ? 'Addresses' : 'Address'} value={wrapping(addresses)} />
+        )}
+      </View>
+      <View>
+        <SectionTitle title="Pocketop there" />
+        {status ? (
+          <>
+            <View style={styles.figures}>
+              <View style={styles.figure}>
+                <Figure start name="CPU" value={status.cpu.toFixed(1)} unit="% of one core" />
+              </View>
+              <View style={styles.figure}>
+                <Figure start name="Memory" value={sizeParts(status.memory).number} unit={sizeParts(status.memory).unit} />
+              </View>
+            </View>
+            <FactRow name="Version of Pocketop" value={clean(status.version)} />
+            {status.update ? <FactRow name="New version" value={`${clean(status.update)} is out`} /> : null}
+            <FactRow name="Running since" value={when(status.started, now)} />
+            <FactRow name="Connected now" value={String(status.clients)} />
+          </>
+        ) : null}
+        <FactRow name="Certificate" value={machine.fingerprint.slice(0, 16)} />
+      </View>
       <View>
         <SectionTitle title="History" />
         <ListRow
