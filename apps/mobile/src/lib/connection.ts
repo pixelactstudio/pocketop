@@ -339,6 +339,12 @@ export class Connection {
   /** Told what was done on the machine, after it worked. */
   acted: ((type: Action['type']) => void) | null = null;
 
+  /**
+   * Counted since this was made: characters, which are bytes but for a few names, how often it was
+   * connected, and since when. Not in the state, as nothing has to render again with them.
+   */
+  readonly used = { received: 0, sent: 0, times: 0, since: 0 };
+
   readonly #transport: Transport;
   readonly #address: Address;
   readonly #patience: number;
@@ -370,7 +376,22 @@ export class Connection {
 
   /** `patience` is how long one address gets to answer, in milliseconds. */
   constructor(transport: Transport, address: Address, patience = HANDSHAKE_MS) {
-    this.#transport = transport;
+    this.#transport = (target, listener) => {
+      const socket = transport(target, {
+        closed: listener.closed,
+        message: (text) => {
+          this.used.received += text.length;
+          listener.message(text);
+        },
+      });
+      return {
+        close: socket.close,
+        send: (text) => {
+          this.used.sent += text.length;
+          socket.send(text);
+        },
+      };
+    };
     this.#address = address;
     this.#patience = patience;
   }
@@ -646,6 +667,8 @@ export class Connection {
 
   #welcome({ permissions, hostName, level }: Welcome, host: string): void {
     this.#since = Date.now();
+    this.used.times++;
+    this.used.since = this.#since;
     this.#watched = NO_NEEDS;
     this.#named = [];
     this.#renamed = 0;

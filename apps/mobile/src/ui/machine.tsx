@@ -60,6 +60,16 @@ export function useEntry(): Entry {
   return entry;
 }
 
+/** What holding "Live" does on every page of a machine: the night watch. */
+export function useNightWatch(): () => void {
+  const { machine } = useEntry();
+  const router = useRouter();
+  return () => {
+    phone.tick().catch(console.warn);
+    router.push({ pathname: '/machine/[id]/night', params: { id: machine.fingerprint } });
+  };
+}
+
 /** Does things on the machine for a form, which stays as it is when that fails. */
 export function useAct() {
   const { connection } = useEntry();

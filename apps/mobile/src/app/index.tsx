@@ -1,6 +1,7 @@
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import { FlatList, GestureDetector, RefreshControl } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { plural, since } from '@/lib/format';
@@ -24,6 +25,7 @@ import { AddMachineRow, LineAboveList, MachineRow, MachineRowEmpty } from '@/ui/
 import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
 import { Sheet } from '@/ui/sheet';
+import { StillRunning, useFarPull } from '@/ui/still-running';
 import { SmallRow, TagChips } from '@/ui/switch-machine';
 import { Text } from '@/ui/text';
 import { space, useTheme } from '@/ui/theme';
@@ -100,8 +102,12 @@ export function MachineList() {
     setMenu(true);
   };
   useAwake(connected > 0);
+  const { gesture, scrolledTo, wasFar } = useFarPull();
+  /** Pulled much further than needed, which gets an answer in words. */
+  const [asked, setAsked] = useState(false);
   const refresh = () => {
     setPulled(true);
+    if (wasFar()) setAsked(true);
     for (const { machine, connection } of entries) {
       // Skips the pause before the next attempt. Does nothing where a connection is there.
       connection.start();
@@ -111,6 +117,11 @@ export function MachineList() {
   const openMachine = ({ machine }: Entry) =>
     router.push({ pathname: '/machine/[id]', params: { id: machine.fingerprint } });
 
+  const openGiant = () => {
+    phone.tick().catch(console.warn);
+    router.push('/giant');
+  };
+
   const settings = <IconButton icon="settings" label="Settings" onPress={() => router.push('/settings')} />;
   const top = searching ? (
     <TopBar search={{ label: 'Search machines and tags', value: search, onChange: setSearch }} onBack={() => setSearch(null)} />
@@ -119,6 +130,7 @@ export function MachineList() {
       <TopBar
         start
         title="Machines"
+        onHoldTitle={machines.length > 0 ? openGiant : undefined}
         actions={
           <>
             {many ? <IconButton icon="search" label="Search" onPress={() => setSearch('')} /> : null}
@@ -153,26 +165,49 @@ export function MachineList() {
     <Page top={top} scrolls={false}>
       <LineAboveList text={text} note="CPU, last 24 hours" />
       {many && !searching ? <TagChips machines={machines} tag={tagged} onChange={setTag} top={0} bottom={12} /> : null}
-      <Sheet style={styles.sheet}>
-        <FlatList
-          data={visible}
-          keyExtractor={({ entry }) => entry.machine.fingerprint}
-          renderItem={({ item }) =>
-            many ? (
-              <SmallRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
-            ) : (
-              <LargeRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
-            )
-          }
-          refreshControl={
-            <RefreshControl refreshing={pulled} onRefresh={refresh} colors={[theme.accent]} progressBackgroundColor={theme.sheet} />
-          }
-          keyboardShouldPersistTaps="handled"
-          // Each row watches its machine, so no more are kept than one screen above and below.
-          windowSize={3}
-          contentContainerStyle={[styles.list, { paddingBottom: Math.max(space.stage, bottom) }]}
-          ListFooterComponent={searching ? undefined : <AddMachineRow small={many} onPress={() => router.push('/add')} />}
+      {asked ? (
+        <StillRunning
+          machines={machines.map(({ name, status, entry: { machine } }) => ({
+            name,
+            online: status === 'online',
+            lastSeen: machine.lastSeen,
+          }))}
+          asking={pulled}
+          onGone={() => setAsked(false)}
         />
+      ) : null}
+      <Sheet style={styles.sheet}>
+        <GestureDetector gesture={gesture}>
+          <View style={styles.fill} collapsable={false}>
+            <FlatList
+              simultaneousWith={gesture}
+              data={visible}
+              keyExtractor={({ entry }) => entry.machine.fingerprint}
+              renderItem={({ item }) =>
+                many ? (
+                  <SmallRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
+                ) : (
+                  <LargeRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
+                )
+              }
+              refreshControl={
+                <RefreshControl
+                  simultaneousWith={gesture}
+                  refreshing={pulled && !asked}
+                  onRefresh={refresh}
+                  colors={[theme.accent]}
+                  progressBackgroundColor={theme.sheet}
+                />
+              }
+              onScroll={({ nativeEvent }) => scrolledTo(nativeEvent.contentOffset.y)}
+              keyboardShouldPersistTaps="handled"
+              // Each row watches its machine, so no more are kept than one screen above and below.
+              windowSize={3}
+              contentContainerStyle={[styles.list, { paddingBottom: Math.max(space.stage, bottom) }]}
+              ListFooterComponent={searching ? undefined : <AddMachineRow small={many} onPress={() => router.push('/add')} />}
+            />
+          </View>
+        </GestureDetector>
       </Sheet>
       {held ? (
         <OfMachine key={held.machine.fingerprint} entry={held}>
@@ -249,6 +284,7 @@ function NoMachines({ onAdd }: { onAdd: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   sheet: { flex: 1, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' },
   list: { paddingTop: 12 },
   what: { paddingHorizontal: space.margin },

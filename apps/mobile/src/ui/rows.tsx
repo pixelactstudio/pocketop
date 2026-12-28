@@ -612,11 +612,14 @@ export function FootLine({
   kernel,
   longterm = false,
   up,
+  flag = false,
 }: {
   system: string;
   kernel?: string;
   longterm?: boolean;
   up?: string;
+  /** For a machine that has not stopped for a long time. */
+  flag?: boolean;
 }) {
   return (
     <View
@@ -629,6 +632,7 @@ export function FootLine({
       {kernel ? <Text color="textFaint">{kernel}</Text> : null}
       {longterm ? <LongtermMark /> : null}
       <View style={styles.grow} />
+      {flag ? <Icon name="flag" size={14} color="accent" /> : null}
       {up ? <Text color="textQuiet">{up}</Text> : null}
     </View>
   );

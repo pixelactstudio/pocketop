@@ -13,7 +13,7 @@ import { AlertLine } from './alerts.tsx';
 import { TopBar, type Live } from './bars.tsx';
 import { Button } from './button.tsx';
 import { FoldingScroll } from './fold.tsx';
-import { useAnswer, useEntry } from './machine.tsx';
+import { useAnswer, useEntry, useNightWatch } from './machine.tsx';
 import { NotAllowed, Toast, TooOld } from './notes.tsx';
 import { Pull, usePull } from './pull.tsx';
 import { Sheet } from './sheet.tsx';
@@ -150,6 +150,7 @@ export function MachinePage({
   const router = useRouter();
   const { machine, connection } = useEntry();
   const pull = usePull(connection, state, !live && !form);
+  const night = useNightWatch();
   return (
     <Page
       pull={pull}
@@ -161,6 +162,7 @@ export function MachinePage({
             sub={machine.name}
             onBack={() => router.back()}
             live={live ? liveOf(state) : undefined}
+            onHoldLive={night}
             actions={actions}
           />
           {says ? <LostLine state={state} live={live} /> : null}

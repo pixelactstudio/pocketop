@@ -4,13 +4,14 @@ import { useState, type ReactNode } from 'react';
 
 import { TopBar, type Live } from './bars.tsx';
 import { IconButton } from './button.tsx';
-import { useEntry } from './machine.tsx';
+import { useEntry, useNightWatch } from './machine.tsx';
 import { MachineMenu } from './machine-menu.tsx';
 import { SwitchMachine } from './switch-machine.tsx';
 
 export function MachineBar({ live, actions }: { live?: Live; actions?: ReactNode }) {
   const { machine } = useEntry();
   const router = useRouter();
+  const night = useNightWatch();
   const [sheet, setSheet] = useState<'switch' | 'menu' | null>(null);
   const close = () => setSheet(null);
   return (
@@ -20,6 +21,7 @@ export function MachineBar({ live, actions }: { live?: Live; actions?: ReactNode
         onBack={() => router.back()}
         onSwitch={() => setSheet('switch')}
         live={live}
+        onHoldLive={night}
         actions={
           <>
             {actions}

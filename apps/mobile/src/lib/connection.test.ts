@@ -676,3 +676,19 @@ test('takes out of a log line what hides or turns text', async () => {
   machine.reply('logs', { type: 'logs', value: [{ time: 1, severity: 'info', source: 's', message: 'a\u202eb\n\u0000c' }] });
   assert.equal((await lines)[0]!.message, 'ab\nc');
 });
+
+test('counts what goes over the network, and how often it was connected', async () => {
+  const connection = connect();
+  connection.start();
+  assert.deepEqual(connection.used, { received: 0, sent: 0, times: 0, since: 0 });
+  machine.welcome();
+  await settle();
+  const { received, sent } = connection.used;
+  assert.equal(sent, machine.sent.reduce((total, call) => total + JSON.stringify(call).length, 0));
+  machine.say('x'.repeat(100));
+  assert.equal(connection.used.received, received + 100);
+  machine.drop();
+  mock.timers.tick(1000);
+  machine.welcome();
+  assert.deepEqual([connection.used.times, connection.used.since], [2, Date.now()]);
+});
