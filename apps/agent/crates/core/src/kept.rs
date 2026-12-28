@@ -172,22 +172,39 @@ pub(crate) fn entries(folder: &File, buffer: &mut Vec<u8>) -> io::Result<usize> 
             libc::syscall(libc::SYS_getdents64, folder, start, size)
         };
         match read {
-            0 => return Ok(length),
+            0 => break,
             1.. => length += read as usize,
             _ => return Err(io::Error::last_os_error()),
         }
     }
+    // The kernel leaves what was there before between the end of a name and the next entry.
+    let mut rest = &mut buffer[..length];
+    while let Some((entry, after)) = first(rest).and_then(|size| rest.split_at_mut_checked(size)) {
+        if let Some(name) = entry.get_mut(NAME..)
+            && let Some(end) = name.iter().position(|byte| *byte == 0)
+        {
+            name[end..].fill(0);
+        }
+        rest = after;
+    }
+    Ok(length)
+}
+
+/// Where the name begins in an entry: after two numbers of 8 bytes, the length of the entry in 2, and its
+/// kind in one.
+const NAME: usize = 19;
+
+/// The length of the first entry.
+fn first(entries: &[u8]) -> Option<usize> {
+    let length = u16::from_ne_bytes(entries.get(16..18)?.try_into().ok()?);
+    (length > 0).then_some(length.into())
 }
 
 /// The names in what [`entries`] has filled in, with those of the folder itself.
 pub(crate) fn names(entries: &[u8]) -> impl Iterator<Item = &[u8]> {
-    /// Two numbers of 8 bytes, the length of the entry in 2, and its kind in one.
-    const NAME: usize = 19;
-
     let mut rest = entries;
     std::iter::from_fn(move || {
-        let length = u16::from_ne_bytes(rest.get(16..18)?.try_into().ok()?);
-        let (entry, after) = rest.split_at_checked(length.into())?;
+        let (entry, after) = rest.split_at_checked(first(rest)?)?;
         rest = after;
         entry.get(NAME..)?.split(|byte| *byte == 0).next()
     })
@@ -236,6 +253,11 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         assert!(folder.has_changed(&mut buffer));
         assert!(!folder.has_changed(&mut buffer));
+        buffer.fill(7);
+        assert!(
+            !folder.has_changed(&mut buffer),
+            "that was from something else"
+        );
         for number in 0..300 {
             std::fs::write(path.join(format!("a rather long name {number}")), "").unwrap();
         }

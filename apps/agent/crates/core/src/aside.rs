@@ -7,6 +7,11 @@ use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+#[cfg(target_os = "linux")]
+use std::sync::{
+    Arc, Condvar, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
@@ -107,13 +112,54 @@ pub(crate) struct Many<K, Q, A> {
     name: &'static str,
     start: fn() -> Answers<Q, A>,
     thread: Option<ManyThread<Q, A>>,
-    /// Those that have not answered yet. Each one keeps a thread, and is not asked about again until
-    /// it has.
-    stuck: HashMap<K, Receiver<(A, Duration)>>,
+    /// Those that have not answered yet, with their place in the round. Each one keeps a thread, and is
+    /// not asked about again until it has.
+    stuck: HashMap<K, (Arc<Round<A>>, usize)>,
 }
 
 #[cfg(target_os = "linux")]
-type ManyThread<Q, A> = (Sender<Vec<Q>>, Receiver<(A, Duration)>);
+type ManyThread<Q, A> = Sender<(Vec<Q>, Arc<Round<A>>)>;
+
+/// The answers to all questions of one time. Whoever waits is only woken after the last one.
+#[cfg(target_os = "linux")]
+struct Round<A> {
+    /// Each with the time that it took. Taken out by whoever asked.
+    answers: Mutex<Vec<Option<(A, Duration)>>>,
+    is_done: Condvar,
+    /// One of them took too long, so nobody asks for those after it.
+    is_over: AtomicBool,
+}
+
+#[cfg(target_os = "linux")]
+impl<A> Round<A> {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            answers: Mutex::new(Vec::new()),
+            is_done: Condvar::new(),
+            is_over: AtomicBool::new(false),
+        })
+    }
+
+    fn take(&self, place: usize) -> Option<(A, Duration)> {
+        self.answers.lock().unwrap().get_mut(place)?.take()
+    }
+
+    /// Waits until there are this many answers, or none came for a while. Returns how many there are.
+    fn wait(&self, count: usize) -> usize {
+        let mut answers = self.answers.lock().unwrap();
+        while answers.len() < count {
+            let before = answers.len();
+            let wait = self
+                .is_done
+                .wait_timeout_while(answers, PATIENCE, |answers| answers.len() < count);
+            answers = wait.unwrap().0;
+            if answers.len() == before {
+                break;
+            }
+        }
+        answers.len()
+    }
+}
 
 #[cfg(target_os = "linux")]
 impl<K, Q, A> Many<K, Q, A>
@@ -142,20 +188,23 @@ where
         let mut answers: Vec<_> = questions.iter().map(|_| None).collect();
         let mut open = Vec::new();
         for (index, (key, question)) in questions.iter().enumerate() {
-            let answer = match self.stuck.get(key).map(Receiver::try_recv) {
-                Some(Err(TryRecvError::Empty)) => continue,
-                Some(Ok(answer)) => Some(answer),
-                Some(Err(TryRecvError::Disconnected)) | None => None,
+            let answer = match self.stuck.get(key) {
+                Some((round, place)) => match round.take(*place) {
+                    Some(answer) => Some(answer),
+                    None => continue,
+                },
+                None => None,
             };
             self.stuck.remove(key);
             match answer {
                 // The next answer can take as long, so nobody waits for it.
                 Some((answer, took)) if took >= PATIENCE => {
                     answers[index] = Some((answer, took));
-                    if let Some((ask, answer)) = self.spawn()
-                        && ask.send(vec![question.clone()]).is_ok()
+                    let round = Round::new();
+                    if let Some(thread) = self.spawn()
+                        && thread.send((vec![question.clone()], round.clone())).is_ok()
                     {
-                        self.stuck.insert(key.clone(), answer);
+                        self.stuck.insert(key.clone(), (round, 0));
                     }
                 }
                 _ => open.push(index),
@@ -166,47 +215,52 @@ where
             let Some(thread) = self.thread.take().or_else(|| self.spawn()) else {
                 break;
             };
+            let round = Round::new();
             let asked = open.iter().map(|index| questions[*index].1.clone());
-            if thread.0.send(asked.collect()).is_err() {
+            if thread.send((asked.collect(), round.clone())).is_err() {
                 break;
             }
-            let hangs = open.iter().position(|index| {
-                answers[*index] = thread.1.recv_timeout(PATIENCE).ok();
-                answers[*index].is_none()
-            });
-            match hangs {
-                None => {
-                    self.thread = Some(thread);
-                    break;
-                }
-                // Nobody asks this thread any more, so it ends after this answer.
-                Some(place) => {
-                    let (key, _) = &questions[open[place]];
-                    self.stuck.insert(key.clone(), thread.1);
-                    open = &open[place + 1..];
-                }
+            let count = round.wait(open.len());
+            for (place, index) in open.iter().enumerate().take(count) {
+                answers[*index] = round.take(place);
             }
+            if count == open.len() {
+                self.thread = Some(thread);
+                break;
+            }
+            // Nobody asks this thread any more, so it ends after this answer.
+            round.is_over.store(true, Ordering::Relaxed);
+            let (key, _) = &questions[open[count]];
+            self.stuck.insert(key.clone(), (round, count));
+            open = &open[count + 1..];
         }
         answers
     }
 
     fn spawn(&self) -> Option<ManyThread<Q, A>> {
-        let (questions, asked) = channel::<Vec<Q>>();
-        let (send, answers) = channel();
+        let (send, asked) = channel::<(Vec<Q>, Arc<Round<A>>)>();
         let start = self.start;
         let work = move || {
             let mut answer = start();
-            for question in asked.into_iter().flatten() {
-                let asked = Instant::now();
-                let answer = answer(question);
-                if send.send((answer, asked.elapsed())).is_err() {
-                    break;
+            for (questions, round) in asked {
+                let last = questions.len();
+                for (number, question) in (1..).zip(questions) {
+                    let asked = Instant::now();
+                    let answer = answer(question);
+                    let answer = Some((answer, asked.elapsed()));
+                    round.answers.lock().unwrap().push(answer);
+                    if number == last {
+                        round.is_done.notify_one();
+                    }
+                    if round.is_over.load(Ordering::Relaxed) {
+                        return;
+                    }
                 }
             }
         };
         let thread = std::thread::Builder::new().name(self.name.into());
         thread.spawn(work).ok()?;
-        Some((questions, answers))
+        Some(send)
     }
 }
 
