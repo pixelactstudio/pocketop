@@ -57,9 +57,9 @@ const ASK_AGAIN_MS = 15 * 60_000;
 const asked = new WeakMap<Connection, number>();
 
 /** For a row of the list of machines, while the machine is connected. Once, then every 15 minutes. */
-export function askForRow(id: string, connection: Connection): void {
+export function askForRow(id: string, connection: Connection, maxAge = ASK_AGAIN_MS): void {
   const now = Date.now();
-  if (now - (asked.get(connection) ?? 0) < ASK_AGAIN_MS) return;
+  if (now - (asked.get(connection) ?? 0) < maxAge) return;
   asked.set(connection, now);
   const range = { from: now - 86_400_000, to: now };
   Promise.all([connection.status(), connection.history({ range, points: 97, metrics: ['cpu.used_percent'] })]).then(

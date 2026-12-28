@@ -9,10 +9,10 @@ import { isLongterm } from '@/lib/kernels';
 import { splitHost } from '@/lib/link';
 import { sizeBytes } from '@/lib/recording';
 import { useMachineState } from '@/machines';
-import { AlertLine, Result } from '@/ui/alerts';
+import { Result } from '@/ui/alerts';
 import { Command } from '@/ui/first-run';
 import { useAnswer, useEntry } from '@/ui/machine';
-import { lostText, MachinePage, useSay } from '@/ui/page';
+import { LostAlert, MachinePage, useSay } from '@/ui/page';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Figure } from '@/ui/stage';
@@ -26,9 +26,7 @@ export default function About() {
   const state = useMachineState(connection, NEEDS);
   return (
     <MachinePage title="About this machine" state={state}>
-      {state.status === 'offline' || state.status === 'refused' ? (
-        <AlertLine severity="connection" text={lostText(state)} />
-      ) : null}
+      {state.status === 'offline' || state.status === 'refused' ? <LostAlert state={state} /> : null}
       <Facts state={state} />
     </MachinePage>
   );

@@ -29,7 +29,7 @@ const systemSays = ({ text }: Said) => text === 'Copied' && Number(Platform.Vers
 /** Says for a moment that something worked, on the page around it. */
 export const useSay = () => use(Say);
 
-/** The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. A <Stage> in it folds. */
+/** The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. */
 export function Page({
   top,
   over,
@@ -74,6 +74,13 @@ export const liveOf = ({ status }: State): Live =>
 export const lostText = ({ status }: State): string =>
   status === 'refused' ? 'The machine refused this phone' : 'Connection lost';
 
+/** The line that says that the values are old. A tap tries at once, without the pause between attempts. */
+export function LostAlert({ state, since }: { state: State; since?: string }) {
+  const { connection } = useEntry();
+  const retry = state.status === 'refused' ? undefined : () => connection.start();
+  return <AlertLine severity="connection" text={lostText(state)} since={since} onPress={retry} />;
+}
+
 /** The connection ends whenever the app leaves the screen, and is there again in less than this. */
 const COMES_BACK_MS = 2000;
 
@@ -82,7 +89,7 @@ export function LostLine({ state }: { state: State }) {
   const { status, live } = state;
   if (status === 'online' || status === 'off' || live.time === 0) return null;
   if (status === 'refused') return <Refused state={state} />;
-  return <Lost waits={status === 'connecting'} time={live.time} />;
+  return <Lost state={state} />;
 }
 
 /** It does not come back by itself, so this says why and what to do. */
@@ -101,14 +108,14 @@ function Refused({ state }: { state: State }) {
   );
 }
 
-function Lost({ waits, time }: { waits: boolean; time: number }) {
+function Lost({ state }: { state: State }) {
   const [late, setLate] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLate(true), COMES_BACK_MS);
     return () => clearTimeout(timer);
   }, []);
-  if (waits && !late) return null;
-  return <AlertLine severity="connection" text="Connection lost" since={`Values from ${clockExactly(time)}`} />;
+  if (state.status === 'connecting' && !late) return null;
+  return <LostAlert state={state} since={`Values from ${clockExactly(state.live.time)}`} />;
 }
 
 /** A page of a machine that a row or a graph opened: back, its title, and the name of the machine. */

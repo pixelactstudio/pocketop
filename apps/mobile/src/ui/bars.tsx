@@ -1,19 +1,45 @@
 // The top of every screen, the tabs of a machine, and what belongs to them.
-import type { ReactNode } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from './icon.tsx';
+import { EASE, useReducedMotion } from './motion.ts';
 import { Text } from './text.tsx';
 import { type, useTheme } from './theme.ts';
+import { isAway } from './touched.ts';
 
 export type Live = 'live' | 'connecting' | 'offline' | 'refused' | 'paused' | 'recorded';
 
 const WORDS = { live: 'Live', connecting: 'Connecting', offline: 'Offline', refused: 'Refused', paused: 'Paused' };
 
+/** A ring that leaves the dot of live values every two seconds. It rests while nobody touches the app. */
+function Pulse() {
+  const theme = useTheme();
+  const gone = useSharedValue(1);
+  // Screens underneath stay mounted.
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused) return;
+    const beat = () => {
+      if (isAway()) return;
+      gone.set(0);
+      gone.set(withTiming(1, { duration: 1200, easing: EASE }));
+    };
+    beat();
+    const timer = setInterval(beat, 2000);
+    return () => clearInterval(timer);
+  }, [focused, gone]);
+  const ring = useAnimatedStyle(() => ({ opacity: 0.6 * (1 - gone.get()), transform: [{ scale: 1 + 1.5 * gone.get() }] }));
+  return <Animated.View style={[styles.dot, styles.pulse, { backgroundColor: theme.live }, ring]} />;
+}
+
 /** Says that the values are read this second, or from when they are. */
 export function LiveMark({ state, time }: { state: Live; /** With `recorded`, such as "03:12". */ time?: string }) {
   const theme = useTheme();
+  const still = useReducedMotion();
   const word = state === 'recorded' ? (time ?? '') : WORDS[state];
   return (
     <View
@@ -32,14 +58,17 @@ export function LiveMark({ state, time }: { state: Live; /** With `recorded`, su
       {state === 'recorded' ? (
         <Icon name="history" size={18} color="textQuiet" />
       ) : (
-        <View
-          style={[
-            styles.dot,
-            state === 'connecting'
-              ? { borderWidth: 1.5, borderColor: theme.textFaint }
-              : { backgroundColor: theme[state === 'live' ? 'live' : 'textFaint'] },
-          ]}
-        />
+        <View>
+          {state === 'live' && !still ? <Pulse /> : null}
+          <View
+            style={[
+              styles.dot,
+              state === 'connecting'
+                ? { borderWidth: 1.5, borderColor: theme.textFaint }
+                : { backgroundColor: theme[state === 'live' ? 'live' : 'textFaint'] },
+            ]}
+          />
+        </View>
       )}
       <Text kind="textMedium" color="textQuiet">
         {word}
@@ -255,6 +284,7 @@ const styles = StyleSheet.create({
   live: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
   liveBeside: { paddingRight: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
+  pulse: { position: 'absolute' },
   count: { minWidth: 16, minHeight: 16, borderRadius: 8, paddingHorizontal: 4.5, alignItems: 'center', justifyContent: 'center' },
   tabs: { flexDirection: 'row', paddingHorizontal: 8, minHeight: 80 },
   edge: { position: 'absolute', left: 0, right: 0, top: 0, height: 1 },
