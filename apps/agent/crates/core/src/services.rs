@@ -503,32 +503,30 @@ sshd.service                                                    loaded    activa
         if !std::path::Path::new("/run/systemd/system").exists() {
             return;
         }
-        let states = |units: Vec<Unit>| -> Vec<String> {
-            let text = |unit: &Unit| {
-                format!(
-                    "{} {} {} {}",
-                    unit.name, unit.active, unit.sub, unit.description
-                )
-            };
-            units.iter().map(text).collect()
+        let same = |bus: &[Unit], command: &[Unit]| {
+            bus.len() == command.len()
+                && bus.iter().zip(command).all(|(bus, command)| {
+                    (bus.name, bus.active, bus.sub) == (command.name, command.active, command.sub)
+                        // With a job that waits, `systemctl` has a column for it in front.
+                        && command.description.ends_with(bus.description)
+                })
         };
         // A unit can come, go or change between the two questions.
-        let mut last = None;
-        for _ in 0..5 {
+        let mut tries = 0;
+        loop {
             let answer = crate::systemd::list_services().expect("the system bus answers");
-            let bus = states(crate::systemd::units(&answer).expect("an answer that it can read"));
+            let bus = crate::systemd::units(&answer).expect("an answer that it can read");
             let list = systemctl(&LIST);
-            let command = states(parse_units(&list));
+            let command = parse_units(&list);
             assert!(!bus.is_empty());
-            if bus == command {
+            if same(&bus, &command) {
                 println!("Both list {} services.", bus.len());
                 return;
             }
-            last = Some((bus, command));
+            tries += 1;
+            assert!(tries < 5, "{bus:#?}\n{command:#?}");
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
-        let (bus, command) = last.unwrap();
-        assert_eq!(bus, command);
     }
 
     #[test]
