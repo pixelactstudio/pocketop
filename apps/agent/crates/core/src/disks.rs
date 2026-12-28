@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::Disk;
 #[cfg(target_os = "linux")]
-use crate::aside::{Answers, Many};
+use crate::aside::{Answers, Many, PATIENCE};
 #[cfg(target_os = "linux")]
 use crate::kept::Kept;
 use crate::processes::{elapsed, rate};
@@ -156,9 +156,9 @@ impl Source {
         }
         let traffic = parse_traffic(self.traffic.read_parts(buffer).unwrap_or_default());
         if every_size || has_changed || is_older(self.sizes_read_at, SIZES) {
-            self.sizes
-                .refresh(self.mounts.iter().map(|mount| &*mount.path).collect());
-            self.sizes_read_at = Some(Instant::now());
+            let mounts = self.mounts.iter().map(|mount| &*mount.path).collect();
+            let is_whole = self.sizes.refresh(mounts);
+            self.sizes_read_at = is_whole.then(Instant::now);
         }
         let datasets = match self.mounts.iter().any(|mount| mount.kind == "zfs") {
             true => traffic_of_datasets("/proc/spl/kstat/zfs".as_ref()),
@@ -212,12 +212,17 @@ impl Sizes {
         }
     }
 
-    fn refresh(&mut self, mounts: Vec<&str>) {
+    /// False when a mount was slow. Its answer comes with the next call, which must be soon then.
+    fn refresh(&mut self, mounts: Vec<&str>) -> bool {
         self.known.retain(|mount, _| mounts.contains(&&**mount));
         let questions = mounts
             .iter()
             .map(|mount| ((*mount).to_owned(), (*mount).to_owned()));
         let answers = self.ask.ask(&questions.collect::<Vec<_>>());
+        let is_fast = |answer: &Option<(_, Duration)>| {
+            answer.as_ref().is_some_and(|(_, took)| *took < PATIENCE)
+        };
+        let is_whole = answers.iter().all(is_fast);
         for (mount, answer) in mounts.into_iter().zip(answers) {
             match answer {
                 Some((Some(size), _)) => self.known.insert(mount.to_owned(), size),
@@ -226,6 +231,7 @@ impl Sizes {
                 None => None,
             };
         }
+        is_whole
     }
 }
 
@@ -546,7 +552,7 @@ mod tests {
         sizes.known.insert("/dead".into(), size(5));
         for _ in 0..20 {
             sizes.known.remove("/home");
-            sizes.refresh(all());
+            assert!(!sizes.refresh(all()), "asks again soon");
             assert_eq!(sizes.known["/"], size(1));
             assert_eq!(sizes.known["/dead"], size(5));
             assert_eq!(sizes.known["/home"], size(5));
@@ -569,7 +575,7 @@ mod tests {
             }
         }
         // Forgets what is gone.
-        sizes.refresh(vec!["/"]);
+        assert!(sizes.refresh(vec!["/"]));
         assert_eq!(sizes.known.len(), 1);
     }
 

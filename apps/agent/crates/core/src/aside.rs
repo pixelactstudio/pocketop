@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use crate::kept::Kept;
 
 /// How long one answer may take.
-const PATIENCE: Duration = Duration::from_secs(2);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(2);
 /// The same for a driver that needed longer the last time. Then that answer has to do.
 const SHORT: Duration = Duration::from_millis(100);
 /// An answer that took longer than this says nothing about now.
