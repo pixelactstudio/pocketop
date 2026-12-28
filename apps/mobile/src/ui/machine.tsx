@@ -8,6 +8,7 @@ import { useMachines, type Entry } from '../machines.ts';
 import { TopBar } from './bars.tsx';
 import { counted, useRound } from './pull.tsx';
 import { useTheme } from './theme.ts';
+import { useWatch } from './use-live.ts';
 
 const MachineContext = createContext<Entry | null>(null);
 
@@ -20,7 +21,20 @@ export function MachineRoute({ children }: PropsWithChildren) {
   if (found && found !== last) setLast(found);
   const entry = found ?? last;
   if (!entry) return <NotPaired />;
-  return <MachineContext value={entry}>{children}</MachineContext>;
+  return (
+    <MachineContext value={entry}>
+      <Watches key={entry.machine.fingerprint} />
+      {children}
+    </MachineContext>
+  );
+}
+
+const MEASURES = { cpu: true, memory: true, disks: true, networks: true, busiest: true };
+
+/** What the graphs of the main pages show, on every page of a machine: they have no gap after coming back. */
+function Watches() {
+  useWatch(useEntry().connection, MEASURES);
+  return null;
 }
 
 /** For a link to a machine that was removed. */

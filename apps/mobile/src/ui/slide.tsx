@@ -69,7 +69,13 @@ export function Slide({
   return (
     <View style={styles.fill} pointerEvents="none" onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}>
       {/* Only in something that scrolls does a text get the width that it needs. */}
-      <ScrollView horizontal scrollEnabled={false} showsHorizontalScrollIndicator={false}>
+      <ScrollView
+        horizontal
+        scrollEnabled={false}
+        showsHorizontalScrollIndicator={false}
+        style={styles.low}
+        contentContainerStyle={styles.middle}
+      >
         <Animated.View style={style} onLayout={({ nativeEvent }) => setWide(nativeEvent.layout.width)}>
           <Text kind={kind} color={color} numberOfLines={1} accessibilityLiveRegion={live}>
             {text}
@@ -109,5 +115,7 @@ function Fade({ from }: { from: Color }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'center' },
+  low: { flexGrow: 0 },
+  middle: { alignItems: 'center' },
   fade: { position: 'absolute', top: 0, bottom: 0, width: FADE },
 });
