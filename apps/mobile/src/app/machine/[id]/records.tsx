@@ -18,7 +18,7 @@ import {
   THINGS,
 } from '@/lib/recording';
 import { useMachineState } from '@/machines';
-import { AlertLine, Field, OptionRow, Result } from '@/ui/alerts';
+import { Field, OptionRow, Result } from '@/ui/alerts';
 import { Button } from '@/ui/button';
 import { Switch } from '@/ui/controls';
 import { Stage } from '@/ui/fold';
@@ -26,7 +26,7 @@ import type { IconName } from '@/ui/icon';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
 import { StateWord } from '@/ui/notifications';
-import { lostText, MachinePage, MayNot, OldMachine, useSay } from '@/ui/page';
+import { LostAlert, MachinePage, MayNot, OldMachine, useSay } from '@/ui/page';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Question, Sheet, SheetOverPage } from '@/ui/sheet';
 import { Headline } from '@/ui/stage';
@@ -201,7 +201,7 @@ function Current({ state, things }: { state: ReturnType<typeof useMachineState>;
         ) : undefined
       }
     >
-      {data && !online && state.status !== 'connecting' ? <AlertLine severity="connection" text={lostText(state)} /> : null}
+      {data && !online && state.status !== 'connecting' ? <LostAlert state={state} /> : null}
       {/* A failed switch of the bar has no sheet to say it. */}
       {problem && !open ? <Result kind="wrong" text={problem} /> : null}
       {data ? (

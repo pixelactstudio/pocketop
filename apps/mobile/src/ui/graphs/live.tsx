@@ -3,9 +3,10 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { PixelRatio, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedProps, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 import Svg, { Path, type PathProps } from 'react-native-svg';
 
-import { useCovered } from '../fold.tsx';
+import { useScrolledOff } from '../fold.tsx';
 import { MS, useReducedMotion } from '../motion.ts';
 import { Text } from '../text.tsx';
 import { LAYERS, space, useTheme } from '../theme.ts';
@@ -27,6 +28,67 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 const Moving = memo(function Moving({ all, index, ...look }: PathProps & { all: SharedValue<string[]>; index: number }) {
   const props = useAnimatedProps(() => ({ d: all.get()[index] ?? '' }));
   return <AnimatedPath animatedProps={props} {...look} />;
+});
+
+/**
+ * The picture that moves. There are two, which take turns: a new path can arrive a frame later than
+ * the move back to where it begins, so it is drawn into the hidden one and shown a moment later.
+ */
+const Drawing = memo(function Drawing({
+  width,
+  height,
+  count,
+  layers,
+  old,
+  ground,
+  all,
+  turn,
+  shown,
+  shift,
+}: {
+  width: number;
+  height: number;
+  count: number;
+  layers: boolean;
+  old: boolean;
+  ground: 'stage' | 'sheet';
+  all: SharedValue<string[]>;
+  /** Which of the two this is, and which one is seen. */
+  turn: number;
+  shown: SharedValue<number>;
+  shift: SharedValue<number>;
+}) {
+  const theme = useTheme();
+  const moving = useAnimatedStyle(() => ({ opacity: shown.get() === turn ? 1 : 0, transform: [{ translateX: -shift.get() }] }));
+  return (
+    // A little wider than the graph, because the newest value comes in from the right.
+    <Animated.View style={[styles.turn, { width: width * 1.1, height }, moving]}>
+      <Svg width={width * 1.1} height={height}>
+        <Fade color={old ? 'old' : 'accent'} />
+        {Array.from({ length: count }, (_, part) =>
+          layers ? (
+            <Moving key={part} all={all} index={part * 2 + 1} fill={theme[LAYERS[part === count - 1 ? 5 : part]!]} />
+          ) : part === 0 ? (
+            <Moving key="area" all={all} index={1} fill="url(#area)" />
+          ) : null,
+        )}
+        {Array.from({ length: count }, (_, part) =>
+          layers && part === 0 ? null : (
+            <Moving
+              key={`line-${part}`}
+              all={all}
+              index={part * 2}
+              fill="none"
+              stroke={layers ? theme[ground] : theme[old ? 'old' : part ? 'accentSecond' : 'accent']}
+              strokeWidth={layers ? 1.5 : 2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ),
+        )}
+      </Svg>
+    </Animated.View>
+  );
 });
 
 export function LiveGraph({
@@ -64,7 +126,6 @@ export function LiveGraph({
   /** What the graph shows, in words, such as "CPU over the last minute, between 3 and 92 percent". */
   label: string;
 }) {
-  const theme = useTheme();
   const still = useReducedMotion();
   const [width, setWidth] = useState(0);
   const height = tall ? 264 : 176;
@@ -91,26 +152,44 @@ export function LiveGraph({
     return { count, distance, list: list.flatMap(({ line, area }) => [line, area]), last, covered };
   }, [samples, top, bottom, layers, width, height]);
 
-  const all = useSharedValue<string[]>([]);
+  const first = useSharedValue<string[]>([]);
+  const second = useSharedValue<string[]>([]);
+  const shown = useSharedValue(0);
   const shift = useSharedValue(0);
+  // The hidden one, which is drawn next.
+  const hidden = useRef(1);
   const box = useRef<ComponentRef<typeof View>>(null);
-  const covered = useCovered(box);
+  const off = useScrolledOff(box);
   useLayoutEffect(() => {
-    // Under the sheet nothing moves and nothing is drawn, which spares the battery.
-    if (covered) return;
-    all.set(drawn.list);
-    // When nobody has touched the app for a while, one picture for each value has to do.
-    if (still || isAway()) {
-      shift.set(drawn.distance);
-      return;
-    }
-    const pixels = Math.max(1, Math.round(PixelRatio.getPixelSizeForLayoutSize(drawn.distance)));
-    shift.set(0);
-    return inSteps(pixels, MS.value, (step) => shift.set((drawn.distance * step) / pixels));
-  }, [drawn, still, covered, all, shift]);
-  const moving = useAnimatedStyle(() => ({ transform: [{ translateX: -shift.get() }] }));
+    // Out of sight nothing moves and nothing is drawn, which spares the battery.
+    if (off) return;
+    const turn = hidden.current;
+    (turn ? second : first).set(drawn.list);
+    let stop: (() => void) | undefined;
+    const show = () => {
+      hidden.current = 1 - turn;
+      // When nobody has touched the app for a while, one picture for each value has to do.
+      const moves = !still && !isAway();
+      const start = moves ? 0 : drawn.distance;
+      scheduleOnUI(() => {
+        'worklet';
+        shown.value = turn;
+        shift.value = start;
+      });
+      if (!moves) return;
+      const pixels = Math.max(1, Math.round(PixelRatio.getPixelSizeForLayoutSize(drawn.distance)));
+      stop = inSteps(pixels, MS.value, (step) => shift.set((drawn.distance * step) / pixels));
+    };
+    // Two frames, and the new path is there.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(show);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      stop?.();
+    };
+  }, [drawn, still, off, first, second, shown, shift]);
 
-  const color = old ? 'old' : 'accent';
   return (
     <View
       ref={box}
@@ -125,38 +204,21 @@ export function LiveGraph({
         {tall ? null : <Across y={upper + height - 1} />}
         <View style={[styles.drawing, { top: upper, height }]}>
           {width > 0 ? (
-            // A little wider than the graph, because the newest value comes in from the right.
-            <Animated.View style={[{ width: width * 1.1, height }, moving]}>
-              <Svg width={width * 1.1} height={height}>
-                <Fade color={color} />
-                {Array.from({ length: drawn.count }, (_, part) =>
-                  layers ? (
-                    <Moving
-                      key={part}
-                      all={all}
-                      index={part * 2 + 1}
-                      fill={theme[LAYERS[part === drawn.count - 1 ? 5 : part]!]}
-                    />
-                  ) : part === 0 ? (
-                    <Moving key="area" all={all} index={1} fill="url(#area)" />
-                  ) : null,
-                )}
-                {Array.from({ length: drawn.count }, (_, part) =>
-                  layers && part === 0 ? null : (
-                    <Moving
-                      key={`line-${part}`}
-                      all={all}
-                      index={part * 2}
-                      fill="none"
-                      stroke={layers ? theme[ground] : theme[old ? 'old' : part ? 'accentSecond' : 'accent']}
-                      strokeWidth={layers ? 1.5 : 2.5}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  ),
-                )}
-              </Svg>
-            </Animated.View>
+            [first, second].map((all, turn) => (
+              <Drawing
+                key={turn}
+                width={width}
+                height={height}
+                count={drawn.count}
+                layers={layers}
+                old={old}
+                ground={ground}
+                all={all}
+                turn={turn}
+                shown={shown}
+                shift={shift}
+              />
+            ))
           ) : null}
         </View>
         {limit ? <LimitLine y={upper + height - partOf(limit.value, bottom, top) * height} label={limit.label} /> : null}
@@ -183,6 +245,7 @@ export function LiveGraph({
 
 const styles = StyleSheet.create({
   drawing: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
+  turn: { position: 'absolute', left: 0, top: 0 },
   times: { flexDirection: 'row', paddingHorizontal: space.margin, paddingTop: 8 },
   time: { flex: 1 },
   middle: { textAlign: 'center' },

@@ -24,7 +24,7 @@ import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
 import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
-import { lostText, Page, useSay } from '@/ui/page';
+import { LostAlert, Page, useSay } from '@/ui/page';
 import { ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Headline } from '@/ui/stage';
@@ -162,7 +162,7 @@ function Body() {
     <>
       <Stage>
         {lost && last !== undefined ? (
-          <AlertLine severity="connection" text={lostText(frame)} since={`Recorded until ${clock(last)}`} />
+          <LostAlert state={frame} since={`Recorded until ${clock(last)}`} />
         ) : null}
         {spans}
         <Timeline

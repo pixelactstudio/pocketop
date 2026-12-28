@@ -30,7 +30,7 @@ function LineKey({ color }: { color: Color }) {
   return <View style={[styles.lineKey, { backgroundColor: theme[color] }]} />;
 }
 
-/** The stage of a page with graphs: each with its number. It stays while the sheet comes over it. */
+/** The stage of a page with graphs: each with its number. */
 export function Groups({ children }: { children: ReactNode }) {
   return (
     <Stage>

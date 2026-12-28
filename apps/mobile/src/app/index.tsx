@@ -1,6 +1,6 @@
 import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { BackHandler, FlatList, StyleSheet, View } from 'react-native';
+import { BackHandler, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { plural, since } from '@/lib/format';
@@ -8,6 +8,7 @@ import { hasNew } from '@/lib/notifications';
 import { matching } from '@/lib/order';
 import { useMachines, type Entry } from '@/machines';
 import { useNotifications } from '@/notifications';
+import { askForRow } from '@/reading';
 import { useSettings } from '@/settings';
 import { TopBar } from '@/ui/bars';
 import { Button, IconButton } from '@/ui/button';
@@ -20,7 +21,7 @@ import { Page } from '@/ui/page';
 import { Sheet } from '@/ui/sheet';
 import { SmallRow, TagChips } from '@/ui/switch-machine';
 import { Text } from '@/ui/text';
-import { space } from '@/ui/theme';
+import { space, useTheme } from '@/ui/theme';
 import { UpdateLine } from '@/ui/update-line';
 import { usePick, usePresent } from '@/ui/use-live';
 
@@ -37,6 +38,7 @@ export default function Machines() {
 export function MachineList() {
   const entries = useMachines();
   const router = useRouter();
+  const theme = useTheme();
   const notifications = useNotifications();
   const now = useNow();
   const { bottom } = useSafeAreaInsets();
@@ -63,6 +65,21 @@ export function MachineList() {
       : machines.filter(({ tags }) => tags.includes(tagged));
   const connected = machines.filter(({ status }) => status === 'online').length;
   const connecting = machines.some(({ status }) => status === 'connecting');
+  const [pulled, setPulled] = useState(false);
+  // The pull ends when no attempt is under way.
+  useEffect(() => {
+    if (!pulled || connecting) return;
+    const timer = setTimeout(() => setPulled(false), 500);
+    return () => clearTimeout(timer);
+  }, [pulled, connecting]);
+  const refresh = () => {
+    setPulled(true);
+    for (const { machine, connection } of entries) {
+      // Skips the pause before the next attempt. Does nothing where a connection is there.
+      connection.start();
+      if (connection.state.status === 'online') askForRow(machine.fingerprint, connection, 0);
+    }
+  };
   const openMachine = ({ machine }: Entry) =>
     router.push({ pathname: '/machine/[id]', params: { id: machine.fingerprint } });
 
@@ -118,6 +135,9 @@ export function MachineList() {
             ) : (
               <LargeRow entry={item.entry} onPress={() => openMachine(item.entry)} />
             )
+          }
+          refreshControl={
+            <RefreshControl refreshing={pulled} onRefresh={refresh} colors={[theme.accent]} progressBackgroundColor={theme.sheet} />
           }
           keyboardShouldPersistTaps="handled"
           // Each row watches its machine, so no more are kept than one screen above and below.
