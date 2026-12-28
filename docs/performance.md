@@ -5,7 +5,7 @@ description: What Pocketop costs next to other monitors, how we measured it, and
 
 We measured Pocketop and seven well known monitors on one machine, under the same conditions, on
 28 December 2026. Processor is the percentage of **one** core. Memory is what a tool holds itself.
-Each number is the middle one of three runs.
+Where nothing else is said, a number is the middle one of three runs.
 
 A tool that runs only while you look at it is not the same as a service that keeps a history, so
 they are in separate tables.
@@ -31,7 +31,7 @@ do and also sees less. So we also set them to the same interval:
 | 60 s | 0.005%, 1.8 MB | Beszel 0.012%, 24 MB |
 | 10 min | 0.001%, 1.4 MB | atop 0.004%, 5.4 MB |
 
-**In the kernel, Pocketop needs more than Beszel and atop.** More than half of it are the tables of its
+**In the kernel, Pocketop needs more than Beszel and atop.** More than half of it is the tables of its
 network meter, which counts for each process and each address. They have a fixed size, also on a quiet
 machine.
 
@@ -51,20 +51,20 @@ A terminal of 160 by 48 characters with the list of processes, refreshed every s
 |---|---|---|---|---|
 | Pocketop on its own | 0.30% | 1.1 MB | 1.1 MB | 1 s |
 | Pocketop with its service, which records | 0.30% | 2.9 MB | 6.1 MB | 1 s |
-| btop | 0.43% | 1.3 MB | 1.2 MB | 0.21% at 2 s |
+| btop | 0.43% | 1.3 MB | 1.3 MB | 0.21% at 2 s |
 | bottom | 0.83% | 2.1 MB | 1.1 MB | 1 s |
 | htop | 1.3% | 1.9 MB | 3.0 MB | 0.94% at 1.5 s |
 | atop | 2.7% | 6.4 MB | 3.2 MB | 0.28% at 10 s |
 | Glances | 6.3% | 37 MB | 2.8 MB | 3.2% at 2 s |
 
 **With its service, Pocketop needs more memory than btop, bottom and htop**, which keep no history:
-9 MB with the part in the kernel, and they need 2.5 to 5 MB. The screens also do not show the same
-things. Pocketop's first screen has no list of processes, and without it Pocketop needs 0.15% and
-0.7 MB. The numbers above have the list on it, because every other tool shows one.
+9 MB with the part in the kernel, and they need 2.6 to 4.9 MB. The screens also do not show the same
+things. Pocketop's first screen has no list of processes, and without it Pocketop on its own needs
+0.15% and 0.7 MB. The numbers above have the list on it, because every other tool shows one.
 
 ### Ready-made faces
 
-The [faces](faces.md) are other screens for Pocketop. Each one, on its own and together with the
+The [faces](faces.md) are other screens for Pocketop. Each one, counted together with the
 `pocketop api` that it starts, needs 0.41% to 0.52% of a core, 4.8 to 6.1 MB, and 3.4 MB in the kernel.
 These were measured once, for 90 seconds each, and are not in the raw results.
 
@@ -98,8 +98,9 @@ We did not compare other tools on Windows, macOS or ARM.
 - **Repeated runs:** during the third round, other programs on the machine used about twice as much
   processor time as usual for some minutes. The runs of that time were made once more, and the
   disturbed ones do not count: htop, bottom and Glances at their own interval, and atop at 10 s and at
-  1 s. They are still in the raw results, marked as `disturbed`. With them, only two numbers in the
-  tables would change: htop to 0.93% and Glances to 3.3%, both at their own interval.
+  1 s. They are still in the raw results, marked as `disturbed`. With them in place of their
+  repeats, three numbers in the tables would change: htop to 0.93% and Glances to 3.3%, both at their
+  own interval, and the memory of atop on the screen to 6.9 MB.
 - **Pocketop with everything every 10 s** was measured after all others, also three times.
 - **Memory** is anonymous and shared memory, and what went to swap. Program files are left out, because
   who is charged for a file in memory depends on who read it first. "In the kernel" is what the kernel
