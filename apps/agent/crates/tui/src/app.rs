@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use pocketop_config::Ui;
-use pocketop_core::actions::Signal;
+use pocketop_core::actions::{self, Signal};
 use pocketop_core::protocol::{
     Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSource, Status, Telemetry, Update,
 };
@@ -128,8 +128,11 @@ pub enum Action {
     /// Stops what is shown from changing, or lets it go on.
     Pause,
     End,
-    /// Chooses another signal in the dialog that ends a process.
-    Signal(isize),
+    /// Windows has no key for it.
+    #[cfg_attr(windows, allow(dead_code))]
+    Priority,
+    /// Chooses another signal or another priority in a dialog.
+    Adjust(isize),
     Restart,
     /// Does what the dialog asks about, by force if true.
     Confirm(bool),
@@ -199,6 +202,7 @@ pub enum Job {
     Logs(LogQuery),
     End { target: Target, force: bool },
     Signal { target: Target, signal: Signal },
+    Priority { target: Target, nice: i32 },
     Restart(String),
 }
 
@@ -257,6 +261,15 @@ pub enum Confirm {
         gone: bool,
         /// Chosen instead of ending it. Only where the system has signals.
         signal: Option<Signal>,
+    },
+    /// Only where the system has nice values.
+    Priority {
+        target: Target,
+        /// It ended while the dialog was open.
+        gone: bool,
+        /// What it had when the dialog opened, and what is chosen.
+        now: i32,
+        nice: i32,
     },
     Restart(String),
     RemoveRule {
@@ -827,7 +840,10 @@ impl App {
 
         if fresh.processes {
             self.check_details();
-            if let Some(Overlay::Confirm(Confirm::End { target, gone, .. })) = &mut self.overlay {
+            if let Some(Overlay::Confirm(
+                Confirm::End { target, gone, .. } | Confirm::Priority { target, gone, .. },
+            )) = &mut self.overlay
+            {
                 let wanted = key(target.pid, target.started);
                 let processes = &self.snapshot.processes;
                 *gone = !processes.iter().any(|process| process.key() == wanted);
@@ -1388,20 +1404,21 @@ impl App {
                 return self.act(action);
             }
             Some(Overlay::Confirm(confirm)) => {
-                let signal = matches!(
+                // Something that the arrows choose, which `Enter` confirms.
+                let chosen = matches!(
                     confirm,
                     Confirm::End {
                         signal: Some(_),
                         ..
-                    }
+                    } | Confirm::Priority { .. }
                 );
                 match event.code {
                     KeyCode::Char('y') => return self.act(Action::Confirm(false)),
                     // Only what the dialog then offers: a chosen signal is not a forced end.
-                    KeyCode::Char('f') if !signal => return self.act(Action::Confirm(true)),
-                    KeyCode::Enter if signal => return self.act(Action::Confirm(false)),
-                    KeyCode::Left => return self.act(Action::Signal(-1)),
-                    KeyCode::Right => return self.act(Action::Signal(1)),
+                    KeyCode::Char('f') if !chosen => return self.act(Action::Confirm(true)),
+                    KeyCode::Enter if chosen => return self.act(Action::Confirm(false)),
+                    KeyCode::Left => return self.act(Action::Adjust(-1)),
+                    KeyCode::Right => return self.act(Action::Adjust(1)),
                     KeyCode::Char('n' | 'q') => return self.act(Action::Close),
                     _ => return false,
                 }
@@ -1506,7 +1523,8 @@ impl App {
             }
             Action::Pause => return false,
             Action::End => self.ask_to_end(),
-            Action::Signal(by) => return self.choose_signal(by),
+            Action::Priority => self.ask_priority(),
+            Action::Adjust(by) => return self.adjust(by),
             Action::Restart => {
                 if let Some(service) = self.selected_service() {
                     let name = service.name.clone();
@@ -2134,7 +2152,8 @@ impl App {
         Some(id)
     }
 
-    fn ask_to_end(&mut self) {
+    /// The process that a dialog can be about: the one in the details, or the selected one.
+    fn target(&mut self) -> Option<Target> {
         let process = match &self.details {
             // Of a process from the past, first make sure that it still runs.
             Some(details) if details.alive == Some(true) => Some(&details.process),
@@ -2148,12 +2167,18 @@ impl App {
                 "Select a process first"
             };
             self.notify(text, true);
-            return;
+            return None;
         };
-        let target = Target {
+        Some(Target {
             pid: process.pid,
             started: process.started,
             name: process.name.to_string(),
+        })
+    }
+
+    fn ask_to_end(&mut self) {
+        let Some(target) = self.target() else {
+            return;
         };
         let (gone, signal) = (false, None);
         self.overlay = Some(Overlay::Confirm(Confirm::End {
@@ -2163,8 +2188,31 @@ impl App {
         }));
     }
 
-    /// Goes through the signals, with the usual two choices before the first and after the last.
-    fn choose_signal(&mut self, by: isize) -> bool {
+    fn ask_priority(&mut self) {
+        let Some(target) = self.target() else {
+            return;
+        };
+        // A process that is gone by now says so when the change is tried.
+        let now = actions::priority(target.pid).unwrap_or(0);
+        let (gone, nice) = (false, now);
+        self.overlay = Some(Overlay::Confirm(Confirm::Priority {
+            target,
+            gone,
+            now,
+            nice,
+        }));
+    }
+
+    /// Goes through the signals, with the usual two choices before the first and after the last,
+    /// or through the nice values, which stop at both ends.
+    fn adjust(&mut self, by: isize) -> bool {
+        if let Some(Overlay::Confirm(Confirm::Priority {
+            nice, gone: false, ..
+        })) = &mut self.overlay
+        {
+            *nice = (*nice + by as i32).clamp(-20, 19);
+            return true;
+        }
         let Some(Overlay::Confirm(Confirm::End {
             signal,
             gone: false,
@@ -2197,6 +2245,12 @@ impl App {
                     self.jobs.push(Job::End { target, force });
                 }
             },
+            Some(Overlay::Confirm(Confirm::Priority {
+                target,
+                gone: false,
+                nice,
+                ..
+            })) if !force => self.jobs.push(Job::Priority { target, nice }),
             Some(Overlay::Confirm(Confirm::Restart(name))) if !force => {
                 self.used.push("action restart".into());
                 self.notify(format!("Restarting {name}…"), false);
@@ -2627,6 +2681,36 @@ mod tests {
         };
         let signal = Signal::Stop;
         assert_eq!(app.jobs, [Job::Signal { target, signal }]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_chosen_priority_is_set_and_nothing_else() {
+        // No system gives out this PID, so there is no priority to read.
+        let pid = u32::MAX / 2;
+        let mut app = app(&[pid]);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('n'));
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Right);
+        }
+        press(&mut app, KeyCode::Char('f'));
+        assert!(app.jobs.is_empty(), "there is nothing to force");
+        press(&mut app, KeyCode::Enter);
+        let target = Target {
+            pid,
+            started: 7,
+            name: format!("process {pid}"),
+        };
+        assert_eq!(app.jobs, [Job::Priority { target, nice: 3 }]);
+
+        press(&mut app, KeyCode::Char('n'));
+        for _ in 0..50 {
+            press(&mut app, KeyCode::Left);
+        }
+        update(&mut app, &[]);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.jobs.len(), 1, "it has ended");
     }
 
     #[test]

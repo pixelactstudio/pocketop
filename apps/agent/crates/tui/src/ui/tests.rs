@@ -339,6 +339,24 @@ fn a_signal_can_be_chosen_in_the_dialog() {
     assert!(!screen.contains("f Force"), "{screen}");
 }
 
+// Windows has no nice values.
+#[cfg(unix)]
+#[test]
+fn a_priority_can_be_chosen_in_a_dialog() {
+    let mut app = look_at_postgres(80, 24);
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Right);
+    let texts = [
+        "Change the priority?",
+        "Nice ",
+        "Enter Set",
+        "← Lower",
+        "→ Higher",
+        "Esc Cancel",
+    ];
+    assert_shows(&render(&mut app, 80, 24), &texts);
+}
+
 #[test]
 fn a_disk_says_how_busy_it_is_and_when_its_inodes_run_out() {
     let mut app = app(4);
