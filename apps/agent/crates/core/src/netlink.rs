@@ -8,8 +8,8 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 pub(crate) struct Socket(OwnedFd);
 
 const HEADER: usize = 16;
-/// Larger than any part of an answer.
-const ROOM: usize = 32 << 10;
+/// The kernel makes parts of at most 8 KB, unless whoever asks has shown to have more room.
+const ROOM: usize = 16 << 10;
 
 impl Socket {
     /// `groups` are the kinds of news that the kernel sends without a question.

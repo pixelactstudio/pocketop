@@ -12,6 +12,7 @@ pocketop-alerts.workspace = true
 pocketop-config.workspace = true
 pocketop-core.workspace = true
 pocketop-ipc.workspace = true
+pocketop-lean.workspace = true
 pocketop-remote.workspace = true
 pocketop-store.workspace = true
 pocketop-telemetry.workspace = true

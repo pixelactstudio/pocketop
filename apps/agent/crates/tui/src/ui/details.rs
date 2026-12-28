@@ -1,7 +1,5 @@
 //! A close look at one process.
 
-use std::collections::VecDeque;
-
 use pocketop_core::PortProtocol;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -65,13 +63,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let trend = app.trends.get(&process.key()).unwrap_or(&nothing);
     let [cpu, memory] = halves(live);
     // One column per reading, with the newest on the right.
-    let newest = |values: &VecDeque<f64>, width: u16| -> Vec<Option<f64>> {
-        let empty = usize::from(width).saturating_sub(values.len());
-        let shown = values
-            .iter()
-            .skip(values.len().saturating_sub(width.into()));
-        let empty = std::iter::repeat_n(None, empty);
-        empty.chain(shown.map(|value| Some(*value))).collect()
+    let newest = |width: u16, value: fn((f64, f64)) -> f64| -> Vec<Option<f64>> {
+        let readings = trend.newest(width.into());
+        readings.map(|reading| reading.map(value)).collect()
     };
     let now = vec![
         "CPU ".fg(theme::DIM),
@@ -81,7 +75,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         frame,
         cpu,
         now,
-        &newest(&trend.cpu, cpu.width),
+        &newest(cpu.width, |(cpu, _)| cpu),
         BUSY,
         percent,
         load,
@@ -90,7 +84,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         "Memory ".fg(theme::DIM),
         format::bytes(process.memory).fg(theme::TEXT).bold(),
     ];
-    let values = newest(&trend.memory, memory.width);
+    let values = newest(memory.width, |(_, memory)| memory);
     draw_trend(frame, memory, now, &values, 1.0, bytes, calm);
     if with_past {
         let [cpu, memory] = halves(past);

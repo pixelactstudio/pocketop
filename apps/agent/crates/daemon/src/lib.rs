@@ -52,7 +52,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 ///
 /// Paths come from `pocketop_config::{path, state_dir}` and `pocketop_ipc::address`.
 pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
-    keep_heap_small();
+    pocketop_lean::keep_heap_small();
     // First, because two agents must not write to one database.
     let server = match Server::open().await {
         Err(error) if error.kind() == io::ErrorKind::AddrInUse => return Err(error),
@@ -186,18 +186,6 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     }
     telemetry.stopped();
     Ok(())
-}
-
-/// Without this, glibc keeps the memory of the largest answer that a client ever got. Measured
-/// after some queries: 19 MB, and 4 MB with it. It has to come before the first thread.
-fn keep_heap_small() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: only changes options of the allocator.
-    unsafe {
-        // Large blocks go back to the system at once. A fixed value stops glibc from raising it.
-        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 << 10);
-        libc::mallopt(libc::M_ARENA_MAX, 1);
-    }
 }
 
 async fn serve_local(

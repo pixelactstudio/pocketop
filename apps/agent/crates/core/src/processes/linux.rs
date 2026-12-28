@@ -18,7 +18,7 @@ use crate::{ByNumber, Process, procfs};
 
 pub(crate) struct Processes {
     /// By PID. Only processes that existed at the last reading.
-    known: ByNumber<u32, Known>,
+    known: ByNumber<u32, Box<Known>>,
     source: Source,
     debts: Vec<Debt>,
     users: Users,
@@ -97,6 +97,7 @@ impl Source {
             kernel: task.kernel,
             children_time: task.children_time,
             started: task.started / 1_000_000_000,
+            pages: task.pages,
             // Only for a close look at one process.
             threads: 0,
         })
@@ -112,7 +113,7 @@ impl Source {
         }
     }
 
-    /// Stays the same for as long as the memory does. Nothing when only the files say it.
+    /// See [`Stat::pages`]. Nothing when only a file says it.
     fn pages(&self, pid: u32) -> Option<u64> {
         match self {
             Self::Files(_) => None,
@@ -139,7 +140,7 @@ struct Known {
     settled: bool,
     /// Nanoseconds of its own.
     cpu_time: u64,
-    /// What [`Source::pages`] said when its memory was read.
+    /// See [`Stat::pages`], from when its memory was read.
     pages: Option<u64>,
     /// Nanoseconds of children that have ended, with everything they got from theirs.
     children_time: u64,
@@ -256,7 +257,7 @@ impl Processes {
     }
 
     /// Returns the process that had this PID before, when it has ended.
-    fn read_one(&mut self, pid: u32, with_work: bool) -> Option<Known> {
+    fn read_one(&mut self, pid: u32, with_work: bool) -> Option<Box<Known>> {
         let Some(cpu_time) = self.source.cpu_time(pid) else {
             return self.known.remove(&pid);
         };
@@ -274,7 +275,7 @@ impl Processes {
             known.used = Used::default();
             known.is_asleep = true;
             if !known.kernel {
-                self.memory(pid, with_work);
+                self.memory(pid, self.source.pages(pid), with_work);
             }
             return None;
         }
@@ -339,22 +340,20 @@ impl Processes {
         let has_memory = !known.kernel;
         self.known.insert(pid, known);
         if has_memory {
-            self.memory(pid, with_work);
+            self.memory(pid, Some(stat.pages), with_work);
         }
         gone
     }
 
     /// Reads how much memory a process uses, if that can have changed. For the history, half a percent
     /// is no change.
-    fn memory(&mut self, pid: u32, exactly: bool) {
+    fn memory(&mut self, pid: u32, pages: Option<u64>, exactly: bool) {
         let Some(known) = self.known.get_mut(&pid) else {
             return;
         };
-        let pages = self.source.pages(pid);
         let can_differ = match (pages, known.pages) {
             (Some(now), Some(before)) if !exactly => now.abs_diff(before) > before / 200,
-            (Some(_), _) => pages != known.pages,
-            (None, _) => !known.is_asleep,
+            _ => pages.is_some() && pages != known.pages,
         };
         // The system can move the memory of one that sleeps to swap, and what the kernel says can be
         // a little behind, so look every fourth time without a reason.
@@ -402,7 +401,7 @@ impl Processes {
     }
 
     /// Takes out of each parent what was already counted for its children that have ended.
-    fn settle(&mut self, ended: &ByNumber<u32, Known>) {
+    fn settle(&mut self, ended: &ByNumber<u32, Box<Known>>) {
         let late = std::mem::take(&mut self.debts).into_iter();
         let new = ended.values().filter(|known| !known.kernel);
         let new = new.map(|known| Debt {
@@ -730,8 +729,8 @@ mod tests {
     }
 
     /// Parent, and what was counted for it until the last reading.
-    fn known(parent: u32, cpu: u64, io: (u64, u64)) -> Known {
-        Known {
+    fn known(parent: u32, cpu: u64, io: (u64, u64)) -> Box<Known> {
+        Box::new(Known {
             process: Process {
                 parent: Some(parent).filter(|parent| *parent != 0),
                 ..Process::default()
@@ -740,7 +739,7 @@ mod tests {
             io,
             sees_io: true,
             ..Known::default()
-        }
+        })
     }
 
     fn used(cpu: u64, children: u64, read: u64, written: u64) -> Used {

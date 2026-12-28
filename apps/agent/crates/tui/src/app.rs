@@ -309,12 +309,54 @@ pub struct Reading {
     pub up: f64,
 }
 
-/// What a process used recently, oldest first.
+/// What a process used recently. Most of them sleep, so this has the changes and not every reading.
 #[derive(Default, Clone)]
 pub struct Trend {
-    pub cpu: VecDeque<f64>,
-    pub memory: VecDeque<f64>,
+    /// Oldest first.
+    steps: VecDeque<Step>,
+    readings: usize,
     seen: i64,
+}
+
+#[derive(Clone)]
+struct Step {
+    /// Percent.
+    cpu: f32,
+    /// Bytes, with more digits than a graph can show.
+    memory: f32,
+    /// This many readings in a row were the same.
+    times: usize,
+}
+
+impl Trend {
+    fn add(&mut self, cpu: f32, memory: f32) {
+        if self.readings == TREND {
+            if let Some(first) = self.steps.front_mut() {
+                first.times -= 1;
+            }
+            self.steps.pop_front_if(|first| first.times == 0);
+        } else {
+            self.readings += 1;
+        }
+        match self.steps.back_mut() {
+            Some(last) if last.cpu == cpu && last.memory == memory => last.times += 1,
+            _ => self.steps.push_back(Step {
+                cpu,
+                memory,
+                times: 1,
+            }),
+        }
+    }
+
+    /// CPU and memory of the last ones, oldest first. Nothing where there are not that many.
+    pub fn newest(&self, count: usize) -> impl Iterator<Item = Option<(f64, f64)>> {
+        let all = self.steps.iter().flat_map(|step| {
+            let values = (step.cpu.into(), step.memory.into());
+            std::iter::repeat_n(Some(values), step.times)
+        });
+        let missing = count.saturating_sub(self.readings);
+        std::iter::repeat_n(None, missing).chain(all.skip(self.readings.saturating_sub(count)))
+    }
 }
 
 /// A close look at one process.
@@ -519,15 +561,7 @@ fn add_trends(trends: &mut HashMap<u64, Trend>, snapshot: &Snapshot) {
     for process in &snapshot.processes {
         let trend = trends.entry(process.key()).or_default();
         trend.seen = snapshot.time;
-        for (values, value) in [
-            (&mut trend.cpu, f64::from(process.cpu)),
-            (&mut trend.memory, process.memory as f64),
-        ] {
-            if values.len() == TREND {
-                values.pop_front();
-            }
-            values.push_back(value);
-        }
+        trend.add(process.cpu, process.memory as f32);
     }
     trends.retain(|_, trend| trend.seen == snapshot.time);
 }
@@ -2686,6 +2720,31 @@ mod tests {
     }
 
     #[test]
+    fn a_trend_has_the_last_readings_and_little_else() {
+        let mut trend = Trend::default();
+        let values = |trend: &Trend, count| -> Vec<Option<(f64, f64)>> {
+            let newest = trend.newest(count).collect::<Vec<_>>();
+            assert_eq!(newest.len(), count);
+            newest
+        };
+        trend.add(1.0, 5.0);
+        trend.add(1.0, 5.0);
+        trend.add(2.0, 5.0);
+        let (one, two) = (Some((1.0, 5.0)), Some((2.0, 5.0)));
+        assert_eq!(values(&trend, 5), [None, None, one, one, two]);
+        assert_eq!(values(&trend, 2), [one, two]);
+        for _ in 0..TREND - 2 {
+            trend.add(0.0, 5.0);
+        }
+        let zero = Some((0.0, 5.0));
+        assert_eq!(values(&trend, TREND + 1)[..4], [None, one, two, zero]);
+        assert_eq!(trend.steps.len(), 3);
+        trend.add(0.0, 5.0);
+        assert_eq!(values(&trend, TREND)[..2], [two, zero]);
+        assert_eq!(trend.steps.len(), 2);
+    }
+
+    #[test]
     fn the_live_graphs_miss_nothing_of_a_pause() {
         let mut app = app(&[1]);
         update(&mut app, &[1]);
@@ -2698,7 +2757,7 @@ mod tests {
         let times: Vec<_> = app.history.iter().map(|reading| reading.time).collect();
         assert_eq!(times.len(), shown + 2);
         assert!(times.windows(2).all(|pair| pair[1] - pair[0] == 1000));
-        assert_eq!(app.trends.values().next().unwrap().cpu.len(), 4);
+        assert_eq!(app.trends.values().next().unwrap().readings, 4);
     }
 
     #[test]

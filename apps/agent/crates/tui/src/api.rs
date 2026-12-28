@@ -36,6 +36,7 @@ enum Input {
 }
 
 pub fn run() -> io::Result<()> {
+    pocketop_lean::keep_heap_small();
     let (input, inbox) = channel();
     let (ask, asked) = tokio::sync::mpsc::unbounded_channel();
     let (events, feed) = channel();

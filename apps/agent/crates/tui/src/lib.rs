@@ -24,7 +24,7 @@ mod theme;
 mod ui;
 mod views;
 
-use std::io::{self, stdout};
+use std::io::{self, Stdout, stdout};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 use std::{panic, thread};
@@ -32,7 +32,8 @@ use std::{panic, thread};
 use pocketop_config::Ui;
 use pocketop_core::protocol::{Alert, Reply, Update};
 use pocketop_core::{Needs, Snapshot, actions};
-use ratatui::DefaultTerminal;
+use pocketop_lean::Output;
+use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
 };
@@ -61,6 +62,7 @@ enum Event {
 /// Runs until the user quits, and always gives the terminal back as it was. `face` says why this
 /// opens and not the face that the user chose.
 pub fn run(face: Option<String>) -> io::Result<()> {
+    pocketop_lean::keep_heap_small();
     // A mistake in the config file is no reason to show nothing.
     let (config, problem) = match Ui::load() {
         Ok(config) => (config, None),
@@ -79,7 +81,7 @@ pub fn run(face: Option<String>) -> io::Result<()> {
         app.message("The config file has a mistake", text);
     }
 
-    let mut terminal = ratatui::try_init()?;
+    let terminal = ratatui::try_init()?;
     // ratatui restores the rest on a panic, but does not know about the mouse and pasting.
     let restore = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
@@ -89,15 +91,16 @@ pub fn run(face: Option<String>) -> io::Result<()> {
     }));
     // A pasted text is one event then, and not many keys. Old consoles cannot do that.
     let _ = execute!(stdout(), EnableBracketedPaste);
-    let result =
-        execute!(stdout(), EnableMouseCapture).and_then(|()| run_app(&mut terminal, &mut app));
+    let result = execute!(stdout(), EnableMouseCapture)
+        .and_then(|()| Output::new(terminal))
+        .and_then(|mut output| run_app(&mut output, &mut app));
     let _ = execute!(stdout(), DisableBracketedPaste);
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
     result
 }
 
-fn run_app(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
+fn run_app(output: &mut Output<CrosstermBackend<Stdout>>, app: &mut App) -> io::Result<()> {
     let mut needs = app.needs();
     let (events, inbox) = channel();
     let (ask, asked) = tokio::sync::mpsc::unbounded_channel();
@@ -119,7 +122,7 @@ fn run_app(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
         });
     });
 
-    terminal.draw(|frame| ui::draw(frame, app))?;
+    output.draw(|frame| ui::draw(frame, app))?;
     while !app.quit {
         let mut changed = false;
         let first = match inbox.recv_timeout(Duration::from_secs(1)) {
@@ -145,7 +148,8 @@ fn run_app(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
             let _ = ask.send(Ask::Watch(needs));
         }
         if changed {
-            terminal.draw(|frame| ui::draw(frame, app))?;
+            output.draw(|frame| ui::draw(frame, app))?;
+            pocketop_lean::give_back_memory();
         }
         // After drawing, because the questions depend on the size of what was drawn.
         app.ask();
