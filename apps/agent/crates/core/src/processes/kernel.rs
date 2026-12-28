@@ -60,9 +60,12 @@ impl Tasks {
         let code = code(&Layout::new(&btf)?);
         let program = sys::load_program("processes", place, &code).ok()?;
         let program = sys::attach(program.as_fd(), place).ok()?;
+        // SAFETY: only returns a number.
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         let mut tasks = Self {
             program,
-            buffer: Vec::new(),
+            // As much as the kernel keeps before it hands something over.
+            buffer: vec![0; 8 * usize::try_from(page).ok()?],
         };
         tasks.sees_this_process().then_some(tasks)
     }
@@ -82,11 +85,7 @@ impl Tasks {
 
     /// In the order of their PIDs.
     pub(crate) fn read(&mut self) -> io::Result<Vec<Task>> {
-        /// As much as the kernel keeps before it hands something over.
-        const ROOM: usize = 32 << 10;
-
         let mut list: File = sys::list(self.program.as_fd())?;
-        self.buffer.resize(ROOM, 0);
         let mut tasks: Vec<Task> = Vec::new();
         let mut early = Vec::new();
         loop {
@@ -94,7 +93,7 @@ impl Tasks {
             if length == 0 {
                 break;
             }
-            // An entry always comes in one piece.
+            // An entry always comes in one piece, because there is room for all that the kernel keeps.
             let mut rest = &self.buffer[..length];
             while let Some(thread) = rest.get(..THREAD) {
                 let (pid, process) = (word(thread, PID), word(thread, PROCESS));

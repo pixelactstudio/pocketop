@@ -28,6 +28,8 @@ pub(crate) struct Processes {
     cores: u64,
     buffer: Vec<u8>,
     readings: u32,
+    /// The last reading was `with_work`.
+    had_work: bool,
     read_at: Option<Instant>,
 }
 
@@ -74,7 +76,7 @@ impl Source {
         }
     }
 
-    /// `with_work` is for the name of a worker of the kernel, which says what it does right now.
+    /// The names of workers of the kernel say what they do right now, but only `with_work`.
     fn stat(&self, pid: u32, with_work: bool, buffer: &mut [u8]) -> Option<Stat> {
         let Self::Kernel(_, tasks) = self else {
             return procfs::stat(pid, buffer);
@@ -82,8 +84,9 @@ impl Source {
         let task = find(tasks, pid)?;
         let end = task.comm.iter().position(|byte| *byte == 0);
         let name = &task.comm[..end.unwrap_or(task.comm.len())];
-        if with_work
-            && name.starts_with(b"kworker/")
+        // Threads of the kernel can have longer names than fit there.
+        let is_cut = task.kernel && name.len() == task.comm.len() - 1;
+        if (is_cut || with_work && name.starts_with(b"kworker/"))
             && let Some(stat) = procfs::stat(pid, buffer)
         {
             return Some(stat);
@@ -196,6 +199,7 @@ impl Processes {
             cores: cores.try_into().unwrap_or(1),
             buffer: vec![0; 4096],
             readings: 0,
+            had_work: false,
             read_at: None,
         }
     }
@@ -228,6 +232,7 @@ impl Processes {
                 ended.insert(pid, gone);
             }
         }
+        self.had_work = with_work;
         self.settle(&ended);
 
         // Children that nobody saw have run since the last reading, on the cores that there are.
@@ -258,6 +263,7 @@ impl Processes {
         if let Some(known) = self.known.get(&pid)
             && known.settled
             && known.cpu_time == cpu_time
+            && (self.had_work || !with_work || !known.comm.starts_with("kworker/"))
             && known.process.parent.is_none_or(|parent| {
                 // A younger one uses the PID of the parent again.
                 let parent = self.known.get(&parent);
@@ -305,8 +311,11 @@ impl Processes {
             // It ended a moment ago.
             return if is_new { gone } else { Some(known) };
         }
+        // The kernel program can miss a thread that ends while it looks at the others. The next reading
+        // has it again, and must not count it twice.
+        let cpu_time = cpu_time.max(known.cpu_time);
         known.used = Used {
-            cpu: cpu_time.saturating_sub(known.cpu_time),
+            cpu: cpu_time - known.cpu_time,
             children: children_time.saturating_sub(known.children_time),
             ..Used::default()
         };
@@ -315,10 +324,11 @@ impl Processes {
         // What another user reads and writes is private. Trying again each time costs too much.
         if !known.kernel && (known.sees_io || identify) {
             let now = self.source.io(pid, &mut self.buffer);
-            if let Some(now) = now {
+            if let Some(mut now) = now {
                 if known.sees_io || is_new {
-                    known.used.read = now.0.saturating_sub(known.io.0);
-                    known.used.written = now.1.saturating_sub(known.io.1);
+                    now = (now.0.max(known.io.0), now.1.max(known.io.1));
+                    known.used.read = now.0 - known.io.0;
+                    known.used.written = now.1 - known.io.1;
                 }
                 known.io = now;
             }
@@ -908,5 +918,68 @@ mod tests {
             "{cpu} of {real}"
         );
         assert_eq!(io, real_io);
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn threads_that_end_while_the_kernel_lists_them_count_once() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static STOP: AtomicBool = AtomicBool::new(false);
+
+        let me = std::process::id();
+        let mut processes = Processes::new();
+        assert!(matches!(processes.source, Source::Kernel(..)));
+        let busy = || {
+            while !STOP.load(Ordering::Relaxed) {
+                let thread = std::thread::spawn(|| {
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_millis(5) {}
+                });
+                thread.join().unwrap();
+            }
+        };
+        let threads = [(); 3].map(|()| std::thread::spawn(busy));
+        processes.read(false);
+        let start = processes.known[&me].cpu_time;
+        let (mut counted, mut last) = (0, start);
+        for _ in 0..2_000 {
+            processes.read(false);
+            let known = &processes.known[&me];
+            assert!(known.cpu_time >= last);
+            last = known.cpu_time;
+            counted += known.used.cpu;
+        }
+        STOP.store(true, Ordering::Relaxed);
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let real = procfs::cpu_time(me).unwrap() - start;
+        println!("counted {counted} of {real} ns");
+        assert!(counted <= real && real - counted < 100_000_000);
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn threads_of_the_kernel_have_their_whole_name() {
+        let mut processes = Processes::new();
+        assert!(matches!(processes.source, Source::Kernel(..)));
+        // For the history first, and then for a screen.
+        processes.read(false);
+        let mut all = processes.read(true);
+        all.retain(|process| processes.known[&process.pid].kernel);
+        assert!(!all.is_empty());
+        let mut buffer = [0; 4096];
+        // A worker can go on with something else in between.
+        let mut is_other = |process: &&Process| {
+            procfs::stat(process.pid, &mut buffer).is_some_and(|stat| stat.name != process.name)
+        };
+        let others: Vec<_> = all
+            .iter()
+            .filter(&mut is_other)
+            .map(|one| &one.name)
+            .collect();
+        println!("{} of {} differ: {others:?}", others.len(), all.len());
+        assert!(others.iter().all(|name| name.starts_with("kworker/")));
+        assert!(others.len() < all.len() / 10);
     }
 }
