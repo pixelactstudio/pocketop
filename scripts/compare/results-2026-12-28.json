@@ -1,0 +1,407 @@
+{
+ "machine": {
+  "date": "2026-12-28",
+  "processor": "AMD Ryzen 5 3500 6-Core Processor, 6 threads",
+  "kernel": "7.3.6-arch1-2",
+  "processes": 218,
+  "versions": [
+   "pocketop 0.1.0",
+   "btop version: \u001b[1m1.4.8\u001b[0m",
+   "htop 3.5.3-1-arch",
+   "bottom 0.16.1",
+   "Glances version:\t5.0.1",
+   "Version: 2.13.0 - 2026/07/18 19:38:52     <gerlof.langeveld@atoptool.nl>"
+  ],
+  "pocketop build": "main 36b0cb8"
+ },
+ "results": {
+  "pocketop-service": {
+   "every": "10 s, processes 30 s",
+   "runs": [
+    {
+     "cpu": 0.0615,
+     "private": 2383872,
+     "privateMax": 3207168,
+     "kernel": 6148096,
+     "seconds": 600.0
+    },
+    {
+     "cpu": 0.0675,
+     "private": 2293760,
+     "privateMax": 3158016,
+     "kernel": 6119424,
+     "seconds": 600.0
+    }
+   ]
+  },
+  "netdata": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 2.6805,
+     "private": 132251648,
+     "privateMax": 134823936,
+     "kernel": 13746176,
+     "seconds": 600.0
+    },
+    {
+     "cpu": 2.7005,
+     "private": 135528448,
+     "privateMax": 138448896,
+     "kernel": 13623296,
+     "seconds": 600.0
+    }
+   ]
+  },
+  "beszel": {
+   "every": "60 s",
+   "runs": [
+    {
+     "cpu": 0.0115,
+     "private": 25358336,
+     "privateMax": 26112000,
+     "kernel": 1200128,
+     "seconds": 600.0
+    },
+    {
+     "cpu": 0.0123,
+     "private": 22876160,
+     "privateMax": 23945216,
+     "kernel": 1220608,
+     "seconds": 600.0
+    }
+   ]
+  },
+  "atop-service": {
+   "every": "600 s",
+   "runs": [
+    {
+     "cpu": 0.004,
+     "private": 5013504,
+     "privateMax": 7450624,
+     "kernel": 3211264,
+     "seconds": 600.0
+    },
+    {
+     "cpu": 0.004,
+     "private": 5464064,
+     "privateMax": 7897088,
+     "kernel": 3182592,
+     "seconds": 600.0
+    }
+   ]
+  },
+  "atop-service-10s": {
+   "every": "10 s",
+   "runs": [
+    {
+     "cpu": 0.2986,
+     "private": 7606272,
+     "privateMax": 8011776,
+     "kernel": 3301376,
+     "seconds": 600.0
+    },
+    {
+     "cpu": 0.2872,
+     "private": 6787072,
+     "privateMax": 7290880,
+     "kernel": 3280896,
+     "seconds": 600.0
+    }
+   ]
+  },
+  "pocketop": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 0.313,
+     "private": 1617920,
+     "privateMax": 1630208,
+     "kernel": 540672,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.3109,
+     "private": 1626112,
+     "privateMax": 1642496,
+     "kernel": 532480,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "btop": {
+   "every": "2 s",
+   "runs": [
+    {
+     "cpu": 0.2101,
+     "private": 1310720,
+     "privateMax": 1359872,
+     "kernel": 1277952,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.2036,
+     "private": 1335296,
+     "privateMax": 1359872,
+     "kernel": 1273856,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "htop": {
+   "every": "1.5 s",
+   "runs": [
+    {
+     "cpu": 0.8761,
+     "private": 1912832,
+     "privateMax": 1912832,
+     "kernel": 3100672,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.8435,
+     "private": 1896448,
+     "privateMax": 1933312,
+     "kernel": 3063808,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "bottom": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 0.8522,
+     "private": 2166784,
+     "privateMax": 2199552,
+     "kernel": 1163264,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.8509,
+     "private": 2154496,
+     "privateMax": 2236416,
+     "kernel": 1159168,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "glances": {
+   "every": "2 s",
+   "runs": [
+    {
+     "cpu": 3.2596,
+     "private": 37449728,
+     "privateMax": 40632320,
+     "kernel": 2920448,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 3.265,
+     "private": 39317504,
+     "privateMax": 40157184,
+     "kernel": 2920448,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "atop": {
+   "every": "10 s",
+   "runs": [
+    {
+     "cpu": 0.2578,
+     "private": 6463488,
+     "privateMax": 7159808,
+     "kernel": 3325952,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.2666,
+     "private": 6631424,
+     "privateMax": 7811072,
+     "kernel": 3342336,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "btop-1s": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 0.4235,
+     "private": 1368064,
+     "privateMax": 1413120,
+     "kernel": 1282048,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.4037,
+     "private": 1384448,
+     "privateMax": 1421312,
+     "kernel": 1290240,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "htop-1s": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 1.0243,
+     "private": 1908736,
+     "privateMax": 1908736,
+     "kernel": 3096576,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.9282,
+     "private": 1921024,
+     "privateMax": 1921024,
+     "kernel": 3084288,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "glances-1s": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 6.2781,
+     "private": 40890368,
+     "privateMax": 41320448,
+     "kernel": 2920448,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 5.9805,
+     "private": 40206336,
+     "privateMax": 40747008,
+     "kernel": 2932736,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "atop-1s": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 2.692,
+     "private": 6668288,
+     "privateMax": 7970816,
+     "kernel": 3342336,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 2.6667,
+     "private": 6631424,
+     "privateMax": 6643712,
+     "kernel": 3330048,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "pocketop-with-service": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 0.3369,
+     "private": 3600384,
+     "privateMax": 3674112,
+     "kernel": 6340608,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.3703,
+     "private": 3596288,
+     "privateMax": 3698688,
+     "kernel": 6344704,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "pocketop-list": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 0.4814,
+     "private": 2629632,
+     "privateMax": 3137536,
+     "kernel": 1138688,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.4801,
+     "private": 2613248,
+     "privateMax": 3133440,
+     "kernel": 1126400,
+     "seconds": 120.0
+    }
+   ]
+  },
+  "pocketop-list-with-service": {
+   "every": "1 s",
+   "runs": [
+    {
+     "cpu": 0.5831,
+     "private": 4562944,
+     "privateMax": 5173248,
+     "kernel": 6373376,
+     "seconds": 120.0
+    },
+    {
+     "cpu": 0.5452,
+     "private": 4599808,
+     "privateMax": 5185536,
+     "kernel": 6365184,
+     "seconds": 120.0
+    }
+   ]
+  }
+ },
+ "faces": {
+  "blocks": {
+   "cpu": "0.630%",
+   "private": "6.1MB"
+  },
+  "columns": {
+   "cpu": "0.637%",
+   "private": "6.9MB"
+  },
+  "headline": {
+   "cpu": "0.671%",
+   "private": "8.6MB"
+  },
+  "panels": {
+   "cpu": "0.669%",
+   "private": "7.7MB"
+  },
+  "split": {
+   "cpu": "0.743%",
+   "private": "7.1MB"
+  },
+  "spotlight": {
+   "cpu": "0.819%",
+   "private": "9.8MB"
+  },
+  "tiles": {
+   "cpu": "0.912%",
+   "private": "9.0MB"
+  },
+  "timeline": {
+   "cpu": "0.678%",
+   "private": "7.9MB"
+  },
+  "traces": {
+   "cpu": "0.694%",
+   "private": "8.8MB"
+  },
+  "tracks": {
+   "cpu": "0.647%",
+   "private": "7.3MB"
+  }
+ },
+ "units": {
+  "cpu": "percent of one core",
+  "private, privateMax, kernel": "bytes"
+ }
+}
