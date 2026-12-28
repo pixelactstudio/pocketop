@@ -148,11 +148,14 @@ fn parse_table(text: &str) -> HashMap<&str, Bytes> {
 
 /// All interfaces with their addresses, in the order of the kernel.
 fn list() -> Option<Vec<Interface>> {
-    let mut first = std::ptr::null_mut();
-    // SAFETY: the pointer is valid for the whole call.
-    if unsafe { libc::getifaddrs(&mut first) } != 0 {
-        return None;
-    }
+    let mut first = std::mem::MaybeUninit::uninit();
+    // SAFETY: the pointer is valid for the whole call, which fills it when it succeeds.
+    let first = unsafe {
+        if libc::getifaddrs(first.as_mut_ptr()) != 0 {
+            return None;
+        }
+        first.assume_init()
+    };
     let mut found: Vec<(u32, String)> = Vec::new();
     let mut ips: HashMap<String, Vec<IpAddr>> = HashMap::new();
     let mut next = first;
