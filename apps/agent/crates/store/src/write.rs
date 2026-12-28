@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use pocketop_config::{Commands, History};
-use pocketop_core::{Event, ProcessUsage, Sample, Scan};
+use pocketop_core::{ByNumber, Event, ProcessUsage, Sample, Scan};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::blob::{self, Item, OTHER, REMOTES, Totals, Usage, Value};
@@ -42,7 +42,7 @@ pub struct State {
     apps: Texts,
     series: Texts,
     /// By PID and start time.
-    running: HashMap<(u32, u64), Running>,
+    running: ByNumber<(u32, u64), Running>,
     next_session: u32,
     next_row: [i64; 2],
     /// End of the last scan.
@@ -394,7 +394,17 @@ fn end_session(db: &Connection, session: u32, time: i64) -> Result<(), Error> {
 
 /// Texts, separated by line breaks. The last ones are left out when they are empty.
 fn join<const N: usize>(parts: [&str; N]) -> String {
-    let mut key = parts.map(|part| part.replace('\n', " ")).join("\n");
+    let length = parts.iter().map(|part| part.len() + 1).sum();
+    let mut key = String::with_capacity(length);
+    for (index, part) in parts.into_iter().enumerate() {
+        if index > 0 {
+            key.push('\n');
+        }
+        match part.contains('\n') {
+            true => key.push_str(&part.replace('\n', " ")),
+            false => key.push_str(part),
+        }
+    }
     key.truncate(key.trim_end_matches('\n').len());
     key
 }

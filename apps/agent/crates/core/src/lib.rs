@@ -27,6 +27,7 @@ mod metric;
 mod names;
 #[cfg(target_os = "linux")]
 mod netlink;
+mod number;
 mod ports;
 #[cfg(target_os = "linux")]
 mod power;
@@ -51,6 +52,7 @@ pub use history::*;
 pub use logs::{LogLine, LogQuery, Reader, log_activity, logs};
 pub use metric::{Metric, Reading};
 pub use names::host_name_of;
+pub use number::ByNumber;
 pub use types::*;
 
 pub fn host_name() -> String {

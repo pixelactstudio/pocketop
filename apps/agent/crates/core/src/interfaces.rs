@@ -6,10 +6,10 @@ use std::ffi::CStr;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use crate::Network;
 use crate::collector::{addresses, is_physical};
 use crate::kept::Kept;
-use crate::netlink::{Socket, number};
+use crate::netlink::{Socket, attributes, number};
+use crate::{ByNumber, Network};
 
 /// Bytes received and sent.
 type Bytes = (u64, u64);
@@ -49,7 +49,9 @@ impl Interfaces {
     /// All of them, without rates. Nothing when the system does not say.
     pub(crate) fn read(&mut self, buffer: &mut Vec<u8>) -> Option<Vec<Network>> {
         // Without anybody who says it, they can always have changed.
-        let has_news = self.changes.as_ref().is_none_or(Socket::has_news);
+        let has_news = self.changes.as_ref().is_none_or(|changes| {
+            changes.has_news(buffer, |kind, body| !is_known(&self.known, kind, body))
+        });
         if has_news || self.known.is_empty() {
             // Without an answer, the next reading asks again.
             self.known = list().unwrap_or_default();
@@ -76,7 +78,7 @@ impl Interfaces {
     }
 
     /// By the index of the interface.
-    fn bytes(&mut self, buffer: &mut Vec<u8>) -> Option<HashMap<u32, Bytes>> {
+    fn bytes(&mut self, buffer: &mut Vec<u8>) -> Option<ByNumber<u32, Bytes>> {
         if let Some(questions) = &self.questions {
             // The list can change while the kernel writes it.
             for _ in 0..3 {
@@ -99,13 +101,13 @@ impl Interfaces {
 const ASKED: usize = 12;
 
 /// Asks for the counters of all interfaces. Nothing when the list changed meanwhile.
-fn ask(socket: &Socket, buffer: &mut Vec<u8>) -> io::Result<Option<HashMap<u32, Bytes>>> {
+fn ask(socket: &Socket, buffer: &mut Vec<u8>) -> io::Result<Option<ByNumber<u32, Bytes>>> {
     /// The counters that `ip -s link` shows, and nothing about bridges or cards.
     const COUNTERS: u32 = 1;
 
     let mut question = [0_u8; ASKED];
     question[8..].copy_from_slice(&COUNTERS.to_ne_bytes());
-    let mut bytes = HashMap::new();
+    let mut bytes = ByNumber::default();
     let is_whole = socket.ask(libc::RTM_GETSTATS, &question, buffer, |body| {
         bytes.extend(counters(body));
     })?;
@@ -115,23 +117,52 @@ fn ask(socket: &Socket, buffer: &mut Vec<u8>) -> io::Result<Option<HashMap<u32, 
 /// From a `struct if_stats_msg`, and `struct rtnl_link_stats64` in the attribute behind it.
 fn counters(body: &[u8]) -> Option<(u32, Bytes)> {
     let index = number(body, 4)?;
-    let mut attributes = body.get(ASKED..)?;
-    loop {
-        let length = u16::from_ne_bytes(attributes.get(..2)?.try_into().ok()?);
-        let kind = u16::from_ne_bytes(attributes.get(2..4)?.try_into().ok()?);
-        // The kernel can put an empty one in front, to align the numbers.
-        if kind == 1 {
-            break;
-        }
-        let next = usize::from(length).next_multiple_of(4).max(4);
-        attributes = attributes.get(next..)?;
-    }
+    // The kernel can put an empty one in front, to align the numbers.
+    let (_, numbers) = attributes(body.get(ASKED..)?).find(|(kind, _)| *kind == 1)?;
     // Packets received and sent, then bytes received and sent.
     let long = |at: usize| {
-        let bytes = attributes.get(4 + at * 8..12 + at * 8)?;
+        let bytes = numbers.get(at * 8..8 + at * 8)?;
         Some(u64::from_ne_bytes(bytes.try_into().ok()?))
     };
     Some((index, (long(2)?, long(3)?)))
+}
+
+/// Whether news say something that is not new. A router confirms addresses of IPv6 several times a
+/// minute, and wireless cards tell every search for networks.
+fn is_known(known: &[Interface], kind: u16, body: &[u8]) -> bool {
+    /// The sizes of `struct ifinfomsg` and `struct ifaddrmsg`, which both have the index at 4.
+    const LINK: usize = 16;
+    const ADDRESS: usize = 8;
+    const NAME: u16 = 3;
+    /// Between two that are connected directly, this is the address of the other end.
+    const ANY: u16 = 1;
+    const OWN: u16 = 2;
+
+    let find = |start: usize, wanted: u16| {
+        let mut attributes = attributes(body.get(start..)?);
+        Some(attributes.find(|(kind, _)| *kind == wanted)?.1)
+    };
+    let index = number(body, 4);
+    let Some(interface) = known.iter().find(|one| Some(one.index) == index) else {
+        return false;
+    };
+    match kind {
+        libc::RTM_NEWLINK => find(LINK, NAME)
+            .is_some_and(|name| name.strip_suffix(&[0]) == Some(interface.name.as_bytes())),
+        libc::RTM_NEWADDR => {
+            let address = find(ADDRESS, OWN).or_else(|| find(ADDRESS, ANY));
+            let address: Option<IpAddr> = address.and_then(|bytes| match bytes.len() {
+                4 => Some(<[u8; 4]>::try_from(bytes).ok()?.into()),
+                _ => Some(<[u8; 16]>::try_from(bytes).ok()?.into()),
+            });
+            // None is left of one that is not worth showing.
+            address.is_some_and(|address| {
+                let mut shown = addresses(std::iter::once(address)).into_iter();
+                shown.all(|address| interface.addresses.contains(&address))
+            })
+        }
+        _ => false,
+    }
 }
 
 /// Lines of `<name>: <bytes received> <7 other numbers> <bytes sent> ...` after two with titles.
@@ -251,6 +282,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_changes_are_news() {
+        fn message(start: &[u8], attributes: &[(u16, &[u8])]) -> Vec<u8> {
+            let mut message = start.to_vec();
+            message[4] = 7;
+            for (kind, content) in attributes {
+                message.extend((4 + content.len() as u16).to_ne_bytes());
+                message.extend(kind.to_ne_bytes());
+                message.extend(*content);
+                message.resize(message.len().next_multiple_of(4), 0);
+            }
+            message
+        }
+        let link = |name: &[u8]| message(&[0; 16], &[(9, &[1; 5]), (3, name)]);
+        let address = |ip: &str| match ip.parse().unwrap() {
+            IpAddr::V4(ip) => message(&[0; 8], &[(1, &[9; 4]), (2, &ip.octets())]),
+            IpAddr::V6(ip) => message(&[0; 8], &[(1, &ip.octets())]),
+        };
+        let known = [Interface {
+            index: 7,
+            name: "eth0".into(),
+            is_physical: true,
+            addresses: vec!["10.0.0.2".into(), "2001:db8::2".into()],
+        }];
+        let is_known = |kind, body: &[u8]| is_known(&known, kind, body);
+        assert!(is_known(libc::RTM_NEWLINK, &link(b"eth0\0")));
+        assert!(!is_known(libc::RTM_NEWLINK, &link(b"wan\0")), "renamed");
+        assert!(!is_known(libc::RTM_DELLINK, &link(b"eth0\0")));
+        for old in ["10.0.0.2", "2001:db8::2", "fe80::1"] {
+            assert!(is_known(libc::RTM_NEWADDR, &address(old)), "{old}");
+            assert!(!is_known(libc::RTM_DELADDR, &address(old)), "{old}");
+        }
+        assert!(!is_known(libc::RTM_NEWADDR, &address("10.0.0.3")));
+        assert!(!is_known(libc::RTM_NEWADDR, &address("2001:db8::3")));
+        assert!(!is_known(libc::RTM_NEWADDR, &[7; 9]));
+        assert!(!is_known(libc::RTM_NEWADDR, &[]));
     }
 
     #[test]

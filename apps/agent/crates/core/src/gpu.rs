@@ -237,12 +237,16 @@ pub(crate) struct Gpus {
     amd: Files,
     /// Names of cards from NVIDIA by their address.
     names: HashMap<String, String>,
+    missing: crate::kept::Missing,
 }
 
 #[cfg(target_os = "linux")]
 impl Gpus {
     /// With what each program uses, or without. A card whose driver does not answer has no values.
     pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
+        if self.missing.is_recent() {
+            return Vec::new();
+        }
         let drivers = std::path::Path::new("/sys/bus/pci/drivers");
         let mut gpus = Vec::new();
         for device in pci_devices(&drivers.join("nvidia")) {
@@ -280,6 +284,7 @@ impl Gpus {
                 read_amd(&device, &mut self.amd)
             });
         }
+        self.missing.set(gpus.is_empty());
         number(&mut gpus);
         gpus
     }

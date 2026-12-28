@@ -9,6 +9,26 @@ use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+/// For something that most systems do not have, such as ZFS. It can come while this runs, so it is
+/// looked for again after a minute.
+#[derive(Default)]
+pub(crate) struct Missing(Option<Instant>);
+
+impl Missing {
+    pub(crate) fn is_recent(&self) -> bool {
+        const AGAIN: Duration = Duration::from_secs(60);
+        self.0.is_some_and(|since| since.elapsed() < AGAIN)
+    }
+
+    pub(crate) fn set(&mut self, is_missing: bool) {
+        if !is_missing {
+            self.0 = None;
+        } else if !self.is_recent() {
+            self.0 = Some(Instant::now());
+        }
+    }
+}
+
 pub(crate) struct Kept {
     path: PathBuf,
     file: Option<File>,

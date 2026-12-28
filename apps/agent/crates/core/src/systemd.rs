@@ -4,7 +4,7 @@
 //! It needs only this, so it needs no D-Bus library. The format is described in the
 //! [specification](https://dbus.freedesktop.org/doc/dbus-specification.html).
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
@@ -29,7 +29,7 @@ const SERVICE: &str = "org.freedesktop.systemd1.Service";
 
 /// A connection that stays open.
 pub(crate) struct Bus {
-    stream: UnixStream,
+    stream: BufReader<UnixStream>,
     /// The number of the last call.
     last: u32,
     /// systemd says when a service changes.
@@ -58,7 +58,7 @@ impl Bus {
         stream.write_all(b"BEGIN\r\n")?;
 
         let mut bus = Self {
-            stream,
+            stream: BufReader::new(stream),
             last: 0,
             is_told: false,
         };
@@ -88,24 +88,31 @@ impl Bus {
     /// Whether a service can have changed since the last call.
     pub(crate) fn has_news(&mut self) -> io::Result<bool> {
         let mut has_news = !self.is_told;
-        loop {
-            let mut byte = 0_u8;
-            // SAFETY: the pointer is valid for one byte, which also stays in the queue.
-            let read = unsafe {
-                let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT;
-                libc::recv(self.stream.as_raw_fd(), (&raw mut byte).cast(), 1, flags)
-            };
-            match read {
-                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
-                1.. => has_news |= receive(&mut self.stream)?.is_about_a_service(),
-                _ => {
-                    let error = io::Error::last_os_error();
-                    return match error.kind() {
-                        io::ErrorKind::WouldBlock => Ok(has_news),
-                        _ => Err(error),
-                    };
-                }
-            }
+        while self.has_message()? {
+            has_news |= receive(&mut self.stream)?.is_about_a_service();
+        }
+        Ok(has_news)
+    }
+
+    /// Whether there is one to receive, without waiting for it.
+    fn has_message(&self) -> io::Result<bool> {
+        if !self.stream.buffer().is_empty() {
+            return Ok(true);
+        }
+        let mut byte = 0_u8;
+        // SAFETY: the pointer is valid for one byte, which also stays in the queue.
+        let read = unsafe {
+            let flags = libc::MSG_PEEK | libc::MSG_DONTWAIT;
+            let socket = self.stream.get_ref().as_raw_fd();
+            libc::recv(socket, (&raw mut byte).cast(), 1, flags)
+        };
+        match read {
+            0 => Err(io::ErrorKind::UnexpectedEof.into()),
+            1.. => Ok(true),
+            _ => match io::Error::last_os_error() {
+                error if error.kind() == io::ErrorKind::WouldBlock => Ok(false),
+                error => Err(error),
+            },
         }
     }
 
@@ -138,7 +145,7 @@ impl Bus {
     ) -> io::Result<Vec<u8>> {
         self.last += 1;
         let message = call(self.last, target, interface, member, signature, body);
-        self.stream.write_all(&message)?;
+        self.stream.get_mut().write_all(&message)?;
         loop {
             let message = receive(&mut self.stream)?;
             if message.answers == Some(self.last) {

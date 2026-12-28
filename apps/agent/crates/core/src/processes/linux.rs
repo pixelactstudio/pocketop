@@ -14,11 +14,11 @@ use super::kernel::{Task, Tasks};
 use super::{command, elapsed, rate};
 use crate::cgroup::ContainerGroup;
 use crate::procfs::Stat;
-use crate::{Process, procfs};
+use crate::{ByNumber, Process, procfs};
 
 pub(crate) struct Processes {
     /// By PID. Only processes that existed at the last reading.
-    known: HashMap<u32, Known>,
+    known: ByNumber<u32, Known>,
     source: Source,
     debts: Vec<Debt>,
     users: Users,
@@ -190,7 +190,7 @@ impl Processes {
             )
         };
         Self {
-            known: HashMap::new(),
+            known: ByNumber::default(),
             source: Source::default(),
             debts: Vec::new(),
             users: Users::default(),
@@ -215,7 +215,7 @@ impl Processes {
             self.boot_time = boot_time;
         }
         let pids = self.source.pids();
-        let mut ended: HashMap<_, _> = self
+        let mut ended: ByNumber<_, _> = self
             .known
             .extract_if(|pid, _| pids.binary_search(pid).is_err())
             .collect();
@@ -274,7 +274,7 @@ impl Processes {
             known.used = Used::default();
             known.is_asleep = true;
             if !known.kernel {
-                self.memory(pid);
+                self.memory(pid, with_work);
             }
             return None;
         }
@@ -339,20 +339,22 @@ impl Processes {
         let has_memory = !known.kernel;
         self.known.insert(pid, known);
         if has_memory {
-            self.memory(pid);
+            self.memory(pid, with_work);
         }
         gone
     }
 
-    /// Reads how much memory a process uses, if that can have changed.
-    fn memory(&mut self, pid: u32) {
+    /// Reads how much memory a process uses, if that can have changed. For the history, half a percent
+    /// is no change.
+    fn memory(&mut self, pid: u32, exactly: bool) {
         let Some(known) = self.known.get_mut(&pid) else {
             return;
         };
         let pages = self.source.pages(pid);
-        let can_differ = match pages {
-            Some(_) => pages != known.pages,
-            None => !known.is_asleep,
+        let can_differ = match (pages, known.pages) {
+            (Some(now), Some(before)) if !exactly => now.abs_diff(before) > before / 200,
+            (Some(_), _) => pages != known.pages,
+            (None, _) => !known.is_asleep,
         };
         // The system can move the memory of one that sleeps to swap, and what the kernel says can be
         // a little behind, so look every fourth time without a reason.
@@ -400,7 +402,7 @@ impl Processes {
     }
 
     /// Takes out of each parent what was already counted for its children that have ended.
-    fn settle(&mut self, ended: &HashMap<u32, Known>) {
+    fn settle(&mut self, ended: &ByNumber<u32, Known>) {
         let late = std::mem::take(&mut self.debts).into_iter();
         let new = ended.values().filter(|known| !known.kernel);
         let new = new.map(|known| Debt {
@@ -755,7 +757,7 @@ mod tests {
         let shell = used(5, 300, 40, 70);
         let mut processes = running(&[(1, 0, Used::default()), (10, 1, shell)]);
         // Of the 300, 100 were counted while the child ran, and 40 of what it wrote.
-        let ended = HashMap::from([(20, known(10, 100, (0, 40)))]);
+        let ended = ByNumber::from_iter([(20, known(10, 100, (0, 40)))]);
         processes.settle(&ended);
         assert_eq!(processes.known[&10].used, used(5, 200, 40, 30));
         assert_eq!(processes.debts, []);
@@ -765,7 +767,7 @@ mod tests {
     fn what_ended_together_is_taken_out_where_it_arrives() {
         // 20 is the child of 10, and 30 that of 20. Both have ended.
         let ended = || {
-            HashMap::from([
+            ByNumber::from_iter([
                 (20, known(10, 100, (50, 0))),
                 (30, known(20, 1000, (500, 0))),
             ])
@@ -796,22 +798,22 @@ mod tests {
         let mut processes = running(&[(1, 0, first), (10, 1, used(7, 0, 0, 0))]);
         let mut child = known(10, 100, (0, 8));
         child.just_ended = true;
-        processes.settle(&HashMap::from([(20, child)]));
+        processes.settle(&ByNumber::from_iter([(20, child)]));
         assert_eq!(processes.known[&1].used, used(0, 500, 0, 50));
         assert_eq!(processes.known[&10].used, used(7, 0, 0, 0));
         assert_eq!(processes.debts.len(), 1);
 
         processes.known.get_mut(&10).unwrap().used = used(7, 130, 0, 9);
-        processes.settle(&HashMap::new());
+        processes.settle(&ByNumber::default());
         assert_eq!(processes.known[&10].used, used(7, 30, 0, 1));
 
         // The same when the parent has run for so short that its clock does not show it yet.
         processes.known.get_mut(&10).unwrap().is_asleep = true;
-        processes.settle(&HashMap::from([(21, known(10, 100, (0, 0)))]));
+        processes.settle(&ByNumber::from_iter([(21, known(10, 100, (0, 0)))]));
         assert_eq!(processes.known[&1].used, used(0, 500, 0, 50));
         assert_eq!(processes.debts.len(), 1);
         // A parent that ignores its children never gets anything, and nothing piles up.
-        processes.settle(&HashMap::new());
+        processes.settle(&ByNumber::default());
         assert_eq!(processes.debts, []);
     }
 
@@ -820,13 +822,13 @@ mod tests {
         // Such as `sudo` in a shell, when it starts a program as this user again.
         let mut processes = running(&[(10, 0, Used::default()), (20, 10, Used::default())]);
         processes.known.get_mut(&20).unwrap().sees_io = false;
-        processes.settle(&HashMap::from([(30, known(20, 0, (0, 800)))]));
+        processes.settle(&ByNumber::from_iter([(30, known(20, 0, (0, 800)))]));
         assert_eq!(processes.debts, []);
 
         let sudo = processes.known.remove(&20).unwrap();
         // 5 of these are its own.
         processes.known.get_mut(&10).unwrap().used = used(0, 0, 0, 805);
-        processes.settle(&HashMap::from([(20, sudo)]));
+        processes.settle(&ByNumber::from_iter([(20, sudo)]));
         assert_eq!(processes.known[&10].used, used(0, 0, 0, 5));
     }
 
@@ -835,7 +837,8 @@ mod tests {
         // 20 ended, and an unrelated process has its PID now. Its old parent was 10.
         let other = used(3, 60, 0, 0);
         let mut processes = running(&[(10, 0, used(0, 150, 0, 0)), (20, 10, other)]);
-        let ended = HashMap::from([(20, known(10, 100, (0, 0))), (30, known(20, 40, (0, 0)))]);
+        let ended =
+            ByNumber::from_iter([(20, known(10, 100, (0, 0))), (30, known(20, 40, (0, 0)))]);
         processes.settle(&ended);
         assert_eq!(processes.known[&20].used, used(3, 60, 0, 0));
         assert_eq!(processes.known[&10].used, used(0, 10, 0, 0));

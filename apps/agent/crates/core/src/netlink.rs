@@ -8,6 +8,8 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 pub(crate) struct Socket(OwnedFd);
 
 const HEADER: usize = 16;
+/// Larger than any part of an answer.
+const ROOM: usize = 32 << 10;
 
 impl Socket {
     /// `groups` are the kinds of news that the kernel sends without a question.
@@ -44,21 +46,32 @@ impl Socket {
         }
     }
 
-    /// Whether the kernel has sent news since the last call. What they say is thrown away.
-    pub(crate) fn has_news(&self) -> bool {
+    /// Whether the kernel has sent news since the last call for which `matters` is true. It gets the kind
+    /// and the content of each.
+    pub(crate) fn has_news(
+        &self,
+        buffer: &mut Vec<u8>,
+        mut matters: impl FnMut(u16, &[u8]) -> bool,
+    ) -> bool {
+        buffer.resize(buffer.len().max(ROOM), 0);
         let mut has_news = false;
         loop {
-            // SAFETY: with a length of zero, nothing is written.
+            // SAFETY: the kernel writes at most the given length. With the second flag it returns how
+            // long the message was, also when it did not fit.
             let read = unsafe {
-                let nowhere = std::ptr::null_mut();
-                libc::recv(self.0.as_raw_fd(), nowhere, 0, libc::MSG_DONTWAIT)
+                let (start, length) = (buffer.as_mut_ptr().cast(), buffer.len());
+                let flags = libc::MSG_DONTWAIT | libc::MSG_TRUNC;
+                libc::recv(self.0.as_raw_fd(), start, length, flags)
             };
-            if read < 0 {
+            let Ok(read) = usize::try_from(read) else {
                 // Other errors say that there was more than the kernel could keep.
                 let error = io::Error::last_os_error().kind();
                 return has_news || error != io::ErrorKind::WouldBlock;
-            }
-            has_news = true;
+            };
+            has_news |= match buffer.get(..read) {
+                Some(part) => messages(part).any(|(kind, _, body)| matters(kind, body)),
+                None => true,
+            };
         }
     }
 
@@ -71,9 +84,6 @@ impl Socket {
         buffer: &mut Vec<u8>,
         mut each: impl FnMut(&[u8]),
     ) -> io::Result<bool> {
-        /// Larger than any part of an answer.
-        const ROOM: usize = 32 << 10;
-
         let length = HEADER + question.len();
         let flags = (libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16;
         buffer.resize(buffer.len().max(ROOM), 0);
@@ -114,6 +124,18 @@ impl Socket {
     }
 }
 
+/// The kind and the content of each attribute, which many messages end with.
+pub(crate) fn attributes(mut rest: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
+    std::iter::from_fn(move || {
+        let length = usize::from(u16::from_ne_bytes(rest.get(..2)?.try_into().ok()?));
+        let kind = u16::from_ne_bytes(rest.get(2..4)?.try_into().ok()?);
+        let content = rest.get(4..length)?;
+        rest = rest.get(length.next_multiple_of(4)..).unwrap_or_default();
+        // The highest bits say something about the content.
+        Some((kind & 0x3fff, content))
+    })
+}
+
 /// The kind, the flags and the content of each message.
 fn messages(mut part: &[u8]) -> impl Iterator<Item = (u16, u16, &[u8])> {
     std::iter::from_fn(move || {
@@ -140,6 +162,8 @@ mod tests {
         assert_eq!(messages(&[]).count(), 0);
         assert_eq!(messages(&[9; 40]).count(), 0, "longer than what is there");
         assert_eq!(messages(&[0; 40]).count(), 0, "shorter than its own start");
+        assert_eq!(attributes(&[9; 40]).count(), 0);
+        assert_eq!(attributes(&[0; 40]).count(), 0);
     }
 
     #[test]
@@ -152,7 +176,10 @@ mod tests {
         let mut found = 0;
         let addresses = socket.ask(libc::RTM_GETADDR, &[0; 8], &mut buffer, |_| found += 1);
         assert!(addresses.unwrap() && found > 0);
-        assert!(!socket.has_news(), "it did not ask for any");
+        assert!(
+            !socket.has_news(&mut buffer, |_, _| true),
+            "it did not ask for any"
+        );
     }
 
     /// It says so only at the end of the list.

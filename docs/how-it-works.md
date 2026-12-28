@@ -166,6 +166,9 @@ Some work is left out on purpose:
   and go, and are not recorded.
 - A sleeping GPU is not asked, because that would wake it and drain the battery.
 - Details of a service are only read again when its state has changed.
+- While no screen shows disks, how full they are is read every third time, and the owner of a port that was
+  known before is checked every fourth time.
+- News about network cards that change nothing are ignored, such as a router that confirms an address.
 - Which program uses the memory of a graphics card is only read while a screen shows it. For AMD, that
   is only in a file for every open file of every process, which would cost more than all the rest.
 
