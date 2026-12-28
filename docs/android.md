@@ -102,6 +102,21 @@ screen off, and only when the phone can reach the machine. A machine that did no
 asked once an hour, until the phone joins another network or you open the app. For alerts that must
 arrive at once, add a [receiver](alerts.md#receivers) such as ntfy or Telegram.
 
+For a rule about one thing, open the disk, the program or the service in the app and tap **Alert me
+about this**. The rule opens already filled in, and you only save it. When there is a rule for that
+thing already, it opens that one. This needs the right to change alert rules.
+
+## Good to know
+
+- **Machines with an alert** stand at the top of the list.
+- **Hold a machine** in the list to rename it, change its tags, connect again or remove it.
+- **Hold a live graph** and it stops. Move the finger to read a value. It goes on when you let go.
+- **Keep the screen on** in the settings holds the screen on while you watch live values.
+- **What is new** in the settings lists what has changed. It opens once by itself after an update.
+- **Report a problem** in the settings opens a new issue on GitHub in your browser. The versions of the
+  app, of Android and of Pocketop on your machines are filled in. Names of machines, addresses and
+  programs are not. Anyone can read the issue.
+
 ## Widgets and lock
 
 - **Widgets:** touch and hold the home screen, choose the widgets of Pocketop, and pick a machine.
@@ -145,6 +160,9 @@ revoke it on each machine, as below.
 - **A machine in the app:** open it, tap the three dots, then **Remove**. The phone deletes its key.
 
 ## When it does not connect
+
+Open the machine. The app shows which addresses it has tried and what came back, when it tries again,
+and what to check. **Try now** does not wait for that.
 
 | The app says | Do this |
 |---|---|

@@ -1,10 +1,14 @@
 // The live graph of a page: the last minute, grey with clock times after a lost connection.
-import type { ComponentProps } from 'react';
+import { useRef, type ComponentProps } from 'react';
 import { Pressable } from 'react-native';
 
+import phone from '../../modules/pocketop-phone/index.ts';
+import { hold } from '../held.ts';
 import type { State } from '../lib/connection.ts';
 import { clockExactly } from '../lib/format.ts';
+import { sum } from '../lib/live.ts';
 import { LiveGraph } from './graphs/live.tsx';
+import { useEntry } from './machine.tsx';
 
 export function LastMinute({
   state,
@@ -21,6 +25,8 @@ export function LastMinute({
   /** A second way to what the headline opens. */
   onPress?: () => void;
 }) {
+  const { connection } = useEntry();
+  const letGo = useRef<(() => void) | null>(null);
   const old = state.status !== 'online';
   const last = state.live.time;
   const values = graph.samples.flatMap(({ values }) => (values[0] === null || graph.layers ? [] : [values[0]!]));
@@ -33,6 +39,16 @@ export function LastMinute({
       old={old}
       times={old ? [clockExactly(last - 60_000), clockExactly(last - 30_000), clockExactly(last)] : undefined}
       label={label}
+      read={({ time, values }) => {
+        const known = values.filter((value) => value !== null);
+        // Of parts, their sum, and of two lines both.
+        return [clockExactly(time), graph.layers ? format(sum(known, (value) => value)) : known.map(format).join(', ')];
+      }}
+      onHold={(holds) => {
+        letGo.current?.();
+        letGo.current = holds ? hold(connection) : null;
+        if (holds) phone.tick().catch(console.warn);
+      }}
     />
   );
   if (!onPress) return drawn;

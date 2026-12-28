@@ -1,4 +1,5 @@
-// The three dots of a machine: rename, about, and remove, which asks first.
+// The three dots of a machine, and what holding its row opens: rename, connect again, about, and
+// remove, which asks first.
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert } from 'react-native';
@@ -61,6 +62,16 @@ export function MachineMenu({ visible, onClose }: { visible: boolean; onClose: (
       ) : (
         <>
           <ListRow icon="rename" title="Rename and tags" onPress={() => open('/machine/[id]/edit')} />
+          <ListRow
+            icon="restart"
+            title="Connect again"
+            arrow={false}
+            onPress={() => {
+              close();
+              connection.stop();
+              connection.start();
+            }}
+          />
           <ListRow icon="info" title="About this machine" onPress={() => open('/machine/[id]/about')} />
           <ListRow icon="remove" title="Remove" danger arrow={false} onPress={() => setAsking(true)} />
         </>

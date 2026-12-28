@@ -3,9 +3,10 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 
-import { energy, midnight, money } from '@/lib/format';
+import { date, energy, midnight, money } from '@/lib/format';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
 import { inSteps } from '@/lib/fired';
+import { NEWS, timeOf } from '@/lib/news';
 import { CURRENCIES, locksWhen, priceOf, tellsWhat, widgetsRead } from '@/lib/settings';
 import { phoneSends } from '@/lib/telemetry';
 import { getMachines } from '@/machines';
@@ -93,6 +94,12 @@ export default function Settings() {
             onPress={() => router.push('/settings/lock')}
           />
           <ListRow
+            icon="device"
+            title="Keep the screen on"
+            second="While you watch live values"
+            toggle={{ on: settings.awake, onChange: (awake) => changeSettings({ awake }) }}
+          />
+          <ListRow
             icon="monitoring"
             title="Usage data"
             second={phoneSends(consent)}
@@ -115,6 +122,8 @@ export default function Settings() {
             value="Simple Icons, Lucide"
             onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/apps/mobile/src/ui/logos.ts`)}
           />
+          <FactRow name="What is new" value={date(timeOf(NEWS[0]!.day))} onPress={() => router.push('/settings/news')} />
+          <FactRow name="Report a problem" value="GitHub" onPress={() => router.push('/settings/report')} />
           <Text kind="secondLine" color="textQuiet" style={styles.note}>
             No account. This app connects to your machines directly, with no server in between.
           </Text>

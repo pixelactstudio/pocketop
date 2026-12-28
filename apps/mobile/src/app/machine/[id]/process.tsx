@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process } from '@pocketop/protocol';
 
+import { aboutProgram } from '@/lib/alert-me';
 import { clean, cleanText } from '@/lib/check';
 import { clock, coresParts, share, sizeParts, speedParts, when } from '@/lib/format';
 import { LAST_PROCESS, numberOf } from '@/lib/links';
@@ -14,6 +15,7 @@ import { familyOf, MEASURES, rowsOf, type Measure } from '@/lib/programs';
 import { shortService } from '@/lib/running';
 import { portsText, splitPath } from '@/lib/used';
 import { useMachineState } from '@/machines';
+import { AlertMe } from '@/ui/alert-me';
 import { Button, Chips } from '@/ui/button';
 import { useConfirmed } from '@/ui/confirmed';
 import { LABELS, LiveUse } from '@/ui/live-use';
@@ -103,6 +105,16 @@ function Body({ pid, started, name }: Which) {
           </Stage>
           <Sheet>
             <About pid={pid} started={started} />
+            <AlertMe
+              about={clean(name)}
+              second="When it stops, or needs too much"
+              state={frame}
+              wishes={() => {
+                const { live } = connection.state;
+                const { cpu, memory } = find(live, pid, started) ?? {};
+                return aboutProgram(name, { cpu, memory }, { threads: live.cpu?.cores.length, memory: live.memory?.total });
+              }}
+            />
             {frame.permissions.kill ? (
               <View style={styles.action}>
                 <Button

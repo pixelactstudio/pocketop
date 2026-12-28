@@ -184,10 +184,17 @@ export type Watching = Partial<Needs> & { only?: string[] };
 
 export type Status = 'off' | 'connecting' | 'online' | 'offline' | 'refused';
 
+/** `reason` as in `explain`. */
+export type Tried = { host: string; reason: string };
+
 export type State = {
   status: Status;
   /** Why it is offline or refused, as a sentence. */
   problem: string | null;
+  /** The addresses of the last round that led nowhere, and what each of them said. */
+  tried: Tried[];
+  /** When it tries again by itself. Null while it does not wait for that. */
+  next: number | null;
   hostName: string;
   permissions: Permissions;
   /** The agent is from before alert rules and receivers could be changed from here. */
@@ -313,6 +320,8 @@ export class Connection {
   state: State = {
     status: 'off',
     problem: null,
+    tried: [],
+    next: null,
     hostName: '',
     permissions: { kill: false, services: false, alerts: false, logs: false, settings: false },
     old: false,
@@ -347,6 +356,7 @@ export class Connection {
   #since = 0;
   /** A reason that says more than "no answer", from any address of this round. */
   #reason: string | null = null;
+  #tried: Tried[] = [];
   #watched = NO_NEEDS;
   /** The only services that the last `watch` with services named. Empty when it asked for all. */
   #named: string[] = [];
@@ -377,7 +387,7 @@ export class Connection {
     if (this.#socket) return;
     clearTimeout(this.#retry);
     this.#rounds = 0;
-    this.#set({ status: 'connecting' });
+    this.#set({ status: 'connecting', next: null });
     this.#open(0);
   }
 
@@ -385,7 +395,7 @@ export class Connection {
     clearTimeout(this.#retry);
     this.#socket?.close();
     this.#lost();
-    this.#set({ status: 'off', problem: null });
+    this.#set({ status: 'off', problem: null, next: null });
   }
 
   /** Streams these metrics until the returned function is called. */
@@ -585,7 +595,10 @@ export class Connection {
   /** `tried` counts the addresses of this round. */
   #open(tried: number): void {
     const { hosts, fingerprint, key, device } = this.#address;
-    if (tried === 0) this.#reason = null;
+    if (tried === 0) {
+      this.#reason = null;
+      this.#tried = [];
+    }
     const host = hosts[this.#host % hosts.length]!;
     this.#socket = handshake(
       this.#transport,
@@ -594,11 +607,13 @@ export class Connection {
         welcome: (welcome) => this.#welcome(welcome, host),
         failed: (reason) => {
           this.#socket = null;
+          this.#tried.push({ host, reason });
           this.#failed(reason, tried + 1);
         },
         message: (text) => this.#message(text),
         closed: (reason) => {
           this.#lost();
+          this.#tried = [];
           // It sends what it must not, and would do so again.
           if (reason === 'protocol') return this.#set({ status: 'refused', problem: explain(reason) });
           // One that keeps breaking right away gets longer and longer pauses.
@@ -611,7 +626,7 @@ export class Connection {
   }
 
   #failed(reason: string, tried: number): void {
-    if (isFinal(reason)) return this.#set({ status: 'refused', problem: explain(reason) });
+    if (isFinal(reason)) return this.#set({ status: 'refused', problem: explain(reason), tried: this.#tried, next: null });
     if (reason === 'limit') return this.#later('offline', explain(reason), LIMIT_PAUSE_MS);
     if (reason !== 'network') this.#reason = reason;
     this.#host++;
@@ -625,7 +640,7 @@ export class Connection {
     pause = Math.min(LONGEST_PAUSE_MS, 1000 * 2 ** this.#rounds),
   ): void {
     this.#rounds++;
-    this.#set({ status, problem });
+    this.#set({ status, problem, tried: this.#tried, next: Date.now() + pause });
     this.#retry = setTimeout(() => this.#open(0), pause);
   }
 
@@ -639,6 +654,8 @@ export class Connection {
     this.#set({
       status: 'online',
       problem: null,
+      tried: [],
+      next: null,
       permissions: {
         kill: kill ?? false,
         services: services ?? false,

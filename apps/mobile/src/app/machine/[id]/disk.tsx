@@ -3,6 +3,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { aboutDisk } from '@/lib/alert-me';
 import { clean, cleanText } from '@/lib/check';
 import { partOf, share, since, size, speed } from '@/lib/format';
 import { percent } from '@/lib/live';
@@ -11,6 +12,7 @@ import { summary } from '@/lib/range';
 import { saidOf } from '@/lib/said';
 import { niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
+import { AlertMe } from '@/ui/alert-me';
 import { AlertLine } from '@/ui/alerts';
 import { KeyLine } from '@/ui/graphs/frame';
 import { LastMinute } from '@/ui/last-minute';
@@ -153,6 +155,12 @@ function Now({ mount }: { mount: string }) {
         </View>
       </Groups>
       <Sheet>
+        <AlertMe
+          about={clean(mount)}
+          second="When it gets too full"
+          state={state}
+          wishes={() => aboutDisk(mount, used)}
+        />
         <Recorded mount={mount} />
       </Sheet>
     </>

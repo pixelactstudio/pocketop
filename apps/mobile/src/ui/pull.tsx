@@ -3,6 +3,7 @@
 import { createContext, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { RefreshControl, type RefreshControlProps } from 'react-native';
 
+import phone from '../../modules/pocketop-phone/index.ts';
 import type { Connection, State } from '../lib/connection.ts';
 import { useTheme } from './theme.ts';
 
@@ -43,7 +44,10 @@ export function usePull(connection: Connection, { status }: State, once: boolean
   const busy = asking || status === 'connecting';
   useEffect(() => {
     if (!pulled || busy) return;
-    const timer = setTimeout(() => setPulled(false), SETTLES_MS);
+    const timer = setTimeout(() => {
+      setPulled(false);
+      phone.tick().catch(console.warn);
+    }, SETTLES_MS);
     return () => clearTimeout(timer);
   }, [pulled, busy]);
   return (

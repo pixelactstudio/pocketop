@@ -4,10 +4,8 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import type { State } from '../lib/connection.ts';
-import { ago } from '../lib/format.ts';
 import { Button } from './button.tsx';
 import { useEntry } from './machine.tsx';
-import { useNow } from './now.ts';
 import { WaitingRow } from './rows.tsx';
 import { Sheet } from './sheet.tsx';
 import { Text } from './text.tsx';
@@ -16,7 +14,6 @@ import { space } from './theme.ts';
 export function Waiting({ state }: { state: State }) {
   const router = useRouter();
   const { machine, connection } = useEntry();
-  const now = useNow();
   const { status, problem } = state;
   if (status !== 'offline' && status !== 'refused') {
     return (
@@ -29,18 +26,33 @@ export function Waiting({ state }: { state: State }) {
       </Sheet>
     );
   }
-  const seen = machine.lastSeen === null ? '' : ` Last seen ${ago(machine.lastSeen, now)}.`;
+  // In few words, as some of these pages do not scroll. All of it stands on a page of its own.
   return (
     <Sheet style={styles.sheet}>
       <View style={styles.why}>
         <Text kind="section" accessibilityRole="header">
           {status === 'refused' ? 'The machine refused this phone' : 'Offline'}
         </Text>
-        <Text kind="paragraph" color="textQuiet" accessibilityLiveRegion="polite">
-          {`${problem ?? ''}${seen}`}
-        </Text>
-        {status === 'refused' ? <Button label="Pair again" onPress={() => router.push('/add')} /> : null}
-        <Button label="Try again" kind="quiet" onPress={() => connection.start()} />
+        {problem ? (
+          <Text kind="paragraph" color="textQuiet" accessibilityLiveRegion="polite">
+            {problem}
+          </Text>
+        ) : null}
+        {status === 'refused' ? (
+          <>
+            <Button label="Pair again" onPress={() => router.push('/add')} />
+            <Button label="Try again" kind="quiet" onPress={() => connection.start()} />
+          </>
+        ) : (
+          <>
+            <Button label="Try now" onPress={() => connection.start()} />
+            <Button
+              label="What to check"
+              kind="quiet"
+              onPress={() => router.push({ pathname: '/machine/[id]/offline', params: { id: machine.fingerprint } })}
+            />
+          </>
+        )}
       </View>
     </Sheet>
   );
@@ -65,6 +77,6 @@ export function Says({ text, onRetry }: { text: string; onRetry?: () => void }) 
 const styles = StyleSheet.create({
   says: { paddingHorizontal: space.margin, gap: space.mark },
   retry: { flexDirection: 'row', paddingBottom: space.inner },
+  why: { paddingHorizontal: space.margin, gap: space.inner },
   sheet: { flexGrow: 1, marginTop: space.inner },
-  why: { paddingHorizontal: space.margin, gap: space.mark },
 });

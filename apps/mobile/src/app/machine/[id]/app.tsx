@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Run, UsageTotal } from '@pocketop/protocol';
 
 import { placeName } from '@/lib/addresses';
+import { aboutProgram } from '@/lib/alert-me';
 import { clean, cleanText } from '@/lib/check';
 import { gaps } from '@/lib/events';
 import { clock, cpuHours, date, dates, share, size, weekday } from '@/lib/format';
@@ -14,6 +15,7 @@ import { appName, gapWords, momentText, ticksOf } from '@/lib/measures';
 import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@/lib/past';
 import type { Measure } from '@/lib/programs';
 import { shortService } from '@/lib/running';
+import { AlertMe } from '@/ui/alert-me';
 import { Chips, IconButton, Segments } from '@/ui/button';
 import { Stage } from '@/ui/fold';
 import { RecordedGraph } from '@/ui/graphs/recorded';
@@ -227,6 +229,14 @@ export default function App() {
               ) : null}
               {found.user ? <FactRow name="User" value={clean(found.user)} /> : null}
             </View>
+          ) : null}
+          {total ? (
+            <AlertMe
+              about={clean(name)}
+              second="When it stops, or needs too much"
+              state={frame}
+              wishes={() => aboutProgram(name)}
+            />
           ) : null}
         </Sheet>
       )}

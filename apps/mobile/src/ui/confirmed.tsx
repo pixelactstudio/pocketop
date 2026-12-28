@@ -1,6 +1,7 @@
 // What ends or restarts something: asks first, does it once, and shows what the machine answered.
 import { useEffect, useState } from 'react';
 
+import phone from '../../modules/pocketop-phone/index.ts';
 import { readable } from '../lib/rules.ts';
 import { useSay } from './page.tsx';
 import { Question, SheetOverPage } from './sheet.tsx';
@@ -52,6 +53,7 @@ export function useConfirmed(key: string) {
       () => {
         setBusy(false);
         setOpen(false);
+        phone.tick().catch(console.warn);
         say({ text: done });
       },
       (error: Error) => {

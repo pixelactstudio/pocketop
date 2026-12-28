@@ -1,20 +1,25 @@
-import { Redirect, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { BackHandler, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { plural, since } from '@/lib/format';
 import { hasNew } from '@/lib/notifications';
 import { matching } from '@/lib/order';
+import { sheetFor } from '@/lib/telemetry';
 import { useMachines, type Entry } from '@/machines';
+import { takeNews } from '@/news';
 import { useNotifications } from '@/notifications';
 import { askForRow } from '@/reading';
 import { useSettings } from '@/settings';
+import { useConsent } from '@/telemetry';
+import { useAwake } from '@/ui/awake';
 import { TopBar } from '@/ui/bars';
 import { Button, IconButton } from '@/ui/button';
 import { LARGE_ROW_NEEDS, useGlance, useListed } from '@/ui/glance';
 import { Spark } from '@/ui/graphs/spark';
-import { useAnswer } from '@/ui/machine';
+import { OfMachine, useAnswer } from '@/ui/machine';
+import { MachineMenu } from '@/ui/machine-menu';
 import { AddMachineRow, LineAboveList, MachineRow, MachineRowEmpty } from '@/ui/machine-row';
 import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
@@ -25,12 +30,24 @@ import { space, useTheme } from '@/ui/theme';
 import { UpdateLine } from '@/ui/update-line';
 import { usePick, usePresent } from '@/ui/use-live';
 
+import phone from '../../modules/pocketop-phone';
+
 /** More machines than this stand in small rows, with a search. */
 const MOST_LARGE = 10;
 
 export default function Machines() {
   const entries = useMachines();
+  const router = useRouter();
   const { welcomed } = useSettings();
+  const asks = sheetFor(useConsent()) !== null;
+  // Only from here, so that it never stands before what a link or a message opened, and not over the
+  // question about usage data. Without machines it opens nothing, and only notes what is not new.
+  const waits = asks && entries.length > 0;
+  useFocusEffect(
+    useCallback(() => {
+      if (!waits && takeNews()) router.push('/settings/news');
+    }, [waits, router]),
+  );
   if (entries.length === 0 && !welcomed) return <Redirect href="/welcome" />;
   return <MachineList />;
 }
@@ -69,9 +86,20 @@ export function MachineList() {
   // The pull ends when no attempt is under way.
   useEffect(() => {
     if (!pulled || connecting) return;
-    const timer = setTimeout(() => setPulled(false), 500);
+    const timer = setTimeout(() => {
+      setPulled(false);
+      phone.tick().catch(console.warn);
+    }, 500);
     return () => clearTimeout(timer);
   }, [pulled, connecting]);
+  const [held, setHeld] = useState<Entry | null>(null);
+  const [menu, setMenu] = useState(false);
+  const holdMachine = (entry: Entry) => {
+    phone.tick().catch(console.warn);
+    setHeld(entry);
+    setMenu(true);
+  };
+  useAwake(connected > 0);
   const refresh = () => {
     setPulled(true);
     for (const { machine, connection } of entries) {
@@ -131,9 +159,9 @@ export function MachineList() {
           keyExtractor={({ entry }) => entry.machine.fingerprint}
           renderItem={({ item }) =>
             many ? (
-              <SmallRow entry={item.entry} onPress={() => openMachine(item.entry)} />
+              <SmallRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
             ) : (
-              <LargeRow entry={item.entry} onPress={() => openMachine(item.entry)} />
+              <LargeRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
             )
           }
           refreshControl={
@@ -146,11 +174,16 @@ export function MachineList() {
           ListFooterComponent={searching ? undefined : <AddMachineRow small={many} onPress={() => router.push('/add')} />}
         />
       </Sheet>
+      {held ? (
+        <OfMachine key={held.machine.fingerprint} entry={held}>
+          <MachineMenu visible={menu} onClose={() => setMenu(false)} />
+        </OfMachine>
+      ) : null}
     </Page>
   );
 }
 
-function LargeRow({ entry, onPress }: { entry: Entry; onPress: () => void }) {
+function LargeRow({ entry, onPress, onLongPress }: { entry: Entry; onPress: () => void; onLongPress: () => void }) {
   const router = useRouter();
   const at = useGlance(entry, LARGE_ROW_NEEDS);
   const now = useNow();
@@ -181,6 +214,7 @@ function LargeRow({ entry, onPress }: { entry: Entry; onPress: () => void }) {
       alert={at.alert && { ...at.alert, text: said?.message, since: at.front && since(at.front.since, now) }}
       graph={<Spark points={at.points} range={at.range} />}
       onPress={onPress}
+      onLongPress={onLongPress}
     />
   );
 }

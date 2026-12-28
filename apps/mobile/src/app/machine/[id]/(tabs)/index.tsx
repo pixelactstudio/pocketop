@@ -54,6 +54,7 @@ import { Stage } from '@/ui/fold';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
+import { Offline } from '@/ui/offline';
 import { useNow } from '@/ui/now';
 import { liveOf, LostLine, Page } from '@/ui/page';
 import { ProgramRows, useOpenPage, useOpenRunning } from '@/ui/program-rows';
@@ -110,7 +111,7 @@ export default function Overview() {
       {frame.live.time === 0 ? (
         <>
           <Firing />
-          <Waiting state={frame} />
+          {frame.status === 'offline' || frame.status === 'refused' ? <Offline state={frame} tabs /> : <Waiting state={frame} />}
         </>
       ) : (
         <Values />

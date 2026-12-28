@@ -6,6 +6,7 @@ import { AppState } from 'react-native';
 import type { Needs } from '@pocketop/protocol';
 
 import PocketopLink from '../modules/pocketop-link/index.ts';
+import { followShown, shownOf } from './held.ts';
 import { lastFirst } from './lib/addresses.ts';
 import { clean } from './lib/check.ts';
 import { Connection, pair, type Action, type State } from './lib/connection.ts';
@@ -209,7 +210,7 @@ export function useMachineState(connection: Connection, needs?: Partial<Needs>):
     () => (focused && needs ? watchAWhile(connection, needs) : undefined),
     [focused, connection, needs],
   );
-  return useSyncExternalStore(focused ? connection.subscribe : subscribeToNothing, connection.getState);
+  return useSyncExternalStore(focused ? followShown(connection) : subscribeToNothing, () => shownOf(connection));
 }
 
 /** Only changes with the alerts, not with every update. */

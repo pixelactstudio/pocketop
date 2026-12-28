@@ -128,6 +128,8 @@ declare class PocketopPhone extends NativeModule<Events> {
   copy(text: string, hidden: boolean): Promise<void>;
   /** A short vibration that says yes. Follows the settings of the phone. */
   tick(): Promise<void>;
+  /** While it is true, the screen does not turn off by itself. Ends with the page of the app. */
+  keepScreenOn(on: boolean): Promise<void>;
 
   /** A `WidgetData` as text. Draws the widgets that show something else then. */
   setWidgets(text: string): Promise<void>;

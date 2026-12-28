@@ -6,6 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
 
 import { copy } from '@/copy';
+import { filledIn } from '@/lib/alert-me';
 import { clean, cleanText } from '@/lib/check';
 import { parse, problemOf } from '@/lib/condition';
 import type { State } from '@/lib/connection';
@@ -32,11 +33,13 @@ import { useFrame } from '@/ui/use-live';
 import { Says } from '@/ui/waiting';
 
 export default function Rule() {
-  const { name } = useLocalSearchParams<{ name?: string }>();
-  return <Found key={name} name={name ?? null} />;
+  const { name, what, which, number, unit } = useLocalSearchParams<Record<string, string>>();
+  // From "Alert me about this", else empty.
+  const [filled] = useState(() => filledIn({ what, which, number, unit }));
+  return <Found key={name} name={name ?? null} filled={filled} />;
 }
 
-function Found({ name }: { name: string | null }) {
+function Found({ name, filled }: { name: string | null; filled: RuleForm | null }) {
   const { connection } = useEntry();
   const state = useFrame(connection);
   const online = state.status === 'online';
@@ -78,7 +81,7 @@ function Found({ name }: { name: string | null }) {
   if (rule?.source === 'file' || !mayEver) {
     return rule ? <ReadOnly rule={rule} state={state} /> : <NoNewRule state={state} />;
   }
-  return <Editor rule={rule} state={state} />;
+  return <Editor rule={rule} filled={filled} state={state} />;
 }
 
 function NoNewRule({ state }: { state: State }) {
@@ -169,11 +172,11 @@ function Facts({ rule, state }: { rule: AlertRule; state: State }) {
   );
 }
 
-function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
+function Editor({ rule, filled, state }: { rule: AlertRule | null; filled: RuleForm | null; state: State }) {
   const { machine } = useEntry();
   const router = useRouter();
   const { scale } = useSettings();
-  const [first] = useState(() => formOf(rule?.settings ?? null));
+  const [first] = useState(() => (rule === null && filled) || formOf(rule?.settings ?? null));
   const [form, setForm] = useState(first);
   const [part, setPart] = useState<Part | null>(null);
   const [more, setMore] = useState(false);

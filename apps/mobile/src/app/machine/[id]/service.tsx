@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process, Service } from '@pocketop/protocol';
 
+import { aboutService } from '@/lib/alert-me';
 import { clean, cleanText } from '@/lib/check';
 import { clockExactly, coresParts, plural, since, size } from '@/lib/format';
 import { asked } from '@/lib/log';
@@ -11,6 +12,7 @@ import { sum } from '@/lib/live';
 import { MEASURES, type Measure } from '@/lib/programs';
 import { shortService } from '@/lib/running';
 import { useMachineState } from '@/machines';
+import { AlertMe } from '@/ui/alert-me';
 import { Button, Chips } from '@/ui/button';
 import { useConfirmed } from '@/ui/confirmed';
 import { Last30Days } from '@/ui/last-30-days';
@@ -130,6 +132,7 @@ function Body({ name }: { name: string }) {
         <Log name={name} />
         {runs ? null : restart}
         <Facts service={service} />
+        <AlertMe about={short} second="When it fails or stops" state={state} wishes={() => aboutService(name)} />
         {runs ? restart : null}
         <Last30Days kind="service" name={name} state={runs ? 'running' : service.state === 'failed' ? 'failed' : 'stopped'} />
       </Sheet>

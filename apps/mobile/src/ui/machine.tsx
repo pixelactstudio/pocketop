@@ -2,6 +2,7 @@ import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react';
 import { ToastAndroid, View } from 'react-native';
 
+import phone from '../../modules/pocketop-phone/index.ts';
 import { Disconnected, type Action } from '../lib/connection.ts';
 import { readable } from '../lib/rules.ts';
 import { useMachines, type Entry } from '../machines.ts';
@@ -48,6 +49,11 @@ function NotPaired() {
   );
 }
 
+/** For what stands outside of the pages of a machine, such as the menu of a row. */
+export function OfMachine({ entry, children }: PropsWithChildren<{ entry: Entry }>) {
+  return <MachineContext value={entry}>{children}</MachineContext>;
+}
+
 export function useEntry(): Entry {
   const entry = use(MachineContext);
   if (!entry) throw new Error('outside of MachineRoute');
@@ -65,6 +71,7 @@ export function useAct() {
     setProblem(null);
     try {
       await connection.act(request);
+      phone.tick().catch(console.warn);
       if (done) ToastAndroid.show(done, ToastAndroid.SHORT);
       if (leave) leave();
       else setBusy(false);

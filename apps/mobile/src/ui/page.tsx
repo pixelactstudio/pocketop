@@ -80,11 +80,12 @@ export const liveOf = ({ status }: State): Live =>
 export const lostText = ({ status }: State): string =>
   status === 'refused' ? 'The machine refused this phone' : 'Connection lost';
 
-/** The line that says that the values are old. A tap tries at once, without the pause between attempts. */
+/** The line that says that the values are old. A tap opens what was tried and what to check. */
 function LostAlert({ state, since }: { state: State; since?: string }) {
-  const { connection } = useEntry();
-  const retry = state.status === 'refused' ? undefined : () => connection.start();
-  return <AlertLine severity="connection" text={lostText(state)} since={since} onPress={retry} />;
+  const router = useRouter();
+  const { machine } = useEntry();
+  const help = () => router.push({ pathname: '/machine/[id]/offline', params: { id: machine.fingerprint } });
+  return <AlertLine severity="connection" text={lostText(state)} since={since} onPress={help} />;
 }
 
 /** The connection ends whenever the app leaves the screen, and is there again in less than this. */
@@ -132,6 +133,7 @@ export function MachinePage({
   form = false,
   actions,
   scrolls,
+  says = true,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -142,6 +144,8 @@ export function MachinePage({
   form?: boolean;
   actions?: ReactNode;
   scrolls?: boolean;
+  /** False where the page itself is about the lost connection. */
+  says?: boolean;
 }>) {
   const router = useRouter();
   const { machine, connection } = useEntry();
@@ -159,7 +163,7 @@ export function MachinePage({
             live={live ? liveOf(state) : undefined}
             actions={actions}
           />
-          <LostLine state={state} live={live} />
+          {says ? <LostLine state={state} live={live} /> : null}
         </>
       }
     >

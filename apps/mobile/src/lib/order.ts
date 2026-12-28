@@ -4,10 +4,9 @@ import type { Mark } from './notifications.ts';
 
 export type Listed = { name: string; tags: string[]; status: Status; mark: Mark | null };
 
-/** Critical, warning, then by name, and offline last. While the first ones connect, only by name. */
+/** Critical, warning, then by name, and offline last. */
 export function inOrder<T extends Listed>(machines: T[]): T[] {
   const byName = (a: T, b: T) => a.name.localeCompare(b.name);
-  if (machines.some(({ status }) => status === 'connecting')) return [...machines].sort(byName);
   const rank = ({ status, mark }: T) => {
     if (status === 'offline' || status === 'refused') return 3;
     return mark === null ? 2 : mark.severity === 'critical' ? 0 : 1;
