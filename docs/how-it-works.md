@@ -146,7 +146,7 @@ message is sent.
 | Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
-| Services | systemd, over the system bus and with `systemctl` | Service control manager |
+| Services | systemd, over the system bus. Without a bus, `systemctl` | Service control manager |
 | Containers | Docker or Podman socket, and control groups | Docker |
 | Open ports | The kernel's list of sockets, over netlink, and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
@@ -159,7 +159,8 @@ Some work is left out on purpose:
 
 - On Linux, the files that are read again and again stay open, because the way to a file costs more than
   what is in it. Lists such as those of mounts and sensors are only read again when they have changed.
-- systemd says when a service changes. While it says nothing, nobody asks for the list of services.
+- systemd says which service has changed. While it says nothing, nobody asks for the list of services, and
+  the rest is only asked for those that have.
 - On Linux, all processes come [in one go](#all-processes-in-one-go). When one has not run since the last
   time, none of its files are read.
 - Who opened a UDP port only to send something is only looked up while a screen shows it. Those ports come
