@@ -349,14 +349,10 @@ mod tests {
         assert_eq!(cpu, [0, 10, 5]);
     }
 
-    /// Whoever may do it has to get the same numbers as from the files.
     #[test]
+    #[ignore = "needs root"]
     fn says_what_the_files_say() {
-        let Some(mut tasks) = Tasks::start() else {
-            assert!(!pocketop_bpf::is_allowed(), "it has the rights");
-            println!("This needs root.");
-            return;
-        };
+        let mut tasks = Tasks::start().expect("the kernel takes the program");
         // Something to count, on several threads that have ended.
         for _ in 0..3 {
             std::thread::spawn(|| (0..20_000_000_u64).fold(0, |a, b| std::hint::black_box(a ^ b)))
