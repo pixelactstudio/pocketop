@@ -28,6 +28,8 @@ pnpm test     # builds, then checks pages and links
 - **What Pocketop costs** is measured. The processor and memory numbers in `src/routes/index.tsx` are
   limits that held on a Linux desktop in use. Those for Windows in the text below them are what
   `scripts/measure-idle.mjs` prints in CI. Change them when they change.
+- **The comparison** has its numbers in `src/lib/compare.ts`. A test compares them, and the picture in
+  `docs/performance.md`, with the raw results in `scripts/compare`.
 - **Faces** come from `apps/faces`: each folder with a `face.toml` is on `/faces` and on
   the home page, with its `description` and two pictures, `docs/images/faces/<name>.png` and
   `<name>-history.png`. When there are more or less than ten, a test says so, because the texts do too.

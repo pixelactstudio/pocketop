@@ -73,7 +73,7 @@ managers.
 |---|---|---|---|---|---|---|---|---|
 | Live rate of each interface | yes†[^p-over][^p-mobile] | yes, one at a time[^bt-keys] | no, all together[^ht-net] | no, all together[^bm-net] | yes[^gl-net] | yes[^nd-procp] | yes[^bz-sys] | yes[^at-man] |
 | Packet and error counts | no[^p-types] | no[^bt-src] | partly: packets, no errors[^ht-net] | partly: packets as an option, no errors[^bm-opts] | partly: errors raise alerts[^gl-net] | yes[^nd-procp] | no[^bz-sys] | yes[^at-man] |
-| Network use of each process | yes: Linux 5.11 or newer, Windows[^p-readme] | no[^bt-src] | no[^ht-man] | no[^bm-proc] | no[^gl-ps] | partly: per service and container, with its eBPF plugin[^nd-ebpf][^nd-cg] | no, per container[^bz-sys] | partly: needs the netatop module or netatop-bpf[^at-man] |
+| Network use of each process | yes: Linux 5.11 or newer, Windows[^p-readme] | no[^bt-src] | no[^ht-man] | no[^bm-proc] | no, per container[^gl-cont] | partly: per service and container, with its eBPF plugin[^nd-ebpf][^nd-cg] | no, per container[^bz-sys] | partly: needs the netatop module or netatop-bpf[^at-man] |
 | Records which remote addresses a program exchanged data with, and how much | yes[^p-hist] | no[^bt-src] | no[^ht-src] | no[^bm-src] | no[^gl-src] | no, shows live connections[^nd-conn] | no[^bz-sys] | no[^at-man] |
 | List of open connections | partly: per process[^p-det] | no[^bt-src] | partly: per process, through lsof[^ht-man] | no[^bm-src] | partly: counts by state, off by default[^gl-conn] | yes, needs Netdata Cloud sign-in[^nd-conn][^nd-limits] | no[^bz-sys] | no[^at-man] |
 | Listening ports | yes[^p-tui] | no[^bt-src] | no[^ht-src] | no[^bm-src] | no[^gl-conn] | yes, needs Netdata Cloud sign-in[^nd-conn][^nd-limits] | no[^bz-sys] | no[^at-man] |

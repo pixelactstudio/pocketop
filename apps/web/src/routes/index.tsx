@@ -7,6 +7,7 @@ import overview from "../../../../docs/images/overview.png";
 import processes from "../../../../docs/images/processes.png";
 import { Alerts } from "#/components/Alerts";
 import { Chips } from "#/components/Chips";
+import { Compare } from "#/components/Compare";
 import { Day } from "#/components/Day";
 import { Faces } from "#/components/Faces";
 import { Footer } from "#/components/Footer";
@@ -77,6 +78,10 @@ function Home() {
         </section>
 
         <Phones />
+
+        <section className={`wrap ${SECTION}`}>
+          <Compare />
+        </section>
 
         <section className={`wrap ${SECTION}`}>
           <Trust />
