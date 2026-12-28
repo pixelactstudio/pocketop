@@ -1,11 +1,13 @@
 // Network: now, per interface and by program, what was recorded, and how much data each app used.
+import { useState } from 'react';
 import { View } from 'react-native';
-import type { Program } from '@pocketop/protocol';
+import type { Network, Program } from '@pocketop/protocol';
 
+import { copy } from '@/copy';
 import { clean } from '@/lib/check';
 import { midnight, size, speed, speedParts } from '@/lib/format';
 import { sum } from '@/lib/live';
-import { samplesOf, together } from '@/lib/measures';
+import { addressLine, samplesOf, together } from '@/lib/measures';
 import { busiestPrograms, byUse, containerOrName, slices } from '@/lib/programs';
 import { summary } from '@/lib/range';
 import { combine, niceTop } from '@/lib/series';
@@ -14,11 +16,11 @@ import { DataFigures, useDataSpan } from '@/ui/data-used';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { MachinePage } from '@/ui/page';
+import { MachinePage, useSay } from '@/ui/page';
 import { ofWhom, useOpenPage, useOpenProgram } from '@/ui/program-rows';
 import { RecordedSection } from '@/ui/recorded-section';
-import { SectionTitle } from '@/ui/rows';
-import { Sheet } from '@/ui/sheet';
+import { FactRow, SectionTitle } from '@/ui/rows';
+import { Sheet, SheetOverPage } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
 import { useFrame, usePick, useWatch } from '@/ui/use-live';
 import { TitleOfTwoColumns, TwoValuesRow } from '@/ui/values';
@@ -26,7 +28,7 @@ import { Says, Waiting } from '@/ui/waiting';
 
 const NEEDS = { networks: true, busiest: true };
 
-export default function Network() {
+export default function NetworkPage() {
   const { connection } = useEntry();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);
@@ -84,18 +86,7 @@ function Now() {
         </View>
       </Groups>
       <Sheet>
-        <View>
-          <TitleOfTwoColumns title="Interfaces" first="Down" last="Up" />
-          {[...physical, ...networks.filter((one) => !one.physical)].map((one) => (
-            <TwoValuesRow
-              key={one.name}
-              title={clean(one.name)}
-              second={one.physical ? undefined : 'Not added to the total'}
-              first={speed(one.downRate)}
-              last={speed(one.upRate)}
-            />
-          ))}
-        </View>
+        <Interfaces networks={networks} />
         {using.length > 0 ? (
           <View>
             <TitleOfTwoColumns title="Using it now" first="Down" last="Up" />
@@ -125,6 +116,59 @@ function Now() {
         <DataUsed />
       </Sheet>
     </>
+  );
+}
+
+/** Each with its address. A tap shows all of them. */
+function Interfaces({ networks }: { networks: Network[] }) {
+  const [open, setOpen] = useState(false);
+  // As it was when tapped, and kept after closing: the sheet does not empty while it leaves, or when the interface goes.
+  const [picked, setPicked] = useState<Network>();
+  const say = useSay();
+  const virtual = networks.filter((one) => !one.physical);
+  const rows = (of: Network[]) =>
+    of.map((one) => (
+      <TwoValuesRow
+        key={one.name}
+        title={clean(one.name)}
+        second={one.addresses?.length ? clean(addressLine(one.addresses)!) : undefined}
+        secondLines={2}
+        first={speed(one.downRate)}
+        last={speed(one.upRate)}
+        onPress={
+          one.addresses?.length
+            ? () => {
+                setPicked(one);
+                setOpen(true);
+              }
+            : undefined
+        }
+      />
+    ));
+  return (
+    <View>
+      <TitleOfTwoColumns title="Interfaces" first="Down" last="Up" />
+      {rows(networks.filter((one) => one.physical))}
+      {virtual.length > 0 ? (
+        <>
+          <SectionTitle title="Virtual" note="Not added to the total" />
+          {rows(virtual)}
+        </>
+      ) : null}
+      <SheetOverPage visible={open} title={clean(picked?.name ?? '')} sub="Hold an address to copy it" onClose={() => setOpen(false)}>
+        {picked?.addresses?.map((address) => (
+          <FactRow
+            key={address}
+            name={address.includes(':') ? 'IPv6' : 'IPv4'}
+            value={clean(address)}
+            onLongPress={() => {
+              setOpen(false);
+              copy(clean(address)).then(() => say({ text: 'Copied' }));
+            }}
+          />
+        ))}
+      </SheetOverPage>
+    </View>
   );
 }
 

@@ -4,15 +4,18 @@ import { test } from 'node:test';
 import type { AlertRule, Program } from '@pocketop/protocol';
 
 import {
+  addressLine,
   appName,
   batteryWords,
   diskLimit,
+  diskWords,
   holes,
   inUnit,
   kernelName,
   loadText,
   memoryParts,
   momentText,
+  processorFacts,
   processorName,
   thingWords,
   ticksOf,
@@ -132,4 +135,41 @@ test('traffic by the hours of the phone', () => {
       { time: 100, downBytes: 7, upBytes: 1 },
     ],
   );
+});
+
+test('clock speed always, waits only from 1%', () => {
+  const cpu = { model: '', usage: 0, cores: [], load: null, watts: null };
+  assert.deepEqual(processorFacts({ ...cpu, clockMhz: 4812, ioWait: 3.4, steal: 0.6 }), [
+    { name: 'Clock speed', value: '4.8 GHz' },
+    { name: 'Waiting for disks', value: '3%' },
+  ]);
+  assert.deepEqual(processorFacts({ ...cpu, steal: 2 }), [{ name: 'Taken by the host', value: '2%' }]);
+  // An older agent, or a system that is not Linux.
+  assert.deepEqual(processorFacts(cpu), []);
+});
+
+test('the short texts of a disk', () => {
+  const GB = 1024 ** 3;
+  const MB = 1024 ** 2;
+  const disk = { mount: '/', total: 100 * GB, used: 40 * GB, readRate: 3 * MB, writeRate: 0 };
+  assert.deepEqual(diskWords({ ...disk, busy: 84.6, inodesUsedPercent: 3 }), {
+    fill: '60.0 of 100 GB free',
+    activity: '3.0 MB/s read, 84% busy',
+    brief: '60.0 of 100 GB free, 84% busy',
+  });
+  assert.deepEqual(diskWords({ ...disk, readRate: 0, busy: 5, inodesUsedPercent: 86 }), {
+    fill: 'Inodes 86% used',
+    activity: '5% busy',
+    brief: 'Inodes 86% used, 5% busy',
+  });
+  // Where busy is not known, the speeds stay.
+  assert.equal(diskWords(disk).brief, '60.0 of 100 GB free, 3.0 MB/s read');
+  assert.equal(diskWords({ ...disk, readRate: 0, busy: 0.2 }).activity, 'Idle');
+});
+
+test('the first address, and how many more there are', () => {
+  assert.equal(addressLine(undefined), undefined);
+  assert.equal(addressLine([]), undefined);
+  assert.equal(addressLine(['192.168.1.20']), '192.168.1.20');
+  assert.equal(addressLine(['192.168.1.20', 'fd00::1', 'fd00::2']), '192.168.1.20 and\u00a02\u00a0more');
 });

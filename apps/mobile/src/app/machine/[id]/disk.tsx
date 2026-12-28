@@ -119,6 +119,9 @@ function Now({ mount }: { mount: string }) {
             below={partOf(disk.used, disk.total)}
             old={state.status !== 'online'}
           >
+            {disk.inodesUsedPercent != null ? (
+              <SmallFigure value={share(disk.inodesUsedPercent)} label="inodes used" />
+            ) : null}
             <SmallFigure value={size(Math.max(0, disk.total - disk.used))} label="free" />
           </Headline>
           <View
@@ -135,7 +138,10 @@ function Now({ mount }: { mount: string }) {
           </View>
         </View>
         <View>
-          <SectionTitle title="Read and written now" />
+          <SectionTitle
+            title="Read and written now"
+            note={disk.busy != null ? `${share(disk.busy)} busy` : undefined}
+          />
           <KeyLine
             entries={[
               { color: 'accent', name: `${speed(disk.readRate)} read` },

@@ -1,10 +1,10 @@
 // What the pages of one measurement add up and put into words: the times below a graph, the parts
 // of a whole, the apps of a moment and the holes in the records.
-import type { AlertRule, Battery, Needs, Point, ProcessUsage, Program, TimeRange, UsageTotal } from '@pocketop/protocol';
+import type { AlertRule, Battery, Cpu, Disk, Needs, Point, ProcessUsage, Program, TimeRange, UsageTotal } from '@pocketop/protocol';
 
 import { same, testsOf } from './condition.ts';
 import type { Gap } from './events.ts';
-import { clock, date, month, span, weekday } from './format.ts';
+import { clock, date, diskUse, free, month, share, span, weekday } from './format.ts';
 import type { Nearness } from './health.ts';
 import { shortKernel } from './kernels.ts';
 import { told, type Live, type Moment } from './live.ts';
@@ -250,4 +250,36 @@ export function thingWords({ name, test, rule }: Nearness): string {
   if (what === 'service failed') return 'failed services';
   if (what.startsWith('cpu.')) return 'all threads';
   return what.startsWith('memory.') ? 'all memory' : what.startsWith('swap.') ? 'all swap' : '';
+}
+
+/** What a processor says beside its use. A wait under 1% is nothing to see, as in the terminal. */
+export function processorFacts({ clockMhz, ioWait, steal }: Cpu): { name: string; value: string }[] {
+  const waited = (name: string, percent: number | null | undefined) =>
+    (percent ?? 0) >= 1 ? [{ name, value: share(percent!) }] : [];
+  return [
+    ...(clockMhz ? [{ name: 'Clock speed', value: `${(clockMhz / 1000).toFixed(1)} GHz` }] : []),
+    ...waited('Waiting for disks', ioWait),
+    ...waited('Taken by the host', steal),
+  ];
+}
+
+/** The short texts of a disk in a list. Inodes that run out say more than the free space. */
+export function diskWords({ used, total, readRate, writeRate, busy, inodesUsedPercent }: Disk) {
+  const inodes = inodesUsedPercent ?? 0;
+  const fill = inodes >= 80 ? `Inodes ${share(inodes)} used` : free(used, total);
+  const load = (busy ?? 0) >= 1 ? `${share(busy!)} busy` : null;
+  const use = diskUse(readRate, writeRate);
+  return {
+    fill,
+    activity: !load ? use : use === 'Idle' ? load : `${use}, ${load}`,
+    /** One line, where there are many disks: how busy in place of how fast, where that is known. */
+    brief: [fill, typeof busy === 'number' ? load : use !== 'Idle' && use].filter(Boolean).join(', '),
+  };
+}
+
+/** The first address of an interface, which is an IPv4 one where there is one. */
+export function addressLine(addresses: string[] | null | undefined): string | undefined {
+  if (!addresses?.length) return undefined;
+  // Where the line wraps, the count goes down as one.
+  return addresses.length > 1 ? `${addresses[0]} and\u00a0${addresses.length - 1}\u00a0more` : addresses[0];
 }

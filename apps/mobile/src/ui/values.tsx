@@ -116,11 +116,11 @@ export function BarRow({
       </View>
       {note || note2 ? (
         <View style={styles.notes}>
-          <Text kind="secondLine" color="textQuiet" numberOfLines={1} style={styles.grow}>
+          <Text kind="secondLine" color="textQuiet" numberOfLines={1} style={styles.note}>
             {note}
           </Text>
           {note2 ? (
-            <Text kind="secondLine" color="textQuiet">
+            <Text kind="secondLine" color="textQuiet" style={styles.note2}>
               {note2}
             </Text>
           ) : null}
@@ -195,6 +195,7 @@ export function TwoValuesRow({
   kind,
   title,
   second,
+  secondLines,
   first,
   last,
   columns = ['down', 'up'],
@@ -207,6 +208,7 @@ export function TwoValuesRow({
   kind?: Fallback;
   title: string;
   second?: string;
+  secondLines?: number;
   first: string;
   last: string;
   /** What the two are, for TalkBack. */
@@ -220,7 +222,7 @@ export function TwoValuesRow({
       style={name ? undefined : styles.plain}
     >
       {name ? <Mark name={name} inside={inside} kind={kind} /> : null}
-      <Words title={title} second={second} />
+      <Words title={title} second={second} secondLines={secondLines} />
       <View style={styles.right}>
         <View style={styles.two}>
           {[first, last].map((value, column) => (
@@ -275,7 +277,10 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   grow: { flex: 1 },
   barPlace: { height: 10 },
-  notes: { flexDirection: 'row', gap: space.mark },
+  // Where both do not fit side by side, the second goes to a line of its own.
+  notes: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.mark },
+  note: { flexGrow: 1, flexShrink: 1 },
+  note2: { marginLeft: 'auto' },
   share: { flex: 1, gap: 7 },
   plain: { minHeight: 56 },
   two: { flexDirection: 'row', gap: 4 },
