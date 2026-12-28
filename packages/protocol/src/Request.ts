@@ -21,7 +21,7 @@ services?: Array<string>, } | { "type": "status" } | { "type": "history", query:
 /**
  * Only this program, such as to see which addresses it talked to.
  */
-app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "usageOver", query: UsageQuery, } | { "type": "runs", range: TimeRange, app: string, limit: number, } | { "type": "logActivity", range: TimeRange, service: string | null, } | { "type": "names", addresses: Array<string>, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "receivers" } | { "type": "recording" } | { "type": "setRecording", 
+app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "usageOver", query: UsageQuery, } | { "type": "runs", range: TimeRange, app: string, limit: number, } | { "type": "logActivity", range: TimeRange, service: string | null, } | { "type": "names", addresses: Array<string>, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "receivers" } | { "type": "recording" } | { "type": "why" } | { "type": "setRecording", 
 /**
  * All values as the client got them.
  */

@@ -106,6 +106,15 @@ export type CrashImage = {
   size: number;
 };
 
+/** A program that is behind a finding. */
+export type Culprit = {
+  name: string;
+  /** Such as `300% of one core` or `8.5 MB/s`. */
+  now: string;
+  /** Its average in the week before, in the same form. */
+  usual: string;
+};
+
 export type Device = {
   id: string;
   name: string;
@@ -161,6 +170,21 @@ export type Fan = {
   label: string;
   /** Turns per minute. */
   rpm: number;
+};
+
+/** One reading, compared with what is usual on this machine. */
+export type Finding = {
+  metric: Metric;
+  /** Such as `The processor was 75% busy`. */
+  says: string;
+  /** What it stays below for 95% of the time, such as `19%`. */
+  usual: string;
+  /**
+   * The programs that use so much more than usual that they matter, at most three. They are
+   * known for a metric, not for each disk or interface, so they are on its last finding.
+   * Findings with the same programs behind them list them once.
+   */
+  programs: Array<Culprit>;
 };
 
 export type Gpu = {
@@ -574,6 +598,7 @@ export type Reply =
   | { type: "logActivity"; value: Array<LogMinute> }
   | { type: "names"; value: Array<HostName> }
   | { type: "recording"; value: Recording }
+  | { type: "why"; value: Why }
   | { type: "telemetry"; value: Telemetry }
   | { type: "telemetryReport"; value: string }
   | { type: "pairing"; value: Pairing }
@@ -609,6 +634,7 @@ export type Request =
   | { type: "alertRules" }
   | { type: "receivers" }
   | { type: "recording" }
+  | { type: "why" }
   | {
       type: "setRecording";
       /** All values as the client got them. */
@@ -837,4 +863,18 @@ export type UsageTotal = {
   writtenBytes: number;
   downBytes: number;
   upBytes: number;
+};
+
+/** What the machine does out of the ordinary: the last 10 minutes against the week before. */
+export type Why = {
+  /** False when nothing was recorded in the last 10 minutes. */
+  recorded: boolean;
+  /**
+   * From how much history the usual comes, in milliseconds. Under an hour, nothing is
+   * compared.
+   */
+  known: number;
+  unusual: Array<Finding>;
+  /** How the processor and the memory did, as far as that is not unusual. */
+  ordinary: Array<Finding>;
 };

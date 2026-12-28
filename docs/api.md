@@ -33,6 +33,7 @@ echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 | [`kill`, `forceKill`](#kill-and-forcekill) | Ends a process | no |
 | [`restartService`](#restartservice) | Restarts a service | no |
 | [`alerts`](#alerts) | What is firing now | yes |
+| [`why`](#why) | What is out of the ordinary, and which programs cause it | yes |
 | [`alertRules`, `setRule`, `switchRule`, `removeRule`](#rules) | Lists and changes the alert rules | yes |
 | [`receivers`, `setReceiver`, `removeReceiver`, `testReceiver`](#receivers) | Lists and changes where alerts go | yes |
 | [`recording`, `setRecording`](#what-is-recorded) | Shows and changes what is recorded, and for how long | yes |
@@ -437,6 +438,29 @@ The agent itself, and the machine it runs on:
 `oldest` is where a view of the past can begin. `problems` lists what is missing and why, so show it
 somewhere. `address` is where paired devices connect, if that is on, and `addresses` are all that the machine has.
 `utcOffset` is how many minutes the clock on its wall is ahead of UTC now. `update` is the version of a newer release, or `null`.
+
+### why
+
+What the machine does out of the ordinary, as [`pocketop why`](commands.md#what-is-going-on) says it: the last 10
+minutes against the seven days before.
+
+```json
+{ "id": 8, "request": { "type": "why" } }
+{ "type": "reply", "id": 8, "reply": { "type": "why", "value": {
+  "recorded": true, "known": 604800000,
+  "unusual": [{
+    "metric": "cpu.used_percent", "says": "The processor was 75% busy", "usual": "19%",
+    "programs": [{ "name": "rustc", "now": "300% of one core", "usual": "2% of one core" }]
+  }],
+  "ordinary": []
+} } }
+```
+
+`usual` is what a reading stays below for 95% of the time. `known` is the history that this comes from, in
+milliseconds. When `recorded` is `false` (nothing from the last 10 minutes) or `known` is under an hour, nothing
+is compared and both lists are empty, so check these two before you say that all is ordinary. `ordinary` has
+the processor and the memory when they are not unusual. `programs` are known for a metric, not for each disk or
+interface, so they are on its last finding. Alerts and events are not part of it.
 
 ## Look closer
 
@@ -879,6 +903,15 @@ export type CrashImage = {
   size: number;
 };
 
+/** A program that is behind a finding. */
+export type Culprit = {
+  name: string;
+  /** Such as `300% of one core` or `8.5 MB/s`. */
+  now: string;
+  /** Its average in the week before, in the same form. */
+  usual: string;
+};
+
 export type Device = {
   id: string;
   name: string;
@@ -934,6 +967,21 @@ export type Fan = {
   label: string;
   /** Turns per minute. */
   rpm: number;
+};
+
+/** One reading, compared with what is usual on this machine. */
+export type Finding = {
+  metric: Metric;
+  /** Such as `The processor was 75% busy`. */
+  says: string;
+  /** What it stays below for 95% of the time, such as `19%`. */
+  usual: string;
+  /**
+   * The programs that use so much more than usual that they matter, at most three. They are
+   * known for a metric, not for each disk or interface, so they are on its last finding.
+   * Findings with the same programs behind them list them once.
+   */
+  programs: Array<Culprit>;
 };
 
 export type Gpu = {
@@ -1347,6 +1395,7 @@ export type Reply =
   | { type: "logActivity"; value: Array<LogMinute> }
   | { type: "names"; value: Array<HostName> }
   | { type: "recording"; value: Recording }
+  | { type: "why"; value: Why }
   | { type: "telemetry"; value: Telemetry }
   | { type: "telemetryReport"; value: string }
   | { type: "pairing"; value: Pairing }
@@ -1382,6 +1431,7 @@ export type Request =
   | { type: "alertRules" }
   | { type: "receivers" }
   | { type: "recording" }
+  | { type: "why" }
   | {
       type: "setRecording";
       /** All values as the client got them. */
@@ -1610,5 +1660,19 @@ export type UsageTotal = {
   writtenBytes: number;
   downBytes: number;
   upBytes: number;
+};
+
+/** What the machine does out of the ordinary: the last 10 minutes against the week before. */
+export type Why = {
+  /** False when nothing was recorded in the last 10 minutes. */
+  recorded: boolean;
+  /**
+   * From how much history the usual comes, in milliseconds. Under an hour, nothing is
+   * compared.
+   */
+  known: number;
+  unusual: Array<Finding>;
+  /** How the processor and the memory did, as far as that is not unusual. */
+  ordinary: Array<Finding>;
 };
 ```

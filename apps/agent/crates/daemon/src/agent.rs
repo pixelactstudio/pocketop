@@ -23,6 +23,7 @@ use crate::outside::aside;
 use crate::own::{Own, process_name};
 use crate::problems::Problems;
 use crate::telemetry::{self, Telemetry};
+use crate::why;
 
 /// More than any screen has, and what a phone gets.
 const MAX_POINTS: u32 = 2_000;
@@ -209,6 +210,10 @@ impl Agent {
                 Reply::Events(events.await?)
             }
             Request::Alerts => Reply::Alerts(self.alerts.borrow().clone()),
+            Request::Why => {
+                let why = self.history.ask(turn, |store| why::explain(store, now()));
+                Reply::Why(why.await?)
+            }
             Request::AlertRules => Reply::AlertRules(self.rules.borrow().clone()),
             Request::Receivers => {
                 let mut problems = self.notifier.problems();
@@ -473,6 +478,7 @@ fn describe(request: &Request) -> String {
         | Request::UsageOver { .. }
         | Request::Runs { .. }
         | Request::Recording
+        | Request::Why
         | Request::Events { .. }
         | Request::Alerts
         | Request::AlertRules

@@ -980,6 +980,7 @@ impl App {
             | Reply::LogActivity(_)
             | Reply::Names(_)
             | Reply::Recording(_)
+            | Reply::Why(_)
             | Reply::TelemetryReport(_) => {}
         }
         self.update_rows();

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use pocketop_core::protocol::{Permissions, Reply, Request, Route, Status};
 use pocketop_core::{Severity, now};
+pub use pocketop_daemon::why::size;
 use pocketop_ipc::Client;
 use qrcode::render::unicode::Dense1x2;
 use qrcode::{EcLevel, QrCode};
@@ -371,10 +372,6 @@ pub fn table<const N: usize>(rows: &[[String; N]]) -> String {
         text.push('\n');
     }
     text
-}
-
-pub fn size(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
 }
 
 /// The two largest units, such as `3d 4h`.
