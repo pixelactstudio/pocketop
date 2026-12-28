@@ -52,6 +52,7 @@ jobs:
         run: |
           cargo test --locked -p pocketop-traffic --test linux -- --ignored --nocapture --test-threads=1
           cargo test --locked -p pocketop --bin pocketop -- --ignored --nocapture --test-threads=1
+          cargo test --locked -p pocketop-core --lib -- --ignored --nocapture --test-threads=1
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
       # The service of the agent has only these two rights for it.
@@ -82,7 +83,7 @@ jobs:
         working-directory: apps/agent
     steps: *agent
 
-  # The programs that count traffic in the kernel read registers, which differ on ARM.
+  # The programs that run in the kernel read registers and fields, which differ on ARM.
   arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -98,7 +99,9 @@ jobs:
         with:
           workspaces: apps/agent
           cache-on-failure: true
-      - run: cargo test --locked -p pocketop-traffic -- --include-ignored --nocapture --test-threads=1
+      - run: |
+          cargo test --locked -p pocketop-traffic -- --include-ignored --nocapture --test-threads=1
+          cargo test --locked -p pocketop-core --lib -- --include-ignored --nocapture --test-threads=1
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
 

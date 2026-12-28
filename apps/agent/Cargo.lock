@@ -1879,6 +1879,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pocketop-bpf"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "pocketop-config"
 version = "0.1.0"
 dependencies = [
@@ -1892,6 +1899,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "nvml-wrapper",
+ "pocketop-bpf",
  "serde",
  "serde_json",
  "sysinfo",
@@ -1977,6 +1985,7 @@ name = "pocketop-traffic"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "pocketop-bpf",
  "windows",
 ]
 

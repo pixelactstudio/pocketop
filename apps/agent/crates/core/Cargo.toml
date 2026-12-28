@@ -23,6 +23,9 @@ nvml-wrapper = "0.13.0"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+pocketop-bpf.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 # Same version as sysinfo uses, so it is not compiled twice.
 windows = { version = "0.62", features = [

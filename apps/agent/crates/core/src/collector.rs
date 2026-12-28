@@ -53,15 +53,11 @@ pub struct Collector {
     containers: Containers,
     ports: Ports,
     networks_read_at: Option<Instant>,
-    /// Also read which programs use the memory of graphics cards. Only for a screen that shows them,
-    /// because the history does not have it.
-    pub gpu_programs: bool,
-    /// Also read the clock speed of the processor, on Linux. Only for a screen that shows it,
-    /// because the history does not have it.
-    pub clock: bool,
-    /// Also read the memory of each service, and who has a port that a program only opened to send
-    /// something. The history does not have them.
-    pub for_screen: bool,
+    /// What a screen shows right now. It gets a little more than the history has: which programs use the
+    /// memory of graphics cards, and on Linux the clock speed of the processor, the memory of each
+    /// service, what each worker of the kernel does, and who has a port that is only open to send
+    /// something.
+    pub screen: Needs,
 }
 
 impl Collector {
@@ -98,9 +94,7 @@ impl Collector {
             containers: Containers::default(),
             ports: Ports::default(),
             networks_read_at: None,
-            gpu_programs: false,
-            clock: false,
-            for_screen: true,
+            screen: Needs::default(),
         })
     }
 
@@ -108,16 +102,21 @@ impl Collector {
         let time = crate::now();
         // These take names, memory and groups from the processes.
         let need_processes = needs.containers || needs.ports || (cfg!(windows) && needs.services);
-        let mut processes = when(needs.processes || need_processes, || self.processes.read());
+        let mut processes = when(needs.processes || need_processes, || {
+            #[cfg(target_os = "linux")]
+            return self.processes.read(self.screen.processes);
+            #[cfg(not(target_os = "linux"))]
+            self.processes.read()
+        });
         #[cfg(target_os = "linux")]
         let groups = self.processes.containers();
         #[cfg(not(target_os = "linux"))]
         let groups = std::collections::HashMap::new();
         let services = when(needs.services, || {
-            self.services.read(&processes, self.for_screen)
+            self.services.read(&processes, self.screen.services)
         });
         let ports = when(needs.ports, || {
-            let every_owner = self.for_screen;
+            let every_owner = self.screen.ports;
             self.ports.read(&processes, every_owner, &mut self.buffer)
         });
         let containers = when(needs.containers, || {
@@ -138,7 +137,7 @@ impl Collector {
             networks: when(needs.networks, || self.networks()),
             temperatures,
             batteries: when(needs.batteries, || self.batteries()),
-            gpus: when(needs.gpus, || self.gpus.read(self.gpu_programs)),
+            gpus: when(needs.gpus, || self.gpus.read(self.screen.gpus)),
             processes,
             services,
             containers,
@@ -192,7 +191,7 @@ impl Collector {
             #[cfg(target_os = "linux")]
             watts: self.power.read(&mut self.buffer),
             #[cfg(target_os = "linux")]
-            clock_mhz: match self.clock {
+            clock_mhz: match self.screen.cpu {
                 true => self.cpu_usage.clock(&mut self.buffer),
                 false => None,
             },

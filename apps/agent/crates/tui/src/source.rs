@@ -115,14 +115,12 @@ impl Feed {
         let collector = match &mut self.collector {
             Some(collector) => collector,
             None => match Collector::new() {
-                Ok(mut collector) => {
-                    // Somebody is looking, so what the history does not have is read too.
-                    (collector.clock, collector.gpu_programs) = (true, true);
-                    self.collector.insert(collector)
-                }
+                Ok(collector) => self.collector.insert(collector),
                 Err(error) => return self.send(Event::Failed(io::Error::other(error))),
             },
         };
+        // Somebody is looking, so what the history does not have is read too.
+        collector.screen = self.needs;
         let snapshot = Box::new(collector.collect(self.needs));
         self.send(Event::Snapshot(self.needs, snapshot))
     }
