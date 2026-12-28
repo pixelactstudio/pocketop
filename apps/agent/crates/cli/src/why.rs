@@ -127,6 +127,16 @@ mod tests {
     }
 
     #[test]
+    fn large_sizes_are_in_gigabytes() {
+        let sizes =
+            [23 << 20, 1023 << 20, (1 << 30) - 1, 1 << 30, 12_700 << 20].map(crate::client::size);
+        assert_eq!(
+            sizes,
+            ["23.0 MB", "1023.0 MB", "1.0 GB", "1.0 GB", "12.4 GB"]
+        );
+    }
+
+    #[test]
     fn names_what_is_unusual_and_who_causes_it() {
         // Busy in less than 5% of the time, so that is not usual.
         let cpu = (0..288).map(|at| if at < 10 { 90.0 } else { f64::from(at % 20) });

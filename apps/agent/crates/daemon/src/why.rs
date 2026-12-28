@@ -76,7 +76,12 @@ fn rate(value: f64) -> String {
 }
 
 pub fn size(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
+    let megabytes = bytes as f64 / f64::from(1 << 20);
+    // From here on it would be rounded to 1024.0 MB.
+    if megabytes < 1023.95 {
+        return format!("{megabytes:.1} MB");
+    }
+    format!("{:.1} GB", megabytes / 1024.0)
 }
 
 /// What the history has about a range.
