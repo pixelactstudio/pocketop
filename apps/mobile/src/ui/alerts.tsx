@@ -1,7 +1,6 @@
 // Alerts and their rules: the line below the top bar, rules, the form of a rule and what came of it.
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, StyleSheet, TextInput, useWindowDimensions, View, type TextInputProps } from 'react-native';
-import Svg, { Rect } from 'react-native-svg';
+import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import type { Fallback } from '../lib/kinds.ts';
 import { CheckBox, Switch } from './controls.tsx';
@@ -9,6 +8,7 @@ import { Arrow, Icon, Spinner, type IconName } from './icon.tsx';
 import { Circle, Mark } from './mark.tsx';
 import { MS } from './motion.ts';
 import { RowFrame, SIGNS, Words, type Severity } from './rows.tsx';
+import { Slide } from './slide.tsx';
 import { Text } from './text.tsx';
 import { radius, space, type, useTheme, type Color } from './theme.ts';
 
@@ -17,22 +17,20 @@ export function AlertLine({
   severity,
   text,
   since,
-  oneLine = false,
+  remark = false,
   onPress,
 }: {
   severity: Severity | 'connection';
   text: string;
   /** Such as "since 05:20". */
   since?: string;
-  /** For what is only said, not an alert: it never takes a second line, its middle gives way. */
-  oneLine?: boolean;
+  /** For what is only said, not an alert. */
+  remark?: boolean;
   onPress?: () => void;
 }) {
   const theme = useTheme();
   const lost = severity === 'connection';
   const sign = lost ? ({ icon: 'offline', color: 'text' } as const) : SIGNS[severity];
-  // With large system text the message takes one more line, not a cut end.
-  const large = useWindowDimensions().fontScale > 1.15;
   return (
     <RowFrame
       label={[lost ? 'Connection' : severity, text, since].filter(Boolean).join(', ')}
@@ -40,17 +38,14 @@ export function AlertLine({
       style={[styles.alert, lost && { backgroundColor: theme.track }]}
     >
       <Icon name={sign.icon} color={sign.color} />
-      <Text
+      <Slide
+        text={text}
         kind="alertLine"
-        color={oneLine ? 'text' : sign.color}
-        numberOfLines={oneLine ? 1 : large ? 3 : 2}
-        ellipsizeMode={oneLine ? 'middle' : 'tail'}
-        style={styles.grow}
+        color={remark ? 'text' : sign.color}
+        ground={lost ? 'track' : 'stage'}
         // Its numbers change while nothing new happens, which is nothing to read out each time.
-        accessibilityLiveRegion={oneLine ? 'none' : 'polite'}
-      >
-        {text}
-      </Text>
+        live={remark ? 'none' : 'polite'}
+      />
       <View style={styles.right}>
         {since ? (
           <Text kind={lost ? 'textMedium' : 'text'} color={lost ? 'text' : 'textQuiet'}>
@@ -444,67 +439,6 @@ export function FoldRow({
   );
 }
 
-/** An alert of the last days, and below it when. Several share one time, so the axis stands once. */
-export function FiredRow({
-  severity,
-  title,
-  second,
-  duration,
-  range,
-  fired,
-  onPress,
-}: {
-  severity: Severity;
-  title: string;
-  second: string;
-  duration: string;
-  /** The time that all rows of the list share. */
-  range: { from: number; to: number };
-  fired: readonly { from: number; to: number }[];
-  onPress?: () => void;
-}) {
-  const theme = useTheme();
-  const [width, setWidth] = useState(0);
-  const x = (time: number) => Math.min(width, Math.max(0, ((time - range.from) / (range.to - range.from)) * width));
-  return (
-    <View style={styles.fired}>
-      <RowFrame label={[severity, title, second, duration].join(', ')} onPress={onPress} style={styles.firedLine}>
-        <Circle icon={SIGNS[severity].icon} color={SIGNS[severity].color} />
-        <Words title={title}>
-          {/* Two lines, so a long rule name does not cut off the time. */}
-          <Text kind="secondLine" color="textQuiet" numberOfLines={2}>
-            {second}
-          </Text>
-        </Words>
-        <View style={styles.right}>
-          <Text kind="rowValue">{duration}</Text>
-          {onPress ? <Arrow /> : null}
-        </View>
-      </RowFrame>
-      <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} style={{ height: 8 }}>
-        <Svg width={width} height={8}>
-          <Rect width={width} height={8} fill={theme.track} />
-          {fired.map(({ from, to }) => {
-            // Short alerts stay wide enough to be seen, with a gap on each side.
-            const wide = Math.max(7, x(to) - x(from));
-            const left = Math.min(x(from), width - wide);
-            return [
-              <Rect key={`${from}-gap`} x={left - 1} width={wide + 2} height={8} fill={theme.sheet} />,
-              <Rect
-                key={from}
-                x={left}
-                width={wide}
-                height={8}
-                fill={theme[severity === 'critical' ? 'critical' : severity === 'warning' ? 'warningFill' : 'accent']}
-              />,
-            ];
-          })}
-        </Svg>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   grow: { flex: 1 },
   shrink: { flexShrink: 1 },
@@ -531,6 +465,4 @@ const styles = StyleSheet.create({
   result: { paddingTop: 4, paddingHorizontal: space.margin, paddingBottom: 12 },
   plate: { flexDirection: 'row', gap: 10, borderRadius: radius.card, paddingVertical: 14, paddingLeft: 14, paddingRight: 16 },
   resultSign: { width: 20, height: 22, justifyContent: 'center' },
-  fired: { paddingBottom: 12 },
-  firedLine: { minHeight: 60 },
 });

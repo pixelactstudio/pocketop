@@ -9,7 +9,8 @@ import { clean } from '@/lib/check';
 import { cores, coresParts, plural, size, sizeParts } from '@/lib/format';
 import { LAST_PROCESS, numberOf } from '@/lib/links';
 import { familyOf, MEASURES, type Family, type Measure } from '@/lib/programs';
-import { inHeldOrder, shownValues } from '@/lib/running';
+import { inHeldOrder, shortService, shownValues } from '@/lib/running';
+import { capital } from '@/lib/said';
 import { treeRows } from '@/lib/used';
 import { useMachineState } from '@/machines';
 import { Chips } from '@/ui/button';
@@ -71,7 +72,7 @@ function Body() {
   const count = plural(family.use.processes, 'process', 'processes');
   const below =
     family.kind !== 'process'
-      ? `${family.kind === 'container' ? 'Container' : 'Service'} ${clean(family.name)}, ${count}`
+      ? `${capital(family.kind)} ${clean(shortService(family.name))}, ${count}`
       : family.starter
         ? `Started by ${clean(family.starter.name)}, ${count}`
         : count;
@@ -118,7 +119,7 @@ function Body() {
             pid={process.pid}
             started={process.started}
             name={process.name}
-            second={process.pid === pid ? `${process.pid}, this process` : String(process.pid)}
+            second={process.pid === pid ? `Process ${process.pid}, this one` : `Process ${process.pid}`}
             chosen={process.pid === pid}
             level={level}
             more={more}
@@ -148,11 +149,11 @@ function Head({ family, chosen, old }: { family: Family; chosen: Measure; old: b
       name={kind === 'process' ? (starter?.name ?? name) : name}
       kind={kind === 'process' ? 'program' : kind}
       inside={kind === 'container' ? first?.name : (starter?.container ?? starter?.service)}
-      title={clean(kind === 'process' ? (starter?.name ?? name) : name)}
+      title={clean(kind === 'process' ? (starter?.name ?? name) : shortService(name))}
       second={
         kind === 'process'
-          ? `process ${starter?.pid}, started them`
-          : `${kind}, ${plural(use.processes, 'process', 'processes')}`
+          ? `Process ${starter?.pid}, started them`
+          : `${capital(kind)}, ${plural(use.processes, 'process', 'processes')}`
       }
       {...shownValues(use, chosen === 'memory' ? 'Memory' : 'CPU')}
       state={old ? 'old' : undefined}

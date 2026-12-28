@@ -14,7 +14,7 @@ import { Field, ReceiverRow, Result } from '@/ui/alerts';
 import { Button } from '@/ui/button';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { ReceiverKinds } from '@/ui/receiver-kinds';
 import { FactRow, WaitingRow } from '@/ui/rows';
@@ -40,14 +40,11 @@ export default function Receiver() {
         ? RECEIVERS[chosen].label
         : 'New receiver';
   return (
-    <MachinePage title={title} state={state}>
+    <MachinePage title={title} state={state} form>
       {state.old ? (
         <OldMachine says={OLD_RULES} state={state} />
       ) : (
-        <>
-          <LostLine state={state} />
-          <Contents key={`${name} ${kind}`} name={name ?? null} kind={chosen} replacing={!!replace} state={state} />
-        </>
+        <Contents key={`${name} ${kind}`} name={name ?? null} kind={chosen} replacing={!!replace} state={state} />
       )}
     </MachinePage>
   );
@@ -84,7 +81,7 @@ function Contents({
     return (
       <Sheet>
         {receivers.error ? (
-          <Says text={cleanText(receivers.error, 300)} />
+          <Says text={cleanText(receivers.error, 300)} onRetry={receivers.reload} />
         ) : receivers.data && !receivers.loading ? (
           <Says text="This receiver no longer exists." />
         ) : !online && state.status !== 'connecting' ? (

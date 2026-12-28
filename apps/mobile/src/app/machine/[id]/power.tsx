@@ -19,7 +19,7 @@ import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage } from '@/ui/page';
 import { RecordedSection, type Span } from '@/ui/recorded-section';
-import { SectionTitle } from '@/ui/rows';
+import { SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline } from '@/ui/stage';
 import { Text } from '@/ui/text';
@@ -220,7 +220,14 @@ function Month() {
       }),
     );
   });
-  if (!data) return null;
+  if (!data) {
+    return (
+      <View>
+        <SectionTitle title="This month" />
+        <WaitingRow />
+      </View>
+    );
+  }
   const total = sum(data, (one) => one.kwh ?? 0);
   const all = energyParts(total);
   const second = cost

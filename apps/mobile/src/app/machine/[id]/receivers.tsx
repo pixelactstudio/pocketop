@@ -12,7 +12,7 @@ import { useSettings } from '@/settings';
 import { ReceiverRow } from '@/ui/alerts';
 import { IconButton } from '@/ui/button';
 import { useAnswer, useEntry } from '@/ui/machine';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { ReceiverKinds } from '@/ui/receiver-kinds';
 import { SectionTitle, WaitingRow } from '@/ui/rows';
@@ -100,7 +100,7 @@ function List({ state }: { state: State }) {
           {tells ? ' This phone tells you on its own too, up to 15 minutes later.' : ''}
         </Text>
       )}
-      {receivers.error && data ? <Says text={cleanText(receivers.error, 300)} /> : null}
+      {receivers.error && data ? <Says text={cleanText(receivers.error, 300)} onRetry={receivers.reload} /> : null}
       {may || !online ? null : <MayNot missing="alerts" state={state} />}
     </>
   );
@@ -118,7 +118,6 @@ function List({ state }: { state: State }) {
       }
     >
       <SheetList
-        above={<LostLine state={state} />}
         data={items}
         keyExtractor={(item) => ('receiver' in item ? `receiver ${item.receiver.name}` : 'end')}
         extraData={[rules.data, tells, forbids, may, online]}

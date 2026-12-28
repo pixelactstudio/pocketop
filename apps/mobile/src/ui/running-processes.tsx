@@ -9,6 +9,7 @@ import type { Fallback } from '../lib/kinds.ts';
 import { count, plural } from '../lib/format.ts';
 import { finds } from '../lib/programs.ts';
 import { inHeldRows, rowsOfFamilies, rowsOfProcesses, shownValues, SORTS, type Row, type Sort } from '../lib/running.ts';
+import { capital } from '../lib/said.ts';
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
 import { useEntry } from './machine.tsx';
@@ -135,7 +136,7 @@ export function ProcessList({
               // A container can have any name, what runs in it says more.
               inside={row.kind === 'container' ? first.name : (first.container ?? first.service)}
               title={clean(row.name)}
-              second={[row.kind === 'process' ? null : row.kind, plural(row.processes.length, 'process', 'processes')]
+              second={[row.kind === 'process' ? null : row.kind && capital(row.kind), plural(row.processes.length, 'process', 'processes')]
                 .filter(Boolean)
                 .join(', ')}
               value={value}
@@ -271,7 +272,7 @@ const Member = memo(function Member({
       level={1}
       more={more}
       title={title}
-      second={String(pid)}
+      second={`Process ${pid}`}
       value={value}
       other={other}
       onPress={() => open('process', { pid: String(pid), started: String(started), name })}

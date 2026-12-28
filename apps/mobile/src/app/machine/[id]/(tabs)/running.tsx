@@ -10,6 +10,7 @@ import { Segments } from '@/ui/button';
 import { useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
 import { liveOf, LostLine, Page } from '@/ui/page';
+import { usePull } from '@/ui/pull';
 import { ContainerList } from '@/ui/running-containers';
 import { ProcessList } from '@/ui/running-processes';
 import { ServiceList } from '@/ui/running-services';
@@ -51,6 +52,7 @@ export default function Running() {
   return (
     <Page
       scrolls={false}
+      pull={usePull(connection, frame, false)}
       toastBottom={88 + bottom}
       top={
         <>

@@ -8,6 +8,7 @@ import { clock, date, diskUse, free, month, share, span, weekday } from './forma
 import type { Nearness } from './health.ts';
 import { shortKernel } from './kernels.ts';
 import { told, type Live, type Moment } from './live.ts';
+import { capital, unitName } from './said.ts';
 import type { RANGES } from './series.ts';
 
 export type SpanName = (typeof RANGES)[number]['name'];
@@ -243,14 +244,34 @@ export function diskLimit(rules: AlertRule[], mount: string): { name: string; pe
   return null;
 }
 
-/** What a rule is closest about: the disk, process or sensor, or all of the one thing there is. */
-export function thingWords({ name, test, rule }: Nearness): string {
-  if (name) return name;
-  const what = test?.what ?? testsOf(rule.settings.when)?.state ?? '';
-  if (what === 'service failed') return 'failed services';
-  if (what.startsWith('cpu.')) return 'all threads';
-  return what.startsWith('memory.') ? 'all memory' : what.startsWith('swap.') ? 'all swap' : '';
+const AREAS: Record<string, string> = {
+  'cpu.used_percent': 'CPU',
+  'memory.used_percent': 'Memory',
+  'swap.used_percent': 'Swap',
+  'disk.used_percent': 'Disk',
+  'disk.free_bytes': 'Disk',
+  'temperature.celsius': 'Heat',
+  'gpu.celsius': 'Graphics card heat',
+  'battery.percent': 'Battery',
+  'process.cpu_percent': 'Busiest program',
+  'process.memory_percent': 'Largest program',
+  'service failed': 'Failed services',
+};
+
+/** What a rule watches in the words of the app, and which one of them. A rule of one's own keeps its name. */
+export function watchedWords({ name, test, value, rule }: Nearness): { title: string; which: string } {
+  const { settings, source } = rule;
+  const what = testsOf(settings.when)?.state ?? test?.what ?? '';
+  const title = source === 'own' || source === 'file' ? '' : (AREAS[what] ?? '');
+  if (title === 'Disk') return { title: `Disk ${name}`.trim(), which: '' };
+  // Which of several batteries, as the first one is `0`.
+  if (what.startsWith('battery.')) return { title: title || capital(settings.name), which: batteryName(name) };
+  const more = what === 'service failed' && (value ?? 0) > 1 ? ` and ${value! - 1} more` : '';
+  return { title: title || capital(settings.name), which: name && unitName(name) + more };
 }
+
+/** `Battery 2` for the second one. Nothing for the first, which is the only one almost everywhere. */
+export const batteryName = (position: string): string => (Number(position) > 0 ? `Battery ${Number(position) + 1}` : '');
 
 /** What a processor says beside its use. A wait under 1% is nothing to see, as in the terminal. */
 export function processorFacts({ clockMhz, ioWait, steal }: Cpu): { name: string; value: string }[] {

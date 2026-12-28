@@ -1,8 +1,8 @@
 // The frame of every page: its bar, what scrolls, and what stands there instead when the machine is
 // too old for it or this phone may not see it.
 import { useRouter } from 'expo-router';
-import { createContext, use, useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { createContext, use, useEffect, useState, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Platform, StyleSheet, View, type RefreshControlProps } from 'react-native';
 import type { Permissions } from '@pocketop/protocol';
 
 import { copy } from '../copy.ts';
@@ -15,6 +15,7 @@ import { Button } from './button.tsx';
 import { FoldingScroll } from './fold.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
 import { NotAllowed, Toast, TooOld } from './notes.tsx';
+import { Pull, usePull } from './pull.tsx';
 import { Sheet } from './sheet.tsx';
 import { Text } from './text.tsx';
 import { space, useTheme } from './theme.ts';
@@ -35,6 +36,7 @@ export function Page({
   over,
   toastBottom,
   scrolls = true,
+  pull,
   children,
 }: PropsWithChildren<{
   top: ReactNode;
@@ -42,6 +44,8 @@ export function Page({
   toastBottom?: number;
   /** False for a page with a list of its own. */
   scrolls?: boolean;
+  /** From `usePull`. */
+  pull?: ReactElement<RefreshControlProps>;
 }>) {
   const theme = useTheme();
   const [said, setSaid] = useState<Said | null>(null);
@@ -49,16 +53,18 @@ export function Page({
     <Say value={(next) => (systemSays(next) ? undefined : setSaid(next))}>
       <View style={[styles.fill, { backgroundColor: theme.stage }]}>
         {top}
-        {scrolls ? (
-          // The window does not shrink for the keyboard, so the page must.
-          <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-            <FoldingScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
-              {children}
-            </FoldingScroll>
-          </KeyboardAvoidingView>
-        ) : (
-          children
-        )}
+        <Pull value={pull}>
+          {scrolls ? (
+            // The window does not shrink for the keyboard, so the page must.
+            <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+              <FoldingScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
+                {children}
+              </FoldingScroll>
+            </KeyboardAvoidingView>
+          ) : (
+            children
+          )}
+        </Pull>
         {over}
         {said ? <Toast {...said} bottom={toastBottom} onDone={() => setSaid(null)} /> : null}
       </View>
@@ -75,7 +81,7 @@ export const lostText = ({ status }: State): string =>
   status === 'refused' ? 'The machine refused this phone' : 'Connection lost';
 
 /** The line that says that the values are old. A tap tries at once, without the pause between attempts. */
-export function LostAlert({ state, since }: { state: State; since?: string }) {
+function LostAlert({ state, since }: { state: State; since?: string }) {
   const { connection } = useEntry();
   const retry = state.status === 'refused' ? undefined : () => connection.start();
   return <AlertLine severity="connection" text={lostText(state)} since={since} onPress={retry} />;
@@ -85,11 +91,11 @@ export function LostAlert({ state, since }: { state: State; since?: string }) {
 const COMES_BACK_MS = 2000;
 
 /** Below the bar while the values are old. Nothing on a page that has none yet. */
-export function LostLine({ state }: { state: State }) {
-  const { status, live } = state;
-  if (status === 'online' || status === 'off' || live.time === 0) return null;
+export function LostLine({ state, live = true }: { state: State; /** Whether the page shows the values of now. */ live?: boolean }) {
+  const { status } = state;
+  if (status === 'online' || status === 'off' || state.live.time === 0) return null;
   if (status === 'refused') return <Refused state={state} />;
-  return <Lost state={state} />;
+  return <Lost state={state} live={live} />;
 }
 
 /** It does not come back by itself, so this says why and what to do. */
@@ -108,14 +114,14 @@ function Refused({ state }: { state: State }) {
   );
 }
 
-function Lost({ state }: { state: State }) {
+function Lost({ state, live }: { state: State; live: boolean }) {
   const [late, setLate] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLate(true), COMES_BACK_MS);
     return () => clearTimeout(timer);
   }, []);
   if (state.status === 'connecting' && !late) return null;
-  return <LostAlert state={state} since={`Values from ${clockExactly(state.live.time)}`} />;
+  return <LostAlert state={state} since={live ? `Values from ${clockExactly(state.live.time)}` : undefined} />;
 }
 
 /** A page of a machine that a row or a graph opened: back, its title, and the name of the machine. */
@@ -123,6 +129,7 @@ export function MachinePage({
   title,
   state,
   live = false,
+  form = false,
   actions,
   scrolls,
   children,
@@ -131,13 +138,17 @@ export function MachinePage({
   state: State;
   /** Whether it shows the present. */
   live?: boolean;
+  /** Something is typed there, which a pull has nothing to do with. */
+  form?: boolean;
   actions?: ReactNode;
   scrolls?: boolean;
 }>) {
   const router = useRouter();
-  const { machine } = useEntry();
+  const { machine, connection } = useEntry();
+  const pull = usePull(connection, state, !live && !form);
   return (
     <Page
+      pull={pull}
       scrolls={scrolls}
       top={
         <>
@@ -148,7 +159,7 @@ export function MachinePage({
             live={live ? liveOf(state) : undefined}
             actions={actions}
           />
-          {live ? <LostLine state={state} /> : null}
+          <LostLine state={state} live={live} />
         </>
       }
     >

@@ -26,7 +26,7 @@ import { Result } from '@/ui/alerts';
 import { Command } from '@/ui/first-run';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { LostAlert, MachinePage, useSay } from '@/ui/page';
+import { MachinePage, useSay } from '@/ui/page';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Figure } from '@/ui/stage';
@@ -40,7 +40,6 @@ export default function About() {
   const state = useMachineState(connection, NEEDS);
   return (
     <MachinePage title="About this machine" state={state}>
-      {state.status === 'offline' || state.status === 'refused' ? <LostAlert state={state} /> : null}
       <Facts state={state} />
     </MachinePage>
   );

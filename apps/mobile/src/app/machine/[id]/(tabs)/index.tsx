@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { clean } from '@/lib/check';
+import { clean, cleanText } from '@/lib/check';
 import { groupPorts } from '@/lib/addresses';
 import { ENERGY_STEP, kwhByPart, POWER } from '@/lib/energy';
 import { inSteps } from '@/lib/fired';
@@ -27,7 +27,7 @@ import {
   speedParts,
   uptime,
 } from '@/lib/format';
-import { fine, health, relevant } from '@/lib/health';
+import { byArea, fine, health, relevant } from '@/lib/health';
 import { isLongterm } from '@/lib/kernels';
 import { curve, NOTHING, percent, sum, watts } from '@/lib/live';
 import {
@@ -42,6 +42,7 @@ import {
 import { firingOn } from '@/lib/notifications';
 import { busiestPrograms, byUse, containerOrName, MEASURES, slices } from '@/lib/programs';
 import { highestToday, nearestToLimit } from '@/lib/range';
+import { saidOf } from '@/lib/said';
 import { niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
 import { useNotifications } from '@/notifications';
@@ -56,6 +57,7 @@ import { MachineMenu } from '@/ui/machine-menu';
 import { useNow } from '@/ui/now';
 import { liveOf, LostLine, Page } from '@/ui/page';
 import { ProgramRows, useOpenPage, useOpenRunning } from '@/ui/program-rows';
+import { usePull } from '@/ui/pull';
 import { FootLine, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Figure, Headline, Legend, NamesAndValues } from '@/ui/stage';
@@ -90,6 +92,7 @@ export default function Overview() {
   const close = () => setSheet(null);
   return (
     <Page
+      pull={usePull(connection, frame, false)}
       toastBottom={88 + bottom}
       top={
         <>
@@ -132,7 +135,7 @@ function Firing() {
   return (
     <AlertLine
       severity={alert.severity === 'critical' ? 'critical' : 'warning'}
-      text={clean(said!.message)}
+      text={saidOf(cleanText(said!.message, 200)).line}
       since={since(alert.since, now)}
       onPress={() => open('alert', { rule: alert.rule, subject: alert.subject, since: String(alert.since) })}
     />
@@ -587,7 +590,7 @@ function More() {
   const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);
   const temperature = usePick(connection, ({ live }) => live.temperatures.length > 0);
   // Only how many fire counts here, so the values themselves are not needed.
-  const all = rules ? health(relevant(rules, { battery, gpu, temperature }), NOTHING, alerts) : null;
+  const all = rules ? byArea(health(relevant(rules, { battery, gpu, temperature }), NOTHING, alerts)) : null;
   return (
     <View>
       {ruled ? (

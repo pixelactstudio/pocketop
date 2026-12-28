@@ -184,15 +184,14 @@ export function SmallFigure({ value, label }: { value: string; label: string }) 
 export function Legend({ parts, rest }: { parts: readonly { name: string; value: string }[]; rest?: { name: string; value: string } }) {
   const theme = useTheme();
   const { wide } = useBeside();
-  const { fontScale } = useWindowDimensions();
   const rows = parts.slice(0, 5).map((part, index) => ({ ...part, color: theme[LAYERS[index]!] }));
   if (rest) rows.push({ ...rest, color: theme.layerRest });
   return (
-    <View style={{ width: Math.min(wide, Math.round(116 * Math.min(fontScale, MOST))) }}>
+    <View style={{ width: wide }}>
       {rows.map(({ name, value, color }) => (
         <View key={name} accessible accessibilityLabel={`${name} ${value}`} style={styles.legendRow}>
           <View style={[styles.key, { backgroundColor: color }]} />
-          <Text kind="small" color="textQuiet" numberOfLines={1} maxFontSizeMultiplier={MOST} style={styles.grow}>
+          <Text kind="small" color="textQuiet" numberOfLines={1} ellipsizeMode="middle" maxFontSizeMultiplier={MOST} style={styles.grow}>
             {name}
           </Text>
           <Text kind="smallMedium" numberOfLines={1} maxFontSizeMultiplier={MOST}>
@@ -221,7 +220,7 @@ export function NamesAndValues({
       </Text>
       {rows.map(({ name, value, warning }) => (
         <View key={name} accessible accessibilityLabel={[name, value, warning && 'warning'].filter(Boolean).join(' ')} style={styles.nameRow}>
-          <Text kind="secondLine" color="textQuiet" numberOfLines={1} maxFontSizeMultiplier={MOST} style={styles.grow}>
+          <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle" maxFontSizeMultiplier={MOST} style={styles.grow}>
             {name}
           </Text>
           {warning ? <Icon name="warning" size={14} color="warning" /> : null}

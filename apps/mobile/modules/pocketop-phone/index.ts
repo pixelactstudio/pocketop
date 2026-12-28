@@ -124,7 +124,8 @@ declare class PocketopPhone extends NativeModule<Events> {
   /** Opens the dialog of Android. False when the app is not on the screen or nothing waits for it. */
   confirmUpdate(): Promise<boolean>;
 
-  copy(text: string): Promise<void>;
+  /** `hidden` keeps the text out of the preview that Android shows. */
+  copy(text: string, hidden: boolean): Promise<void>;
   /** A short vibration that says yes. Follows the settings of the phone. */
   tick(): Promise<void>;
 

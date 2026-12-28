@@ -11,6 +11,7 @@ import { parse, problemOf } from '@/lib/condition';
 import type { State } from '@/lib/connection';
 import { period } from '@/lib/format';
 import { formOf, isChanged, settingsOf, withSimple, type RuleForm } from '@/lib/rules';
+import { capital } from '@/lib/said';
 import { moreLine, ruleSentence, sentenceOf, type Part } from '@/lib/sentence';
 import { typedNumber, withLimit } from '@/lib/watching';
 import { useSettings } from '@/settings';
@@ -20,7 +21,7 @@ import { Switch } from '@/ui/controls';
 import { Stage } from '@/ui/fold';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
 import { RuleStage, useRecorded } from '@/ui/rule-graph';
 import { RuleSheet } from '@/ui/rule-sheets';
 import { FactRow, WaitingRow } from '@/ui/rows';
@@ -59,11 +60,10 @@ function Found({ name }: { name: string | null }) {
   }
   if (name !== null && !rule) {
     return (
-      <MachinePage title={clean(name)} state={state}>
-        <LostLine state={state} />
+      <MachinePage title={capital(clean(name))} state={state}>
         <Sheet>
           {rules.error ? (
-            <Says text={cleanText(rules.error, 300)} />
+            <Says text={cleanText(rules.error, 300)} onRetry={rules.reload} />
           ) : rules.data && !rules.loading ? (
             <Says text="This rule no longer exists." />
           ) : !online && state.status !== 'connecting' ? (
@@ -95,9 +95,8 @@ function NoNewRule({ state }: { state: State }) {
 function ReadOnly({ rule, state }: { rule: AlertRule; state: State }) {
   const recorded = useRecorded(formOf(rule.settings), state);
   return (
-    <MachinePage title={clean(rule.settings.name)} state={state}>
+    <MachinePage title={capital(clean(rule.settings.name))} state={state}>
       <Stage>
-        <LostLine state={state} />
         <RuleStage form={formOf(rule.settings)} rule={rule} recorded={recorded} />
       </Stage>
       <Sheet>
@@ -149,7 +148,7 @@ function Facts({ rule, state }: { rule: AlertRule; state: State }) {
         <>
           <FactRow name="Condition" value={cleanText(when, 500)} />
           <FactRow name="For" value={lasting ? period(lasting) : 'As usual'} />
-          <FactRow name="How bad" value={clean(severity)} />
+          <FactRow name="How bad" value={capital(clean(severity))} />
           <FactRow name="Message to" value={goesTo.join(', ') || 'Nobody'} />
         </>
       )}
@@ -194,7 +193,7 @@ function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
   };
 
   const name = rule?.settings.name ?? null;
-  const shown = name === null ? 'New rule' : clean(name);
+  const shown = name === null ? 'New rule' : capital(clean(name));
   const may = state.permissions.alerts;
   const { simple } = form;
   const changed = rule === null || isChanged(form, first);
@@ -234,6 +233,7 @@ function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
     <MachinePage
       title={shown}
       state={state}
+      form
       actions={
         rule && may ? (
           <Switch on={switched?.of === rule ? switched.on : rule.on} label={`${shown}, rule`} onChange={switchIt} />
@@ -241,7 +241,6 @@ function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
       }
     >
       <Stage>
-        <LostLine state={state} />
         <RuleStage
           form={form}
           rule={rule}

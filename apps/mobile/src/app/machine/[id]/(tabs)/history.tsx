@@ -7,11 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Recording } from '@pocketop/protocol';
 
 import { copy } from '@/copy';
+import { cleanText } from '@/lib/check';
 import { gaps } from '@/lib/events';
 import { clock, day, period } from '@/lib/format';
 import { numberOf } from '@/lib/links';
 import { opensAt, PAST_SPANS, shifted, SPAN_MS, windowOf, type PastSpan } from '@/lib/past';
-import { AlertLine } from '@/ui/alerts';
 import { Button, Segments } from '@/ui/button';
 import { Stage } from '@/ui/fold';
 import { curvesOf, METRICS, POINTS, stepOf, type Past, type Recorded } from '@/ui/history-data';
@@ -24,7 +24,8 @@ import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
 import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
-import { LostAlert, Page, useSay } from '@/ui/page';
+import { LostLine, Page, useSay } from '@/ui/page';
+import { usePull } from '@/ui/pull';
 import { ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Headline } from '@/ui/stage';
@@ -42,9 +43,21 @@ const viewOf = (asked: number, now: number): Looking => ({
 });
 
 export default function History() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
+  const pull = usePull(connection, frame, true);
   const { bottom } = useSafeAreaInsets();
   return (
-    <Page toastBottom={88 + bottom} top={<MachineBar />}>
+    <Page
+      toastBottom={88 + bottom}
+      pull={pull}
+      top={
+        <>
+          <MachineBar />
+          <LostLine state={frame} live={false} />
+        </>
+      }
+    >
       <Body />
     </Page>
   );
@@ -76,7 +89,7 @@ function Body() {
 
   const { span, end } = view;
   const turn = span !== 'Year' && end === null ? Math.floor(now / Math.max(60_000, SPAN_MS[span] / 480)) : 0;
-  const { data, error } = useAnswer(
+  const { data, error, reload } = useAnswer(
     span === 'Year' ? null : `history ${span} ${end} ${turn} ${turned}`,
     online,
     async (): Promise<Recorded> => {
@@ -129,7 +142,6 @@ function Body() {
     if (lost) {
       return (
         <>
-          <AlertLine severity="connection" text="Connection lost" />
           {spans}
           <Says text="The history cannot be read without a connection." />
         </>
@@ -138,7 +150,7 @@ function Body() {
     return (
       <>
         {spans}
-        {error ? <Says text={error} /> : <Reading />}
+        {error ? <Says text={cleanText(error, 300)} onRetry={reload} /> : <Reading />}
       </>
     );
   }
@@ -149,7 +161,6 @@ function Body() {
   const { range } = shown;
   const moment = view.moment !== null && view.moment >= range.from && view.moment <= range.to ? view.moment : null;
   const young = oldest !== null && now - oldest < 7_200_000;
-  const last = curves.cpu.at(-1)?.time;
   const foot = !recording
     ? null
     : span === 'Day'
@@ -161,9 +172,6 @@ function Body() {
   return (
     <>
       <Stage>
-        {lost && last !== undefined ? (
-          <LostAlert state={frame} since={`Recorded until ${clock(last)}`} />
-        ) : null}
         {spans}
         <Timeline
           data={shown}

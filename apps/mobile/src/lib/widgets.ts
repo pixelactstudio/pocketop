@@ -12,6 +12,7 @@ import { idOf, isIgnored, markOf, type Note, type Notifications } from './notifi
 import { inOrder } from './order.ts';
 import { pickedOf, type Busy, type Curve, type Picked, type Reading, type Space } from './reading.ts';
 import { shortService } from './running.ts';
+import { saidOf } from './said.ts';
 import type { Settings } from './settings.ts';
 
 const DAY = 86_400_000;
@@ -152,7 +153,7 @@ export function widgetData(
         id: idOf(note),
         link: alertLink(note),
         severity: note.severity,
-        message: cleanText(note.message, 120),
+        message: saidOf(cleanText(note.message, 120)).line,
         disk: reading ? indexOf(disksOf(reading).map(({ mount }) => mount), note.subject) : null,
       }));
   return {

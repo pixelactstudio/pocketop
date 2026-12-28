@@ -15,11 +15,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LogLine as Line } from '@pocketop/protocol';
 
 import { copy } from '@/copy';
-import { clean } from '@/lib/check';
+import { clean, cleanText } from '@/lib/check';
 import type { State } from '@/lib/connection';
 import { clock, clockExactly, count, day } from '@/lib/format';
 import { numberOf } from '@/lib/links';
 import { bySource, minutesOf, type Numbered } from '@/lib/log';
+import { shortService } from '@/lib/running';
 import { TopBar } from '@/ui/bars';
 import { Button, Chip, Chips, IconButton } from '@/ui/button';
 import { LogLine, LogMap, LogText, NewLines } from '@/ui/logs';
@@ -197,7 +198,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
           bottom={14}
           after={
             <Chip
-              label={source === null ? 'Service' : clean(source)}
+              label={source === null ? 'Service' : clean(shortService(source))}
               chosen={source !== null}
               more
               onPress={() => setPicking(start)}
@@ -206,7 +207,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
         />
         {!log.loaded ? (
           log.error ? (
-            <Says text={log.error} />
+            <Says text={cleanText(log.error, 300)} onRetry={log.retry} />
           ) : (
             <Waiting state={state} />
           )
@@ -316,7 +317,7 @@ function OneLine({
           label="Copy the line"
           kind="quiet"
           onPress={() =>
-            copy(`${when} ${clean(source)}: ${message}`).then(() => {
+            copy(`${when} ${clean(source)}: ${message}`, true).then(() => {
               onClose();
               say({ text: 'Copied' });
             })

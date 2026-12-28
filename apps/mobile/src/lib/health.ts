@@ -40,6 +40,25 @@ export function relevant(rules: AlertRule[], has: Has): AlertRule[] {
   );
 }
 
+/** What a rule of Pocketop watches, so that two about the room of a disk are one. Own rules stand alone. */
+function areaOf({ settings, source }: AlertRule): string {
+  const condition = source === 'own' ? null : testsOf(settings.when);
+  if (!condition) return `own ${settings.name}`;
+  const what = condition.state ?? condition.tests[0]!.what;
+  return `${what === 'disk.free_bytes' ? 'disk.used_percent' : what} ${condition.which}`;
+}
+
+/** One entry for each thing that is watched: the rule that fires, or else the one nearest to its limit. */
+export function byArea(sorted: Nearness[]): Nearness[] {
+  const seen = new Set<string>();
+  return sorted.filter(({ rule }) => {
+    const area = areaOf(rule);
+    if (seen.has(area)) return false;
+    seen.add(area);
+    return true;
+  });
+}
+
 /** For "9 of 10 fine". */
 export function fine(all: Nearness[]): number {
   return all.filter(({ alert }) => alert === null).length;

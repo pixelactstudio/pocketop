@@ -23,7 +23,7 @@ import { useNow } from '@/ui/now';
 import { Stage } from '@/ui/fold';
 import { MachinePage, MayNot } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
-import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
+import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { SmallFigure } from '@/ui/stage';
 import { Text } from '@/ui/text';
@@ -169,7 +169,7 @@ function Log({ name }: { name: string }) {
   const now = useNow();
   const old = frame.tooOldFor.includes('logs');
   const may = frame.permissions.logs;
-  const { data, error } = useAnswer(
+  const { data, error, reload } = useAnswer(
     old || !may ? null : `log ${name} ${now}`,
     frame.status === 'online',
     async () => {
@@ -195,7 +195,9 @@ function Log({ name }: { name: string }) {
           onPress={all}
         />
       ))}
-      {data?.length === 0 || (error && !data) ? <Says text={error ?? 'It wrote nothing that is still kept.'} /> : null}
+      {!data && !error ? <WaitingRow /> : null}
+      {!data && error ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
+      {data?.length === 0 ? <Says text="It wrote nothing that is still kept." /> : null}
     </View>
   );
 }

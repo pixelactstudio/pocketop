@@ -155,7 +155,7 @@ export function MachineRow({
       <View style={styles.content}>
         <View style={[styles.head, live && graph ? styles.withGraph : null]}>
           <View style={styles.who}>
-            <Text kind="section" color={away ? 'textQuiet' : 'text'} numberOfLines={1}>
+            <Text kind="section" color={away ? 'textQuiet' : 'text'} numberOfLines={1} ellipsizeMode="middle">
               {name}
             </Text>
             {connecting ? (
@@ -166,7 +166,7 @@ export function MachineRow({
             ) : system ? (
               <View style={styles.system}>
                 <SystemMark system={system} />
-                <Text color="textQuiet" numberOfLines={1} style={styles.shrink}>
+                <Text color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
                   {system}
                 </Text>
                 {kernel ? <Text color="textFaint">{kernel}</Text> : null}
@@ -191,7 +191,7 @@ export function MachineRow({
             ) : null}
             {disk ? (
               <View style={[styles.measure, styles.disk]}>
-                <Text color="textQuiet" numberOfLines={1} style={styles.shrink}>
+                <Text color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
                   {disk.name}
                 </Text>
                 <Text kind="textMedium">{disk.value}</Text>
@@ -274,7 +274,7 @@ export function AddMachineRow({ small = false, onPress }: { small?: boolean; onP
           <Icon name="add" size={24} />
         </View>
       )}
-      <Text kind={small ? 'rowName' : 'headlineName'} numberOfLines={1} style={styles.grow}>
+      <Text kind={small ? 'rowName' : 'headlineName'} numberOfLines={1} ellipsizeMode="middle" style={styles.grow}>
         Add a machine
       </Text>
     </Pressable>
@@ -337,13 +337,13 @@ export function MachineRowSmall({
         </View>
         <View style={styles.smallWords}>
           <View style={styles.system}>
-            <Text kind="rowName" color={live ? 'text' : 'textQuiet'} numberOfLines={1} style={styles.shrink}>
+            <Text kind="rowName" color={live ? 'text' : 'textQuiet'} numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
               {name}
             </Text>
             {system ? <SystemMark system={system} /> : null}
             {chosen ? <Icon name="done" size={18} /> : null}
           </View>
-          <Text kind="secondLine" color="textQuiet" numberOfLines={1}>
+          <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle">
             {summary}
           </Text>
         </View>
@@ -357,7 +357,7 @@ export function MachineRowSmall({
 export function LineAboveList({ text, note }: { text: string; note?: string }) {
   return (
     <View style={styles.above}>
-      <Text color="textQuiet" numberOfLines={1} style={styles.grow}>
+      <Text color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={styles.grow}>
         {text}
       </Text>
       {note ? <Text color="textQuiet">{note}</Text> : null}

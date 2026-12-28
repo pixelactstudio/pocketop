@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import type { AlertRule, Program } from '@pocketop/protocol';
 
+import { testsOf } from './condition.ts';
 import {
   addressLine,
   appName,
@@ -17,7 +18,7 @@ import {
   momentText,
   processorFacts,
   processorName,
-  thingWords,
+  watchedWords,
   ticksOf,
   trafficPer,
   together,
@@ -108,15 +109,25 @@ test('the limit of a disk', () => {
 });
 
 test('what a rule is about', () => {
-  const rule = (when: string) => ({ settings: { when } }) as AlertRule;
-  const near = (when: string, what: string, name = '') =>
-    thingWords({ rule: rule(when), name, test: { what, compare: '>', limit: 1 }, value: 1, near: 1, alert: null });
-  assert.equal(near('', 'cpu.used_percent'), 'all threads');
-  assert.equal(near('', 'disk.used_percent', '/'), '/');
-  assert.equal(
-    thingWords({ rule: rule('service failed'), name: '', test: null, value: 0, near: 0, alert: null }),
-    'failed services',
-  );
+  const near = (when: string, name = '', value = 1, source: AlertRule['source'] = 'preset') =>
+    watchedWords({
+      rule: { settings: { when, name: 'my rule' }, source } as AlertRule,
+      name,
+      test: testsOf(when)!.tests[0] ?? null,
+      value,
+      near: 1,
+      alert: null,
+    });
+  assert.deepEqual(near('cpu.used_percent > 95'), { title: 'CPU', which: '' });
+  assert.deepEqual(near('disk.used_percent > 90', '/'), { title: 'Disk /', which: '' });
+  assert.deepEqual(near('temperature.celsius > 97', 'Tctl'), { title: 'Heat', which: 'Tctl' });
+  assert.deepEqual(near('battery.percent < 10', '0'), { title: 'Battery', which: '' });
+  assert.deepEqual(near('battery.percent < 10', '1'), { title: 'Battery', which: 'Battery 2' });
+  assert.deepEqual(near('service failed', '', 0), { title: 'Failed services', which: '' });
+  assert.deepEqual(near('service failed', 'nginx.service', 3), { title: 'Failed services', which: 'nginx and 2 more' });
+  // A rule of one's own has a name that says more, and so has one about something else.
+  assert.deepEqual(near('cpu.used_percent > 95', '', 1, 'own'), { title: 'My rule', which: '' });
+  assert.deepEqual(near('cpu.load > 95', '', 1, 'changed'), { title: 'My rule', which: '' });
 });
 
 test('the name of a processor', () => {

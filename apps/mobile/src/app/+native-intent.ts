@@ -1,5 +1,15 @@
 import { pageOf } from '@/lib/links';
+import { parsePairingLink } from '@/lib/link';
+import { paired } from '@/machines';
 import { openLater, openPage } from '@/open';
+
+/** The last pairing link. Android gives it again when it starts the screen anew, such as for another display size. */
+let asked = '';
+
+const isDone = (path: string): boolean => {
+  const link = parsePairingLink(path);
+  return typeof link === 'object' && paired(link) !== undefined;
+};
 
 /**
  * Hands a pairing link over as it is, so that the one parser for links decides about it. The links
@@ -8,6 +18,8 @@ import { openLater, openPage } from '@/open';
  */
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
   if (/^pocketop:\/\/pair\b/i.test(path)) {
+    if (initial && path === asked && isDone(path)) return '/';
+    asked = path;
     const pairing = `/pair?link=${encodeURIComponent(path)}`;
     return !initial && openLater(pairing) ? '' : pairing;
   }

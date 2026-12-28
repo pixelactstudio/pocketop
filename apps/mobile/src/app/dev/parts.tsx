@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { logoNames, SIGN_OF, type Kind as SignKind } from '@/lib/kinds';
 import { AlertDot } from '@/ui/alert-dot';
-import { AlertLine, CheckRow, Field, FiredRow, FoldRow, OptionRow, ReceiverRow, Result, RuleRow, Sentence, Word } from '@/ui/alerts';
+import { AlertLine, CheckRow, Field, FoldRow, OptionRow, ReceiverRow, Result, RuleRow, Sentence, Word } from '@/ui/alerts';
 import { Count, LiveMark, Tabs, TopBar, type Tab } from '@/ui/bars';
 import { Button, Chip, Chips, IconButton, Segments } from '@/ui/button';
 import { CheckBox, Switch } from '@/ui/controls';
@@ -35,6 +35,7 @@ import {
   FileRow,
   FootLine,
   ListRow,
+  PlaceTitle,
   PortRow,
   ProcessRow,
   SectionTitle,
@@ -437,8 +438,8 @@ function Alerts() {
       <Sheet tabs>
         <View>
           <SectionTitle title="Last 7 days" />
-          <FiredRow severity="warning" title="Disk /srv/media: 91% used" second="media disk, since 05:20" duration="2 h 54 min" range={WEEK} fired={[{ from: at(5, 20), to: NOW }]} onPress={nothing} />
-          <FiredRow severity="info" title="Process ffmpeg: 640% CPU" second="process keeps cores busy, Sun 19:05" duration="4 h 45 min" range={WEEK} fired={[{ from: at(19, 5) - 3 * DAY, to: at(23, 50) - 3 * DAY }]} onPress={nothing} />
+          <ListRow icon="warning" iconColor="warning" title="drkonqi-coredump-processor" second="Service failed, last Sun 11:23" value="14 times" onPress={nothing} />
+          <ListRow icon="info" iconColor="textQuiet" title="ffmpeg" second="640% CPU, Sun 19:05" value="4 h 45 min" onPress={nothing} />
           <TimeAxis range={WEEK} ticks={WEEK_TICKS} width={412} />
         </View>
         <View>
@@ -553,8 +554,10 @@ function Rows() {
         <TreeRow level={3} title="ffmpeg" second="48211" value="6.1 cores" other="3.9 GB" onPress={nothing} />
         <Kind>File, port, container, waiting</Kind>
         <FileRow name="Evening news.ts" path="/srv/media/tv" />
-        <PortRow name="nginx" port={443} protocol="tcp" onPress={nothing} />
-        <PortRow name="node" port={3000} protocol="tcp" second="Opened Tue 19:20" isNew onPress={nothing} />
+        <PortRow name="nginx" value="443" protocol="tcp" onPress={nothing} />
+        <PlaceTitle title="Tailscale" count={8} addresses={['100.84.12.7', 'fd7a:115c:a1e0::3a01:5c22']} />
+        <PortRow name="tailscaled" value="6 ports" second="443, 8443, 10000 to 10003" protocol="tcp" onPress={nothing} />
+        <PortRow name="node" value="3000" protocol="tcp" second="Opened Tue 19:20" isNew onPress={nothing} />
         <ContainerRow name="jellyfin" status="Up 2 weeks (healthy)" cores={{ value: '6.2', share: 1 }} memory={{ value: '6.0 GB', share: 0.93 }} onPress={nothing} />
         <ContainerRow name="redis" status="Up 2 days (unhealthy)" state="unhealthy" cores={{ value: '0.4', share: 0.06 }} memory={{ value: '0.2 GB', share: 0.03 }} onPress={nothing} />
         <ContainerRow name="minio" status="Exited (0) 3 days ago" state="stopped" onPress={nothing} />

@@ -192,7 +192,7 @@ function About({ pid, started }: { pid: number; started: number }) {
     const members = rowsOf(family.branches).length;
     const of =
       family.kind !== 'process'
-        ? ` in the ${family.kind} ${family.name}`
+        ? ` in the ${family.kind} ${shortService(family.name)}`
         : family.starter
           ? ` started by ${family.starter.name}`
           : '';

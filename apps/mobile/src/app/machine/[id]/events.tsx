@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Event, EventKind } from '@pocketop/protocol';
 
+import { cleanText } from '@/lib/check';
 import { clock, count, dates, day, midnight } from '@/lib/format';
 import { ticksOf } from '@/lib/measures';
 import { shifted, windowOf } from '@/lib/past';
@@ -20,7 +21,7 @@ import { useTheme } from '@/ui/theme';
 import { useFrame } from '@/ui/use-live';
 import { Says, Waiting } from '@/ui/waiting';
 
-const FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Phones', 'Agent'] as const;
+const FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Phones', 'Pocketop'] as const;
 type Filter = (typeof FILTERS)[number];
 
 const KINDS: Partial<Record<Filter, EventKind[]>> = {
@@ -29,7 +30,7 @@ const KINDS: Partial<Record<Filter, EventKind[]>> = {
   Containers: ['container'],
   Ports: ['port'],
   Phones: ['device', 'action'],
-  Agent: ['agent'],
+  Pocketop: ['agent'],
 };
 
 const has = (filter: Filter, { kind, severity }: Event): boolean =>
@@ -49,7 +50,7 @@ export default function Events() {
   const [end, setEnd] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>('All');
   const turn = end === null ? Math.floor(now / 60_000) : 0;
-  const { data, error } = useAnswer(`events ${end} ${turn}`, frame.status === 'online', async () => {
+  const { data, error, reload } = useAnswer(`events ${end} ${turn}`, frame.status === 'online', async () => {
     const range = windowOf('Week', end, Date.now());
     return { end, range, events: await connection.events(range, MOST) };
   });
@@ -106,7 +107,13 @@ export default function Events() {
           data={items}
           keyExtractor={(item) => item.key}
           above={above}
-          empty={<Says text={error ?? (events.length === 0 ? 'Nothing happened in these days.' : 'Nothing of this kind happened.')} />}
+          empty={
+            error ? (
+              <Says text={cleanText(error, 300)} onRetry={reload} />
+            ) : (
+              <Says text={events.length === 0 ? 'Nothing happened in these days.' : 'Nothing of this kind happened.'} />
+            )
+          }
           renderItem={({ item }) => ('event' in item ? <EventLine event={item.event} time={clock(item.event.time)} /> : <SectionTitle title={item.title} />)}
         />
       )}

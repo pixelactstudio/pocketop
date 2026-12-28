@@ -163,7 +163,7 @@ export function TopBar({
               onPress={onSwitch}
               style={styles.switcher}
             >
-              <Text kind="bar" numberOfLines={lines} style={styles.shrink}>
+              <Text kind="bar" numberOfLines={lines} ellipsizeMode={lines === 1 ? 'middle' : undefined} style={styles.shrink}>
                 {title}
               </Text>
               <Icon name="unfold" color="textQuiet" />
@@ -171,11 +171,17 @@ export function TopBar({
           </View>
         ) : (
           <View style={[styles.words, !start && styles.beside, large && styles.stacked]}>
-            <Text kind={titleKind} accessibilityRole="header" numberOfLines={lines} style={styles.shrink}>
+            <Text
+              kind={titleKind}
+              accessibilityRole="header"
+              numberOfLines={lines}
+              ellipsizeMode={lines === 1 ? 'middle' : undefined}
+              style={styles.shrink}
+            >
               {title}
             </Text>
             {sub ? (
-              <Text kind="rowName" color="textQuiet" numberOfLines={1} style={!large && styles.second}>
+              <Text kind="rowName" color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={!large && styles.second}>
                 {sub}
               </Text>
             ) : null}

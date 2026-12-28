@@ -1,6 +1,6 @@
 // A long list on the sheet, with what stands above it on the stage. Only what is seen is drawn, and
 // its order can be held still while a finger is on it.
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { use, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Pull } from './pull.tsx';
 import { radius, space, useTheme } from './theme.ts';
 
 /** Long enough for a second tap before the rows move again. */
@@ -81,6 +82,7 @@ export function SheetList<T>({
     // The list ends above the keyboard, so its last rows can be reached.
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <FlatList
+        refreshControl={use(Pull)}
         {...list}
         keyboardShouldPersistTaps="handled"
         initialNumToRender={14}

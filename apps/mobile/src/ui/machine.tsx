@@ -6,6 +6,7 @@ import { Disconnected, type Action } from '../lib/connection.ts';
 import { readable } from '../lib/rules.ts';
 import { useMachines, type Entry } from '../machines.ts';
 import { TopBar } from './bars.tsx';
+import { counted, useRound } from './pull.tsx';
 import { useTheme } from './theme.ts';
 
 const MachineContext = createContext<Entry | null>(null);
@@ -72,8 +73,9 @@ export type Answer<T> = { data: T | null; error: string | null; loading: boolean
 export function useAnswer<T>(key: string | null, online: boolean, ask: () => Promise<T>): Answer<T> {
   const focused = useIsFocused();
   const [round, setRound] = useState(0);
+  const pulls = useRound();
   const [result, setResult] = useState<{ of: string; data: T | null; error: string | null } | null>(null);
-  const wanted = key === null ? null : `${key} ${round}`;
+  const wanted = key === null ? null : `${key} ${round} ${pulls}`;
   const missing = wanted !== null && result?.of !== wanted;
 
   useEffect(() => {
@@ -82,7 +84,7 @@ export function useAnswer<T>(key: string | null, online: boolean, ask: () => Pro
     const finish = (data: T | null, error: string | null) => {
       if (current) setResult((before) => ({ of: wanted, data: data ?? before?.data ?? null, error }));
     };
-    ask().then(
+    counted(ask()).then(
       (data) => finish(data, null),
       (error: Error) => {
         // Stays missing then, so it is asked for again after the connection is back.

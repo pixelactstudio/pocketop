@@ -131,6 +131,7 @@ function Interfaces({ networks }: { networks: Network[] }) {
       <TwoValuesRow
         key={one.name}
         title={clean(one.name)}
+        lines={2}
         second={one.addresses?.length ? clean(addressLine(one.addresses)!) : undefined}
         secondLines={2}
         first={speed(one.downRate)}
