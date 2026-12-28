@@ -1,6 +1,8 @@
 //! An invented machine, for the demo and for tests. Everything is a function of the time, so its
 //! past always tells the same story.
 
+use std::sync::LazyLock;
+
 use pocketop_core::protocol::{
     Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSettings, RuleSource, Status,
 };
@@ -36,7 +38,17 @@ struct Load {
     backup: f64,
 }
 
+/// `DEMO_AT`, in seconds since 1970, makes the machine do what it did at that moment, so that every
+/// recording shows the same.
+static SHIFT: LazyLock<i64> = LazyLock::new(|| {
+    let at = std::env::var("DEMO_AT")
+        .ok()
+        .and_then(|at| at.parse::<i64>().ok());
+    at.map_or(0, |at| at * 1000 - now())
+});
+
 fn load(time: i64) -> Load {
+    let time = time + *SHIFT;
     let hour = time.rem_euclid(DAY) as f64 / HOUR as f64;
     let day = time.div_euclid(DAY);
     let between = |from: f64, to: f64| f64::from(u8::from((from..to).contains(&hour)));
@@ -84,6 +96,11 @@ fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
             ("/", (0.4 + 60.0 * load.build * jitter) * MB as f64),
             ("/media", 38.0 * load.video * MB as f64),
         ],
+        // The backups fill up, past the limit of the rule about three days ago.
+        Metric::DiskUsed => vec![(
+            "/backup",
+            (94.5 - 1.45 * (now() - time) as f64 / DAY as f64).clamp(81.0, 94.5),
+        )],
         Metric::GpuUsed => vec![("Radeon RX 7800 XT", 4.0 + 74.0 * load.video + 5.0 * jitter)],
         Metric::Temperature => vec![
             (

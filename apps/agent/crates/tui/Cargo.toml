@@ -19,6 +19,10 @@ serde_json.workspace = true
 # Signals, to give the terminal back when someone ends the program from outside.
 tokio = { workspace = true, features = ["signal"] }
 
+[dev-dependencies]
+# Only for the demo: a phone can pair with its invented machine.
+pocketop-remote.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 # Only for the time zone.
 libc = "0.2.192"
