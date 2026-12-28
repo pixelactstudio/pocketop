@@ -16,7 +16,7 @@ publish = false
 [workspace.dependencies]
 demo = { path = "demo" }
 kit = { path = "kit" }
-ratatui = "0.30.2"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
