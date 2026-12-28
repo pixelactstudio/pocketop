@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use pocketop_config::{Commands, History};
-use pocketop_core::{Event, EventKind, ProcessUsage, Sample, Severity};
+use pocketop_core::{Event, EventKind, ProcessUsage, Sample, Severity, Text};
 use rusqlite::{Connection, ErrorCode, ffi};
 
 pub type Error = rusqlite::Error;
@@ -163,9 +163,9 @@ impl Store {
         if !self.limits.enabled {
             return;
         }
-        event.subject = shorten(&event.subject);
-        event.message = shorten(&event.message);
-        event.about = event.about.as_deref().map(shorten);
+        event.subject = shorten(event.subject.into()).into();
+        event.message = shorten(event.message.into()).into();
+        event.about = event.about.map(|about| shorten(about.into()).into());
         self.now = event.time;
         if self.waiting_events.len() == MAX_WAITING_EVENTS {
             self.waiting_events.pop_front();
@@ -398,21 +398,21 @@ fn fix_start(last: &mut i64, start: &mut i64, end: i64) {
 }
 
 /// How a command line may leave the memory of the agent.
-fn command(process: &ProcessUsage, commands: Commands) -> String {
+fn command(process: &ProcessUsage, commands: Commands) -> Text {
     match commands {
-        Commands::Full => shorten(&process.command),
-        Commands::Redacted => shorten(&redact::redact(&process.command)),
+        Commands::Full => shorten(process.command.clone()),
+        Commands::Redacted => shorten(redact::redact(&process.command).into()),
         Commands::Name => process.name.clone(),
     }
 }
 
-fn shorten(text: &str) -> String {
+fn shorten(text: Text) -> Text {
     if text.len() <= MAX_COMMAND {
-        return text.to_owned();
+        return text;
     }
     let start = text.floor_char_boundary(MAX_COMMAND * 2 / 3);
     let end = text.ceil_char_boundary(text.len() - MAX_COMMAND / 3 + 5);
-    format!("{} … {}", &text[..start], &text[end..])
+    format!("{} … {}", &text[..start], &text[end..]).into()
 }
 
 /// Roughly, in memory.

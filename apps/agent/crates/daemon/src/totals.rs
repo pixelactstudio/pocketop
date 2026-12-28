@@ -291,7 +291,7 @@ mod tests {
         Process {
             pid,
             started: 7,
-            name: format!("app{pid}"),
+            name: format!("app{pid}").into(),
             cpu,
             read_rate,
             ..Process::default()

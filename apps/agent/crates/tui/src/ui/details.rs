@@ -184,12 +184,15 @@ fn facts(details: &Details, width: u16) -> Vec<Line<'static>> {
     };
     let command = more.map(|more| more.command.clone());
     let command = command.filter(|command| !command.is_empty());
-    fact("Command", command.or_else(|| Some(process.command.clone())));
+    fact(
+        "Command",
+        command.or_else(|| Some(process.command.to_string())),
+    );
     fact("Program", more.and_then(|more| more.program.clone()));
     fact("Directory", more.and_then(|more| more.directory.clone()));
-    fact("User", Some(process.user.clone()));
-    fact("Service", process.service.clone());
-    fact("Container", process.container.clone());
+    fact("User", Some(process.user.to_string()));
+    fact("Service", process.service.as_deref().map(str::to_owned));
+    fact("Container", process.container.as_deref().map(str::to_owned));
     fact("Control group", more.and_then(|more| more.group.clone()));
     let started = i64::try_from(process.started).unwrap_or(0) * 1000;
     fact("Started", (started > 0).then(|| format::moment(started)));

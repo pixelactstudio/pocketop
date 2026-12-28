@@ -69,7 +69,7 @@ fn process(pid: u32, name: &str) -> ProcessUsage {
         pid,
         started: START as u64 / 1000 - 1000,
         name: name.into(),
-        command: format!("/usr/bin/{name} --run"),
+        command: format!("/usr/bin/{name} --run").into(),
         user: "me".into(),
         ..ProcessUsage::default()
     }
@@ -176,9 +176,9 @@ impl Machine {
         let processes = (0..processes)
             .map(|pid| ProcessUsage {
                 memory: random.below(64) * random.below(64) * random.below(1024) * 4096,
-                service: pid.is_multiple_of(3).then(|| format!("unit-{}.service", pid / 9)),
+                service: pid.is_multiple_of(3).then(|| format!("unit-{}.service", pid / 9).into()),
                 parent: Some(1),
-                command: format!("/usr/lib/app-{}/bin/app --type=worker --id={pid} --config /etc/app/config.toml", pid / 3),
+                command: format!("/usr/lib/app-{}/bin/app --type=worker --id={pid} --config /etc/app/config.toml", pid / 3).into(),
                 ..process(pid + 1, &format!("app-{}", pid / 3))
             })
             .collect::<Vec<_>>();
@@ -240,7 +240,7 @@ impl Machine {
                 cpu_ms: random.below(900),
                 written_bytes: random.below(1 << 20),
                 memory: random.below(20_000) * 4096,
-                command: format!("/usr/bin/{name} -O2 -std=c++20 -I/usr/include -Isrc -DNDEBUG -fPIC -Wall -Wextra -c src/module/file-{}.cpp -o target/file.o", self.next_pid),
+                command: format!("/usr/bin/{name} -O2 -std=c++20 -I/usr/include -Isrc -DNDEBUG -fPIC -Wall -Wextra -c src/module/file-{}.cpp -o target/file.o", self.next_pid).into(),
                 ..process(self.next_pid, name)
             });
             self.next_pid += 1;
@@ -249,7 +249,7 @@ impl Machine {
         for process in &processes {
             let one = Usage::of(process, 1).amounts;
             sum = std::array::from_fn(|index| sum[index] + one[index]);
-            *self.by_app.entry(process.name.clone()).or_default() += process.cpu_ms;
+            *self.by_app.entry(process.name.to_string()).or_default() += process.cpu_ms;
         }
         self.recorded.push((end, sum));
         let remotes = (0..self.remotes)
@@ -1183,7 +1183,7 @@ fn secrets_never_reach_the_disk() {
 #[test]
 fn long_commands_lose_their_middle() {
     let command = format!("java {} Main", "ä".repeat(5000));
-    let short = shorten(&command);
+    let short = shorten(command.into());
     assert!(short.len() <= MAX_COMMAND, "{}", short.len());
     assert!(short.starts_with("java ä") && short.ends_with("ä Main"));
 }

@@ -1,6 +1,6 @@
 //! What the machine looks like at one moment. These types are also sent to clients.
 
-use crate::{Battery, Gpu};
+use crate::{Battery, Gpu, Text};
 
 /// Types that travel between the agent and its clients, and end up in TypeScript.
 macro_rules! wire {
@@ -175,14 +175,19 @@ wire! {
     pub struct Process {
         pub pid: u32,
         pub parent: Option<u32>,
-        pub name: String,
+        #[cfg_attr(feature = "ts", ts(as = "String"))]
+        pub name: Text,
         /// Program and arguments, or the name when the system does not share them.
-        pub command: String,
-        pub user: String,
+        #[cfg_attr(feature = "ts", ts(as = "String"))]
+        pub command: Text,
+        #[cfg_attr(feature = "ts", ts(as = "String"))]
+        pub user: Text,
         /// The service it belongs to: a systemd unit or a Windows service.
-        pub service: Option<String>,
+        #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
+        pub service: Option<Text>,
         /// Name of its container, or the short ID when the name is not known.
-        pub container: Option<String>,
+        #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
+        pub container: Option<Text>,
         /// Percent of one core, so a busy multi-threaded process passes 100.
         pub cpu: f32,
         pub memory: u64,

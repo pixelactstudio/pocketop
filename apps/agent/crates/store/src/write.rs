@@ -249,7 +249,7 @@ impl State {
                 process.started as i64,
                 process.parent,
                 app,
-                (command != process.name).then_some(&command),
+                (command != process.name).then_some(command.as_str()),
                 scan.start,
                 RUNNING,
             ])?;

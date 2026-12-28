@@ -542,7 +542,7 @@ fn draw_processes(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rec
             format!("{:>6.1}%", process.cpu).fg(theme::load(f64::from(process.cpu) / 100.0)),
             format!("{:>7}", format::bytes(process.memory)).fg(theme::TEXT),
         ]);
-        draw_split(frame, line, process.name.clone().into(), right);
+        draw_split(frame, line, process.name.as_str().into(), right);
         targets.push((line, Action::Reveal(Screen::Processes, process.key())));
     }
 }

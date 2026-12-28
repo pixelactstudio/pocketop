@@ -1,7 +1,7 @@
 //! What gets recorded, and what can be asked about the past. All times are Unix milliseconds.
 
 use crate::types::wire;
-use crate::{Metric, Process, Reading};
+use crate::{Metric, Process, Reading, Text};
 
 /// Everything that happened between two moments, ready to be stored.
 ///
@@ -33,11 +33,16 @@ wire! {
         /// Unix seconds.
         pub started: u64,
         pub parent: Option<u32>,
-        pub name: String,
-        pub command: String,
-        pub user: String,
-        pub service: Option<String>,
-        pub container: Option<String>,
+        #[cfg_attr(feature = "ts", ts(as = "String"))]
+        pub name: Text,
+        #[cfg_attr(feature = "ts", ts(as = "String"))]
+        pub command: Text,
+        #[cfg_attr(feature = "ts", ts(as = "String"))]
+        pub user: Text,
+        #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
+        pub service: Option<Text>,
+        #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
+        pub container: Option<Text>,
         /// Milliseconds of CPU time. One busy core uses 1000 per second.
         pub cpu_ms: u64,
         /// Bytes at the end of the interval.

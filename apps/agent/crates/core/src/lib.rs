@@ -42,6 +42,7 @@ mod services;
 mod swap;
 #[cfg(target_os = "linux")]
 mod systemd;
+mod text;
 mod types;
 
 pub use battery::{Battery, BatteryState};
@@ -53,6 +54,7 @@ pub use logs::{LogLine, LogQuery, Reader, log_activity, logs};
 pub use metric::{Metric, Reading};
 pub use names::host_name_of;
 pub use number::ByNumber;
+pub use text::Text;
 pub use types::*;
 
 pub fn host_name() -> String {

@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use pocketop_core::{
     Event, EventKind, GroupBy, HistoryQuery, Metric, Point, ProcessUsage, ProcessesAt, Run, Series,
-    TimeRange, UsagePoint, UsageQuery, UsageSeries, UsageTotal,
+    Text, TimeRange, UsagePoint, UsageQuery, UsageSeries, UsageTotal,
 };
 use rusqlite::{CachedStatement, Connection, OptionalExtension, params};
 
@@ -277,7 +277,7 @@ impl Store {
                     pid: row.get(2)?,
                     started: row.get::<_, i64>(3)? as u64,
                     parent: row.get(4)?,
-                    command: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                    command: row.get::<_, Option<String>>(5)?.unwrap_or_default().into(),
                     ..ProcessUsage::default()
                 };
                 let usage = used.remove(&row.get(0)?).unwrap_or_default();
@@ -300,7 +300,7 @@ impl Store {
                     .get(&app)
                     .map_or(OTHER_NAME, String::as_str)
                     .split('\n');
-                let mut part = || parts.next().unwrap_or_default().to_owned();
+                let mut part = || Text::from(parts.next().unwrap_or_default());
                 process.name = part();
                 process.user = part();
                 process.service = Some(part()).filter(|text| !text.is_empty());

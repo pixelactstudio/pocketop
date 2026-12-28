@@ -97,8 +97,8 @@ fn snapshot(cores: usize) -> Snapshot {
             .map(|pid| Process {
                 pid,
                 parent: (pid > 1).then_some(pid / 2),
-                name: format!("process-{pid}"),
-                command: format!("/bin/process-{pid} --flag"),
+                name: format!("process-{pid}").into(),
+                command: format!("/bin/process-{pid} --flag").into(),
                 user: "dev".into(),
                 cpu: pid as f32 / 2.0,
                 memory: GB,
@@ -961,11 +961,11 @@ fn names_can_not_break_the_screen() {
     use pocketop_core::protocol::Reply;
     let mut snapshot = demo::snapshot(NOW);
     for process in &mut snapshot.processes {
-        process.name = poison(&process.name);
-        process.command = poison(&process.command);
-        process.user = poison(&process.user);
-        process.service = Some(poison("service"));
-        process.container = Some(poison("container"));
+        process.name = poison(&process.name).into();
+        process.command = poison(&process.command).into();
+        process.user = poison(&process.user).into();
+        process.service = Some(poison("service").into());
+        process.container = Some(poison("container").into());
     }
     for service in &mut snapshot.services {
         service.name = poison(&service.name);

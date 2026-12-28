@@ -93,7 +93,9 @@ impl Live {
                     {
                         shown.command.clone()
                     }
-                    _ => pocketop_store::shown(self.commands, &process.name, &process.command),
+                    _ => {
+                        pocketop_store::shown(self.commands, &process.name, &process.command).into()
+                    }
                 };
             }
             ForDevices {
@@ -603,7 +605,9 @@ mod tests {
         };
         let shown = |seen: &ForDevices| -> Vec<String> {
             let processes = seen.shown.processes.iter();
-            processes.map(|process| process.command.clone()).collect()
+            processes
+                .map(|process| process.command.to_string())
+                .collect()
         };
 
         let first = live(
