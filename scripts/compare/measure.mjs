@@ -80,6 +80,8 @@ const AGENT = [
   // For the list of services. With the processes of the host, systemctl takes it for a chroot.
   "-v",
   "/run/systemd:/run/systemd:ro",
+  "-v",
+  "/run/dbus/system_bus_socket:/run/dbus/system_bus_socket",
   "-e",
   "SYSTEMD_IGNORE_CHROOT=1",
   "-v",
