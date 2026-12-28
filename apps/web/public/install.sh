@@ -7,7 +7,7 @@
 #
 #   curl -fsSL https://pocketop.damnlabs.com/install.sh | sh -s -- --nightly
 #
-#   --nightly  the build of last night instead of the latest release
+#   --nightly  the newest build of main instead of the latest release
 #   --cli      only the program, for you alone, in ~/.local/bin. No agent, no sudo
 #
 # Source: https://github.com/pixelactstudio/pocketop

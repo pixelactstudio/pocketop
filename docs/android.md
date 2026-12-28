@@ -21,7 +21,8 @@ The app is not in the Play Store.
 ## Update
 
 The app checks once a day, while it is open, whether there is a newer version. Then a line on the first
-screen says so. It never updates by itself:
+screen says so. A release looks for newer releases, and a nightly build for newer nightly builds. It
+never updates by itself:
 
 1. Tap the line, or open **Settings**, **Updates**.
 2. Tap **Update to** with the new version. The first time, Android asks you to allow Pocketop to install
@@ -35,7 +36,8 @@ and compares it with the checksum of the release. Android only installs it when 
 same key as the app on the phone. If you installed a test build, which has another key, remove it first,
 install the release and pair your machines again.
 
-The check asks `github.com` where its latest release is, and reads the version from the answer. It sends
+The check asks `github.com` where its latest release is, and reads the version from the answer. A
+nightly build reads it from the small file `VERSION` of the nightly release instead. The check sends
 nothing about you, your phone or your machines. As with every request, GitHub sees the address of the
 network that it comes from. To turn it off, open **Settings**, **Updates** and switch off **Check for
 updates**. Then the app sends no request for this.

@@ -18,8 +18,8 @@ The builds for macOS and Windows on ARM, the faces and the Android app are best 
 out without them. When GitHub has no free machine for macOS, it cancels these jobs after about half an
 hour. "Re-run failed jobs" also works after the release is out, and adds what was missing. Until then,
 Homebrew stays at the last version, also on Linux. On macOS, `pocketop update` and the install script
-say that the file is missing and change nothing. A nightly build without macOS is not tried again until
-`main` changes: start one by hand.
+say that the file is missing and change nothing. A nightly build without macOS gets it with the next
+push to `main`, or start one by hand.
 
 ## Set up once
 
@@ -34,12 +34,15 @@ say that the file is missing and change nothing. A nightly build without macOS i
 
 ## Nightly builds
 
-[nightly.yml](../.github/workflows/nightly.yml) builds `main` every night, if anything changed, and
-replaces the release `nightly`. The names of the files never contain a version, so links stay the
-same:
+[nightly.yml](../.github/workflows/nightly.yml) builds `main` after each push and replaces the release
+`nightly`. One build runs at a time, and only the newest push waits for it. The names of the files never
+contain a version, so links stay the same:
 
 - `https://github.com/pixelactstudio/pocketop/releases/latest/download/<file>`
 - `https://github.com/pixelactstudio/pocketop/releases/download/nightly/<file>`
+
+The version is such as `0.1.1-nightly.20261228.11`, with the number of the run at the end. The file
+`VERSION` in the release says it, and installed nightly builds ask for that file.
 
 `gh workflow run nightly.yml` starts one by hand. While the repository is private, that is the only
 way: nobody else could download the result, and the macOS builds use up the free minutes.

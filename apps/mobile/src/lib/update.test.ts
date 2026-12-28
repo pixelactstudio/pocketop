@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkUpdate, isDue, isNewer, lookUp, RELEASES, versionFrom } from './update.ts';
+import { checkUpdate, isDue, isNewer, lookUp, offered, pageOf, RELEASES, versionFrom, versionIn } from './update.ts';
 
 const HOUR = 3_600_000;
 
@@ -31,6 +31,9 @@ test('which version is newer', () => {
     ['0.1.1', '0.1.1-nightly.20261225'],
     ['0.1.1-nightly.20261226', '0.1.1-nightly.20261225'],
     ['0.1.1-nightly.20261225', '0.1.0'],
+    ['0.1.1-nightly.20261228.11', '0.1.1-nightly.20261228.9'],
+    ['0.1.1-nightly.20261228.11', '0.1.1-nightly.20261228'],
+    ['0.1.1', '0.1.1-nightly.20261228.11'],
   ] as const) {
     assert.ok(isNewer(newer, older), `${newer} after ${older}`);
     assert.ok(!isNewer(older, newer), `${older} not after ${newer}`);
@@ -39,12 +42,28 @@ test('which version is newer', () => {
   assert.ok(!isNewer('0.2.0', ''));
 });
 
+test('a release gets releases, and a nightly build nightly builds', () => {
+  const nightly = '0.1.1-nightly.20261228.9';
+  assert.equal(offered('0.1.1-nightly.20261228.11', nightly), '0.1.1-nightly.20261228.11');
+  assert.equal(offered('0.2.0', '0.1.0'), '0.2.0');
+  assert.equal(offered('0.2.0', nightly), null);
+  assert.equal(offered('0.2.1-nightly.20261228.11', '0.2.0'), null);
+  assert.equal(offered(nightly, nightly), null);
+  assert.equal(offered(null, nightly), null);
+
+  assert.equal(versionIn(`${nightly}\n`), nightly);
+  for (const text of ['0.2.0', '', '<html>', `${nightly}/..`]) assert.equal(versionIn(text), null, text);
+
+  assert.equal(pageOf('0.2.0'), `${RELEASES}/tag/v0.2.0`);
+  assert.equal(pageOf(nightly), `${RELEASES}/tag/nightly`);
+});
+
 test('asks once a day, and an hour after a failure at the earliest', async () => {
   const now = 1_798_000_000_000;
   const first = checkUpdate(null);
   assert.ok(isDue(first, now));
 
-  const { kept } = await lookUp(first, async () => `${RELEASES}/tag/v0.2.0`, now);
+  const { kept } = await lookUp(first, async () => '0.2.0', now);
   assert.equal(kept.found, '0.2.0');
   assert.ok(!isDue(kept, now + 23 * HOUR));
   assert.ok(isDue(kept, now + 24 * HOUR));
@@ -56,7 +75,7 @@ test('asks once a day, and an hour after a failure at the earliest', async () =>
   assert.ok(!isDue(offline.kept, now + 24.5 * HOUR));
   assert.ok(isDue(offline.kept, now + 25 * HOUR));
 
-  const odd = await lookUp(kept, async () => RELEASES, now);
+  const odd = await lookUp(kept, async () => null, now);
   assert.equal(odd.kept.found, null);
 });
 

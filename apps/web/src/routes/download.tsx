@@ -31,7 +31,7 @@ export const Route = createFileRoute("/download")({
 const CHANNELS: Record<Channel, string> = {
   stable: "The latest release. The right one for most people.",
   nightly:
-    "Built from the main branch every night that something changed. Newer, and with bugs that no release has.",
+    "Built from the main branch after each change. Newer, and with bugs that no release has.",
 };
 
 const FIRST_STEPS = [
