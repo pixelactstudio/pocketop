@@ -20,6 +20,9 @@ pub(crate) struct Stat {
     pub threads: u32,
     /// Seconds after boot.
     pub started: u64,
+    /// Pages in memory, as far as every processor has reported them. It changes when the exact number
+    /// does, which costs more.
+    pub pages: u64,
 }
 
 /// Fills `buffer` with one read, which is all it takes for the small files in /proc.
@@ -74,6 +77,7 @@ fn parse_stat(text: &[u8]) -> Option<Stat> {
     ];
     let threads = fields.nth(2)?.parse().ok()?;
     let started: u64 = fields.nth(1)?.parse().ok()?;
+    let pages = fields.nth(1)?.parse().ok()?;
     Some(Stat {
         name,
         parent,
@@ -81,6 +85,7 @@ fn parse_stat(text: &[u8]) -> Option<Stat> {
         children_time: children.iter().sum::<u64>() * (1_000_000_000 / TICKS_PER_SECOND),
         threads,
         started: started / TICKS_PER_SECOND,
+        pages,
     })
 }
 
