@@ -72,10 +72,12 @@ function stopAll() {
   for (const container of started) docker("rm", "-f", "-v", container);
   started = [];
 }
-process.on("SIGINT", () => {
-  stopAll();
-  process.exit(130);
-});
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    stopAll();
+    process.exit(130);
+  });
+}
 
 const HOST = ["--pid=host", "--network=host"];
 // The same rights for every tool that runs from the image here, so that each can read the same about
@@ -102,6 +104,9 @@ const AGENT = [
 ];
 const CONFIG =
   "printf '[telemetry]\\nusage = false\\ncrashes = false\\n[updates]\\ncheck = false\\n' > /tmp/config.toml";
+// Pocketop's first screen does not list the processes, and every other tool here does. So it is
+// also measured with them on it, which is the number to compare.
+const LIST = `${CONFIG} && printf '[ui.overview]\\nleft = ["memory", "battery", "network", "disks", "gpu", "temperatures"]\\nright = ["processes"]\\n' >> /tmp/config.toml`;
 const POCKETOP = [
   "-e",
   "POCKETOP_CONFIG=/tmp/config.toml",
@@ -162,6 +167,13 @@ function working(container) {
   if (!/^agent +running/m.test(status) || /^problem/m.test(status)) {
     throw new Error(`Pocketop does not do all of its work:\n${status}`);
   }
+}
+
+/** Pocketop's screen without the service, so that it reads the machine itself. */
+function ownScreen(name, config) {
+  const ids = screen(name, "pocketop", [...ALL, ...PROGRAM, ...POCKETOP], config);
+  // With a mistake in its file it would show something else.
+  return { ids, check: () => docker("exec", `${PREFIX}-${name}`, "pocketop", "config", "check") };
 }
 
 // `every` is how often a tool reads the machine.
@@ -242,20 +254,24 @@ const TOOLS = [
     every,
     start: () => {
       if (name !== "pocketop") return { ids: screen(name, command) };
-      return { ids: screen(name, command, [...ALL, ...PROGRAM, ...POCKETOP], CONFIG) };
+      return ownScreen(name, CONFIG);
     },
   })),
+  { name: "pocketop-list", group: "screen", every: "1 s", start: () => ownScreen("pocketop-list", LIST) },
   // The service and its terminal interface together, as after installing.
-  {
-    name: "pocketop-with-service",
+  ...[
+    ["pocketop-with-service", CONFIG],
+    ["pocketop-list-with-service", LIST],
+  ].map(([name, config]) => ({
+    name,
     group: "screen",
     every: "1 s",
     start: () => {
-      const before = `${CONFIG}; (pocketop agent >/tmp/agent.log 2>&1 &); sleep 2`;
-      const ids = screen("pocketop-both", "pocketop", [...AGENT, ...POCKETOP], before);
-      return { ids, check: () => working(`${PREFIX}-pocketop-both`) };
+      const before = `${config}; (pocketop agent >/tmp/agent.log 2>&1 &); sleep 2`;
+      const ids = screen(name, "pocketop", [...AGENT, ...POCKETOP], before);
+      return { ids, check: () => working(`${PREFIX}-${name}`) };
     },
-  },
+  })),
 ];
 
 /** The folder of the kernel's counters for a container, which depends on how Docker is set up. */
