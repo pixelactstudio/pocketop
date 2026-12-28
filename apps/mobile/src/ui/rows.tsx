@@ -594,12 +594,15 @@ export function FactRow({
   value,
   second,
   longterm = false,
+  selectable = false,
   onPress,
 }: {
   name: string;
   value: string;
   second?: string;
   longterm?: boolean;
+  /** The value can be held to copy it. */
+  selectable?: boolean;
   onPress?: () => void;
 }) {
   // With large system text the name may take one more line, not a cut end.
@@ -622,7 +625,7 @@ export function FactRow({
         ) : null}
       </View>
       {longterm ? <LongtermMark /> : null}
-      <Text kind="rowName" style={styles.factValue}>
+      <Text kind="rowName" selectable={selectable} style={styles.factValue}>
         {value}
       </Text>
       {onPress ? <Arrow /> : null}

@@ -2,9 +2,9 @@
 import { View } from 'react-native';
 
 import { clean } from '@/lib/check';
-import { diskUse, free, share, speed, speedParts } from '@/lib/format';
+import { share, speed, speedParts } from '@/lib/format';
 import { percent, sum } from '@/lib/live';
-import { samplesOf, together } from '@/lib/measures';
+import { diskWords, samplesOf, together } from '@/lib/measures';
 import { busiestPrograms, slices } from '@/lib/programs';
 import { summary } from '@/lib/range';
 import { combine, niceTop } from '@/lib/series';
@@ -80,7 +80,7 @@ function Now() {
           {fullest.map((disk) => {
             const alert = alerts.find((one) => one.subject === disk.mount);
             const used = percent(disk.used, disk.total);
-            const does = diskUse(disk.readRate, disk.writeRate);
+            const words = diskWords(disk);
             return (
               <BarRow
                 key={disk.mount}
@@ -88,9 +88,9 @@ function Now() {
                 value={share(used)}
                 share={used / 100}
                 sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
-                beside={roomy ? undefined : [free(disk.used, disk.total), does !== 'Idle' && does].filter(Boolean).join(', ')}
-                note={roomy ? free(disk.used, disk.total) : undefined}
-                note2={roomy ? does : undefined}
+                beside={roomy ? undefined : words.brief}
+                note={roomy ? words.fill : undefined}
+                note2={roomy ? words.activity : undefined}
                 onPress={() => openPage('disk', { mount: disk.mount })}
               />
             );
