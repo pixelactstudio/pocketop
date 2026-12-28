@@ -105,6 +105,7 @@ fn reads_services_containers_and_ports() {
     let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let mut collector = Collector::new().unwrap();
+    collector.screen = EVERYTHING;
     collector.collect(EVERYTHING);
     let snapshot = collector.collect(EVERYTHING);
 

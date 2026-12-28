@@ -140,15 +140,15 @@ message is sent.
 | | Linux | Windows |
 |---|---|---|
 | CPU, memory | `/proc/stat`, `/proc/meminfo` | System counters |
-| Processes | `/proc/<pid>` | Process list |
+| Processes | A list that a small program writes in the kernel, and `/proc/<pid>` | Process list |
 | Disks | `/proc/mounts`, `/proc/diskstats`, `statvfs` | Volumes and their counters |
-| Network | Counters of each interface | Counters of each interface |
+| Network | Counters of all interfaces, over netlink | Counters of each interface |
 | Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
 | Services | systemd, over the system bus and with `systemctl` | Service control manager |
 | Containers | Docker or Podman socket, and control groups | Docker |
-| Open ports | `/proc/net` and the open files of each process | System tables |
+| Open ports | The kernel's list of sockets, over netlink, and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
 | Fans | `/sys/class/hwmon` | |
 | Power of the processor | Energy counters in `/sys/class/powercap` | |
@@ -157,12 +157,32 @@ message is sent.
 
 Some work is left out on purpose:
 
-- On Linux, one cheap system call asks for the CPU time of each process. When it has not changed,
-  the process has not run, and none of its files are read.
+- On Linux, the files that are read again and again stay open, because the way to a file costs more than
+  what is in it. Lists such as those of mounts and sensors are only read again when they have changed.
+- systemd says when a service changes. While it says nothing, nobody asks for the list of services.
+- On Linux, all processes come [in one go](#all-processes-in-one-go). When one has not run since the last
+  time, none of its files are read.
+- Who opened a UDP port only to send something is only looked up while a screen shows it. Those ports come
+  and go, and are not recorded.
 - A sleeping GPU is not asked, because that would wake it and drain the battery.
 - Details of a service are only read again when its state has changed.
 - Which program uses the memory of a graphics card is only read while a screen shows it. For AMD, that
   is only in a file for every open file of every process, which would cost more than all the rest.
+
+## All processes in one go
+
+Linux shows each process as a folder with files. A tool that wants to know what all of them do has to open,
+read and close several files for each, and the kernel writes numbers as text only for the tool to turn them
+back into numbers.
+
+The agent has the right to run small eBPF programs in the kernel, so it asks differently. One of them goes
+through all threads, adds nothing and changes nothing, and writes for each process: CPU time, bytes from and
+to disks, parent, start and name. The agent gets everything with one read, as numbers. It works that out for
+the running kernel from the kernel's own description of its data types.
+
+Without that right, such as in the interface without an agent, or on a kernel that does not allow it, the
+same numbers come from the files in `/proc`. Then a cheap system call asks for the CPU time of each process,
+and only the files of those that have run are read.
 
 ## Network use per process
 
@@ -202,6 +222,7 @@ Windows reports each transfer as an event, and the agent adds them up.
 |---|---|
 | `core` | Reads the machine, and has the types that all parts share |
 | `traffic` | Network use per process |
+| `bpf` | What it takes to run a program in the Linux kernel |
 | `telemetry` | What is collected, and crash reports without private things |
 | `daemon` | The agent: when to read, what to add up, who gets it |
 | `store` | The history |
