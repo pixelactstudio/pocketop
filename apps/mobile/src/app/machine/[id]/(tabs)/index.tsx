@@ -61,6 +61,7 @@ import { Sheet } from '@/ui/sheet';
 import { Figure, Headline, Legend, NamesAndValues } from '@/ui/stage';
 import { SwitchMachine } from '@/ui/switch-machine';
 import { useFrame, useOnce, usePick, usePresent, useWatch } from '@/ui/use-live';
+import { Unusual } from '@/ui/why';
 import { Waiting } from '@/ui/waiting';
 
 /** `busiest` and not all processes, which cost the most to read. */
@@ -151,6 +152,7 @@ function Values() {
     <>
       <Stage>
         <Firing />
+        <Unusual />
         {shown === 'CPU' ? <CpuStage /> : null}
         {shown === 'Memory' ? <MemoryStage /> : null}
         {shown === 'Network' ? <NetworkStage /> : null}

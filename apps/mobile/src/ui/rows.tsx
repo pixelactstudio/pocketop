@@ -144,6 +144,7 @@ const spoken = (...parts: (string | false | null | undefined)[]) => parts.filter
 export function ListRow({
   icon,
   title,
+  lines,
   second,
   value,
   unit,
@@ -157,6 +158,8 @@ export function ListRow({
 }: {
   icon: IconName;
   title: string;
+  /** Of the title. */
+  lines?: number;
   second?: string;
   value?: string;
   /** A quieter word after the value, such as "down". */
@@ -178,7 +181,7 @@ export function ListRow({
   const words = (
     <>
       <Circle icon={icon} color={old ? 'textQuiet' : danger ? 'critical' : (iconColor ?? 'text')} />
-      <Words title={title} second={second} color={color} secondColor={old ? 'textFaint' : 'textQuiet'} />
+      <Words title={title} lines={lines} second={second} color={color} secondColor={old ? 'textFaint' : 'textQuiet'} />
     </>
   );
   if (toggle && onPress) {
