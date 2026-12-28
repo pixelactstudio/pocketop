@@ -5,6 +5,10 @@
 // Needs Linux with cgroup v2 and Docker. Every tool gets the processes and the network of the host,
 // so it reads as much as it would outside a container. CPU time and memory are the kernel's own
 // counters of the containers, so they include every program that a tool starts.
+//
+// Not counted, for any tool: what other programs do because of it. Such as systemd and the bus daemon
+// when a tool asks for the services, the programs that a network meter puts into the kernel, and
+// whatever draws the terminal.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -52,6 +56,8 @@ function run(name, args, image, command = []) {
     container,
     // The service needs root for its few rights, and the screens read what root may read.
     ...(image === IMAGE ? ["--user=root"] : []),
+    // Docker would run the health check of an image inside it, and count that for the tool.
+    "--no-healthcheck",
     "--log-opt",
     "max-size=1m",
     "--log-opt",
@@ -72,11 +78,11 @@ process.on("SIGINT", () => {
 });
 
 const HOST = ["--pid=host", "--network=host"];
-// What `pocketop install` gives the service on Linux.
-const AGENT = [
-  ...HOST,
-  "--cap-drop=ALL",
-  ...["BPF", "PERFMON", "DAC_READ_SEARCH", "SYS_PTRACE"].flatMap((right) => ["--cap-add", right]),
+// The same rights for every tool that runs from the image here, so that each can read the same about
+// the processes of others.
+const ALL = [...HOST, "--cap-add=SYS_PTRACE", "--cap-add=DAC_READ_SEARCH"];
+// What Pocketop needs from the host, apart from rights.
+const PROGRAM = [
   // For the list of services. With the processes of the host, systemctl takes it for a chroot.
   "-v",
   "/run/systemd:/run/systemd:ro",
@@ -86,6 +92,13 @@ const AGENT = [
   "SYSTEMD_IGNORE_CHROOT=1",
   "-v",
   `${binary}:/usr/local/bin/pocketop:ro`,
+];
+// What `pocketop install` gives the service on Linux, and nothing else.
+const AGENT = [
+  ...HOST,
+  "--cap-drop=ALL",
+  ...["BPF", "PERFMON", "DAC_READ_SEARCH", "SYS_PTRACE"].flatMap((right) => ["--cap-add", right]),
+  ...PROGRAM,
 ];
 const CONFIG =
   "printf '[telemetry]\\nusage = false\\ncrashes = false\\n[updates]\\ncheck = false\\n' > /tmp/config.toml";
@@ -99,7 +112,7 @@ const POCKETOP = [
 ];
 
 /** A program on a terminal of 160 by 48 characters that nobody reads. */
-function screen(name, command, args = HOST, before = "true") {
+function screen(name, command, args = ALL, before = "true") {
   const shell = `${before}; stty cols 160 rows 48; exec ${command}`;
   const terminal = ["-t", "-e", "TERM=xterm-256color", "-e", "LANG=C.UTF-8"];
   return [run(name, [...args, ...terminal], IMAGE, ["sh", "-c", shell])];
@@ -143,6 +156,14 @@ async function beszel() {
   return { ids: [hub, agent], check };
 }
 
+/** A service that misses something does less work, so its numbers would be wrong. */
+function working(container) {
+  const status = docker("exec", container, "pocketop", "status");
+  if (!/^agent +running/m.test(status) || /^problem/m.test(status)) {
+    throw new Error(`Pocketop does not do all of its work:\n${status}`);
+  }
+}
+
 // `every` is how often a tool reads the machine.
 const TOOLS = [
   // In the background, keeping a history.
@@ -153,10 +174,7 @@ const TOOLS = [
     start: () => {
       const command = ["sh", "-c", `${CONFIG}; exec pocketop agent`];
       const id = run("pocketop", [...AGENT, ...POCKETOP], IMAGE, command);
-      const check = () => {
-        const status = docker("exec", `${PREFIX}-pocketop`, "pocketop", "status");
-        console.log(status.replaceAll(/^/gm, "    "));
-      };
+      const check = () => working(`${PREFIX}-pocketop`);
       return { ids: [id], check };
     },
   },
@@ -200,7 +218,7 @@ const TOOLS = [
     every: `${seconds} s`,
     start: () => {
       const command = ["atop", "-w", "/tmp/atop.raw", `${seconds}`];
-      const id = run(name, HOST, IMAGE, command);
+      const id = run(name, ALL, IMAGE, command);
       const check = () => docker("exec", `${PREFIX}-${name}`, "test", "-s", "/tmp/atop.raw");
       return { ids: [id], check };
     },
@@ -223,8 +241,8 @@ const TOOLS = [
     group: "screen",
     every,
     start: () => {
-      const own = name === "pocketop" ? [...AGENT, ...POCKETOP] : HOST;
-      return { ids: screen(name, command, own, name === "pocketop" ? CONFIG : "true") };
+      if (name !== "pocketop") return { ids: screen(name, command) };
+      return { ids: screen(name, command, [...ALL, ...PROGRAM, ...POCKETOP], CONFIG) };
     },
   })),
   // The service and its terminal interface together, as after installing.
@@ -234,7 +252,8 @@ const TOOLS = [
     every: "1 s",
     start: () => {
       const before = `${CONFIG}; (pocketop agent >/tmp/agent.log 2>&1 &); sleep 2`;
-      return { ids: screen("pocketop-both", "pocketop", [...AGENT, ...POCKETOP], before) };
+      const ids = screen("pocketop-both", "pocketop", [...AGENT, ...POCKETOP], before);
+      return { ids, check: () => working(`${PREFIX}-pocketop-both`) };
     },
   },
 ];
@@ -252,10 +271,9 @@ function read(directory) {
     cpu: Number(/usage_usec (\d+)/.exec(file("cpu.stat"))[1]) / 1e6,
     // What only this tool uses: its own memory, shared memory and what went to swap.
     private: stat("anon") + stat("shmem") + Number(file("memory.swap.current")),
-    // What the kernel holds for it, such as the tables of a network meter.
+    // What the kernel holds for it, such as the tables of a network meter. Program files are left
+    // out: who pays for one in memory depends on who read it first.
     kernel: stat("kernel"),
-    // All of the above, and program files and other files in use.
-    total: Number(file("memory.current")) - stat("inactive_file"),
   };
 }
 
@@ -264,7 +282,6 @@ const sum = (folders) =>
     cpu: a.cpu + b.cpu,
     private: a.private + b.private,
     kernel: a.kernel + b.kernel,
-    total: a.total + b.total,
   }));
 
 const median = (numbers) => {
@@ -298,7 +315,6 @@ async function measure(tool) {
       private: median(samples.map((sample) => sample.private)),
       privateMax: Math.max(...samples.map((sample) => sample.private)),
       kernel: median(samples.map((sample) => sample.kernel)),
-      total: median(samples.map((sample) => sample.total)),
       seconds,
     };
   } finally {
@@ -334,7 +350,7 @@ for (let round = 1; round <= Number(options.rounds); round++) {
       results[tool.name].runs.push(run);
       console.log(
         `${round} ${tool.name.padEnd(22)} ${run.cpu.toFixed(3).padStart(8)} % CPU ` +
-          `${megabytes(run.private).padStart(7)} MB private ${megabytes(run.total).padStart(7)} MB in all`,
+          `${megabytes(run.private).padStart(7)} MB private ${megabytes(run.kernel).padStart(7)} MB in the kernel`,
       );
     } catch (error) {
       process.exitCode = 1;
