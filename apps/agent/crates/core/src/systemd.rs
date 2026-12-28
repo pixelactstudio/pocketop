@@ -4,28 +4,36 @@
 //! It needs only this, so it needs no D-Bus library. The format is described in the
 //! [specification](https://dbus.freedesktop.org/doc/dbus-specification.html).
 
+use std::collections::HashSet;
 use std::io::{self, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use crate::services::Unit;
+use crate::services::{Details, Unit, is_enabled};
 
 const BUS: &str = "/run/dbus/system_bus_socket";
 const PATIENCE: Duration = Duration::from_secs(10);
 /// Far more than any machine has to say about its services.
 const LARGEST: usize = 16 << 20;
+/// Calls without an answer yet. The usual bus allows 128.
+const AT_ONCE: usize = 100;
 
 const METHOD_CALL: u8 = 1;
 const METHOD_RETURN: u8 = 2;
-const REPLY_SERIAL: u8 = 5;
-
 const SIGNAL: u8 = 4;
+
+const PATH: u8 = 1;
+const MEMBER: u8 = 3;
+const REPLY_SERIAL: u8 = 5;
 
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+const UNIT: &str = "org.freedesktop.systemd1.Unit";
 /// Whatever is new about a service is said in the name of this.
 const SERVICE: &str = "org.freedesktop.systemd1.Service";
+/// Before the name of a unit.
+const UNITS: &str = "/org/freedesktop/systemd1/unit/";
 
 /// A connection that stays open.
 pub(crate) struct Bus {
@@ -34,6 +42,16 @@ pub(crate) struct Bus {
     last: u32,
     /// systemd says when a service changes.
     is_told: bool,
+    news: News,
+}
+
+/// What systemd has said since somebody last took it.
+#[derive(Default)]
+pub(crate) struct News {
+    /// The services that have changed in any way.
+    pub services: HashSet<String>,
+    /// What starts with the system can be different for all of them.
+    pub files: bool,
 }
 
 impl Bus {
@@ -61,6 +79,7 @@ impl Bus {
             stream: BufReader::new(stream),
             last: 0,
             is_told: false,
+            news: News::default(),
         };
         let of_bus = ["/org/freedesktop/DBus", "org.freedesktop.DBus"];
         bus.call(of_bus, of_bus[1], "Hello", "", &[])?;
@@ -70,6 +89,8 @@ impl Bus {
                 format!("member='PropertiesChanged',arg0='{SERVICE}'"),
                 "member='UnitNew'".into(),
                 "member='UnitRemoved'".into(),
+                "member='UnitFilesChanged'".into(),
+                "member='Reloading'".into(),
             ] {
                 let mut rule_text = Vec::new();
                 text(
@@ -85,13 +106,18 @@ impl Bus {
         Ok(bus)
     }
 
-    /// Whether a service can have changed since the last call.
+    /// Whether a service can have changed since [`Bus::take_news`].
     pub(crate) fn has_news(&mut self) -> io::Result<bool> {
-        let mut has_news = !self.is_told;
         while self.has_message()? {
-            has_news |= receive(&mut self.stream)?.is_about_a_service();
+            let message = receive(&mut self.stream)?;
+            self.news.add(&message);
         }
-        Ok(has_news)
+        Ok(!self.is_told || self.news.files || !self.news.services.is_empty())
+    }
+
+    /// Nothing when systemd does not say what is new.
+    pub(crate) fn take_news(&mut self) -> Option<News> {
+        self.is_told.then(|| std::mem::take(&mut self.news))
     }
 
     /// Whether there is one to receive, without waiting for it.
@@ -133,8 +159,51 @@ impl Bus {
         )
     }
 
-    /// Returns the body of the answer. What comes before it is thrown away: an answer to an earlier
-    /// call, or news that the answer has too.
+    /// What is not in the list, for each of these services with their active state. Asks for single
+    /// values, because `systemctl` makes systemd tell all that it knows about a unit.
+    pub(crate) fn details(&mut self, services: &[(&str, &str)]) -> io::Result<Vec<Details>> {
+        let mut details = vec![Details::default(); services.len()];
+        let mut wanted = Vec::new();
+        for (index, (_, active)) in services.iter().enumerate() {
+            wanted.extend([UNIT_FILE_STATE, STATE_CHANGE, RESTARTS].map(|value| (index, value)));
+            // The others have none.
+            if *active != "inactive" {
+                wanted.extend([MAIN_PID, CONTROL_GROUP].map(|value| (index, value)));
+            }
+        }
+        for wanted in wanted.chunks(AT_ONCE) {
+            let first = self.last + 1;
+            let mut calls = Vec::new();
+            for (index, [interface, name]) in wanted {
+                self.last += 1;
+                let path = path_of(services[*index].0);
+                let mut body = Vec::new();
+                text(&mut body, interface);
+                text(&mut body, name);
+                let target = [&path, SYSTEMD];
+                calls.extend(call(self.last, target, PROPERTIES, "Get", "ss", &body));
+            }
+            self.stream.get_mut().write_all(&calls)?;
+            let mut missing = wanted.len();
+            while missing > 0 {
+                let message = receive(&mut self.stream)?;
+                self.news.add(&message);
+                let answers = message.answers.and_then(|serial| serial.checked_sub(first));
+                let Some((index, value)) = answers.and_then(|at| wanted.get(at as usize)) else {
+                    continue;
+                };
+                missing -= 1;
+                // An old systemd does not know all of them.
+                if message.kind == METHOD_RETURN {
+                    set(&mut details[*index], *value, &message.body);
+                }
+            }
+        }
+        Ok(details)
+    }
+
+    /// Returns the body of the answer. An answer to an earlier call that comes before it is thrown
+    /// away.
     fn call(
         &mut self,
         target: [&str; 2],
@@ -148,6 +217,7 @@ impl Bus {
         self.stream.get_mut().write_all(&message)?;
         loop {
             let message = receive(&mut self.stream)?;
+            self.news.add(&message);
             if message.answers == Some(self.last) {
                 return match message.kind {
                     METHOD_RETURN => Ok(message.body),
@@ -160,22 +230,89 @@ impl Bus {
 
 const OF_SYSTEMD: [&str; 2] = ["/org/freedesktop/systemd1", SYSTEMD];
 
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+type Value = [&'static str; 2];
+const UNIT_FILE_STATE: Value = [UNIT, "UnitFileState"];
+const STATE_CHANGE: Value = [UNIT, "StateChangeTimestamp"];
+const RESTARTS: Value = [SERVICE, "NRestarts"];
+const MAIN_PID: Value = [SERVICE, "MainPID"];
+const CONTROL_GROUP: Value = [SERVICE, "ControlGroup"];
+
+/// Puts the answer to a `Get` where it belongs.
+fn set(details: &mut Details, value: Value, body: &[u8]) {
+    let mut read = Cursor { bytes: body, at: 0 };
+    match (value, read.signature()) {
+        (UNIT_FILE_STATE, Some("s")) => details.enabled = read.text().and_then(is_enabled),
+        (CONTROL_GROUP, Some("s")) => {
+            let group = read.text().filter(|group| !group.is_empty());
+            details.group = group.map(str::to_owned);
+        }
+        (RESTARTS, Some("u")) => details.restarts = read.number(),
+        (MAIN_PID, Some("u")) => details.pid = read.number().filter(|pid| *pid != 0),
+        (STATE_CHANGE, Some("t")) => {
+            // In microseconds. `systemctl` only tells whole seconds.
+            let seconds = read.long().filter(|time| *time != 0);
+            details.since = seconds.map(|time| (time / 1_000_000 * 1000) as i64);
+        }
+        _ => {}
+    }
+}
+
+/// The object of a unit. Its name can only have letters and digits there.
+fn path_of(unit: &str) -> String {
+    let mut path = UNITS.to_owned();
+    for (index, byte) in unit.bytes().enumerate() {
+        match byte {
+            b'0'..=b'9' if index == 0 => path.push_str(&format!("_{byte:02x}")),
+            b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' => path.push(byte.into()),
+            _ => path.push_str(&format!("_{byte:02x}")),
+        }
+    }
+    path
+}
+
+/// The other way round.
+fn unit_of(path: &str) -> Option<String> {
+    let mut parts = path.strip_prefix(UNITS)?.split('_');
+    let mut unit = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        unit.push(u8::from_str_radix(part.get(..2)?, 16).ok()?);
+        unit.extend(&part.as_bytes()[2..]);
+    }
+    String::from_utf8(unit).ok()
+}
+
 struct Message {
     kind: u8,
+    /// The object and the name of a signal.
+    path: Option<String>,
+    member: Option<String>,
     /// The call that it answers.
     answers: Option<u32>,
     body: Vec<u8>,
 }
 
-impl Message {
-    fn is_about_a_service(&self) -> bool {
+impl News {
+    fn add(&mut self, message: &Message) {
+        if message.kind != SIGNAL {
+            return;
+        }
         let mut body = Cursor {
-            bytes: &self.body,
+            bytes: &message.body,
             at: 0,
         };
-        // All that it can be begin with a text: what has changed, or the name of the unit.
-        let about = |text: &str| text == SERVICE || text.ends_with(".service");
-        self.kind == SIGNAL && body.text().is_some_and(about)
+        match message.member.as_deref() {
+            Some("PropertiesChanged") if body.text() == Some(SERVICE) => {
+                let unit = message.path.as_deref().and_then(unit_of);
+                self.services.extend(unit);
+            }
+            Some("UnitNew" | "UnitRemoved") => {
+                let service = body.text().filter(|unit| unit.ends_with(".service"));
+                self.services.extend(service.map(str::to_owned));
+            }
+            Some("UnitFilesChanged" | "Reloading") => self.files = true,
+            _ => {}
+        }
     }
 }
 
@@ -287,18 +424,25 @@ fn receive(bus: &mut impl Read) -> io::Result<Message> {
         bytes: &rest[..fields],
         at: 0,
     };
-    let mut answers = None;
-    while answers.is_none() && read.at < fields {
+    let (mut path, mut member, mut answers) = (None, None, None);
+    while read.at < fields {
         read.align(8);
         let code = read.bytes(1).ok_or_else(broken)?[0];
         let kind = read.signature().ok_or_else(broken)?;
         match kind {
             "u" => {
                 let number = read.number().ok_or_else(broken)?;
-                answers = (code == REPLY_SERIAL).then_some(number);
+                if code == REPLY_SERIAL {
+                    answers = Some(number);
+                }
             }
             "s" | "o" => {
-                read.text().ok_or_else(broken)?;
+                let text = read.text().ok_or_else(broken)?;
+                match code {
+                    PATH => path = Some(text.to_owned()),
+                    MEMBER => member = Some(text.to_owned()),
+                    _ => {}
+                }
             }
             "g" => {
                 read.signature().ok_or_else(broken)?;
@@ -308,6 +452,8 @@ fn receive(bus: &mut impl Read) -> io::Result<Message> {
     }
     Ok(Message {
         kind: start[1],
+        path,
+        member,
         answers,
         body,
     })
@@ -334,6 +480,11 @@ impl<'a> Cursor<'a> {
     fn number(&mut self) -> Option<u32> {
         self.align(4);
         Some(u32::from_le_bytes(self.bytes(4)?.try_into().ok()?))
+    }
+
+    fn long(&mut self) -> Option<u64> {
+        self.align(8);
+        Some(u64::from_le_bytes(self.bytes(8)?.try_into().ok()?))
     }
 
     /// A text with the given length, and the zero after it.
@@ -420,23 +571,49 @@ mod tests {
     }
 
     #[test]
-    fn news_are_only_those_about_services() {
-        let about = |kind, first: &str| {
+    fn news_say_which_service_has_changed() {
+        let news = |kind, path: &str, member: &str, first: &str| {
             let mut body = Vec::new();
             text(&mut body, first);
-            let answers = None;
-            Message {
+            let mut news = News::default();
+            news.add(&Message {
                 kind,
-                answers,
+                path: Some(path.into()),
+                member: Some(member.into()),
+                answers: None,
                 body,
-            }
-            .is_about_a_service()
+            });
+            (Vec::from_iter(news.services), news.files)
         };
-        assert!(about(SIGNAL, "org.freedesktop.systemd1.Service"));
-        assert!(about(SIGNAL, "nginx.service"));
-        assert!(!about(SIGNAL, "run-docker.mount"));
-        assert!(!about(SIGNAL, ":1.7"), "the name on the bus");
-        assert!(!about(METHOD_RETURN, "nginx.service"));
+        let of = |name: &str| (vec![name.to_owned()], false);
+        let nothing = (Vec::new(), false);
+        let manager = OF_SYSTEMD[0];
+        let unit = path_of("A@x-1.service");
+        let changed = "PropertiesChanged";
+        assert_eq!(news(SIGNAL, &unit, changed, SERVICE), of("A@x-1.service"));
+        assert_eq!(news(SIGNAL, &unit, changed, UNIT), nothing);
+        let new = "nginx.service";
+        assert_eq!(news(SIGNAL, manager, "UnitNew", new), of(new));
+        assert_eq!(news(SIGNAL, manager, "UnitNew", "a.mount"), nothing);
+        assert_eq!(news(SIGNAL, manager, "NameAcquired", ":1.7"), nothing);
+        assert_eq!(news(METHOD_RETURN, manager, "UnitNew", new), nothing);
+        let files = (Vec::new(), true);
+        assert_eq!(news(SIGNAL, manager, "UnitFilesChanged", ""), files);
+        assert_eq!(news(SIGNAL, manager, "Reloading", ""), files);
+    }
+
+    #[test]
+    fn a_unit_has_a_path_without_other_letters() {
+        let name = "7-a_b@x\\x2dé.service";
+        let path = path_of(name);
+        assert_eq!(
+            path,
+            format!("{UNITS}_37_2da_5fb_40x_5cx2d_c3_a9_2eservice")
+        );
+        assert_eq!(unit_of(&path).as_deref(), Some(name));
+        assert_eq!(unit_of("/org/freedesktop/systemd1"), None);
+        assert_eq!(unit_of(&format!("{UNITS}a_2")), None);
+        assert_eq!(unit_of(&format!("{UNITS}a_é")), None);
     }
 
     /// Only where the tests run on a system with systemd.
