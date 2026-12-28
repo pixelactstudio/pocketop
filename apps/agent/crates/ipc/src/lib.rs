@@ -238,7 +238,7 @@ async fn read_message(
         let line = line.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::UnexpectedEof,
-                "the agent closed the connection",
+                "the agent closed the connection. It ended, or has another version than this program",
             )
         })?;
         if let Ok(message) = serde_json::from_slice(&line) {
