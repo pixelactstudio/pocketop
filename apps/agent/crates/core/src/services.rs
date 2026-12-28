@@ -28,7 +28,7 @@ impl Services {
 }
 
 /// The list is only read again when systemd says that something has changed, and details only for the
-/// units that have. `systemctl` costs systemd about a millisecond of CPU time per unit for them, so it
+/// units that have. All of it now and then, in case something was not said. `systemctl` costs systemd about a millisecond of CPU time per unit for them, so it
 /// is only there for systems without a bus.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
@@ -83,8 +83,11 @@ impl Services {
             }
             None => true,
         };
-        if has_news || self.known.is_empty() {
-            self.list();
+        // systemd does not say everything, such as that a service has gone on with another process.
+        let is_old = |time: Instant| time.elapsed().as_secs() > REMEMBERED_SECS;
+        let read_all = self.all_read_at.is_none_or(is_old);
+        if read_all || has_news || self.known.is_empty() {
+            self.list(read_all);
         }
         let services = self.known.iter().map(|unit| {
             let details = &unit.details;
@@ -103,22 +106,21 @@ impl Services {
         services.collect()
     }
 
-    fn list(&mut self) {
+    fn list(&mut self, read_all: bool) {
         let was_connected = self.bus.is_some();
         if !was_connected {
             self.bus = crate::systemd::Bus::connect().ok();
         }
         // Before the list, so that what changes meanwhile counts for the next one.
         let news = self.bus.as_mut().and_then(crate::systemd::Bus::take_news);
-        let is_old = |time: Instant| time.elapsed().as_secs() > REMEMBERED_SECS;
-        let read_all = match &news {
-            Some(news) => news.files || !was_connected,
-            None => self.all_read_at.is_none_or(is_old),
-        };
         let answer = self.bus.as_mut().and_then(|bus| bus.list_services().ok());
         if answer.is_none() {
             self.bus = None;
         }
+        // Something can have changed while nobody listened. Not without an answer: then this is so
+        // every time, and `systemctl` is slow.
+        let is_unsure = |news: &crate::systemd::News| news.files || !was_connected;
+        let read_all = read_all || answer.is_some() && news.as_ref().is_some_and(is_unsure);
         let list;
         // `systemctl` also works without the system bus, when it runs as root.
         let units = match crate::systemd::units(&answer.unwrap_or_default()) {
