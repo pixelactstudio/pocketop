@@ -65,8 +65,8 @@ things. Pocketop's first screen has no list of processes, and without it Pocketo
 ### Ready-made faces
 
 The [faces](faces.md) are other screens for Pocketop. Each one, on its own and together with the
-`pocketop api` that it starts, needs @FACES@. These were measured
-once, for 90 seconds each, and are not in the raw results.
+`pocketop api` that it starts, needs 0.41% to 0.52% of a core, 4.8 to 6.1 MB, and 3.4 MB in the kernel.
+These were measured once, for 90 seconds each, and are not in the raw results.
 
 ## The limits that every change has to keep
 
