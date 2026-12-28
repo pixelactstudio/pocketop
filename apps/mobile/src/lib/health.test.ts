@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { Alert, AlertRule, Process, Service } from '@pocketop/protocol';
 
-import { fine, health, relevant } from './health.ts';
+import { byArea, fine, health, relevant } from './health.ts';
 import { testsOf } from './condition.ts';
 import { NOTHING } from './live.ts';
 import { needsOf } from './readings.ts';
@@ -69,6 +69,13 @@ test('what is stopped is at its limit', () => {
   assert.equal(near('service["nginx"] stopped'), 1);
   assert.equal(near('process["ffmpeg"] stopped'), 0);
   assert.equal(near('container["shop"] stopped'), 0, 'nothing is known about containers');
+});
+
+test('rules of Pocketop about the same disk are one, and those that somebody wrote stand alone', () => {
+  const full = rule('disk full', 'disk.used_percent > 95');
+  const room = rule('disk almost full', 'disk.free_bytes < 10GB');
+  const count = (source: AlertRule['source']) => byArea(health([full, room].map((one) => ({ ...one, source })), live, [])).length;
+  assert.deepEqual((['preset', 'changed', 'own', 'file'] as const).map(count), [1, 1, 2, 2]);
 });
 
 test('watches only what the rules are about', () => {

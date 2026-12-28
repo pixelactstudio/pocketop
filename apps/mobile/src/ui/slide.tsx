@@ -1,7 +1,7 @@
 // One line of text that is never cut: where it is too long, it rests, slides to its end and back.
 import { useIsFocused } from 'expo-router';
 import { useEffect, useId, useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -37,7 +37,6 @@ export function Slide({
   const focused = useIsFocused();
   const [room, setRoom] = useState(0);
   const [wide, setWide] = useState(0);
-  const large = useWindowDimensions().fontScale > 1.15;
   const move = useSharedValue(0);
   const over = room > 0 ? Math.max(0, Math.ceil(wide - room)) : 0;
   const slides = over > 0 && !still && focused;
@@ -45,7 +44,8 @@ export function Slide({
   useEffect(() => {
     latest.current = over;
   }, [over]);
-  // Not again with each new text: a value in it can change each second, and it would never leave.
+  // Again for another text, but not for another value in it: that can come each second, and it would never leave.
+  const words = text.replace(/[\d.,]+/g, '');
   useEffect(() => {
     if (!slides) return;
     const easing = Easing.linear;
@@ -64,14 +64,14 @@ export function Slide({
       cancelAnimation(move);
       move.set(0);
     };
-  }, [slides, move]);
+  }, [slides, move, words]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: move.get() }] }));
   const left = useAnimatedStyle(() => ({ opacity: Math.min(1, -move.get() / FADE) }));
   const right = useAnimatedStyle(() => ({ opacity: Math.min(1, (over + move.get()) / FADE) }));
   // Without movement it takes more lines instead.
   if (still) {
     return (
-      <Text kind={kind} color={color} numberOfLines={large ? 3 : 2} style={styles.fill} accessibilityLiveRegion={live}>
+      <Text kind={kind} color={color} style={styles.fill} accessibilityLiveRegion={live}>
         {text}
       </Text>
     );
