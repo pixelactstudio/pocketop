@@ -697,14 +697,14 @@ dependencies = [
 
 [[package]]
 name = "pocketop-bpf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "pocketop-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nvml-wrapper",
