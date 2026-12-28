@@ -161,6 +161,10 @@ impl Meter {
     /// from the exchange when no program uses the old map any more, so no count gets lost.
     fn collect(&mut self, mut found: impl FnMut(Key, Bytes)) {
         for (table, maps) in (0..).zip(&mut self.maps) {
+            // Then there is nothing to wait for. The second table is only for what did not fit.
+            if sys::is_empty::<Key>(maps[0].as_fd()) {
+                continue;
+            }
             // Otherwise the counts stay where they are until the next reading.
             if sys::use_map(self.tables.as_fd(), table, maps[1].as_fd()).is_ok() {
                 maps.swap(0, 1);

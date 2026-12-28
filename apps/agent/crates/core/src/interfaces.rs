@@ -52,12 +52,12 @@ impl Interfaces {
         let has_news = self.changes.as_ref().is_none_or(Socket::has_news);
         if has_news || self.known.is_empty() {
             // Without an answer, the next reading asks again.
-            self.known = list().unwrap_or_default();
+            self.known = list(&self.known).unwrap_or_default();
         }
         let mut bytes = self.bytes(buffer)?;
         // One that came a moment ago, before the kernel has told it.
         if self.known.len() != bytes.len() {
-            self.known = list().unwrap_or_default();
+            self.known = list(&self.known).unwrap_or_default();
             bytes = self.bytes(buffer)?;
         }
         let networks = self.known.iter().filter_map(|interface| {
@@ -146,8 +146,9 @@ fn parse_table(text: &str) -> HashMap<&str, Bytes> {
     lines.collect()
 }
 
-/// All interfaces with their addresses, in the order of the kernel.
-fn list() -> Option<Vec<Interface>> {
+/// All interfaces with their addresses, in the order of the kernel. What cannot change comes from those
+/// that are `known`.
+fn list(known: &[Interface]) -> Option<Vec<Interface>> {
     let mut first = std::mem::MaybeUninit::uninit();
     // SAFETY: the pointer is valid for the whole call, which fills it when it succeeds.
     let first = unsafe {
@@ -199,7 +200,10 @@ fn list() -> Option<Vec<Interface>> {
     unsafe { libc::freeifaddrs(first) };
     let interfaces = found.into_iter().map(|(index, name)| Interface {
         index,
-        is_physical: is_physical(&name),
+        is_physical: known
+            .iter()
+            .find(|one| one.index == index && one.name == name)
+            .map_or_else(|| is_physical(&name), |one| one.is_physical),
         addresses: addresses(ips.remove(&name).unwrap_or_default().into_iter()),
         name,
     });

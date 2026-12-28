@@ -17,6 +17,7 @@ pub const ARRAY_OF_MAPS: u32 = 12;
 /// Commands of `bpf`, each with its part of `union bpf_attr`.
 const MAP_CREATE: libc::c_int = 0;
 const MAP_UPDATE_ELEM: libc::c_int = 2;
+const MAP_GET_NEXT_KEY: libc::c_int = 4;
 const PROG_LOAD: libc::c_int = 5;
 const RAW_TRACEPOINT_OPEN: libc::c_int = 17;
 const MAP_LOOKUP_AND_DELETE_BATCH: libc::c_int = 25;
@@ -95,6 +96,29 @@ struct MapBatch<K, V> {
 /// Every pattern of bits has to be valid.
 pub unsafe trait Plain: Copy + Default + PartialEq {}
 
+/// Whether a map has no entries at all.
+pub fn is_empty<K: Plain>(map: BorrowedFd) -> bool {
+    #[repr(C)]
+    struct NextKey<K> {
+        map: RawFd,
+        _padding: u32,
+        key: *const K,
+        next: *mut K,
+    }
+
+    let mut next = K::default();
+    let mut attributes = NextKey {
+        map: map.as_raw_fd(),
+        _padding: 0,
+        key: ptr::null(),
+        next: &mut next,
+    };
+    // SAFETY: without a key the kernel looks for the first one, and writes it to where there is room.
+    let result = unsafe { bpf(MAP_GET_NEXT_KEY, &mut attributes) };
+    // Anything else is no answer.
+    result == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT)
+}
+
 /// Takes all entries out of a map of at most `capacity` entries that no program uses. `K` and `V` must be
 /// what `create_map` was told.
 pub fn empty_map<K: Plain, V: Plain>(
@@ -102,29 +126,51 @@ pub fn empty_map<K: Plain, V: Plain>(
     capacity: usize,
     found: &mut impl FnMut(K, V),
 ) {
-    let mut keys = vec![K::default(); capacity];
-    let mut values = vec![V::default(); capacity];
-    let mut next = 0;
-    let mut attributes = MapBatch {
-        start: ptr::null(),
-        next: &mut next,
-        keys: keys.as_mut_ptr(),
-        values: values.as_mut_ptr(),
-        count: capacity as u32,
-        map: map.as_raw_fd(),
-        element_flags: 0,
-        flags: 0,
-    };
-    // The end of the map is reported as an error. After any other error the kernel has still
-    // written the entries that it removed. The rest stays in the map for the next time.
-    // SAFETY: both buffers have room for `count` entries, which may have any content.
-    let _ = unsafe { bpf(MAP_LOOKUP_AND_DELETE_BATCH, &mut attributes) };
-    // Without an answer from the kernel these are all zero, which counts nothing.
-    let count = (attributes.count as usize).min(capacity);
-    for (key, bytes) in keys.into_iter().zip(values).take(count) {
-        if bytes != V::default() {
-            found(key, bytes);
+    /// Mostly there are few, and the kernel wants the memory for all that could come.
+    const FEW: usize = 256;
+
+    let mut count = FEW.min(capacity);
+    let (mut keys, mut values) = (Vec::new(), Vec::new());
+    // Where the kernel goes on.
+    let mut place: u32;
+    let mut start = ptr::null();
+    loop {
+        keys.resize(count, K::default());
+        values.resize(count, V::default());
+        let mut next = 0;
+        let mut attributes = MapBatch {
+            start,
+            next: &mut next,
+            keys: keys.as_mut_ptr(),
+            values: values.as_mut_ptr(),
+            count: count as u32,
+            map: map.as_raw_fd(),
+            element_flags: 0,
+            flags: 0,
+        };
+        // SAFETY: both buffers have room for `count` entries, which may have any content.
+        let result = unsafe { bpf(MAP_LOOKUP_AND_DELETE_BATCH, &mut attributes) };
+        let error = check(result).err();
+        // Without an answer from the kernel these are all zero, which counts nothing. After most
+        // errors it has still written the entries that it removed.
+        let written = (attributes.count as usize).min(count);
+        for (key, value) in keys.iter_mut().zip(&mut values).take(written) {
+            let (key, value) = (std::mem::take(key), std::mem::take(value));
+            if value != V::default() {
+                found(key, value);
+            }
         }
+        match error.map(|error| error.raw_os_error()) {
+            None if written > 0 => {}
+            // The kernel hands over a whole bucket at a time, and this one has more than there is room
+            // for. It is still in the map.
+            Some(Some(libc::ENOSPC)) if count < capacity => count = capacity,
+            // The end of the map is reported as an error too. After any other one, the rest stays in
+            // the map for the next time.
+            _ => return,
+        }
+        place = next;
+        start = &place;
     }
 }
 
