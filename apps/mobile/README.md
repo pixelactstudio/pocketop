@@ -24,7 +24,8 @@ debug key, so it is only good for testing.
 ## Version
 
 The release process sets `version` in `app.json`, and nightly builds pass theirs to the **Mobile**
-workflow. `plugins/with-version-code.js` makes the `versionCode` of Android from it. To try an update,
+workflow. `plugins/with-version-code.js` makes the `versionCode` of Android from it. A release build
+looks for newer releases, and a nightly build for newer nightly builds. To try an update,
 build with a lower version. A build with the debug key can download the release, but Android refuses to
 install it over itself.
 

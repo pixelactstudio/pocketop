@@ -5,7 +5,17 @@ import { AppState } from 'react-native';
 
 import phone from '../modules/pocketop-phone/index.ts';
 import { Kept } from './lib/storage.ts';
-import { checkUpdate, isDue, isNewer, lookUp, RELEASES, type Update } from './lib/update.ts';
+import {
+  checkUpdate,
+  isDue,
+  isNightly,
+  lookUp,
+  NIGHTLY_VERSION,
+  offered,
+  RELEASES,
+  versionFrom,
+  versionIn,
+} from './lib/update.ts';
 import { askWhenOpen } from './open.ts';
 import { getSettings, useSettings } from './settings.ts';
 import { storage, useKept } from './storage.ts';
@@ -15,13 +25,11 @@ export const INSTALLED = Constants.expoConfig?.version ?? '';
 const kept = new Kept(storage, 'update', checkUpdate);
 let asking: Promise<boolean> | null = null;
 
-const newerIn = ({ found }: Update): string | null => (found && isNewer(found, INSTALLED) ? found : null);
-
 /** The newer version, or null. Also null while the check is off. `line` is whether the first screen says it. */
 export function useNewer(): { version: string | null; line: boolean } {
   const { updates } = useSettings();
   const update = useKept(kept);
-  const version = updates ? newerIn(update) : null;
+  const version = updates ? offered(update.found, INSTALLED) : null;
   return { version, line: version !== null && version !== update.dismissed };
 }
 
@@ -29,14 +37,19 @@ export function dismiss(version: string): void {
   kept.set({ ...kept.get(), dismissed: version });
 }
 
-async function latest(): Promise<string> {
+async function latest(): Promise<string | null> {
+  const nightly = isNightly(INSTALLED);
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), 15_000);
   try {
     // Without credentials, so that no cookie of GitHub goes back with the next time.
-    const response = await fetch(`${RELEASES}/latest`, { method: 'HEAD', credentials: 'omit', signal: limit.signal });
+    const response = await fetch(nightly ? NIGHTLY_VERSION : `${RELEASES}/latest`, {
+      method: nightly ? 'GET' : 'HEAD',
+      credentials: 'omit',
+      signal: limit.signal,
+    });
     if (!response.ok) throw new Error(`${response.status}`);
-    return response.url;
+    return nightly ? versionIn(await response.text()) : versionFrom(response.url);
   } finally {
     clearTimeout(timer);
   }

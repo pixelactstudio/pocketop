@@ -143,7 +143,7 @@ turned on again here. With `true`, nobody is asked, and it can still be turned o
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `check` | `true` | Ask GitHub once a day for the version of the newest release |
+| `check` | `true` | Ask GitHub once a day for the version of the newest release, or nightly build |
 
 When there is a newer one, `pocketop status` and the interface say so. The agent never installs
 anything: [`pocketop update`](install.md#upgrade) does that, when you run it.

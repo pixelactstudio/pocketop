@@ -237,8 +237,8 @@ agent. It refuses to touch what the system needs to run.
 
 ## Upgrade
 
-The agent looks once a day whether there is a newer release. Then `pocketop status` and the bottom
-line of the interface say so. You can [turn that off](configuration.md#updates).
+The agent looks once a day whether there is a newer release, or for a nightly build a newer nightly
+build. Then `pocketop status` and the bottom line of the interface say so. You can [turn that off](configuration.md#updates).
 
 ```sh
 pocketop update   # on Windows, in PowerShell as administrator

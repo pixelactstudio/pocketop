@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
-import { PROBLEMS, RELEASES } from '@/lib/update';
+import { pageOf, PROBLEMS } from '@/lib/update';
 import { changeSettings, useSettings } from '@/settings';
 import { TopBar } from '@/ui/bars';
 import { Button } from '@/ui/button';
@@ -92,7 +92,7 @@ function Newer({ version }: { version: string }) {
 
   const start = () => {
     // Android 7.0 does not know who signed the certificate of the server with the files. A browser does.
-    if (API < 25) return void Linking.openURL(`${RELEASES}/tag/v${version}`).catch(console.warn);
+    if (API < 25) return void Linking.openURL(pageOf(version)).catch(console.warn);
     setRefused(false);
     if (phone.canInstall()) return phone.update(version);
     setAllowing(true);
@@ -112,7 +112,7 @@ function Newer({ version }: { version: string }) {
   return (
     <View>
       <FactRow name="New version" value={version} />
-      <FactRow name="What is new" value="GitHub" onPress={() => Linking.openURL(`${RELEASES}/tag/v${version}`)} />
+      <FactRow name="What is new" value="GitHub" onPress={() => Linking.openURL(pageOf(version))} />
       <View style={styles.action}>
         {step === 'confirm' ? (
           <Button label="Install" onPress={() => void phone.confirmUpdate().catch(console.warn)} />

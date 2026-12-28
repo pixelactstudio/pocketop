@@ -105,12 +105,12 @@ internal object Updater {
 
   private fun download(context: Context, version: String) {
     val folder = folder(context).apply { mkdirs() }
-    val sums = get("$RELEASES/v$version/SHA256SUMS") { input, _ -> Release.read(input, 64 * 1024) }
+    val sums = get("$RELEASES/${Release.tagOf(version)}/SHA256SUMS") { input, _ -> Release.read(input, 64 * 1024) }
     val sum = Release.sumOf(sums, APK) ?: throw Release.Failed("missing")
 
     val apk = File(folder, APK)
     val digest = MessageDigest.getInstance("SHA-256")
-    get("$RELEASES/v$version/$APK") { input, length ->
+    get("$RELEASES/${Release.tagOf(version)}/$APK") { input, length ->
       if (length > Release.MOST_BYTES) throw Release.Failed("failed")
       // The file, and the copy of it that Android makes to install it.
       if (folder.usableSpace < 2 * length) throw Release.Failed("space")
@@ -218,9 +218,12 @@ internal object Release {
 
   class Failed(val problem: String) : Exception(problem)
 
-  private val VERSION = Regex("""(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(-nightly\.\d{8})?""")
+  private val VERSION = Regex("""(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(-nightly\.\d{8}(\.[1-9]\d{0,4})?)?""")
 
   fun isVersion(text: String): Boolean = VERSION.matches(text)
+
+  /** The release that has the files of that version. All nightly builds are in one. */
+  fun tagOf(version: String): String = if ("-nightly." in version) "nightly" else "v$version"
 
   /** The SHA-256 of that file in a SHA256SUMS, in small letters. Null when it is not in there. */
   fun sumOf(sums: String, file: String): String? = sums.lineSequence().firstNotNullOfOrNull { line ->

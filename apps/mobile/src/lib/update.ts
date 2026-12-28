@@ -6,9 +6,25 @@ const DAY = 24 * 3_600_000;
 const HOUR = 3_600_000;
 
 // Strict, because the version becomes a part of the address of the download.
-const VERSION = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(?:-nightly\.(\d{8}))?$/;
+const VERSION = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(?:-nightly\.(\d{8})(?:\.([1-9]\d{0,4}))?)?$/;
 
 export const isVersion = (text: unknown): text is string => typeof text === 'string' && VERSION.test(text);
+
+export const isNightly = (version: string): boolean => version.includes('-nightly.');
+
+/** The release that has the files of a version. All nightly builds are in one. */
+const tagOf = (version: string): string => (isNightly(version) ? 'nightly' : `v${version}`);
+
+export const pageOf = (version: string): string => `${RELEASES}/tag/${tagOf(version)}`;
+
+/** The address of the nightly release has no version, so one of its files says it. */
+export const NIGHTLY_VERSION = `${RELEASES}/download/nightly/VERSION`;
+
+/** Of that file. */
+export function versionIn(text: string): string | null {
+  const version = text.trim();
+  return isVersion(version) && isNightly(version) ? version : null;
+}
 
 /** Of the address that `releases/latest` leads to. Null when it is no release. */
 export function versionFrom(address: string): string | null {
@@ -21,12 +37,18 @@ export function versionFrom(address: string): string | null {
 export function isNewer(found: string, than: string): boolean {
   const [a, b] = [VERSION.exec(found), VERSION.exec(than)];
   if (!a || !b) return false;
-  for (let part = 1; part <= 4; part++) {
-    const [x, y] = [Number(a[part] ?? Infinity), Number(b[part] ?? Infinity)];
+  for (let part = 1; part <= 5; part++) {
+    // A release has no night, and the first nightly builds had no run number.
+    const without = part === 5 ? 0 : Infinity;
+    const [x, y] = [Number(a[part] ?? without), Number(b[part] ?? without)];
     if (x !== y) return x > y;
   }
   return false;
 }
+
+/** What to offer: a release only gets releases, and a nightly build only nightly builds. */
+export const offered = (found: string | null, installed: string): string | null =>
+  found && isNightly(found) === isNightly(installed) && isNewer(found, installed) ? found : null;
 
 export type Update = {
   /** When to ask again. */
@@ -50,12 +72,16 @@ export function checkUpdate(value: unknown): Update {
 export const isDue = ({ next }: Update, now: number): boolean => now >= next || next - now > DAY;
 
 /**
- * Asks for the latest release and says what to keep. `ask` gives the address it was led to, and
- * throws when there is no answer. Then what was known stays.
+ * Asks for the newest version and says what to keep. `ask` throws when there is no answer. Then what
+ * was known stays.
  */
-export async function lookUp(kept: Update, ask: () => Promise<string>, now: number): Promise<{ kept: Update; failed: boolean }> {
+export async function lookUp(
+  kept: Update,
+  ask: () => Promise<string | null>,
+  now: number,
+): Promise<{ kept: Update; failed: boolean }> {
   try {
-    const found = versionFrom(await ask());
+    const found = await ask();
     return { kept: { ...kept, next: now + DAY, found }, failed: false };
   } catch {
     return { kept: { ...kept, next: now + HOUR }, failed: true };
