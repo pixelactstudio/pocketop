@@ -30,4 +30,4 @@ Packages for Debian, Ubuntu, Fedora and openSUSE are on the [download page](http
 * This is early software. Settings and commands can still change before 1.0
 * macOS gets best-effort support: it has no services, open ports, battery or network use per process
 * The Windows program is not signed yet, so Windows warns about it
-* The Android app is not part of this release yet
+* The Android app is in this release as `pocketop-android.apk`
