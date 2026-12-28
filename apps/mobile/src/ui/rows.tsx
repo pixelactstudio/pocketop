@@ -624,7 +624,7 @@ export function FootLine({
   return (
     <View
       accessible
-      accessibilityLabel={spoken(system, kernel, longterm && 'long term support', up)}
+      accessibilityLabel={spoken(system, kernel, longterm && 'long term support', up, flag && 'a flag for 100 days')}
       style={styles.foot}
     >
       <SystemMark system={system} />

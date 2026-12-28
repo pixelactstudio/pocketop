@@ -24,7 +24,7 @@ import { shortService } from '@/lib/running';
 import { TopBar } from '@/ui/bars';
 import { Button, Chip, Chips, IconButton } from '@/ui/button';
 import { LogLine, LogMap, LogText, NewLines } from '@/ui/logs';
-import { useAnswer, useEntry } from '@/ui/machine';
+import { useAnswer, useEntry, useNightWatch } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { LostLine, MachinePage, MayNot, OldMachine, Page, useSay } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
@@ -142,6 +142,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
   });
 
   const [chosen, setChosen] = useState<{ line: Line; open: boolean } | null>(null);
+  const watchNight = useNightWatch();
   const [picking, setPicking] = useState<number | null>(null);
   const { bottom } = useSafeAreaInsets();
   const newestFirst = [...log.lines].reverse();
@@ -154,6 +155,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
           <TopBar
             title="Logs"
             sub={machine.name}
+            onHoldLive={watchNight}
             onBack={searching ? stopSearch : () => router.back()}
             live={searching ? undefined : !online ? 'connecting' : paused ? 'paused' : 'live'}
             search={typed === null ? undefined : { label: 'Search the lines', value: typed, onChange: setTyped }}

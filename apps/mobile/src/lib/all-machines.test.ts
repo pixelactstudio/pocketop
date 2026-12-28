@@ -65,8 +65,9 @@ test('puts the machines on one clock, and starts one that came later at nothing'
 
 test('says honestly whether they are still running', () => {
   const seen = new Date(2026, 11, 28, 6, 10).getTime();
-  const [atlas, nova] = ['atlas', 'nova'].map((name) => ({ name, online: true, lastSeen: seen })) as [never, never];
-  const away = (name: string, lastSeen: number | null = seen) => ({ name, online: false, lastSeen });
+  const [atlas, nova] = ['atlas', 'nova'].map((name) => ({ name, status: 'online', lastSeen: seen })) as [never, never];
+  const away = (name: string, lastSeen: number | null = seen) => ({ name, status: 'offline' as const, lastSeen });
+  const refused = { name: 'forge', status: 'refused' as const, lastSeen: seen };
   assert.deepEqual(stillRunning([atlas, nova], NOW), { says: 'Yes, they are still running.' });
   assert.deepEqual(stillRunning([atlas], NOW), { says: 'Yes, it is still running.' });
   assert.deepEqual(stillRunning([atlas, nova, away('drift')], NOW), {
@@ -78,4 +79,6 @@ test('says honestly whether they are still running', () => {
     second: 'drift and pico have not said anything.',
   });
   assert.deepEqual(stillRunning([away('drift', null)], NOW), { says: 'No answer.', second: 'drift has not said anything.' });
+  assert.equal(stillRunning([atlas, refused], NOW).second, 'forge refused this phone.');
+  assert.equal(stillRunning([atlas, refused, away('drift')], NOW).second, 'forge and drift are not connected.');
 });

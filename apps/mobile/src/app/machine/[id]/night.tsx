@@ -63,12 +63,19 @@ function Watch() {
   const last = values.at(-1)?.value;
   const wide = width > height;
 
-  const says: { text: string; icon?: 'offline' | 'warning' | 'critical'; color: Color } = old
+  const line = (message: string) => saidOf(cleanText(message, 200)).line;
+  const says: { text: string; spoken?: string; icon?: 'offline' | 'warning' | 'critical'; color: Color } = old
     ? live.time > 0
       ? { text: `Connection lost at ${clock(live.time - (ahead ?? 0))}`, icon: 'offline', color: 'textQuiet' }
       : { text: 'Not connected', icon: 'offline', color: 'textQuiet' }
     : alert && alert.severity !== 'info'
-      ? { text: saidOf(cleanText((said ?? alert).message, 200)).line, icon: alert.severity, color: SIGNS[alert.severity].color }
+      ? {
+          text: line((said ?? alert).message),
+          // The value of now changes each second, and a screen reader would read out each change.
+          spoken: line(alert.message),
+          icon: alert.severity,
+          color: SIGNS[alert.severity].color,
+        }
       : { text: 'CPU', color: 'textQuiet' };
   // What stands at one place all night burns into some screens, so it goes a little each minute.
   const step = (now / MINUTE) % 8;
@@ -97,7 +104,7 @@ function Watch() {
         >
           {last === undefined ? '–' : share(last)}
         </Text>
-        <View accessible accessibilityLiveRegion="polite" style={styles.says}>
+        <View accessible accessibilityLabel={says.spoken ?? says.text} accessibilityLiveRegion="polite" style={styles.says}>
           {says.icon ? <Icon name={says.icon} size={20} color={says.color} /> : null}
           <Text kind="paragraph" color={says.color} numberOfLines={2} style={styles.shrink}>
             {says.text}

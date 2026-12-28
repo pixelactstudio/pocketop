@@ -78,7 +78,7 @@ export const liveOf = ({ status }: State): Live =>
 
 /** Why the values of a page are old, in the line that says so. */
 export const lostText = ({ status }: State): string =>
-  status === 'refused' ? 'The machine refused this phone' : 'Connection lost';
+  status === 'refused' ? 'It refused this phone' : 'Connection lost';
 
 /** The line that says that the values are old. A tap opens what was tried and what to check. */
 function LostAlert({ state, since }: { state: State; since?: string }) {

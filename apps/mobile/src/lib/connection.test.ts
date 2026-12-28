@@ -677,10 +677,10 @@ test('takes out of a log line what hides or turns text', async () => {
   assert.equal((await lines)[0]!.message, 'ab\nc');
 });
 
-test('counts what goes over the network, and how often it was connected', async () => {
+test('counts what goes over the network, and how often it connected again', async () => {
   const connection = connect();
   connection.start();
-  assert.deepEqual(connection.used, { received: 0, sent: 0, times: 0, since: 0 });
+  assert.deepEqual(connection.used, { received: 0, sent: 0, again: 0, since: 0 });
   machine.welcome();
   await settle();
   const { received, sent } = connection.used;
@@ -690,5 +690,10 @@ test('counts what goes over the network, and how often it was connected', async 
   machine.drop();
   mock.timers.tick(1000);
   machine.welcome();
-  assert.deepEqual([connection.used.times, connection.used.since], [2, Date.now()]);
+  assert.deepEqual([connection.used.again, connection.used.since], [1, Date.now()]);
+  // Leaving the app and coming back is nothing that broke.
+  connection.stop();
+  connection.start();
+  machine.welcome();
+  assert.equal(connection.used.again, 1);
 });

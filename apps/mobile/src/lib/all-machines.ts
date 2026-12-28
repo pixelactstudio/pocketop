@@ -1,6 +1,6 @@
 // All machines added up into one, and what the list says when it is pulled far down.
 import { clean } from './check.ts';
-import type { State } from './connection.ts';
+import type { State, Status } from './connection.ts';
 import { listed, when } from './format.ts';
 import { curve, sum, watts, type Live } from './live.ts';
 import { busiestPrograms } from './programs.ts';
@@ -83,9 +83,12 @@ export function layersOf(parts: readonly Part[], now: number): { time: number; v
   });
 }
 
+/** Does not answer, or said no to this phone. */
+export const isAway = ({ state: { status } }: Part): boolean => status === 'offline' || status === 'refused';
+
 /** `drift is offline. With it, the computer would have 64 threads.` Null when nothing is missing. */
 export function missingText(parts: readonly Part[], threads: number): string | null {
-  const away = parts.filter(({ state: { status } }) => status === 'offline' || status === 'refused');
+  const away = parts.filter(isAway);
   if (away.length === 0) return null;
   const one = away.length === 1;
   const says = `${listed(away.map(({ name }) => clean(name)))} ${one ? 'is' : 'are'} offline.`;
@@ -97,10 +100,10 @@ export function missingText(parts: readonly Part[], threads: number): string | n
 
 /** The answer to a pull that asks whether they are still running. */
 export function stillRunning(
-  machines: readonly { name: string; online: boolean; lastSeen: number | null }[],
+  machines: readonly { name: string; status: Status; lastSeen: number | null }[],
   now: number,
 ): { says: string; second?: string } {
-  const away = machines.filter(({ online }) => !online);
+  const away = machines.filter(({ status }) => status !== 'online');
   const running = machines.length - away.length;
   if (away.length === 0) return { says: machines.length === 1 ? 'Yes, it is still running.' : 'Yes, they are still running.' };
   const [first, ...others] = away;
@@ -108,7 +111,7 @@ export function stillRunning(
   return {
     says: running > 0 ? `${running} of ${machines.length} ${running === 1 ? 'is' : 'are'} still running.` : 'No answer.',
     second: others.length
-      ? `${listed(away.map(({ name }) => clean(name)))} have not said anything.`
-      : `${clean(first!.name)} has not said anything${seen}.`,
+      ? `${listed(away.map(({ name }) => clean(name)))} ${away.some(({ status }) => status === 'refused') ? 'are not connected' : 'have not said anything'}.`
+      : `${clean(first!.name)} ${first!.status === 'refused' ? 'refused this phone' : `has not said anything${seen}`}.`,
   };
 }

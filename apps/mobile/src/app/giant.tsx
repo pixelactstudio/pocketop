@@ -3,7 +3,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { layersOf, missingText, MOST_PARTS, present, whole, type Part } from '@/lib/all-machines';
+import { isAway, layersOf, missingText, MOST_PARTS, present, whole, type Part } from '@/lib/all-machines';
 import { clean } from '@/lib/check';
 import { capacity, clockExactly, count, listed, plural, power, share, size, speed } from '@/lib/format';
 import { percent, sum } from '@/lib/live';
@@ -57,7 +57,7 @@ export default function Giant() {
   const rest = all.parts.slice(MOST_PARTS);
   const busy = (value: number) => value.toFixed(value < 99.95 ? 1 : 0);
   return (
-    <Page top={<TopBar title="All of them" onBack={() => router.back()} live={there.length > 0 ? 'live' : 'connecting'} />}>
+    <Page top={<TopBar title="All of them" onBack={() => router.back()} live={there.length > 0 ? 'live' : parts.every(isAway) ? 'offline' : 'connecting'} />}>
       {there.length === 0 ? (
         <Sheet style={styles.sheet}>
           <Says text={missing ?? 'No machine has answered yet.'} />

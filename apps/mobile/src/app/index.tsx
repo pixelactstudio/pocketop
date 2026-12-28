@@ -169,7 +169,7 @@ export function MachineList() {
         <StillRunning
           machines={machines.map(({ name, status, entry: { machine } }) => ({
             name,
-            online: status === 'online',
+            status,
             lastSeen: machine.lastSeen,
           }))}
           asking={pulled}

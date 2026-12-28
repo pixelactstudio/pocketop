@@ -124,18 +124,20 @@ const read = (chosen: Entry, entries: readonly Entry[]) => ({
 
 function Counted({ chosen, entries }: { chosen: Entry; entries: readonly Entry[] }) {
   const now = useNow();
+  const focused = useIsFocused();
   const online = useStatus(chosen.connection) === 'online';
   const [{ own, all }, setCounted] = useState(() => read(chosen, entries));
   useEffect(() => {
+    if (!focused) return;
     const timer = setInterval(() => setCounted(read(chosen, entries)), SECOND);
     return () => clearInterval(timer);
-  }, [chosen, entries]);
+  }, [focused, chosen, entries]);
   return (
     <Sheet>
       <View>
         <SectionTitle title="Connection" />
         <FactRow name="Connected since" value={online && own.since > 0 ? when(own.since, now) : 'Not now'} />
-        <FactRow name="Connected again" value={own.times > 1 ? plural(own.times - 1, 'time') : 'Never'} />
+        <FactRow name="Connected again" value={own.again > 0 ? plural(own.again, 'time') : 'Never'} />
         <FactRow name="Received" value={size(own.received)} />
         <FactRow name="Sent" value={size(own.sent)} />
       </View>
@@ -143,7 +145,7 @@ function Counted({ chosen, entries }: { chosen: Entry; entries: readonly Entry[]
         <SectionTitle title="All machines" />
         <FactRow name="Data used" value={size(all)} />
         <Text kind="paragraph" color="textQuiet" style={{ paddingHorizontal: space.margin, paddingTop: space.sign }}>
-          {`Counted since the app was opened at ${when(STARTED, now)}. Nothing here leaves the phone.`}
+          {`Counted since ${when(STARTED, now)}, while the app is open. Nothing here leaves the phone.`}
         </Text>
       </View>
     </Sheet>

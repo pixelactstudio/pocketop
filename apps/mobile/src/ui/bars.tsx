@@ -53,12 +53,15 @@ export function LiveMark({
   const still = useReducedMotion();
   const state = useIsHeld() && given === 'live' ? 'paused' : given;
   useAwake(given === 'live');
+  const hold = state === 'live' ? onHold : undefined;
   const word = state === 'recorded' ? (time ?? '') : WORDS[state];
   return (
     <Pressable
       accessible
       accessibilityRole="text"
-      onLongPress={state === 'live' ? onHold : undefined}
+      onLongPress={hold}
+      // Else a screen reader says that a tap does something.
+      focusable={hold !== undefined}
       accessibilityLabel={
         state === 'live'
           ? 'Live, the values of this second'
