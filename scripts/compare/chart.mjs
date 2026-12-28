@@ -77,7 +77,7 @@ for (const memory of [1, 10, 100]) {
   lines.push(`<path class="grid" d="M${LEFT} ${at}H${RIGHT}"/><text x="${LEFT - 12}" y="${Number(at) + 6}" text-anchor="end">${memory} MB</text>`);
 }
 lines.push(`<text x="${LEFT}" y="${BOTTOM + 66}">Processor time, percent of one core</text><text x="${LEFT}" y="${TOP - 18}">Memory</text>`);
-lines.push(`<text x="${RIGHT}" y="${BOTTOM + 66}" text-anchor="end">Left and down is lighter. Each step is 10 times.</text>`);
+lines.push(`<text x="${RIGHT}" y="${BOTTOM + 66}" text-anchor="end">Left and down is lighter. Each step is ×10.</text>`);
 for (const [kind, ...names] of LINES) lines.push(`<path class="way ${kind}" d="M${names.map((name) => point(name).join(" ")).join("L")}"/>`);
 for (const [name, label, note, side, kind] of DOTS) {
   const [across, down] = point(name);

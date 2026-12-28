@@ -19,7 +19,7 @@ circle.ours { fill: var(--ours) } circle.ours.open { fill: var(--back); stroke: 
 <path class="grid" d="M96 401.4H972"/><text x="84" y="407.4" text-anchor="end">10 MB</text>
 <path class="grid" d="M96 194.8H972"/><text x="84" y="200.8" text-anchor="end">100 MB</text>
 <text x="96" y="706">Processor time, percent of one core</text><text x="96" y="106">Memory</text>
-<text x="972" y="706" text-anchor="end">Left and down is lighter. Each step is 10 times.</text>
+<text x="972" y="706" text-anchor="end">Left and down is lighter. Each step is ×10.</text>
 <path class="way ours" d="M149.3 579.2L290.9 553.1L364.5 550.7L435.3 540"/>
 <path class="way " d="M266.8 457L672.5 430.7"/>
 <circle cx="149.3" cy="579.2" r="8" class="ours"/>
