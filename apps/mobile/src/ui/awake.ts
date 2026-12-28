@@ -14,10 +14,11 @@ const want = (by: 1 | -1) => {
   if ((before === 0) !== (wanted === 0)) phone.keepScreenOn(wanted > 0).catch(console.warn);
 };
 
-export function useAwake(on: boolean): void {
+/** `always` also without the setting. */
+export function useAwake(on: boolean, always = false): void {
   const focused = useIsFocused();
   const { awake } = useSettings();
-  const wants = on && focused && awake;
+  const wants = on && focused && (awake || always);
   useEffect(() => {
     if (!wants) return;
     want(1);

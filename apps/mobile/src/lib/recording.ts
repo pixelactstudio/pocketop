@@ -146,3 +146,9 @@ export function deletes(
 export function containerProblem(problems: string[]): string | null {
   return problems.find((problem) => problem.startsWith('Cannot read all containers')) ?? null;
 }
+
+const DAY = 86_400_000;
+
+/** How many whole years were recorded. An agent keeps a year of 365 days, so its oldest value is a little younger. */
+export const yearsOf = (oldest: number | null, now: number): number =>
+  oldest === null ? 0 : Math.floor((now - oldest + DAY) / (365 * DAY));

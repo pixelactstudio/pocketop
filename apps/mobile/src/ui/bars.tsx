@@ -39,16 +39,29 @@ function Pulse() {
 }
 
 /** Says that the values are read this second, or from when they are. */
-export function LiveMark({ state: given, time }: { state: Live; /** With `recorded`, such as "03:12". */ time?: string }) {
+export function LiveMark({
+  state: given,
+  time,
+  onHold,
+}: {
+  state: Live;
+  /** With `recorded`, such as "03:12". */
+  time?: string;
+  onHold?: () => void;
+}) {
   const theme = useTheme();
   const still = useReducedMotion();
   const state = useIsHeld() && given === 'live' ? 'paused' : given;
   useAwake(given === 'live');
+  const hold = state === 'live' ? onHold : undefined;
   const word = state === 'recorded' ? (time ?? '') : WORDS[state];
   return (
-    <View
+    <Pressable
       accessible
       accessibilityRole="text"
+      onLongPress={hold}
+      // Else a screen reader says that a tap does something.
+      focusable={hold !== undefined}
       accessibilityLabel={
         state === 'live'
           ? 'Live, the values of this second'
@@ -77,7 +90,7 @@ export function LiveMark({ state: given, time }: { state: Live; /** With `record
       <Text kind="textMedium" color="textQuiet">
         {word}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -87,7 +100,9 @@ export function TopBar({
   start = false,
   onBack,
   onSwitch,
+  onHoldTitle,
   live,
+  onHoldLive,
   time,
   search,
   actions,
@@ -101,7 +116,9 @@ export function TopBar({
   onBack?: () => void;
   /** The name of the machine opens the switcher. */
   onSwitch?: () => void;
+  onHoldTitle?: () => void;
   live?: Live;
+  onHoldLive?: () => void;
   time?: string;
   /** The title becomes a field. */
   search?: { label: string; value: string; onChange: (text: string) => void };
@@ -180,6 +197,9 @@ export function TopBar({
               accessibilityRole="header"
               numberOfLines={lines}
               ellipsizeMode={lines === 1 ? 'middle' : undefined}
+              onLongPress={onHoldTitle}
+              // Without the grey of a pressed text, which would tell it.
+              suppressHighlighting
               style={styles.shrink}
             >
               {title}
@@ -193,7 +213,7 @@ export function TopBar({
         )}
         {live ? (
           <View style={actions ? styles.liveBeside : undefined}>
-            <LiveMark state={live} time={time} />
+            <LiveMark state={live} time={time} onHold={onHoldLive} />
           </View>
         ) : null}
         {actions}

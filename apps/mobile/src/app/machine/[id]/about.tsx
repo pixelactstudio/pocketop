@@ -20,7 +20,7 @@ import {
 import { isLongterm } from '@/lib/kernels';
 import { splitHost } from '@/lib/link';
 import { batteryWords } from '@/lib/measures';
-import { minutesAhead, sizeBytes } from '@/lib/recording';
+import { minutesAhead, sizeBytes, yearsOf } from '@/lib/recording';
 import { useMachineState } from '@/machines';
 import { Result } from '@/ui/alerts';
 import { Command } from '@/ui/first-run';
@@ -92,6 +92,8 @@ function Facts({ state }: { state: ReturnType<typeof useMachineState> }) {
     ]
       .filter(Boolean)
       .join(', ');
+
+  const years = yearsOf(status?.oldest ?? null, now);
 
   const cannot = status ? (
     <View>
@@ -197,13 +199,18 @@ function Facts({ state }: { state: ReturnType<typeof useMachineState> }) {
         <FactRow name="Certificate" value={machine.fingerprint.slice(0, 16)} />
       </View>
       <View>
-        <SectionTitle title="History" />
+        <SectionTitle title={years ? `${years === 1 ? 'A year' : `${years} years`} of ${machine.name}` : 'History'} />
         <ListRow
           icon="history"
           title="What it records"
           second={history || undefined}
           onPress={() => router.push({ pathname: '/machine/[id]/records', params: { id: machine.fingerprint } })}
         />
+        {years ? (
+          <Text kind="paragraph" color="textQuiet" style={styles.text}>
+            {`The oldest value was written on ${dateAndYear(status!.oldest!)} at ${clock(status!.oldest!)}.`}
+          </Text>
+        ) : null}
       </View>
       {problems.length === 0 ? cannot : null}
       {rights.length > 0 ? (

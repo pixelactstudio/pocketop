@@ -52,7 +52,7 @@ import { TopBar } from '@/ui/bars';
 import { Chips, IconButton } from '@/ui/button';
 import { Stage } from '@/ui/fold';
 import { LastMinute } from '@/ui/last-minute';
-import { useAnswer, useEntry } from '@/ui/machine';
+import { useAnswer, useEntry, useNightWatch } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
 import { Offline } from '@/ui/offline';
 import { useNow } from '@/ui/now';
@@ -85,6 +85,7 @@ type Chosen = (typeof CHIPS)[number];
 export default function Overview() {
   const { machine, connection } = useEntry();
   const router = useRouter();
+  const night = useNightWatch();
   const { bottom } = useSafeAreaInsets();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);
@@ -102,6 +103,7 @@ export default function Overview() {
             onBack={() => router.back()}
             onSwitch={() => setSheet('switch')}
             live={liveOf(frame)}
+            onHoldLive={night}
             actions={<IconButton icon="more" label="More" onPress={() => setSheet('menu')} />}
           />
           <LostLine state={frame} />
@@ -609,10 +611,13 @@ function More() {
   );
 }
 
+const HUNDRED_DAYS = 100 * 86_400;
+
 function Foot() {
   const { connection } = useEntry();
   const frame = useFrame(connection);
   const up = usePick(connection, ({ live }) => uptime(live.uptimeSecs));
+  const long = usePick(connection, ({ live }) => live.uptimeSecs >= HUNDRED_DAYS);
   const { data: status } = useAnswer('status', frame.status === 'online', () => connection.status());
   if (!status) return null;
   const system = clean(status.system);
@@ -622,6 +627,7 @@ function Foot() {
       kernel={status.kernel ? kernelName(clean(status.kernel), system) : undefined}
       longterm={isLongterm(status.kernel, system)}
       up={`up ${up}`}
+      flag={long}
     />
   );
 }

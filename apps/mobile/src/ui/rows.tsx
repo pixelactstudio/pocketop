@@ -612,16 +612,19 @@ export function FootLine({
   kernel,
   longterm = false,
   up,
+  flag = false,
 }: {
   system: string;
   kernel?: string;
   longterm?: boolean;
   up?: string;
+  /** For a machine that has not stopped for a long time. */
+  flag?: boolean;
 }) {
   return (
     <View
       accessible
-      accessibilityLabel={spoken(system, kernel, longterm && 'long term support', up)}
+      accessibilityLabel={spoken(system, kernel, longterm && 'long term support', up, flag && 'a flag for 100 days')}
       style={styles.foot}
     >
       <SystemMark system={system} />
@@ -629,6 +632,7 @@ export function FootLine({
       {kernel ? <Text color="textFaint">{kernel}</Text> : null}
       {longterm ? <LongtermMark /> : null}
       <View style={styles.grow} />
+      {flag ? <Icon name="flag" size={14} color="accent" /> : null}
       {up ? <Text color="textQuiet">{up}</Text> : null}
     </View>
   );

@@ -116,6 +116,7 @@ thing already, it opens that one. This needs the right to change alert rules.
 - **Report a problem** in the settings opens a new issue on GitHub in your browser. The versions of the
   app, of Android and of Pocketop on your machines are filled in. Names of machines, addresses and
   programs are not. Anyone can read the issue.
+- **Some things are not listed here.** Try holding, pulling and tapping.
 
 ## Widgets and lock
 

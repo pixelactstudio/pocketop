@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 
 import { date, energy, midnight, money } from '@/lib/format';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
@@ -30,6 +30,10 @@ import phone from '../../../modules/pocketop-phone';
 const REPOSITORY = 'https://github.com/pixelactstudio/pocketop';
 const THEMES = { system: 'System', light: 'Light', dark: 'Dark' } as const;
 
+/** This many taps on the version, each soon after the one before, open the engine room. */
+const TAPS = 7;
+const TAP_MS = 800;
+
 type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
 
 export default function Settings() {
@@ -44,6 +48,17 @@ export default function Settings() {
   const [android, setAndroid] = useState(lookAtAndroid);
   useBack(() => setAndroid(lookAtAndroid()));
   const pricing = open === 'price' || open === 'switched-on';
+
+  const taps = useRef({ count: 0, last: 0 });
+  const tapped = () => {
+    const now = Date.now();
+    const { count, last } = taps.current;
+    taps.current = { count: now - last < TAP_MS ? count + 1 : 1, last: now };
+    if (taps.current.count < TAPS) return;
+    taps.current.count = 0;
+    phone.tick().catch(console.warn);
+    router.push('/settings/engine');
+  };
 
   const closePrice = () => {
     // Turned on by the switch: on again when a price is kept, otherwise off.
@@ -114,7 +129,9 @@ export default function Settings() {
         </View>
         <View>
           <SectionTitle title="About Pocketop" />
-          <FactRow name="Version" value={Constants.expoConfig?.version ?? '–'} />
+          <Pressable onPress={tapped}>
+            <FactRow name="Version" value={Constants.expoConfig?.version ?? '–'} />
+          </Pressable>
           <FactRow name="Source code" value="GitHub" onPress={() => Linking.openURL(REPOSITORY)} />
           <FactRow name="Licence" value="GPL-3.0" onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/LICENSE`)} />
           <FactRow

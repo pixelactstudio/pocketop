@@ -339,6 +339,12 @@ export class Connection {
   /** Told what was done on the machine, after it worked. */
   acted: ((type: Action['type']) => void) | null = null;
 
+  /**
+   * Counted since this was made: characters, which are bytes but for a few names, how often it
+   * connected again after it was lost, and since when. Not in the state, as nothing has to render again with them.
+   */
+  readonly used = { received: 0, sent: 0, again: 0, since: 0 };
+
   readonly #transport: Transport;
   readonly #address: Address;
   readonly #patience: number;
@@ -354,6 +360,8 @@ export class Connection {
   #rounds = 0;
   /** When the current connection was established. */
   #since = 0;
+  /** The last connection ended by itself, and not because the app left the screen. */
+  #broke = false;
   /** A reason that says more than "no answer", from any address of this round. */
   #reason: string | null = null;
   #tried: Tried[] = [];
@@ -370,7 +378,22 @@ export class Connection {
 
   /** `patience` is how long one address gets to answer, in milliseconds. */
   constructor(transport: Transport, address: Address, patience = HANDSHAKE_MS) {
-    this.#transport = transport;
+    this.#transport = (target, listener) => {
+      const socket = transport(target, {
+        closed: listener.closed,
+        message: (text) => {
+          this.used.received += text.length;
+          listener.message(text);
+        },
+      });
+      return {
+        close: socket.close,
+        send: (text) => {
+          this.used.sent += text.length;
+          socket.send(text);
+        },
+      };
+    };
     this.#address = address;
     this.#patience = patience;
   }
@@ -616,6 +639,7 @@ export class Connection {
           this.#tried = [];
           // It sends what it must not, and would do so again.
           if (reason === 'protocol') return this.#set({ status: 'refused', problem: explain(reason) });
+          this.#broke = true;
           // One that keeps breaking right away gets longer and longer pauses.
           if (Date.now() - this.#since > LONGEST_PAUSE_MS) this.#rounds = 0;
           this.#later('connecting', null);
@@ -646,6 +670,9 @@ export class Connection {
 
   #welcome({ permissions, hostName, level }: Welcome, host: string): void {
     this.#since = Date.now();
+    if (this.#broke) this.used.again++;
+    this.#broke = false;
+    this.used.since = this.#since;
     this.#watched = NO_NEEDS;
     this.#named = [];
     this.#renamed = 0;

@@ -161,6 +161,7 @@ export function Chip({
 export function Chips<T extends string>({
   label,
   options,
+  names,
   counts,
   value,
   onChange,
@@ -172,6 +173,8 @@ export function Chips<T extends string>({
   /** What is chosen here, for TalkBack. */
   label: string;
   options: readonly T[];
+  /** What stands on them, where the options themselves are not words. */
+  names?: Record<T, string>;
   counts?: Partial<Record<T, number>>;
   value: T;
   onChange: (value: T) => void;
@@ -196,7 +199,7 @@ export function Chips<T extends string>({
       {options.map((option) => (
         <Chip
           key={option}
-          label={option}
+          label={names?.[option] ?? option}
           count={counts?.[option]}
           chosen={option === value}
           onPress={() => onChange(option)}

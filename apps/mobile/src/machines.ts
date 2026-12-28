@@ -33,6 +33,9 @@ const INDEX = 'machines';
 const entryName = (id: string) => `machine.${id}`;
 const keyName = (id: string) => `pocketop.${id}`;
 
+/** When the app was opened, for what is counted since then. */
+export const STARTED = Date.now();
+
 const transport = createTransport(PocketopLink);
 const listeners = new Set<() => void>();
 let entries: Entry[] = load();
