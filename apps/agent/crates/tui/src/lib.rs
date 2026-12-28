@@ -226,6 +226,16 @@ fn work(job: Job) -> Done {
             let (signal, name, pid) = (signal.name(), target.name, target.pid);
             Done::Acted(format!("{what} {signal} to {name}, PID {pid}"), result)
         }
+        Job::Priority { target, nice } => {
+            let result = actions::set_priority(target.pid, target.started, nice);
+            let what = if result.is_ok() {
+                "Set"
+            } else {
+                "Could not set"
+            };
+            let (name, pid) = (target.name, target.pid);
+            Done::Acted(format!("{what} nice {nice} for {name}, PID {pid}"), result)
+        }
         Job::Restart(name) => {
             let result = actions::restart_service(&name);
             let what = match &result {

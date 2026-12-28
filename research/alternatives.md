@@ -107,7 +107,7 @@ managers.
 | Disk use of each process | yes[^p-tui] | partly: of the selected process[^bt-draw] | yes[^ht-man] | yes[^bm-proc] | yes[^gl-ps] | yes[^nd-proc] | no[^bz-readme] | yes[^at-man] |
 | End a process | yes: ask or force[^p-tui] | yes[^bt-keys] | yes[^ht-man] | yes[^bm-proc] | yes, not in client mode or the web page[^gl-ps][^gl-routes] | no[^nd-proc] | no[^bz-act] | yes[^at-man] |
 | Send any signal | partly†: a choice of eight, in the terminal; not on Windows[^p-act][^p-tui] | yes[^bt-keys] | yes[^ht-man] | yes, not on Windows[^bm-proc] | no[^gl-cmds] | no[^nd-proc] | no[^bz-act] | yes[^at-kill] |
-| Change priority (nice) | no[^p-cmd] | yes[^bt-keys] | yes[^ht-man] | no[^bm-proc] | yes[^gl-cmds] | no[^nd-proc] | no[^bz-act] | no[^at-man] |
+| Change priority (nice) | yes†, in the terminal; not on Windows[^p-act][^p-tui] | yes[^bt-keys] | yes[^ht-man] | no[^bm-proc] | yes[^gl-cmds] | no[^nd-proc] | no[^bz-act] | no[^at-man] |
 | Change CPU affinity or I/O priority | no[^p-cmd] | no[^bt-keys] | yes[^ht-man] | no[^bm-proc] | no, shows them[^gl-ps] | no[^nd-proc] | no[^bz-act] | no[^at-man] |
 | View of single threads | no, count only[^p-det] | no, count only[^bt-keys] | yes[^ht-man] | yes, Linux, option[^bm-opts] | no, count only[^gl-ps] | no, count only[^nd-proc] | no[^bz-readme] | yes[^at-man] |
 | Environment variables of a process | no[^p-det] | no[^bt-src] | yes[^ht-man] | no[^bm-proc] | no[^gl-ps] | no[^nd-proc] | no[^bz-readme] | no[^at-man] |
@@ -213,7 +213,7 @@ These were gaps when this comparison began, and are built since: the rate of eac
 speeds, the control group and GPU memory per program in the terminal; cache and free memory, with the
 cache of ZFS apart from used memory; busy time and inodes of disks; clock speed, disk wait and steal;
 IP addresses; a key that pauses the display; a choice of signals; Prometheus text for a textfile
-collector; and "or" and "not" in the filter.
+collector; "or" and "not" in the filter; and the priority of a process.
 
 ## Gaps
 
@@ -227,16 +227,15 @@ line count leaves out. Paths are under `apps/agent/crates/`.
 
 | # | Missing | Who has it | Missed | Size | Where |
 |---|---|---|---|---|---|
-| 1 | Change the priority of a process | btop, htop, Glances | Low-medium | Small | `core/src/actions.rs`, `tui/src/commands.rs`, `tui/src/app.rs` |
-| 2 | Run your own command when an alert fires | Glances | Low-medium: the webhook covers many cases | Small; config file only, never set from a remote device | `alerts/src/receivers.rs`, `config/src/alerts.rs` |
-| 3 | Pressure stall information | htop, Netdata, atop | Low-medium | Small, Linux only | `core/src/collector.rs`, `tui/src/ui/overview.rs` |
-| 4 | Packet and error counts | htop, bottom, Glances, Netdata, atop | Low | Small | `core/src/collector.rs` (`networks`), `tui/src/ui/overview.rs` |
-| 5 | Wi-Fi signal | Glances, Netdata, Beszel | Low, laptops | Small on Linux | `core/src/collector.rs` |
-| 6 | zram and zswap | htop, bottom, Netdata, atop (zswap) | Low | Small, Linux only | `core/src/collector.rs` (`memory`) |
-| 7 | Environment variables of a process | htop | Low | Small, but they hold secrets: terminal only, never sent to a device | `core/src/details.rs`, `tui/src/ui/details.rs` |
-| 8 | CSV export of the history | Glances, Netdata, atop (text) | Low: `docs/examples.md` shows a way with `jq` | Small | `cli/src/client.rs` |
-| 9 | Start `strace` on a process | htop | Low | Small | `tui/src/app.rs` |
-| 10 | Voltages | Netdata | Low | Small, Linux only | sensor reading in `core/src/` |
+| 1 | Run your own command when an alert fires | Glances | Low-medium: the webhook covers many cases | Small; config file only, never set from a remote device | `alerts/src/receivers.rs`, `config/src/alerts.rs` |
+| 2 | Pressure stall information | htop, Netdata, atop | Low-medium | Small, Linux only | `core/src/collector.rs`, `tui/src/ui/overview.rs` |
+| 3 | Packet and error counts | htop, bottom, Glances, Netdata, atop | Low | Small | `core/src/collector.rs` (`networks`), `tui/src/ui/overview.rs` |
+| 4 | Wi-Fi signal | Glances, Netdata, Beszel | Low, laptops | Small on Linux | `core/src/collector.rs` |
+| 5 | zram and zswap | htop, bottom, Netdata, atop (zswap) | Low | Small, Linux only | `core/src/collector.rs` (`memory`) |
+| 6 | Environment variables of a process | htop | Low | Small, but they hold secrets: terminal only, never sent to a device | `core/src/details.rs`, `tui/src/ui/details.rs` |
+| 7 | CSV export of the history | Glances, Netdata, atop (text) | Low: `docs/examples.md` shows a way with `jq` | Small | `cli/src/client.rs` |
+| 8 | Start `strace` on a process | htop | Low | Small | `tui/src/app.rs` |
+| 9 | Voltages | Netdata | Low | Small, Linux only | sensor reading in `core/src/` |
 
 ### Medium
 

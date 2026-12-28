@@ -9,7 +9,7 @@ use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
 use super::{Targets, draw_buttons, draw_panel, draw_split, form, panel, wrap};
-use crate::app::{Action, App, Confirm, Overlay, Screen, Source, telemetry_choices};
+use crate::app::{Action, App, Confirm, Overlay, Screen, Source, Target, telemetry_choices};
 use crate::commands::{COMMANDS, Command};
 use crate::palette::Palette;
 use crate::{format, theme};
@@ -150,17 +150,13 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             gone,
             signal,
         } => {
-            let name = Line::from(vec![
-                target.name.clone().fg(theme::ACCENT).bold(),
-                format!("  PID {}", target.pid).fg(theme::TEXT).bold(),
-            ]);
-            let mut text = vec![name, Line::default()];
+            let mut text = vec![process(target), Line::default()];
             if *gone {
                 text.push(Line::from("It has already ended.").fg(theme::GOOD));
                 draw_dialog(frame, targets, area, "End this process?", text, &[cancel]);
                 return;
             }
-            let others = ("←→", "Signal", Some(Action::Signal(1)));
+            let others = ("←→", "Signal", Some(Action::Adjust(1)));
             if let Some(signal) = *signal {
                 let (send, about) = words(signal);
                 text.push(Line::from(format!("Signal {}", signal.name())).fg(theme::TEXT));
@@ -188,6 +184,38 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
                 .filter(|button| cfg!(unix) || button.2 != others.2)
                 .collect();
             draw_dialog(frame, targets, area, "End this process?", text, &buttons);
+        }
+        Confirm::Priority {
+            target,
+            gone,
+            now,
+            nice,
+        } => {
+            let title = "Change the priority?";
+            let mut text = vec![process(target), Line::default()];
+            if *gone {
+                text.push(Line::from("It has already ended.").fg(theme::GOOD));
+                draw_dialog(frame, targets, area, title, text, &[cancel]);
+                return;
+            }
+            text.push(Line::from(format!("Nice {nice}")).fg(theme::TEXT));
+            text.push(
+                Line::from("From -20 to 19. The higher, the more it lets others go first.")
+                    .fg(theme::DIM),
+            );
+            text.push(
+                Line::from(format!(
+                    "It is {now} now. A lower number needs more rights."
+                ))
+                .fg(theme::DIM),
+            );
+            let buttons = [
+                ("Enter", "Set", Some(Action::Confirm(false))),
+                ("←", "Lower", Some(Action::Adjust(-1))),
+                ("→", "Higher", Some(Action::Adjust(1))),
+                cancel,
+            ];
+            draw_dialog(frame, targets, area, title, text, &buttons);
         }
         Confirm::Restart(name) => {
             let text = vec![
@@ -239,6 +267,14 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
     }
+}
+
+/// The line that says which process a dialog is about.
+fn process(target: &Target) -> Line<'static> {
+    Line::from(vec![
+        target.name.clone().fg(theme::ACCENT).bold(),
+        format!("  PID {}", target.pid).fg(theme::TEXT).bold(),
+    ])
 }
 
 /// The button for a signal, and what it does for somebody who does not know it by name.
