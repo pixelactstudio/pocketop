@@ -6,10 +6,10 @@ use std::ffi::CStr;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use crate::Network;
 use crate::collector::{addresses, is_physical};
 use crate::kept::Kept;
 use crate::netlink::{Socket, attributes, number};
+use crate::{ByNumber, Network};
 
 /// Bytes received and sent.
 type Bytes = (u64, u64);
@@ -78,7 +78,7 @@ impl Interfaces {
     }
 
     /// By the index of the interface.
-    fn bytes(&mut self, buffer: &mut Vec<u8>) -> Option<HashMap<u32, Bytes>> {
+    fn bytes(&mut self, buffer: &mut Vec<u8>) -> Option<ByNumber<u32, Bytes>> {
         if let Some(questions) = &self.questions {
             // The list can change while the kernel writes it.
             for _ in 0..3 {
@@ -101,13 +101,13 @@ impl Interfaces {
 const ASKED: usize = 12;
 
 /// Asks for the counters of all interfaces. Nothing when the list changed meanwhile.
-fn ask(socket: &Socket, buffer: &mut Vec<u8>) -> io::Result<Option<HashMap<u32, Bytes>>> {
+fn ask(socket: &Socket, buffer: &mut Vec<u8>) -> io::Result<Option<ByNumber<u32, Bytes>>> {
     /// The counters that `ip -s link` shows, and nothing about bridges or cards.
     const COUNTERS: u32 = 1;
 
     let mut question = [0_u8; ASKED];
     question[8..].copy_from_slice(&COUNTERS.to_ne_bytes());
-    let mut bytes = HashMap::new();
+    let mut bytes = ByNumber::default();
     let is_whole = socket.ask(libc::RTM_GETSTATS, &question, buffer, |body| {
         bytes.extend(counters(body));
     })?;

@@ -1,9 +1,9 @@
 //! Sockets, and the processes they belong to.
 
-#[cfg(target_os = "linux")]
-use std::collections::HashMap;
 use std::net::SocketAddr;
 
+#[cfg(target_os = "linux")]
+use crate::ByNumber;
 use crate::{Port, PortProtocol, Process};
 
 /// One line of the socket tables of the system.
@@ -36,9 +36,9 @@ impl Socket {
 pub(crate) struct Ports {
     /// By socket. Nothing when the owner cannot be seen.
     #[cfg(target_os = "linux")]
-    owners: HashMap<u64, Option<Owner>>,
+    owners: ByNumber<u64, Option<Owner>>,
     #[cfg(target_os = "linux")]
-    opened: HashMap<u32, Opened>,
+    opened: ByNumber<u32, Opened>,
     /// How often the owners were looked at.
     #[cfg(target_os = "linux")]
     looks: u32,
@@ -125,7 +125,7 @@ impl Ports {
         open.sort_unstable();
         // A process can pass its socket on to another one and end or close it, so check that it
         // still has it. One that has not run since the last look does.
-        let mut times: HashMap<u32, Option<u64>> = HashMap::new();
+        let mut times: ByNumber<u32, Option<u64>> = ByNumber::default();
         self.owners.retain(|socket, owner| {
             if open.binary_search(socket).is_err() {
                 return false;
@@ -199,7 +199,7 @@ impl Ports {
 /// Remembers the sockets of a process, because one that has not run since the last look cannot
 /// have opened another.
 #[cfg(target_os = "linux")]
-fn look_at(opened: &mut HashMap<u32, Opened>, pid: u32) -> Option<&Opened> {
+fn look_at(opened: &mut ByNumber<u32, Opened>, pid: u32) -> Option<&Opened> {
     let cpu_time = crate::procfs::cpu_time(pid)?;
     let known = opened.entry(pid).or_insert((u64::MAX, Vec::new()));
     let (seen_at, sockets) = &mut *known;

@@ -4,13 +4,14 @@
 use std::sync::OnceLock;
 
 use crate::Memory;
-use crate::kept::Kept;
+use crate::kept::{Kept, Missing};
 
 pub(crate) struct Source {
     meminfo: Kept,
     /// The cache of ZFS.
     arc: Kept,
     arc_buffer: Vec<u8>,
+    arc_missing: Missing,
 }
 
 impl Default for Source {
@@ -19,6 +20,7 @@ impl Default for Source {
             meminfo: Kept::new("/proc/meminfo"),
             arc: Kept::new("/proc/spl/kstat/zfs/arcstats"),
             arc_buffer: Vec::new(),
+            arc_missing: Missing::default(),
         }
     }
 }
@@ -32,10 +34,11 @@ impl Source {
             let mounts = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
             meminfo_is_replaced(&String::from_utf8_lossy(&mounts))
         });
-        let arc = match replaced {
+        let arc = match replaced || self.arc_missing.is_recent() {
             true => None,
             false => self.arc.read(&mut self.arc_buffer),
         };
+        self.arc_missing.set(arc.is_none());
         parse(self.meminfo.read(buffer)?, arc.unwrap_or_default())
     }
 }
