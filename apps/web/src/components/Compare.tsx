@@ -136,10 +136,10 @@ export function Compare() {
         <Link to="/docs/$" params={{ _splat: "performance" }} hash="half-a-block-on-the-home-page" className="link">
           partly
         </Link>
-        . We measured all of them on one Linux machine, Pocketop in the state after release 0.1.0. The processor is
-        in percent of one core, and memory is what a tool holds itself, without its part in the kernel. To watch,
-        each one looks every second. While it records, Pocketop looks every 10 seconds and at processes every 30,
-        Beszel every minute, atop every 10 minutes and Netdata every second.{" "}
+        . We measured all of them on one Linux machine on 28 December 2026, with the Pocketop of that day. The
+        processor is in percent of one core, and memory is what a tool holds itself, without its part in the
+        kernel. To watch, each one looks every second. While it records, Pocketop looks every 10 seconds and at
+        processes every 30, Beszel every minute, atop every 10 minutes and Netdata every second.{" "}
         <Link to="/docs/$" params={{ _splat: "performance" }} className="link">
           How we measured, and where others are better
         </Link>
