@@ -101,6 +101,15 @@ pub fn keep_heap_small() {
     }
 }
 
+/// Gives free parts of the heap back to the system, which the allocator keeps otherwise.
+pub fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: only touches memory that nobody uses.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// Milliseconds of CPU time that this process has used, and its bytes in memory. Nothing where only
 /// sysinfo can tell.
 pub fn own_usage() -> Option<(u64, u64)> {

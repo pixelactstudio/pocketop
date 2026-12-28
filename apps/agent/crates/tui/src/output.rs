@@ -1,12 +1,12 @@
 //! Writes to the terminal what has changed. ratatui remembers whole screens for that, which was half of
 //! the memory of this program. A number for each character is enough to tell whether it is another one.
 
-use std::hash::{Hash, Hasher};
 use std::mem;
 
 use ratatui::backend::Backend;
 use ratatui::buffer::{Buffer, Cell, CellWidth};
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 use ratatui::{Frame, Terminal};
 
 pub struct Output<B: Backend> {
@@ -92,16 +92,32 @@ fn changes<'a>(
 struct Mark(u64);
 
 impl Mark {
+    /// Quick to work out, because every drawing does it for each place. It is good enough where nobody
+    /// tries to find two characters that get the same.
     fn of(cell: &Cell) -> Self {
-        let mut mixer = Mixer(0);
+        // Odd numbers without a pattern, so that a difference in one part is never lost.
+        const MIX: [u64; 3] = [
+            0x9e37_79b9_7f4a_7c15,
+            0xbf58_476d_1ce4_e5b9,
+            0x94d0_49bb_1331_11eb,
+        ];
+
         let symbol = cell.symbol();
-        mixer.write(symbol.as_bytes());
-        (cell.fg, cell.bg, cell.underline_color, cell.modifier).hash(&mut mixer);
+        let mut mixed = 0_u64;
+        for part in symbol.as_bytes().chunks(8) {
+            let mut number = [0; 8];
+            number[..part.len()].copy_from_slice(part);
+            mixed = (mixed.rotate_left(29) ^ u64::from_ne_bytes(number)).wrapping_mul(MIX[0]);
+        }
+        let colors = u64::from(number(cell.fg)) << 32 | u64::from(number(cell.bg));
+        mixed = mixed
+            .wrapping_add(colors.wrapping_mul(MIX[1]))
+            .wrapping_add(u64::from(cell.modifier.bits()).wrapping_mul(MIX[2]));
         let width = match symbol.len() {
             1 => 1,
             _ => cell.cell_width().clamp(1, 3),
         };
-        Self(mixer.0 & !3 | u64::from(width))
+        Self((mixed ^ mixed >> 32) & !3 | u64::from(width))
     }
 
     fn width(self) -> usize {
@@ -109,46 +125,35 @@ impl Mark {
     }
 }
 
-/// Fast, and good enough where nobody tries to find two that are the same.
-struct Mixer(u64);
-
-impl Mixer {
-    fn add(&mut self, number: u64) {
-        let mixed = (self.0.rotate_left(5) ^ number).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        self.0 = mixed ^ (mixed >> 32);
-    }
-}
-
-impl Hasher for Mixer {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for part in bytes.chunks(8) {
-            let mut number = [0; 8];
-            number[..part.len()].copy_from_slice(part);
-            self.add(u64::from_ne_bytes(number));
-        }
-    }
-
-    fn write_u8(&mut self, number: u8) {
-        self.add(number.into());
-    }
-
-    fn write_u16(&mut self, number: u16) {
-        self.add(number.into());
-    }
-
-    fn write_isize(&mut self, number: isize) {
-        self.add(number as u64);
+/// Another one for each color.
+fn number(color: Color) -> u32 {
+    match color {
+        Color::Reset => 0,
+        Color::Black => 1,
+        Color::Red => 2,
+        Color::Green => 3,
+        Color::Yellow => 4,
+        Color::Blue => 5,
+        Color::Magenta => 6,
+        Color::Cyan => 7,
+        Color::Gray => 8,
+        Color::DarkGray => 9,
+        Color::LightRed => 10,
+        Color::LightGreen => 11,
+        Color::LightYellow => 12,
+        Color::LightBlue => 13,
+        Color::LightMagenta => 14,
+        Color::LightCyan => 15,
+        Color::White => 16,
+        Color::Indexed(index) => 1 << 24 | u32::from(index),
+        Color::Rgb(red, green, blue) => 2 << 24 | u32::from_be_bytes([0, red, green, blue]),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use ratatui::backend::TestBackend;
-    use ratatui::style::{Color, Modifier, Style};
+    use ratatui::style::{Modifier, Style};
 
     use super::*;
 

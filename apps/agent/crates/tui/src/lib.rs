@@ -150,6 +150,7 @@ fn run_app(output: &mut Output<CrosstermBackend<Stdout>>, app: &mut App) -> io::
         }
         if changed {
             output.draw(|frame| ui::draw(frame, app))?;
+            pocketop_core::give_back_memory();
         }
         // After drawing, because the questions depend on the size of what was drawn.
         app.ask();
