@@ -9,7 +9,7 @@ use crate::{
     Battery, Busiest, Container, Cpu, Disk, Event, EventKind, Fan, Gpu, GroupBy, HistoryQuery,
     LogLine, LogQuery, Memory, Needs, Network, Port, Process, ProcessDetails, ProcessesAt, Run,
     Series, Service, Severity, Snapshot, Temperature, TimeRange, UsageQuery, UsageSeries,
-    UsageTotal,
+    UsageTotal, Why,
 };
 
 /// Goes up when something that existed changes or goes away, not when something is added.
@@ -23,7 +23,8 @@ pub const VERSION: u32 = 1;
 /// runs, fans, watts of the processor, the busiest programs and the services that `watch` names.
 /// 3: usage data and crash reports.
 /// 4: the metrics for how busy a disk is and how many of its inodes are used.
-pub const LEVEL: u32 = 4;
+/// 5: the request `why`.
+pub const LEVEL: u32 = 5;
 
 wire! {
     /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.
@@ -340,6 +341,9 @@ pub enum Request {
     AlertRules,
     Receivers,
     Recording,
+    /// What is out of the ordinary, compared with the week before, and which programs cause it.
+    /// Alerts and events are not part of it.
+    Why,
 
     /// Changes what is recorded. A shorter time or a smaller size deletes older history for good.
     /// Fails when `from` is not what counts now, because then somebody else was faster.
@@ -500,6 +504,7 @@ pub enum Reply {
     LogActivity(Vec<LogMinute>),
     Names(Vec<HostName>),
     Recording(Box<Recording>),
+    Why(Why),
     Telemetry(Telemetry),
     TelemetryReport(String),
     Pairing(Pairing),
@@ -571,6 +576,7 @@ impl Access {
             | Request::Runs { .. }
             | Request::Names { .. }
             | Request::Recording
+            | Request::Why
             | Request::Alerts
             | Request::AlertRules
             | Request::Receivers

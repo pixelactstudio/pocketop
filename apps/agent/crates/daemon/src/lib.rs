@@ -22,6 +22,7 @@ mod telemetry;
 mod tests;
 mod totals;
 pub mod updates;
+pub mod why;
 
 pub use own::system_name;
 use std::future::Future;

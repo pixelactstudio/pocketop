@@ -119,6 +119,40 @@ wire! {
         pub up_bytes: u64,
     }
 
+    /// What the machine does out of the ordinary: the last 10 minutes against the week before.
+    pub struct Why {
+        /// False when nothing was recorded in the last 10 minutes.
+        pub recorded: bool,
+        /// From how much history the usual comes, in milliseconds. Under an hour, nothing is
+        /// compared.
+        pub known: i64,
+        pub unusual: Vec<Finding>,
+        /// How the processor and the memory did, as far as that is not unusual.
+        pub ordinary: Vec<Finding>,
+    }
+
+    /// One reading, compared with what is usual on this machine.
+    pub struct Finding {
+        pub metric: Metric,
+        /// Such as `The processor was 75% busy`.
+        pub says: String,
+        /// What it stays below for 95% of the time, such as `19%`.
+        pub usual: String,
+        /// The programs that use so much more than usual that they matter, at most three. They are
+        /// known for a metric, not for each disk or interface, so they are on its last finding.
+        /// Findings with the same programs behind them list them once.
+        pub programs: Vec<Culprit>,
+    }
+
+    /// A program that is behind a finding.
+    pub struct Culprit {
+        pub name: String,
+        /// Such as `300% of one core` or `8.5 MB/s`.
+        pub now: String,
+        /// Its average in the week before, in the same form.
+        pub usual: String,
+    }
+
     /// What some programs, services or containers used over time.
     pub struct UsageQuery {
         pub range: TimeRange,
