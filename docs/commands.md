@@ -46,13 +46,13 @@ $ pocketop why
 The processor was 75% busy. Usually it stays below 19%.
     rustc: 300% of one core, on average 2% of one core
 eth0 received 8.6 MB/s. Usually it stays below 0.4 MB/s.
-    curl: 8.5 MB/s, on average 0.0 MB/s
+    curl: 8.5 MB/s, on average 3 KB/s
 ```
 
 Usual is what this machine did in the seven days before, for 95% of the time. So a busy server is not
 told that it is busy, and a quiet one is told early. The programs are those that use the most more than
-their own average of these days, at most three. Alerts that are firing, and services and containers
-that failed in the last hour, come first. It needs the agent and at least an hour of its history.
+their own average of these days, at most three. Alerts that are firing, and services that failed in
+the last hour, come first. It needs the agent and at least an hour of its history.
 
 ## Metrics
 

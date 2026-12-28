@@ -17,7 +17,7 @@ const RECENT: i64 = 10 * MINUTE;
 const USUAL: i64 = 7 * 24 * 60 * MINUTE;
 /// As long as `RECENT` each, because an average over less time goes higher.
 const POINTS: u32 = (USUAL / RECENT) as u32;
-/// Failed services and the like are told for this long.
+/// Failed services are told for this long.
 const EVENTS: i64 = 60 * MINUTE;
 
 struct Look {
@@ -74,6 +74,9 @@ fn percent(value: f64) -> String {
 }
 
 fn rate(value: f64) -> String {
+    if value < 1e5 {
+        return format!("{:.0} KB/s", value / 1024.0);
+    }
     format!("{}/s", size(value as u64))
 }
 
@@ -99,7 +102,7 @@ pub async fn explain() -> Result {
             to: now,
         },
         // Alerts are told apart from these.
-        kinds: vec![EventKind::Agent, EventKind::Service, EventKind::Container],
+        kinds: vec![EventKind::Agent, EventKind::Service],
         limit: 100,
     };
     let Reply::Events(events) = call(&mut agent, events).await? else {
@@ -135,13 +138,16 @@ impl Past {
         Ok(Self { series, apps })
     }
 
-    /// The time in which the agent was running.
+    /// The time in which the agent was running. The middle one of the gaps between readings is how long
+    /// each stands for: the first is often cut short, and a machine that slept leaves a long one.
     fn seconds(&self) -> f64 {
         let cpu = self.series.iter().find(|one| one.metric == Metric::CpuUsed);
         let points = cpu.map_or(&[][..], |cpu| &cpu.points);
-        let steps = points.windows(2).map(|pair| pair[1].time - pair[0].time);
-        let step = steps.min().unwrap_or_default();
-        (step * points.len() as i64) as f64 / 1000.0
+        let gaps = points.windows(2).map(|pair| pair[1].time - pair[0].time);
+        let mut gaps: Vec<i64> = gaps.collect();
+        gaps.sort_unstable();
+        let gap = gaps.get(gaps.len() / 2).copied().unwrap_or_default();
+        (gap * points.len() as i64) as f64 / 1000.0
     }
 }
 
@@ -158,6 +164,10 @@ fn text(recent: &Past, usual: &Past, alerts: &[Alert], events: &[Event], now: i6
         }
     }
 
+    if recent.series.is_empty() {
+        text += "Pocketop has recorded nothing in the last 10 minutes.\n";
+        return text;
+    }
     let known = usual.seconds();
     if known < 3600.0 {
         text += "Pocketop needs an hour of history to know what is usual here.\n";
@@ -165,37 +175,47 @@ fn text(recent: &Past, usual: &Past, alerts: &[Alert], events: &[Event], now: i6
     }
     let mut ordinary = String::new();
     let mut last_cause = String::new();
-    for (series, look) in recent.series.iter().filter_map(|series| {
-        let look = LOOKS.iter().find(|look| look.metric == series.metric);
-        Some((series, look?))
-    }) {
-        let is_same = |one: &&Series| one.metric == series.metric && one.label == series.label;
-        let Some(limit) = usual.series.iter().find(is_same).and_then(most) else {
-            continue;
-        };
-        if series.points.is_empty() {
-            continue;
-        }
-        let sum: f64 = series.points.iter().map(|point| point.average).sum();
-        let value = sum / series.points.len() as f64;
-        let says = look.says.replace("{value}", &(look.unit)(value));
-        let says = says.replace("{which}", &clean(&series.label));
-        let line = format!("{says}. Usually it stays below {}.\n", (look.unit)(limit));
-        if value < limit + look.least {
-            if [Metric::CpuUsed, Metric::MemoryUsed].contains(&look.metric) {
+    for look in &LOOKS {
+        // Each with how far above the usual it is.
+        let mut unusual = Vec::new();
+        for series in recent
+            .series
+            .iter()
+            .filter(|one| one.metric == look.metric && !one.points.is_empty())
+        {
+            let is_same = |one: &&Series| one.metric == series.metric && one.label == series.label;
+            let Some(limit) = usual.series.iter().find(is_same).and_then(most) else {
+                continue;
+            };
+            let sum: f64 = series.points.iter().map(|point| point.average).sum();
+            let value = sum / series.points.len() as f64;
+            let says = look.says.replace("{value}", &(look.unit)(value));
+            let says = says.replace("{which}", &clean(&series.label));
+            let line = format!("{says}. Usually it stays below {}.\n", (look.unit)(limit));
+            // Close to 100% there is less room, and less of it matters more.
+            let least = match look.metric.name().ends_with("percent") {
+                true => look.least.min((100.0 - limit) / 2.0),
+                false => look.least,
+            };
+            if value > limit && value >= limit + least {
+                unusual.push((value - limit, line));
+            } else if [Metric::CpuUsed, Metric::MemoryUsed].contains(&look.metric) {
                 ordinary += &line;
             }
-            continue;
         }
-        text += &line;
-        let causes = look
-            .cause
-            .as_ref()
-            .map(|cause| causes(cause, recent, usual, known));
-        // Two disks or cards have the same programs behind them.
-        if let Some(causes) = causes.filter(|causes| *causes != last_cause) {
-            text += &causes;
-            last_cause = causes;
+        if look.metric == Metric::Temperature {
+            // When a processor gets warm, so do the sensors of all its cores.
+            unusual.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+            unusual.truncate(1);
+        }
+        text.extend(unusual.iter().map(|(_, line)| &**line));
+        if let (Some(cause), false) = (&look.cause, unusual.is_empty()) {
+            let causes = causes(cause, recent, usual, known);
+            // Full memory and full swap have the same programs behind them.
+            if causes != last_cause {
+                text += &causes;
+                last_cause = causes;
+            }
         }
     }
     if text.is_empty() {
@@ -221,14 +241,18 @@ fn causes(cause: &Cause, recent: &Past, usual: &Past, known: f64) -> String {
         let app = usual.apps.iter().find(|app| app.name == name);
         app.map_or(0.0, |app| (cause.amount)(app, known))
     };
+    // The machine can have slept for a part of it. A single reading does not say how long it stands for.
+    let seconds = match recent.seconds() {
+        0.0 => RECENT as f64 / 1000.0,
+        seconds => seconds,
+    };
     let mut apps: Vec<_> = recent
         .apps
         .iter()
-        .map(|app| {
-            let now = (cause.amount)(app, RECENT as f64 / 1000.0);
-            (app, now, before(&app.name))
-        })
-        .filter(|(_, now, before)| now > before)
+        // What was too little to record under its name.
+        .filter(|app| app.name != "other")
+        .map(|app| (app, (cause.amount)(app, seconds), before(&app.name)))
+        .filter(|(_, now, before)| now > before && (cause.unit)(*now) != (cause.unit)(*before))
         .collect();
     apps.sort_by(|(_, a, a_before), (_, b, b_before)| (b - b_before).total_cmp(&(a - a_before)));
     let most = apps.first().map_or(0.0, |(_, now, before)| now - before);
@@ -248,9 +272,14 @@ mod tests {
 
     use super::*;
 
-    fn series(metric: Metric, label: &str, values: impl IntoIterator<Item = f64>) -> Series {
+    fn series(
+        metric: Metric,
+        label: &str,
+        gap: i64,
+        values: impl IntoIterator<Item = f64>,
+    ) -> Series {
         let point = |(index, average)| Point {
-            time: index as i64 * RECENT,
+            time: index as i64 * gap,
             average,
             peak: average,
         };
@@ -259,6 +288,14 @@ mod tests {
             label: label.into(),
             points: values.into_iter().enumerate().map(point).collect(),
         }
+    }
+
+    /// The same value for two days, or for ten minutes.
+    fn usually(metric: Metric, label: &str, value: f64) -> Series {
+        series(metric, label, RECENT, [value; 288])
+    }
+    fn lately(metric: Metric, label: &str, value: f64) -> Series {
+        series(metric, label, 10_000, [value; 60])
     }
 
     fn app(name: &str, cpu_ms: u64, down_bytes: u64) -> UsageTotal {
@@ -270,47 +307,70 @@ mod tests {
         }
     }
 
+    fn say(recent: &Past, usual: &Past) -> String {
+        text(recent, usual, &[], &[], 0)
+    }
+
     #[test]
     fn names_what_is_unusual_and_who_causes_it() {
-        // Two days. Busy in less than 5% of the time, so that is not usual.
+        // Busy in less than 5% of the time, so that is not usual.
         let cpu = (0..288).map(|at| if at < 10 { 90.0 } else { f64::from(at % 20) });
-        let usual = Past {
+        let mut usual = Past {
             series: vec![
-                series(Metric::CpuUsed, "", cpu),
-                series(Metric::MemoryUsed, "", [50.0; 288]),
-                series(Metric::NetworkDown, "eth0", [1000.0; 288]),
+                series(Metric::CpuUsed, "", RECENT, cpu),
+                usually(Metric::MemoryUsed, "", 50.0),
+                usually(Metric::NetworkDown, "eth0", 2048.0),
             ],
             // 2% of one core, and 50%.
             apps: vec![app("rustc", 3_456_000, 0), app("firefox", 86_400_000, 0)],
         };
         let mut recent = Past {
             series: vec![
-                series(Metric::CpuUsed, "", [70.0, 80.0]),
-                series(Metric::MemoryUsed, "", [55.0]),
-                series(Metric::NetworkDown, "eth0", [9e6]),
+                lately(Metric::NetworkDown, "eth0", 9e6),
+                lately(Metric::CpuUsed, "", 75.0),
+                lately(Metric::MemoryUsed, "", 55.0),
                 // Was not there before.
-                series(Metric::DiskBusy, "/new", [99.0]),
+                lately(Metric::DiskBusy, "/new", 99.0),
             ],
             apps: vec![
                 app("firefox", 306_000, 0),
                 app("cu\x1brl", 3000, 5 << 30),
+                app("other", 9_000_000, 0),
                 app("rustc", 1_800_000, 0),
             ],
         };
-        assert_eq!(
-            text(&recent, &usual, &[], &[], 0),
-            "The processor was 75% busy. Usually it stays below 19%.\n    \
+        let expected = "The processor was 75% busy. Usually it stays below 19%.\n    \
              rustc: 300% of one core, on average 2% of one core\n\
-             eth0 received 8.6 MB/s. Usually it stays below 0.0 MB/s.\n    \
-             cu?rl: 8.5 MB/s, on average 0.0 MB/s\n"
-        );
+             eth0 received 8.6 MB/s. Usually it stays below 2 KB/s.\n    \
+             cu?rl: 8.5 MB/s, on average 0 KB/s\n";
+        assert_eq!(say(&recent, &usual), expected);
+        // The store cuts the first step where the week begins.
+        usual.series[0].points[0].time = RECENT - 1000;
+        assert_eq!(say(&recent, &usual), expected);
+        // It slept until two minutes ago.
+        recent.series[1].points.truncate(12);
+        recent.apps = vec![app("rustc", 360_000, 0)];
+        assert!(say(&recent, &usual).contains("rustc: 300% of one core"));
+    }
 
-        recent.series[0] = series(Metric::CpuUsed, "", [20.0]);
-        recent.series.truncate(2);
+    #[test]
+    fn says_when_there_is_nothing_to_tell() {
+        let past = |series| Past {
+            series,
+            apps: Vec::new(),
+        };
+        let usual = past(vec![
+            usually(Metric::CpuUsed, "", 19.0),
+            usually(Metric::MemoryUsed, "", 50.0),
+        ]);
+        let recent = past(vec![
+            lately(Metric::CpuUsed, "", 20.0),
+            lately(Metric::MemoryUsed, "", 55.0),
+        ]);
         let nothing = "Nothing is out of the ordinary in the last 10 minutes.\n\
              The processor was 20% busy. Usually it stays below 19%.\n\
              Memory was 55% full. Usually it stays below 50%.\n";
-        assert_eq!(text(&recent, &usual, &[], &[], 0), nothing);
+        assert_eq!(say(&recent, &usual), nothing);
 
         let alert = Alert {
             rule: "disk".into(),
@@ -322,15 +382,41 @@ mod tests {
         let told = text(&recent, &usual, &[alert], &[], 120_000);
         assert_eq!(told, "Alert for 2m 0s: / is 97% full\n");
 
-        let short = Past {
-            series: vec![series(Metric::CpuUsed, "", [1.0; 5])],
+        // Such as when the history was turned off.
+        let empty = past(Vec::new());
+        let told = say(&empty, &usual);
+        assert_eq!(
+            told,
+            "Pocketop has recorded nothing in the last 10 minutes.\n"
+        );
+        assert!(say(&recent, &empty).contains("needs an hour"));
+        let hours = past(vec![series(Metric::CpuUsed, "", RECENT, [20.0; 12])]);
+        assert!(say(&recent, &hours).ends_with("only 2h 0m of history.\n"));
+    }
+
+    #[test]
+    fn full_is_told_and_warm_only_once() {
+        let past = |series| Past {
+            series,
             apps: Vec::new(),
         };
-        assert!(text(&recent, &short, &[], &[], 0).contains("needs an hour"));
-        let day = Past {
-            series: vec![series(Metric::CpuUsed, "", [20.0; 12])],
-            apps: Vec::new(),
-        };
-        assert!(text(&recent, &day, &[], &[], 0).ends_with("only 2h 0m of history.\n"));
+        let usual = past(vec![
+            usually(Metric::CpuUsed, "", 10.0),
+            usually(Metric::MemoryUsed, "", 92.0),
+            usually(Metric::DiskUsed, "/", 100.0),
+            usually(Metric::Temperature, "core 0", 40.0),
+            usually(Metric::Temperature, "core 1", 40.0),
+        ]);
+        let recent = past(vec![
+            lately(Metric::MemoryUsed, "", 97.0),
+            lately(Metric::DiskUsed, "/", 100.0),
+            lately(Metric::Temperature, "core 0", 60.0),
+            lately(Metric::Temperature, "core 1", 61.0),
+        ]);
+        assert_eq!(
+            say(&recent, &usual),
+            "Memory was 97% full. Usually it stays below 92%.\n\
+             The sensor core 1 was at 61 °C. Usually it stays below 40 °C.\n"
+        );
     }
 }
