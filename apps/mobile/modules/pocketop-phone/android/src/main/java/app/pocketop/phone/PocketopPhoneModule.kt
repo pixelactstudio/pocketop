@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.WindowManager
 import app.pocketop.phone.widgets.WidgetSettings
 import app.pocketop.phone.widgets.Widgets
 import expo.modules.kotlin.Promise
@@ -169,6 +170,14 @@ class PocketopPhoneModule : Module() {
         HapticFeedbackConstants.VIRTUAL_KEY
       }
       appContext.currentActivity?.window?.decorView?.performHapticFeedback(confirm)
+      Unit
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("keepScreenOn") { on: Boolean ->
+      appContext.currentActivity?.window?.run {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (on) addFlags(flag) else clearFlags(flag)
+      }
       Unit
     }.runOnQueue(Queues.MAIN)
 

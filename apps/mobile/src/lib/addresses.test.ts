@@ -84,7 +84,7 @@ test('the order of the machines', () => {
   ];
   const names = (some: Listed[]) => some.map(({ name }) => name).join(' ');
   assert.equal(names(inOrder(all)), 'forge atlas nova pico drift');
-  assert.equal(names(inOrder([...all, machine('box', { status: 'connecting' })])), 'atlas box drift forge nova pico');
+  assert.equal(names(inOrder([...all, machine('box', { status: 'connecting' })])), 'forge atlas box nova pico drift');
   assert.equal(names(matching(all, ' HOM')), 'pico nova');
   assert.equal(matching(all, '').length, 5);
   assert.deepEqual(tagsOf(all), [{ tag: 'desk', machines: 1 }, { tag: 'home', machines: 2 }]);

@@ -99,6 +99,7 @@ export function MachineRow({
   alert,
   graph,
   onPress,
+  onLongPress,
 }: {
   name: string;
   state?: MachineState;
@@ -122,6 +123,7 @@ export function MachineRow({
   /** The CPU of the last 24 hours, 92 by 48. */
   graph?: ReactNode;
   onPress?: () => void;
+  onLongPress?: () => void;
 }) {
   const theme = useTheme();
   const away = state === 'offline' || state === 'refused';
@@ -142,6 +144,7 @@ export function MachineRow({
         live && heat,
       )}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [styles.machine, todo && styles.aboveTodo, pressed && { backgroundColor: theme.pressed }]}
     >
       <View style={styles.circle}>
@@ -292,6 +295,7 @@ export function MachineRowSmall({
   chosen = false,
   graph,
   onPress,
+  onLongPress,
 }: {
   name: string;
   state?: MachineState;
@@ -305,6 +309,7 @@ export function MachineRowSmall({
   /** The CPU of the last 24 hours, 72 by 36. */
   graph?: ReactNode;
   onPress?: () => void;
+  onLongPress?: () => void;
 }) {
   const theme = useTheme();
   const live = state === 'fine' || state === 'warning' || state === 'critical';
@@ -321,6 +326,7 @@ export function MachineRowSmall({
           summary,
         )}
         onPress={onPress}
+        onLongPress={onLongPress}
         style={({ pressed }) => [
           styles.small,
           chosen && { backgroundColor: theme.raised },

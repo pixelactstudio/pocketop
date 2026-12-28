@@ -99,6 +99,11 @@ test('tries all addresses, then pauses longer and longer', () => {
   assert.deepEqual(machine.opened.map(({ host }) => host), ['a', 'b']);
   assert.equal(connection.state.status, 'offline');
   assert.match(connection.state.problem!, /certificate/, 'the reason that says more');
+  assert.deepEqual(connection.state.tried, [
+    { host: 'a:1', reason: 'certificate' },
+    { host: 'b:2', reason: 'network' },
+  ]);
+  assert.equal(connection.state.next, Date.now() + 1000);
   mock.timers.tick(999);
   assert.equal(machine.opened.length, 2);
   mock.timers.tick(1);
@@ -136,6 +141,7 @@ test('a revoked device does not try again by itself', () => {
   machine.say({ type: 'denied', reason: 'unknown' });
   assert.equal(connection.state.status, 'refused');
   assert.match(connection.state.problem!, /pair again/);
+  assert.deepEqual(connection.state.tried, [{ host: 'a:1', reason: 'unknown' }]);
   mock.timers.tick(600_000);
   assert.equal(machine.opened.length, 1);
 });

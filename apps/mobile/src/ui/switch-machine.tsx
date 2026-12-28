@@ -14,7 +14,17 @@ import { MachineRowSmall } from './machine-row.tsx';
 import { SheetOverPage } from './sheet.tsx';
 
 /** A machine where many stand below each other. */
-export function SmallRow({ entry, chosen = false, onPress }: { entry: Entry; chosen?: boolean; onPress: () => void }) {
+export function SmallRow({
+  entry,
+  chosen = false,
+  onPress,
+  onLongPress,
+}: {
+  entry: Entry;
+  chosen?: boolean;
+  onPress: () => void;
+  onLongPress?: () => void;
+}) {
   const at = useGlance(entry, ROW_NEEDS);
   const live = at.state !== 'offline' && at.state !== 'refused' && at.state !== 'connecting';
   const values = [at.memory && `Memory ${at.memory}`, at.disk && `disk ${at.disk.value}`].filter(Boolean).join(', ');
@@ -29,6 +39,7 @@ export function SmallRow({ entry, chosen = false, onPress }: { entry: Entry; cho
       summary={at.front?.message ?? at.words ?? (live ? values : 'Connecting')}
       graph={<Spark points={at.points} range={at.range} width={72} height={36} />}
       onPress={onPress}
+      onLongPress={onLongPress}
     />
   );
 }

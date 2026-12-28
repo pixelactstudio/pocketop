@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'rea
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useIsHeld } from '../held.ts';
+import { useAwake } from './awake.ts';
 import { Icon, type IconName } from './icon.tsx';
 import { EASE, useReducedMotion } from './motion.ts';
 import { Text } from './text.tsx';
@@ -37,9 +39,11 @@ function Pulse() {
 }
 
 /** Says that the values are read this second, or from when they are. */
-export function LiveMark({ state, time }: { state: Live; /** With `recorded`, such as "03:12". */ time?: string }) {
+export function LiveMark({ state: given, time }: { state: Live; /** With `recorded`, such as "03:12". */ time?: string }) {
   const theme = useTheme();
   const still = useReducedMotion();
+  const state = useIsHeld() && given === 'live' ? 'paused' : given;
+  useAwake(given === 'live');
   const word = state === 'recorded' ? (time ?? '') : WORDS[state];
   return (
     <View

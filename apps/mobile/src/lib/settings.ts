@@ -19,6 +19,8 @@ export type Settings = {
   tell: Tell;
   /** How often to read the values of the widgets in the background, in minutes. Not the alerts. */
   every: Every;
+  /** Do not let the screen turn off while a page with live values is open. */
+  awake: boolean;
   /** Ask GitHub once a day whether there is a newer version. */
   updates: boolean;
   /** The first pages were seen. */
@@ -54,6 +56,7 @@ export const DEFAULTS: Settings = {
   hide: true,
   every: 15,
   tell: { on: true, critical: true, warnings: false, services: false, ended: false },
+  awake: false,
   updates: true,
   welcomed: false,
 };
@@ -85,6 +88,7 @@ export function checkSettings(value: unknown): Settings {
       services: flag(tell.services, DEFAULTS.tell.services),
       ended: flag(tell.ended, DEFAULTS.tell.ended),
     },
+    awake: flag(saved.awake, DEFAULTS.awake),
     updates: flag(saved.updates, DEFAULTS.updates),
     welcomed: flag(saved.welcomed, DEFAULTS.welcomed),
   };
