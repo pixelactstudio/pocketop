@@ -25,8 +25,9 @@ pnpm test     # builds, then checks pages and links
   terminal is in `docs/images`, which the README and the docs use too.
 - **The day** in the first graph is invented, and so is the use of the network. Their numbers are in
   `src/lib/day.json` and `src/lib/usage.ts`.
-- **What Pocketop costs** is measured. The numbers in `src/routes/index.tsx` are those that
-  `scripts/measure-idle.mjs` prints in CI on Linux. Change them when they change.
+- **What Pocketop costs** is measured. The processor and memory numbers in `src/routes/index.tsx` are
+  limits that held on a Linux desktop in use. Those for Windows in the text below them are what
+  `scripts/measure-idle.mjs` prints in CI. Change them when they change.
 - **Faces** come from `apps/faces`: each folder with a `face.toml` is on `/faces` and on
   the home page, with its `description` and two pictures, `docs/images/faces/<name>.png` and
   `<name>-history.png`. When there are more or less than ten, a test says so, because the texts do too.

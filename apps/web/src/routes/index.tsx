@@ -89,11 +89,14 @@ function Home() {
   );
 }
 
-/** Measured by `scripts/measure-idle.mjs` in CI, on Linux with the default settings. */
-const CPU = 0.05;
+/**
+ * The first two are limits that held on a Linux desktop in use, with the default settings and nobody
+ * watching: 0.06 to 0.09% of a core, and 21 MB resident after eight hours.
+ */
+const CPU = 0.1;
 const COSTS = [
-  { to: CPU, digits: 2, unit: "%", text: "of one processor core while it records" },
-  { to: 9.6, digits: 1, unit: " MB", text: "of memory, the program itself included" },
+  { below: "<", to: CPU, digits: 1, unit: "%", text: "of one processor core while it records" },
+  { below: "<", to: 25, digits: 0, unit: " MB", text: "of memory, the program itself included" },
   { to: 5, digits: 0, unit: " MB", text: "to download. One file, nothing else to install" },
   { to: 500, digits: 0, unit: " MB", text: "of disk at most, for a whole year" },
 ];
@@ -123,10 +126,11 @@ function Light() {
         </Reveal>
       </div>
       <dl className="mt-16 grid gap-x-12 gap-y-12 sm:grid-cols-2 md:mt-24 lg:grid-cols-4">
-        {COSTS.map(({ to, digits, unit, text }) => (
+        {COSTS.map(({ below, to, digits, unit, text }) => (
           <div key={text} className="flex flex-col">
             <dt className="order-2 mt-3 max-w-[26ch] text-lg text-pretty text-quiet">{text}</dt>
             <dd className="text-[clamp(3rem,2.4rem+2vw,4.5rem)] leading-none font-semibold tracking-[-0.045em] whitespace-nowrap">
+              {below}
               <Count to={to} digits={digits} />
               {unit}
             </dd>
@@ -134,8 +138,9 @@ function Light() {
         ))}
       </dl>
       <p className="mt-14 max-w-[72ch] text-pretty text-quiet">
-        Measured on Linux with the default settings, on GitHub’s own machines. We measure every change again,
-        on Linux and Windows, and refuse any that needs more than 0.5% of a core or 20 MB of private memory.{" "}
+        Measured on a Linux desktop with the default settings. On Windows we have so far only measured it on
+        GitHub’s machines: 0.13% of a core and 35 MB of memory, 15 MB of it private. Every change is measured there, on Linux and
+        Windows, and refused when it needs more than 0.5% of a core or 20 MB of private memory.{" "}
         <a href={`${GITHUB}/blob/main/scripts/measure-idle.mjs`} className="link">
           Measure it yourself
         </a>
