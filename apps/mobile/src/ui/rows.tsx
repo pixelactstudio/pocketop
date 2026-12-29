@@ -756,7 +756,7 @@ const styles = StyleSheet.create({
   waiting: { flex: 1, gap: 8 },
   event: { minHeight: 60, paddingVertical: 8 },
   // With large system text a note or a link goes below the title, which stays whole.
-  section: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: space.margin, columnGap: 8 },
+  section: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', alignItems: 'center', paddingHorizontal: space.margin, columnGap: 8 },
   sectionTitle: { flexGrow: 1, flexShrink: 1 },
   link: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
   place: { paddingBottom: 4 },
