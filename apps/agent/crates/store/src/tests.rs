@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use pocketop_config::{Period, Size};
 use pocketop_core::{
-    GroupBy, HistoryQuery, Metric, ProcessUsage, Reading, RemoteUsage, Run, Scan, TimeRange,
-    UsageQuery, UsageTotal,
+    GroupBy, HistoryQuery, Metric, ProcessEnd, ProcessUsage, Reading, RemoteUsage, Run, Scan,
+    TimeRange, UsageQuery, UsageTotal,
 };
 
 use super::*;
@@ -84,6 +84,7 @@ fn scan(start: i64, end: i64, processes: Vec<ProcessUsage>) -> Sample {
             end,
             processes,
             remotes: Vec::new(),
+            ended: Vec::new(),
         }),
         ..Sample::default()
     }
@@ -275,6 +276,7 @@ impl Machine {
             end,
             processes,
             remotes,
+            ended: Vec::new(),
         }
     }
 
@@ -934,6 +936,7 @@ fn runs_go_from_start_to_end() {
         pid: 1,
         started: START - 1_000_000,
         ended: None,
+        exact: false,
         cpu_ms: 8_000,
         memory_peak: memory(79),
     };
@@ -941,6 +944,7 @@ fn runs_go_from_start_to_end() {
         pid: 2,
         started: START - 500_000,
         ended: Some(START + 5 * MINUTE),
+        exact: false,
         cpu_ms: 1_000,
         memory_peak: memory(9),
     };
@@ -950,6 +954,54 @@ fn runs_go_from_start_to_end() {
     assert_eq!(store.runs(ALL, "server", 1).unwrap(), [second]);
     assert!(store.runs(ALL, "server", 0).unwrap().is_empty());
     assert!(store.runs(ALL, "nothing", 9).unwrap().is_empty());
+}
+
+#[test]
+fn an_end_is_exact_only_when_somebody_saw_it() {
+    let directory = Directory::new("ends");
+    let mut store = directory.open(&short_limits(2));
+    let at = |scan: i64| START + scan * 30 * SECOND;
+    let seen = ["crashed", "ended", "busy"];
+    let processes = |count: usize| {
+        let all = (1..).zip(seen).take(count);
+        all.map(|(pid, name)| process(pid, name)).collect()
+    };
+    store.record(scan(at(0), at(1), processes(3)));
+    store.flush().unwrap();
+    let mut second = scan(at(1), at(2), processes(0));
+    // It did something in the time before it ended, so the scan has it.
+    let ended = second.scan.as_mut().unwrap();
+    ended.processes.push(ProcessUsage {
+        cpu_ms: 100,
+        ..process(3, "busy")
+    });
+    let end = |pid, time| ProcessEnd {
+        pid,
+        started: process(pid, "").started,
+        time,
+    };
+    // Nobody has seen the last one before.
+    ended.ended = vec![end(1, at(1) + 4_321), end(3, at(1) + 5), end(7, at(1))];
+    store.record(second);
+    store.record(scan(at(2), at(3), vec![process(4, "other")]));
+    store.flush().unwrap();
+
+    let last = |store: &Store, name| {
+        let runs = store.runs(ALL, name, 9).unwrap();
+        assert_eq!(runs.len(), 1, "{name}");
+        (runs[0].ended, runs[0].exact)
+    };
+    assert_eq!(last(&store, "crashed"), (Some(at(1) + 4_321), true));
+    assert_eq!(last(&store, "busy"), (Some(at(1) + 5), true));
+    assert_eq!(last(&store, "ended"), (Some(at(1)), false));
+    assert_eq!(last(&store, "other"), (None, false));
+
+    // The machine went off, and another agent goes on later.
+    drop(store);
+    let mut store = directory.open(&short_limits(2));
+    store.record(scan(at(100), at(101), Vec::new()));
+    store.flush().unwrap();
+    assert_eq!(last(&store, "other"), (Some(at(3)), false));
 }
 
 /// Records two processes that run all the time, with a clock that is wrong by some time for a while
@@ -1376,7 +1428,7 @@ fn what_devices_did_stays_for_a_month() {
 }
 
 #[test]
-fn an_older_file_keeps_its_events_and_gets_the_new_column() {
+fn an_older_file_keeps_its_records_and_gets_the_new_columns() {
     let directory = Directory::new("migration");
     let db = Connection::open(directory.file()).unwrap();
     db.execute_batch(MIGRATIONS[0]).unwrap();
@@ -1387,9 +1439,21 @@ fn an_older_file_keeps_its_events_and_gets_the_new_column() {
         rusqlite::params![old.time, old.subject, old.message],
     )
     .unwrap();
+    db.execute(
+        "INSERT INTO app VALUES ('server', 1, ?1)",
+        rusqlite::params![START],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO session VALUES (1, 7, ?1, 1, 1, NULL, ?2, ?3)",
+        rusqlite::params![START / 1000, START, START + MINUTE],
+    )
+    .unwrap();
     drop(db);
 
     let mut store = directory.open(&History::default());
+    let run = &store.runs(ALL, "server", 9).unwrap()[0];
+    assert_eq!((run.ended, run.exact), (Some(START + MINUTE), false));
     let new = Event {
         about: Some("/home".into()),
         ..event(START + 1, EventKind::AlertFiring)

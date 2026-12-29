@@ -206,6 +206,11 @@ impl State {
         let row = self.next_row[SCANS];
         self.insert_raw(db, SCANS, (scan.start, scan.end), &totals.encode())?;
 
+        for end in &scan.ended {
+            if let Some(running) = self.running.remove(&(end.pid, end.started)) {
+                end_session(db, running.session, end.time, true)?;
+            }
+        }
         let mut ended = Vec::new();
         self.running.retain(|_, running| {
             if running.row != row {
@@ -214,7 +219,7 @@ impl State {
             running.row == row
         });
         for session in ended {
-            end_session(db, session, self.scanned)?;
+            end_session(db, session, self.scanned, false)?;
         }
         self.scanned = scan.end;
         Ok(())
@@ -237,12 +242,12 @@ impl State {
                 running.row = row;
                 return Ok((running.session, app));
             }
-            end_session(db, running.session, self.scanned)?;
+            end_session(db, running.session, self.scanned, false)?;
         }
         let command = crate::command(process, commands);
         let session = self.next_session;
         self.next_session += 1;
-        db.prepare_cached("INSERT INTO session VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+        db.prepare_cached("INSERT INTO session VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)")?
             .execute(params![
                 session,
                 process.pid,
@@ -286,7 +291,7 @@ impl State {
         // Few per flush, so that a clock that is far ahead for a moment cannot take everything.
         let events = limits.events.millis();
         for (kinds, age) in [
-            ("0, 1, 2, 3", events),
+            ("0, 1, 2, 3, 8, 9", events),
             ("4, 5", limits.alerts.millis()),
             ("6, 7", events.max(TRAIL)),
         ] {
@@ -386,9 +391,9 @@ fn insert(
     Ok(())
 }
 
-fn end_session(db: &Connection, session: u32, time: i64) -> Result<(), Error> {
-    db.prepare_cached("UPDATE session SET ended = ?2 WHERE id = ?1")?
-        .execute(params![session, time])?;
+fn end_session(db: &Connection, session: u32, time: i64, exact: bool) -> Result<(), Error> {
+    db.prepare_cached("UPDATE session SET ended = ?2, exact = ?3 WHERE id = ?1")?
+        .execute(params![session, time, exact])?;
     Ok(())
 }
 

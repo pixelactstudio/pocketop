@@ -19,7 +19,6 @@ import type {
   Recording,
   RecordingValues,
   Request,
-  Run,
   Series,
   Service,
   Status as AgentStatus,
@@ -478,7 +477,7 @@ export class Connection {
   }
 
   /** The processes of an app, the one that started last first. */
-  async runs(range: TimeRange, app: string, limit: number): Promise<Run[]> {
+  async runs(range: TimeRange, app: string, limit: number) {
     return list(await this.#ask({ type: 'runs', range, app, limit }, 'runs'), isRun, limit) ?? [];
   }
 

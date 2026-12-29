@@ -10,6 +10,9 @@ use std::ptr;
 
 /// Kinds of maps.
 pub const HASH: u32 = 1;
+pub const ARRAY: u32 = 2;
+/// Each processor has its own entries.
+pub const PER_CPU_ARRAY: u32 = 6;
 /// Throws away the entry that was not used for the longest time when it is full.
 pub const LRU_HASH: u32 = 9;
 pub const ARRAY_OF_MAPS: u32 = 12;
@@ -54,11 +57,11 @@ pub fn create_map(
 }
 
 #[repr(C)]
-struct MapUpdate {
+struct MapUpdate<V> {
     map: RawFd,
     _padding: u32,
     key: *const u32,
-    value: *const RawFd,
+    value: *const V,
     flags: u64,
 }
 
@@ -74,6 +77,20 @@ pub fn use_map(array: BorrowedFd, index: u32, map: BorrowedFd) -> io::Result<()>
         flags: 0,
     };
     // SAFETY: key and value have the 4 bytes that `create_map` was told and outlive the call.
+    check(unsafe { bpf(MAP_UPDATE_ELEM, &mut attributes) })?;
+    Ok(())
+}
+
+/// Sets the only entry of an array of 8 bytes.
+pub fn set_number(array: BorrowedFd, value: u64) -> io::Result<()> {
+    let mut attributes = MapUpdate {
+        map: array.as_raw_fd(),
+        _padding: 0,
+        key: &0,
+        value: &value,
+        flags: 0,
+    };
+    // SAFETY: key and value have the 4 and 8 bytes that `create_map` was told and outlive the call.
     check(unsafe { bpf(MAP_UPDATE_ELEM, &mut attributes) })?;
     Ok(())
 }
@@ -95,6 +112,9 @@ struct MapBatch<K, V> {
 /// # Safety
 /// Every pattern of bits has to be valid.
 pub unsafe trait Plain: Copy + Default + PartialEq {}
+
+// SAFETY: a number.
+unsafe impl Plain for u32 {}
 
 /// Whether a map has no entries at all.
 pub fn is_empty<K: Plain>(map: BorrowedFd) -> bool {

@@ -50,14 +50,9 @@ pub(crate) struct Tasks {
 
 impl Tasks {
     /// Nothing without the rights for it, and for a kernel that is too old or unknown.
-    pub(crate) fn start() -> Option<Self> {
-        if !pocketop_bpf::is_allowed() {
-            return None;
-        }
-        let description = std::fs::read("/sys/kernel/btf/vmlinux").ok()?;
-        let btf = Btf::parse(&description)?;
+    pub(crate) fn start(btf: &Btf) -> Option<Self> {
         let place = Place::Each(btf.function("bpf_iter_task")?.number);
-        let code = code(&Layout::new(&btf)?);
+        let code = code(&Layout::new(btf)?);
         let program = sys::load_program("processes", place, &code).ok()?;
         let program = sys::attach(program.as_fd(), place).ok()?;
         // SAFETY: only returns a number.
@@ -351,7 +346,9 @@ mod tests {
     #[test]
     #[ignore = "needs root"]
     fn says_what_the_files_say() {
-        let mut tasks = Tasks::start().expect("the kernel takes the program");
+        let description = std::fs::read("/sys/kernel/btf/vmlinux").unwrap();
+        let btf = Btf::parse(&description).unwrap();
+        let mut tasks = Tasks::start(&btf).expect("the kernel takes the program");
         // Something to count, on several threads that have ended.
         for _ in 0..3 {
             std::thread::spawn(|| (0..20_000_000_u64).fold(0, |a, b| std::hint::black_box(a ^ b)))

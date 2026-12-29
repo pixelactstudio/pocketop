@@ -212,6 +212,8 @@ fn kind(kind: EventKind) -> &'static str {
         EventKind::AlertResolved => "resolved",
         EventKind::Device => "device",
         EventKind::Action => "action",
+        EventKind::Crash => "crash",
+        EventKind::OutOfMemory => "memory",
     }
 }
 
