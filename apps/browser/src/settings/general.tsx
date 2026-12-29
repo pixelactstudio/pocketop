@@ -1,31 +1,29 @@
-// One machine in this page: its name here, what this browser may do there, how it is reached, and
-// removing it.
-import { asAdministrator, deviceWord, UPDATE } from '@pocketop/client/admin.ts';
+// The first page of the tab Settings: the machine's name here, how it is reached, whether it sends
+// usage data, what this browser may do there, and removing it. It works without any value of the
+// machine too. What is wrong with the connection is said by the frame, not here.
+import { asAdministrator, deviceWord, telemetryWords, UPDATE } from '@pocketop/client/admin.ts';
 import { clean } from '@pocketop/client/check.ts';
-import { uptime, when } from '@pocketop/client/format.ts';
-import { Link, useParams } from '@tanstack/react-router';
-import { type FormEvent, useState } from 'react';
+import { when } from '@pocketop/client/format.ts';
+import { type FormEvent, useContext, useState } from 'react';
 
-import { useApp } from '../context.ts';
 import { forget } from '../connections.ts';
-import { NoPage } from '../pages.tsx';
-import { Icon, Words } from '../parts.tsx';
+import { useApp, useScreen } from '../context.ts';
+import { RemovedContext } from '../machines/removed.tsx';
+import { send } from '../machines/requests.ts';
+import { Rights } from '../machines/rights.tsx';
+import { addProblem } from '../machines/said.ts';
+import { Words } from '../parts.tsx';
 import { askFirst } from '../parts/dialog.tsx';
 import { TextField } from '../parts/form.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
-import { Command, Nothing, NotAllowed } from '../parts/states.tsx';
+import { Answer, Command, Nothing, NotAllowed } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import type { Machine } from '../session.ts';
-import { useMachine, useNow, useStatus } from '../use.ts';
-import { type Trouble, TROUBLE, troubleOf, troubleSaid } from '../words.ts';
-import { Head } from './head.tsx';
-import './machines.css';
-import { send } from './requests.ts';
-import { Rights } from './rights.tsx';
-import { addProblem } from './said.ts';
-
-const NEEDS = { cpu: true, memory: true, disks: true };
+import { useAsk, useStatus } from '../use.ts';
+import { type Trouble, troubleOf } from '../words.ts';
+import '../machines/machines.css';
+import { SettingsNav } from './nav.tsx';
 
 /** Why the rights are not known, where "it does not answer yet" is not the reason. */
 const NO_RIGHTS: Partial<Record<Trouble, string>> = {
@@ -34,101 +32,39 @@ const NO_RIGHTS: Partial<Record<Trouble, string>> = {
   version: 'Shows after the update.',
 };
 
-/** What is left to say about a machine that was removed. `who` is null when it refuses the key. */
-type Removed = { id: string; name: string; who: string | null };
-
-export default function Edit() {
-  const { id } = useParams({ strict: false });
-  const { machines } = useApp();
-  const [removed, setRemoved] = useState<Removed | null>(null);
-  if (removed && removed.id === id) return <Gone {...removed} />;
-  const machine = machines.find((one) => one.id === id);
-  if (!machine) return <NoPage title={TROUBLE.unknown.title} />;
-  return <Editor key={machine.id} machine={machine} onRemoved={setRemoved} />;
-}
-
-function Gone({ name, who }: Removed) {
-  return (
-    <div className="machines-wrap">
-      <Head title={`${name} was removed`} />
-      <div className="sheet machines-one" role="status">
-        <p>This page has forgotten it.</p>
-        {who ? (
-          <>
-            <p>
-              {name} still lets the key of this browser in until you revoke it there. Run on {name}:
-            </p>
-            <Command text={`pocketop devices revoke ${who}`} />
-          </>
-        ) : null}
-        <Link to="/" className="button">
-          Back to the machines
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed: Removed) => void }) {
+export default function General() {
+  const { machine, connection, state, online, now } = useScreen();
   const { machines, fresh } = useApp();
-  const { connection, state } = useMachine(machine.id, NEEDS);
-  const online = state.status === 'online';
   const status = useStatus(connection, online);
   const trouble = troubleOf(state);
-  const now = useNow(10_000);
   const isThis = machine.id === 'this';
   const name = clean(machine.name);
   const { live } = state;
-  const said = trouble ? troubleSaid(trouble, isThis ? null : name) : null;
   // How the machine lists this browser: by its ID, and until it was reached once, by its name.
   const who = deviceWord(state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
   const system = status?.system ?? '';
   const isOld = trouble === 'version' || (online && state.tooOldFor.length > 0);
   const update = status ? [system.startsWith('Windows') ? UPDATE.windows : UPDATE.unix] : [UPDATE.unix, UPDATE.windows];
+  const isLive = online && !trouble;
 
   return (
-    <div className="machines-wrap">
-      <Head
-        title={name}
-        second={isThis ? 'What this browser may do' : 'Name, rights and removing'}
-        back={{ to: '/machines/$id', params: { id: machine.id } }}
-        backWords={`Back to ${name}`}
-      />
-      <div className="sheet machines-edit">
-        {trouble === 'certificate' || trouble === 'revoked' || isOld ? (
-          <div className={`machines-notice ${trouble === 'certificate' ? 'danger' : ''}`} role="alert">
-            {trouble === 'certificate' || trouble === 'revoked' ? (
-              <>
-                <h2>
-                  {trouble === 'certificate' ? <Icon name="critical" /> : null}
-                  {said!.title}
-                </h2>
-                <p>
-                  <Words text={said!.help} />
-                </p>
-                {trouble === 'revoked' ? (
-                  <Link to="/add" className="button">
-                    Add it again
-                  </Link>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <h2>{trouble === 'version' ? 'Update Pocketop' : `Update Pocketop on ${name}`}</h2>
-                <p>
-                  {trouble === 'version'
-                    ? `${said!.title}. Run the command that installed it once more, on ${name} and on this computer.`
-                    : `${name} has an older version, so some pages of it show nothing. Run the command that installed it once more there.`}{' '}
-                  Config, history and paired devices stay.
-                </p>
-                {update.map((command) => (
-                  <Command key={command} text={command} />
-                ))}
-              </>
-            )}
-          </div>
-        ) : null}
-
+    <div className="sheet page">
+      <SettingsNav at="general" />
+      {isOld ? (
+        <div className="machines-notice" role="alert">
+          <h2>{trouble === 'version' ? 'How to update' : `Update Pocketop on ${name}`}</h2>
+          <p>
+            {trouble === 'version'
+              ? `Run the command that installed it once more, on ${name} and on this computer.`
+              : `${name} has an older version, so some pages of it show nothing. Run the command that installed it once more there.`}{' '}
+            Config, history and paired devices stay.
+          </p>
+          {update.map((command) => (
+            <Command key={command} text={command} />
+          ))}
+        </div>
+      ) : null}
+      <div className="machines-edit">
         <div className="machines-column">
           {isThis ? null : fresh ? (
             <Rename key={machine.name} machine={machine} />
@@ -140,37 +76,36 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
           <Section title="Connection">
             <Facts
               rows={[
-                ['State', online && !trouble ? 'Live' : (said?.short ?? 'Connecting')],
-                ['Last seen', online && !trouble ? 'Now' : live.time ? when(live.time, now) : 'Not since this page was opened'],
+                ['State', isLive ? 'Live' : trouble === 'connecting' || !trouble ? 'Connecting' : 'Not connected'],
+                ['Last seen', isLive ? 'Now' : live.time ? when(live.time, now) : 'Not since this page was opened'],
                 !!machine.hosts && [machine.hosts.length > 1 ? 'Addresses' : 'Address', machine.hosts.join(', ')],
-                ['System', system && `${clean(system)} ${clean(status!.kernel ?? '')}`],
-                ['Pocketop', status && clean(status.version)],
-                ['Up for', online && !trouble && live.memory ? uptime(live.uptimeSecs) : null],
               ]}
             />
-            {/* The other troubles say it above. */}
-            {trouble && !['certificate', 'revoked', 'version'].includes(trouble) && said!.help ? (
-              <p className="quiet">
-                <Words text={said!.help} />
-              </p>
-            ) : null}
-            <div className="actions">
-              {online ? (
-                <Link to="/machines/$id/about" params={{ id: machine.id }} className="button">
-                  About this machine
-                </Link>
-              ) : trouble && trouble !== 'connecting' ? (
-                <button className="button" onClick={() => connection.start()}>
-                  Try again
+            {/* Where nothing comes, the frame has "Try again" above. */}
+            {online ? (
+              <div className="actions">
+                <button
+                  className="button"
+                  onClick={() => {
+                    connection.stop();
+                    connection.start();
+                  }}
+                >
+                  Connect again
                 </button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </Section>
+          <Usage />
         </div>
 
         <div className="machines-column">
           <Section title="What this browser may do">
-            {online ? <Rights permissions={state.permissions} name={isThis ? null : name} /> : <Nothing>{(trouble && NO_RIGHTS[trouble]) ?? 'Shows when the machine answers.'}</Nothing>}
+            {online ? (
+              <Rights permissions={state.permissions} name={isThis ? null : name} />
+            ) : (
+              <Nothing>{(trouble && NO_RIGHTS[trouble]) ?? 'Shows when the machine answers.'}</Nothing>
+            )}
             {isThis ? (
               <p className="quiet">
                 <Words text="It changes this computer with your own rights, never with more than you have in a terminal. The link that you signed in with says what it may do: `pocketop web --control` makes one that may change things." />
@@ -193,11 +128,57 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
               <p className="quiet">This computer is always in the list and cannot be removed.</p>
             </Section>
           ) : (
-            <Remove machine={machine} who={who} isRevoked={trouble === 'revoked'} onRemoved={onRemoved} />
+            <Remove machine={machine} who={who} isRevoked={trouble === 'revoked'} />
           )}
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Whether it sends usage data and crash reports. Shown only: the server of this page lets no change
+ * through, see `passes` of `pocketop web`.
+ */
+function Usage() {
+  const { machine, connection, state, online, now } = useScreen();
+  const name = clean(machine.name);
+  const knows = !state.tooOldFor.includes('telemetry');
+  const telemetry = useAsk('telemetry', () => (knows ? connection.telemetry() : Promise.resolve(null)), { every: 60_000 });
+  const status = useStatus(connection, online);
+  const windows = status?.system.startsWith('Windows') ? ' in a terminal as administrator' : '';
+  return (
+    <Section title="Usage data">
+      {!knows ? (
+        <p className="quiet">Sends nothing: this version is older.</p>
+      ) : (
+        <Answer of={telemetry} rows={2}>
+          {(sent) => {
+            if (!sent) return null;
+            const isOn = sent.usage || sent.crashes;
+            const word = (on: boolean, which: string) => (on ? 'On' : sent.inFile.includes(which) ? 'Off in the config file' : 'Off');
+            return (
+              <>
+                <p>{telemetryWords(sent)}</p>
+                <Facts
+                  rows={[
+                    ['Usage data', word(sent.usage, 'usage')],
+                    ['Crash reports', word(sent.crashes, 'crashes')],
+                    sent.lastSent !== null && ['Last sent', when(sent.lastSent, now)],
+                  ]}
+                />
+                <p className="quiet">
+                  {sent.inFile.length > 0
+                    ? `What is off in the config file can only be turned on there, on ${name}.`
+                    : `It is turned ${isOn ? 'off' : 'on'} on ${name}${windows}, not from a browser:`}
+                </p>
+                {isOn || sent.inFile.length === 0 ? <Command text={`pocketop telemetry ${isOn ? 'off' : 'on'}`} /> : null}
+              </>
+            );
+          }}
+        </Answer>
+      )}
+    </Section>
   );
 }
 
@@ -249,15 +230,14 @@ function Remove({
   machine,
   who,
   isRevoked,
-  onRemoved,
 }: {
   machine: Machine;
   who: string;
   /** The machine refuses the key already, so nothing is left to do there. */
   isRevoked: boolean;
-  onRemoved: (removed: Removed) => void;
 }) {
   const { fresh, reload } = useApp();
+  const onRemoved = useContext(RemovedContext);
   const name = clean(machine.name);
   const command = `pocketop devices revoke ${who}`;
 

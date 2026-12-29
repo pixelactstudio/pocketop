@@ -18,7 +18,6 @@ import { useScreen } from './context.ts';
 import { LiveGraph } from './live-graph.tsx';
 import { Icon } from './parts.tsx';
 import { Headline, Sign } from './parts/heads.tsx';
-import { LinkItem } from './parts/rows.tsx';
 import { CHIPS, type Chip, fullestFirst, gpuOf, graphOf, physicalOf, programsOf, speeds } from './parts/live-data.ts';
 import { Programs } from './programs.tsx';
 import { useAnswer, useWatch } from './use.ts';
@@ -293,11 +292,6 @@ export default function Overview() {
               headline.current?.scrollIntoView({ block: 'nearest' });
             }}
           />
-          <ul className="items">
-            <li>
-              <LinkItem to="/machines/$id/recording" params={{ id: machine.id }} icon="history" name="What it records" />
-            </li>
-          </ul>
         </section>
         {table('Programs')}
       </div>

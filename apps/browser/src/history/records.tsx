@@ -182,7 +182,7 @@ function Kept() {
           ['Events stay', values && period(values.keepEvents)],
         ]}
       />
-      <Link to="/machines/$id/recording" params={{ id: machine.id }} className="button history-more">
+      <Link to="/machines/$id/settings/recording" params={{ id: machine.id }} className="button history-more">
         What it records
       </Link>
     </Section>

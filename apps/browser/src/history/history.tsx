@@ -180,7 +180,7 @@ function Recorded({ recording, range }: { recording: Recording | null; range: Ra
   return (
     <p className="quiet history-note">
       {says}{' '}
-      <Link to="/machines/$id/recording" params={{ id: machine.id }} className="history-link">
+      <Link to="/machines/$id/settings/recording" params={{ id: machine.id }} className="history-link">
         What it records
       </Link>
     </p>
@@ -343,7 +343,7 @@ function Off({ recording, onTurnedOn }: { recording: Recording | null; onTurnedO
           </p>
         ) : null}
         {recording ? (
-          <Link to="/machines/$id/recording" params={{ id: machine.id }} className="history-link">
+          <Link to="/machines/$id/settings/recording" params={{ id: machine.id }} className="history-link">
             What it records
           </Link>
         ) : null}

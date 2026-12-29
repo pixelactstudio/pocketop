@@ -4,10 +4,11 @@ import { clean } from '@pocketop/client/check.ts';
 import { clock, uptime } from '@pocketop/client/format.ts';
 import { repeated } from '@pocketop/client/said.ts';
 import { Link, Outlet, useLocation, useMatches, useParams } from '@tanstack/react-router';
-import { Suspense, useContext, useLayoutEffect } from 'react';
+import { Suspense, useContext, useLayoutEffect, useState } from 'react';
 
 import { useShown } from './alerts/ignored.ts';
 import { ScreenContext, useApp } from './context.ts';
+import { Gone, type Removed, RemovedContext } from './machines/removed.tsx';
 import { NoPage } from './pages.tsx';
 import { Icon, SystemLine, Words } from './parts.tsx';
 import type { Machine } from './session.ts';
@@ -15,7 +16,7 @@ import { ShellContext } from './shell.tsx';
 import { useMachine, useNow, useStatus } from './use.ts';
 import { TROUBLE, troubleOf, troubleSaid } from './words.ts';
 
-export type Tab = 'overview' | 'history' | 'running' | 'alerts';
+export type Tab = 'overview' | 'history' | 'running' | 'alerts' | 'settings';
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -25,6 +26,8 @@ declare module '@tanstack/react-router' {
     title?: string;
     /** Stands beside its list where there is room, see `ListDetail`. */
     detail?: boolean;
+    /** Says itself when the machine was last seen. */
+    saysSeen?: boolean;
   }
 }
 
@@ -36,14 +39,21 @@ const TABS = [
   { tab: 'history', label: 'History', to: '/machines/$id/history' },
   { tab: 'running', label: 'Running', to: '/machines/$id/running' },
   { tab: 'alerts', label: 'Alerts', to: '/machines/$id/alerts' },
+  { tab: 'settings', label: 'Settings', to: '/machines/$id/settings' },
 ] as const;
 
 export function MachineFrame() {
   const { id } = useParams({ strict: false });
   const { machines } = useApp();
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  if (removed && removed.id === id) return <Gone {...removed} />;
   const machine = machines.find((one) => one.id === id);
   if (!machine) return <NoPage title={TROUBLE.unknown.title} />;
-  return <Frame key={machine.id} machine={machine} />;
+  return (
+    <RemovedContext value={setRemoved}>
+      <Frame key={machine.id} machine={machine} />
+    </RemovedContext>
+  );
 }
 
 function Frame({ machine }: { machine: Machine }) {
@@ -56,7 +66,6 @@ function Frame({ machine }: { machine: Machine }) {
   const trouble = troubleOf(state);
   const { live, alerts, permissions } = state;
   const name = clean(machine.name);
-  const manage = machine.id === 'this' ? 'What this browser may do here' : `Name, rights and removing of ${name}`;
 
   const page = useMatches({ select: (matches) => matches.at(-1)!.staticData });
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -99,7 +108,7 @@ function Frame({ machine }: { machine: Machine }) {
             )}
           </h1>
           {status ? (
-            <Link to="/machines/$id/about" params={{ id: machine.id }} className="about" title="About this machine">
+            <Link to="/machines/$id/settings/about" params={{ id: machine.id }} className="about" title="About this machine">
               <SystemLine system={clean(status.system)} kernel={status.kernel && clean(status.kernel)} />
             </Link>
           ) : null}
@@ -118,15 +127,6 @@ function Frame({ machine }: { machine: Machine }) {
               </Link>
             </>
           )}
-          <Link
-            to="/machines/$id/edit"
-            params={{ id: machine.id }}
-            className="icon-button manage"
-            aria-label={manage}
-            title={manage}
-          >
-            <Icon name="more" />
-          </Link>
         </div>
 
         <nav className="tabs" aria-label={`Pages of ${name}`}>
@@ -151,15 +151,15 @@ function Frame({ machine }: { machine: Machine }) {
         </nav>
 
         {gone ? (
-          <div className="gone-head">
+          <div className={trouble === 'certificate' ? 'gone-head danger' : 'gone-head'}>
             <div className="state">
-              {trouble === 'connecting' ? null : <Icon name="offline" size={24} />}
+              {trouble === 'connecting' ? null : <Icon name={trouble === 'certificate' ? 'critical' : 'offline'} size={24} />}
               <span>{said!.title}</span>
             </div>
             <p className="quiet">
               <Words text={said!.help} />
             </p>
-            {hasValues && tab !== 'overview' ? <p className="quiet">What you see is from {at}.</p> : null}
+            {hasValues && tab !== 'overview' && !page.saysSeen ? <p className="quiet">What you see is from {at}.</p> : null}
             {canRetry ? (
               <span className="actions">
                 {trouble === 'revoked' ? (
@@ -175,7 +175,8 @@ function Frame({ machine }: { machine: Machine }) {
           </div>
         ) : null}
 
-        {gone && !hasValues ? (
+        {/* The settings are there also without values: name, connection and removing. */}
+        {gone && !hasValues && tab !== 'settings' ? (
           <div className="sheet" />
         ) : (
           <Suspense fallback={<div className="sheet" />}>

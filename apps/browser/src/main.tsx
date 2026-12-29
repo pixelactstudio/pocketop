@@ -1,12 +1,14 @@
 // First, as it takes the code of a login link out of the address.
 import './login.ts';
+// Before every other stylesheet: it sets the order of the layers, and a part that loads with the
+// first page would set another one.
+import './style.css';
 
 import { Component, type ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { App } from './app.tsx';
 import { Bare, Broken } from './pages.tsx';
-import './style.css';
 
 class Caught extends Component<{ children: ReactNode }, { isBroken: boolean }> {
   state = { isBroken: false };

@@ -77,7 +77,7 @@ function StateWords({ row }: { row: Row }) {
     const words = TROUBLE[trouble].short + seen;
     // What only this page can put right leads to where it is put right.
     return id !== 'this' && ['certificate', 'revoked', 'version'].includes(trouble) ? (
-      <Link to="/machines/$id/edit" params={{ id }} className={trouble === 'certificate' ? 'machines-critical' : 'machines-link'}>
+      <Link to="/machines/$id/settings" params={{ id }} className={trouble === 'certificate' ? 'machines-critical' : 'machines-link'}>
         {words}
       </Link>
     ) : (
@@ -95,7 +95,7 @@ function StateWords({ row }: { row: Row }) {
     );
   }
   return state.tooOldFor.length ? (
-    <Link to="/machines/$id/edit" params={{ id }} className="machines-link">
+    <Link to="/machines/$id/settings" params={{ id }} className="machines-link">
       Live, older version
     </Link>
   ) : (

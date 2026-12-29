@@ -11,15 +11,23 @@ export function Rights({ permissions, name }: { permissions: Permissions; name: 
   const { fresh, control } = useApp();
   /** `name` is null for this computer, where the sign-in is all that limits. */
   const isHidden = (key: keyof Permissions) => name !== null && !(key === 'logs' ? fresh : control);
+  const said = (key: keyof Permissions) =>
+    isHidden(key) ? (
+      <span className="quiet">Not with this sign-in</span>
+    ) : !permissions[key] ? (
+      'No'
+    ) : // The agent of this computer takes that from an administrator only, never from this page.
+    name === null && key === 'settings' ? (
+      <span className="quiet">Only an administrator</span>
+    ) : (
+      'Yes'
+    );
   return (
     <>
       <Facts
         rows={[
           ['See what it does', 'Yes'],
-          ...RIGHTS.map(
-            ({ key, name }) =>
-              [name, isHidden(key) ? <span className="quiet">Not with this sign-in</span> : permissions[key] ? 'Yes' : 'No'] as const,
-          ),
+          ...RIGHTS.map(({ key, name }) => [name, said(key)] as const),
         ]}
       />
       {name !== null && !control ? (

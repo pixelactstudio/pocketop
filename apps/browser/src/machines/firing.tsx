@@ -154,7 +154,7 @@ export default function Firing() {
                       <Item icon="offline" name={clean(machine.name)} second={words} />
                     ) : (
                       <LinkItem
-                        to="/machines/$id/edit"
+                        to="/machines/$id/settings"
                         params={{ id: machine.id }}
                         icon="offline"
                         name={clean(machine.name)}

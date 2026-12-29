@@ -372,7 +372,6 @@
   a.status, a.about { border-radius: 6px; }
   a.status:hover, a.about:hover { text-decoration: underline; text-underline-offset: 3px; }
   a.about { display: flex; }
-  .m-head .manage { align-self: center; margin: -6px -8px -6px -4px; }
 
   .tabs { display: flex; gap: 28px; margin: 0 var(--pad); border-bottom: 1px solid var(--line); }
   .tabs a { display: flex; align-items: center; gap: 8px; height: 40px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-weight: 500; color: var(--text-quiet); white-space: nowrap; }
@@ -726,8 +725,8 @@
     .side { display: none; position: fixed; z-index: 30; left: 12px; top: 112px; width: min(300px, calc(100vw - 24px)); height: auto; max-height: calc(100vh - 128px); border: 0; border-radius: 20px; background: var(--sheet); box-shadow: 0 0 0 1px var(--line), 0 16px 48px var(--veil); }
     .side li a { --ground: var(--sheet); }
     .list-open .side { display: block; }
-    .m-head { align-items: center; }
-    .back { display: grid; margin-left: -8px; margin-right: -12px; }
+    /* The arrow has no line of text to stand on. */
+    .back { display: grid; align-self: center; margin-left: -8px; margin-right: -12px; }
     h1 .plain { display: none; }
     .switch { display: flex; align-items: center; gap: 6px; font-weight: 600; border-radius: 8px; }
   }

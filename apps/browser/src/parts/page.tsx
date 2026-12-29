@@ -12,6 +12,7 @@ const ROOTS = {
   history: { to: '/machines/$id/history', words: 'History' },
   running: { to: '/machines/$id/running', words: 'Running' },
   alerts: { to: '/machines/$id/alerts', words: 'Alerts' },
+  settings: { to: '/machines/$id/settings', words: 'Settings' },
 } as const;
 
 export type Head = {

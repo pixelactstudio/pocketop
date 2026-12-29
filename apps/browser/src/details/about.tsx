@@ -1,35 +1,23 @@
-// About this machine: what cannot be measured there and how to change that, what it is, what
-// Pocketop uses, whether it sends usage data, and what this browser may do.
-import { DOCKER_ACCESS, telemetryWords, UPDATE } from '@pocketop/client/admin.ts';
+// The page "About" of the tab Settings: what cannot be measured on the machine and how to change
+// that, what it is, and what Pocketop uses.
+import { DOCKER_ACCESS, UPDATE } from '@pocketop/client/admin.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
-import {
-  capacity,
-  clock,
-  dateAndYear,
-  offsetName,
-  partOf,
-  plural,
-  share,
-  size,
-  sizeParts,
-  uptime,
-  when,
-} from '@pocketop/client/format.ts';
+import { capacity, clock, offsetName, plural, share, sizeParts, uptime, when } from '@pocketop/client/format.ts';
 import { isLongterm } from '@pocketop/client/kernels.ts';
 import { splitHost } from '@pocketop/client/link.ts';
 import { batteryWords } from '@pocketop/client/measures.ts';
-import { containerProblem, minutesAhead, sizeBytes } from '@pocketop/client/recording.ts';
+import { containerProblem, minutesAhead } from '@pocketop/client/recording.ts';
 import { Fragment } from 'react';
 
 import { useScreen } from '../context.ts';
-import { Rights } from '../machines/rights.tsx';
 import { Words } from '../parts.tsx';
 import { Section } from '../parts/page.tsx';
-import { Facts, LinkItem } from '../parts/rows.tsx';
+import { Facts } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Answer, Command, Nothing } from '../parts/states.tsx';
+import { Answer, Command, Nothing, NotYet } from '../parts/states.tsx';
+import { SettingsNav } from '../settings/nav.tsx';
 import { useAsk, useNow, useWatch } from '../use.ts';
-import { Detail } from './shared.tsx';
+import './details.css';
 
 const NEEDS = { cpu: true, memory: true, disks: true, networks: true, gpus: true, batteries: true };
 
@@ -53,20 +41,12 @@ const Address = ({ text }: { text: string }) => (
 const commandsIn = (text: string) => text.split('`').filter((part, i) => i % 2 && /^(sudo|pocketop) /.test(part));
 
 export default function About() {
-  const { machine, connection, state, online } = useScreen();
+  const { machine, connection, state } = useScreen();
   useWatch(NEEDS);
   const now = useNow(60_000);
-  const { live, tooOldFor, permissions } = state;
+  const { live } = state;
   // Again each minute: who is connected changes, and the agent can have started anew.
   const status = useAsk('status', () => connection.status(), { every: 60_000 });
-  const knowsRecording = !tooOldFor.includes('recording');
-  const recording = useAsk('recording', () => (knowsRecording ? connection.recording() : Promise.resolve(null)), {
-    version: state.edits,
-  }).data;
-  const knowsTelemetry = !tooOldFor.includes('telemetry');
-  const telemetry = useAsk('telemetry', () => (knowsTelemetry ? connection.telemetry() : Promise.resolve(null)), {
-    every: 60_000,
-  });
 
   const name = clean(machine.name);
   const isThis = machine.id === 'this';
@@ -86,15 +66,6 @@ export default function About() {
   const problems = found?.problems.map((problem) => cleanText(problem, 500)) ?? [];
   // Only Linux has a socket with a group.
   const hasContainerProblem = !!found && !/^(windows|macos)/i.test(system) && containerProblem(problems) !== null;
-  const most = recording && sizeBytes(recording.values.maxSize);
-  const recorded =
-    found &&
-    [
-      most ? partOf(found.databaseBytes, most) : size(found.databaseBytes),
-      found.oldest !== null && `back to ${dateAndYear(found.oldest)}`,
-    ]
-      .filter(Boolean)
-      .join(', ');
   const windows = system.startsWith('Windows') ? ' in a terminal as administrator' : '';
 
   const cannot = found ? (
@@ -122,8 +93,18 @@ export default function About() {
     </Section>
   ) : null;
 
+  // Never reached: there is nothing to say about it yet.
+  if (!found && !time) {
+    return (
+      <div className="sheet page">
+        <SettingsNav at="about" />
+        <NotYet />
+      </div>
+    );
+  }
   return (
-    <Detail title="About this machine" second={name}>
+    <div className="sheet page">
+      <SettingsNav at="about" />
       {problems.length > 0 ? cannot : null}
       <div className="details-two">
         <Section title="Machine">
@@ -222,60 +203,9 @@ export default function About() {
               </>
             )}
           </Answer>
-          <ul className="items">
-            <li>
-              <LinkItem
-                to="/machines/$id/recording"
-                params={{ id: machine.id }}
-                icon="history"
-                name="What it records"
-                second={recorded || undefined}
-              />
-            </li>
-          </ul>
-        </Section>
-        <Section title="Usage data">
-          {!knowsTelemetry ? (
-            <p className="quiet">Sends nothing: this version is older.</p>
-          ) : (
-            <Answer of={telemetry} rows={2}>
-              {(sent) => {
-                if (!sent) return null;
-                const isOn = sent.usage || sent.crashes;
-                const word = (on: boolean, which: string) => (on ? 'On' : sent.inFile.includes(which) ? 'Off in the config file' : 'Off');
-                return (
-                  <>
-                    <p>{telemetryWords(sent)}</p>
-                    <Facts
-                      rows={[
-                        ['Usage data', word(sent.usage, 'usage')],
-                        ['Crash reports', word(sent.crashes, 'crashes')],
-                        sent.lastSent !== null && ['Last sent', when(sent.lastSent, now)],
-                      ]}
-                    />
-                    <p className="quiet">
-                      {sent.inFile.length > 0
-                        ? `What is off in the config file can only be turned on there, on ${name}.`
-                        : `It is turned ${isOn ? 'off' : 'on'} on ${name}${windows}, not from a browser:`}
-                    </p>
-                    {isOn || sent.inFile.length === 0 ? <Command text={`pocketop telemetry ${isOn ? 'off' : 'on'}`} /> : null}
-                  </>
-                );
-              }}
-            </Answer>
-          )}
-        </Section>
-        <Section title="What this browser may do">
-          {online ? <Rights permissions={permissions} name={isThis ? null : name} /> : <Nothing>Shows when the machine is back.</Nothing>}
-          {!isThis && state.device ? <Facts rows={[['ID of this browser', clean(state.device)]]} /> : null}
-          <ul className="items">
-            <li>
-              <LinkItem to="/machines/$id/edit" params={{ id: machine.id }} icon="settings" name="Name and rights" second="How to change them" />
-            </li>
-          </ul>
         </Section>
         {problems.length === 0 ? cannot : null}
       </div>
-    </Detail>
+    </div>
   );
 }

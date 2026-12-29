@@ -1,5 +1,5 @@
 // Every address of the page. A screen is a file of its own and loads apart from the first page.
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, type StaticDataRouteOption } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, type StaticDataRouteOption } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import { named } from './address.ts';
@@ -29,6 +29,26 @@ const top = <const P extends string>(path: P, load: Parameters<typeof screen>[0]
 const machine = createRoute({ getParentRoute: () => root, path: '/machines/$id', component: MachineFrame });
 const under = <const P extends string>(tab: Tab, path: P, title: string, load: Parameters<typeof screen>[0]) =>
   createRoute({ getParentRoute: () => machine, path, component: screen(load), staticData: { tab, title } });
+
+// ---- Settings of a machine, and the addresses that its parts had before the tab.
+
+const general = createRoute({
+  getParentRoute: () => machine,
+  path: 'settings',
+  component: screen(() => import('./settings/general.tsx')),
+  staticData: { tab: 'settings', title: 'Settings', saysSeen: true },
+});
+const moved = <const P extends string>(
+  path: P,
+  to: '/machines/$id/settings' | '/machines/$id/settings/recording' | '/machines/$id/settings/about',
+) =>
+  createRoute({
+    getParentRoute: () => machine,
+    path,
+    beforeLoad: () => {
+      throw redirect({ to, params: true, replace: true });
+    },
+  });
 
 // ---- History. What it shows is in the address, so that a reload and a copied link show the same.
 
@@ -202,7 +222,6 @@ const routeTree = root.addChildren([
   top('/add', () => import('./machines/add.tsx')),
   top('/alerts', () => import('./machines/firing.tsx')),
   top('/all', () => import('./machines/all.tsx')),
-  top('/machines/$id/edit', () => import('./machines/edit.tsx')),
   // All the pages that show the parts, only while the page is being worked on.
   ...(import.meta.env.DEV ? [top('/dev/parts', () => import('./dev/parts.tsx'))] : []),
   machine.addChildren([
@@ -215,8 +234,12 @@ const routeTree = root.addChildren([
     under('overview', 'heat', 'Heat', () => import('./details/heat.tsx')),
     under('overview', 'power', 'Power', () => import('./details/power.tsx')),
     under('overview', 'battery', 'Battery', () => import('./details/battery.tsx')),
-    under('overview', 'about', 'About', () => import('./details/about.tsx')),
-    under('overview', 'recording', 'Recording', () => import('./details/recording.tsx')),
+    general,
+    under('settings', 'settings/recording', 'Recording', () => import('./details/recording.tsx')),
+    under('settings', 'settings/about', 'About', () => import('./details/about.tsx')),
+    moved('edit', '/machines/$id/settings'),
+    moved('recording', '/machines/$id/settings/recording'),
+    moved('about', '/machines/$id/settings/about'),
     historyPage('history', 'History', () => import('./history/history.tsx')),
     under('history', 'history/at/$time', 'History', () => import('./history/at.tsx')),
     historyPage('history/records', 'Records', () => import('./history/records.tsx')),
