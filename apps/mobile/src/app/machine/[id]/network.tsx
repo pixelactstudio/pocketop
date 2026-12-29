@@ -1,26 +1,23 @@
 // Network: now, per interface and by program, what was recorded, and how much data each app used.
-import { useState } from 'react';
 import { View } from 'react-native';
 import type { Network, Program } from '@pocketop/protocol';
 
-import { copy } from '@/copy';
 import { clean } from '@/lib/check';
 import { midnight, size, speed, speedParts } from '@/lib/format';
 import { sum } from '@/lib/live';
-import { addressLine, samplesOf, together } from '@/lib/measures';
+import { addressLine, samplesOf } from '@/lib/measures';
 import { busiestPrograms, byUse, containerOrName, slices } from '@/lib/programs';
-import { summary } from '@/lib/range';
-import { combine, niceTop } from '@/lib/series';
+import { niceTop } from '@/lib/series';
 import { useMachineState } from '@/machines';
 import { DataFigures, useDataSpan } from '@/ui/data-used';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { MachinePage, useSay } from '@/ui/page';
+import { MachinePage } from '@/ui/page';
 import { ofWhom, useOpenPage, useOpenProgram } from '@/ui/program-rows';
-import { RecordedSection } from '@/ui/recorded-section';
-import { FactRow, SectionTitle } from '@/ui/rows';
-import { Sheet, SheetOverPage } from '@/ui/sheet';
+import { RecordedTraffic } from '@/ui/recorded-traffic';
+import { SectionTitle } from '@/ui/rows';
+import { Sheet } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
 import { space } from '@/ui/theme';
 import { useFrame, usePick, useWatch } from '@/ui/use-live';
@@ -113,19 +110,16 @@ function Now() {
             })}
           </View>
         ) : null}
-        <Recorded />
+        <RecordedTraffic />
         <DataUsed />
       </Sheet>
     </>
   );
 }
 
-/** Each with its address. A tap shows all of them. */
+/** Each with its address. A tap opens its page. */
 function Interfaces({ networks }: { networks: Network[] }) {
-  const [open, setOpen] = useState(false);
-  // As it was when tapped, and kept after closing: the sheet does not empty while it leaves, or when the interface goes.
-  const [picked, setPicked] = useState<Network>();
-  const say = useSay();
+  const open = useOpenPage();
   const virtual = networks.filter((one) => !one.physical);
   const rows = (of: Network[]) =>
     of.map((one) => (
@@ -137,14 +131,7 @@ function Interfaces({ networks }: { networks: Network[] }) {
         secondLines={2}
         first={speed(one.downRate)}
         last={speed(one.upRate)}
-        onPress={
-          one.addresses?.length
-            ? () => {
-                setPicked(one);
-                setOpen(true);
-              }
-            : undefined
-        }
+        onPress={() => open('interface', { name: one.name })}
       />
     ));
   return (
@@ -157,58 +144,7 @@ function Interfaces({ networks }: { networks: Network[] }) {
           {rows(virtual)}
         </View>
       ) : null}
-      <SheetOverPage visible={open} title={clean(picked?.name ?? '')} sub="Hold an address to copy it" onClose={() => setOpen(false)}>
-        {picked?.addresses?.map((address) => (
-          <FactRow
-            key={address}
-            name={address.includes(':') ? 'IPv6' : 'IPv4'}
-            value={clean(address)}
-            onLongPress={() => {
-              setOpen(false);
-              copy(clean(address)).then(() => say({ text: 'Copied' }));
-            }}
-          />
-        ))}
-      </SheetOverPage>
     </View>
-  );
-}
-
-/** Of the interfaces that are added up, as the machine says now which those are. */
-function Recorded() {
-  const { connection } = useEntry();
-  return (
-    <RecordedSection
-      id="network"
-      by="network"
-      label="Download and upload over time"
-      load={async ({ range, points }) => {
-        const all = await connection.history({ range, points, metrics: ['network.down_rate', 'network.up_rate'] });
-        const physical = new Set(connection.state.live.networks.filter((one) => one.physical).map((one) => one.name));
-        const own = all.filter(({ label }) => physical.size === 0 || physical.has(label));
-        const of = (metric: string) => combine(own.filter((series) => series.metric === metric), 'sum');
-        return { down: of('network.down_rate'), up: of('network.up_rate') };
-      }}
-      draw={({ down, up }) => {
-        const [received, sent] = [summary(down), summary(up)];
-        const top = niceTop(Math.max(1024, received?.peak ?? 0, sent?.peak ?? 0), 1024);
-        const figure = (name: string, first: number, second: number) => {
-          const { number, unit } = speedParts(first);
-          return { name, value: number, unit: `${unit} down`, second: { value: speed(second), unit: 'up' } };
-        };
-        return {
-          samples: together([down, up]),
-          top,
-          scale: { upper: speed(top) },
-          value: ({ values: [first, second] }) =>
-            (first ?? 0) >= (second ?? 0) ? `${speed(first ?? 0)} down` : `${speed(second!)} up`,
-          figures:
-            received && sent
-              ? [figure('Average', received.average, sent.average), figure('Peak', received.peak, sent.peak)]
-              : undefined,
-        };
-      }}
-    />
   );
 }
 
