@@ -196,6 +196,8 @@ export type State = {
   /** When it tries again by itself. Null while it does not wait for that. */
   next: number | null;
   hostName: string;
+  /** The ID that the machine knows this device by, for the commands that name it. */
+  device: string;
   permissions: Permissions;
   /** The agent is from before alert rules and receivers could be changed from here. */
   old: boolean;
@@ -323,6 +325,7 @@ export class Connection {
     tried: [],
     next: null,
     hostName: '',
+    device: '',
     permissions: { kill: false, services: false, alerts: false, logs: false, settings: false },
     old: false,
     level: 1,
@@ -668,7 +671,7 @@ export class Connection {
     this.#retry = setTimeout(() => this.#open(0), pause);
   }
 
-  #welcome({ permissions, hostName, level }: Welcome, host: string): void {
+  #welcome({ device, permissions, hostName, level }: Welcome, host: string): void {
     this.#since = Date.now();
     if (this.#broke) this.used.again++;
     this.#broke = false;
@@ -695,6 +698,7 @@ export class Connection {
       tooOldFor: tooOldFor(level ?? 1, old),
       host,
       hostName,
+      device,
       trend: [],
       ahead: null,
       recent: [],

@@ -1,4 +1,13 @@
+// The commands that a face shows for what only the machine itself can do.
 import type { Permissions } from '@pocketop/protocol';
+
+/** Runs the installer once more. */
+export const UPDATE = {
+  unix: 'curl -fsSL https://pocketop.damnlabs.com/install.sh | sh',
+  windows: 'irm https://pocketop.damnlabs.com/install.ps1 | iex',
+};
+/** The first version that knows all that the faces can show. */
+export const NEEDED = '0.2.0';
 
 /** How to run a command that only an administrator may run. `system` is what the machine calls itself. */
 export function asAdministrator(command: string, system: string): { where: string; command: string } {

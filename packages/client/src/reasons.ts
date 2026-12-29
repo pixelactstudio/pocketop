@@ -7,6 +7,9 @@ const REASONS: Record<string, string> = {
   signature:
     'The machine could not verify the key of this phone. Remove it here, then pair again with “pocketop pair”.',
   limit: 'Too many attempts. Wait a minute, then try again.',
+  // What `pocketop web` says about a machine that it reaches for its page, which has words of its own.
+  offline: 'The machine does not answer. Check that it is on and that Pocketop runs on it.',
+  revoked: 'The machine does not know this browser any more. Add it again.',
   version:
     'This app and Pocketop on the machine do not speak the same version. Update both, then try again.',
   // The connection failed.
@@ -26,5 +29,5 @@ export function explain(reason: string): string {
 
 /** Trying again does not help until the user does something. */
 export function isFinal(reason: string): boolean {
-  return ['unknown', 'signature', 'version', 'key'].includes(reason) || !Object.hasOwn(REASONS, reason);
+  return ['unknown', 'signature', 'version', 'key', 'revoked'].includes(reason) || !Object.hasOwn(REASONS, reason);
 }

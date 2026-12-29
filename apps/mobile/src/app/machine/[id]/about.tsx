@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import { allowAllCommand, asAdministrator } from '@pocketop/client/admin.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import {
   capacity,
@@ -20,7 +21,6 @@ import { batteryWords } from '@pocketop/client/measures.ts';
 import { minutesAhead, sizeBytes, yearsOf } from '@pocketop/client/recording.ts';
 
 import { copy } from '@/copy';
-import { allowAllCommand, asAdministrator } from '@/lib/admin';
 import { useMachineState } from '@/machines';
 import { Result } from '@/ui/alerts';
 import { Command } from '@/ui/first-run';
