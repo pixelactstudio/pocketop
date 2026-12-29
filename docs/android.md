@@ -5,7 +5,8 @@ description: How to install the app, pair it with a machine, and decide what it 
 
 The app shows your machines live, with their history, processes, services and alerts. It connects to
 each machine directly. There is no server in between, so the phone has to reach the machine: over
-[Tailscale](https://tailscale.com), or in the same local network.
+[Tailscale](https://tailscale.com), or in the same local network. On a computer,
+[`pocketop web`](web.md) shows your machines in the browser.
 
 ## Install the app
 

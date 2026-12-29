@@ -30,7 +30,9 @@ before that.
 
 A paired device with the right `--settings` can change what is recorded: `[collectors]`, the times
 under `[history]` with `enabled` and `max_size`, and `system` and `processes` under `[sampling]`. For
-`quiet_hours` it needs `--alerts` instead. Nothing else is within its reach. To allow it:
+`quiet_hours` it needs `--alerts` instead. Nothing else is within its reach. The
+[page in the browser](web.md#what-the-page-may-do) of another computer is such a device. On its own computer,
+it can only change `quiet_hours`, because the rest takes an administrator. To allow it:
 
 ```sh
 pocketop devices allow <device> --settings

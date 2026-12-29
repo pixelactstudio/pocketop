@@ -23,10 +23,10 @@ All day, it does seven things:
 | Writes the [history](history.md) to its database | Once a minute |
 | Asks GitHub whether there is a [newer version](configuration.md#updates) | Once a day, unless you turn it off |
 | Sends [usage data and crash reports](telemetry.md) | Once a day, as long as they are on |
-| Answers whoever connects: interface, face, scripts, paired phones | At once, and every second while somebody watches |
+| Answers whoever connects: interface, face, page in the browser, scripts, paired devices | At once, and every second while somebody watches |
 
 It only looks, and changes no file of yours. Processes and services are out of its reach too, unless you
-install the [helper](security.md#the-helper) and let a paired phone end or restart them. Windows does not let
+install the [helper](security.md#the-helper) and let a paired device end or restart them. Windows does not let
 the service look at a few of its services, so those are missing from what it shows and records.
 
 Without the agent, `pocketop` still shows everything live. What is missing is the past, alerts, network use
@@ -80,7 +80,8 @@ flowchart TB
   agent <-->|local socket| commands[pocketop status,<br/>alerts, devices]
   api <-->|JSON lines| faces[Faces]
   api <-->|JSON lines| scripts[Scripts]
-  agent <-->|TLS, only if you turn it on| app[Android app]
+  api <-->|JSON lines| web[pocketop web<br/>page in the browser]
+  agent <-->|TLS, only if you turn it on| app[Android app, or the page<br/>of another computer]
 ```
 
 | You are | Use |
@@ -88,10 +89,13 @@ flowchart TB
 | A person at the machine | `pocketop` |
 | A person with other taste | A [ready-made face](faces.md#ready-made-ones), or [your own](build-a-face.md) |
 | A script or program | [`pocketop api`](api.md). [Examples](examples.md) has some to copy |
-| Somewhere else | The [Android app](android.md) |
+| A person who likes a browser | [`pocketop web`](web.md) |
+| Somewhere else | The [Android app](android.md), or the page [through Tailscale](web.md#from-a-phone-or-another-computer) |
 
-**There is no web server.** The agent opens no port until you [pair a
-device](install.md#paired-devices), and then only in the network you choose.
+**The agent has no web server.** It opens no port until you [pair a
+device](install.md#paired-devices), and then only in the network you choose. The page in the browser comes
+from [`pocketop web`](web.md), a program of its own that runs as you, only when you start it or have it start
+with your login, and listens on this computer only.
 
 **Use `pocketop api`, not the socket.** The socket is between the parts of one version of Pocketop.
 `pocketop api` adds what the agent leaves to you, such as logs and ending processes, works without the

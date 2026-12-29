@@ -6,7 +6,7 @@
 </h1>
 
 A system monitor for Linux and Windows, written in Rust. It shows what a machine does now and what
-it did before, in the terminal and on your Android phone.
+it did before, in the terminal, in the browser and on your Android phone.
 
 ![The terminal interface: the live overview, the processes, a day of history and the alerts](docs/images/demo.gif)
 
@@ -26,8 +26,9 @@ One program does two jobs:
 - The **agent** is a small background service. It records what the machine does, so you can look
   back later, and sends alerts.
 
-An Android app can pair with the agent. The interface also works without the agent, only
-without history, alerts and network use per process.
+`pocketop web` shows this computer and your other machines on a page in the browser, and an Android app
+can pair with the agent. The interface also works without the agent, only without history, alerts and
+network use per process.
 
 There are no accounts and there is no cloud. What Pocketop records stays on your machine.
 It asks GitHub once a day whether there is a newer version, which you can turn off.
@@ -69,6 +70,7 @@ To see it without installing anything, unpack an archive and run `./pocketop`.
 pocketop                 # the interface. `pkt` is short for `pocketop`
 pocketop status          # what the agent does, what it uses, what it misses
 pocketop alerts list     # the rules, and which ones are firing
+pocketop web             # the page in your browser
 ```
 
 The config file is `/etc/pocketop/config.toml`, or `C:\ProgramData\pocketop\config.toml` on
@@ -86,13 +88,25 @@ type = "ntfy"
 url = "https://ntfy.sh/a-name-that-nobody-guesses"
 ```
 
-Then try it with `pocketop alerts test phone`. The same tab makes and changes rules, and so does the
-app, if you permit it. [docs/alerts.md](docs/alerts.md) explains rules and
+Then try it with `pocketop alerts test phone`. The same tab makes and changes rules, and so do the
+page in the browser and the app, if you permit it. [docs/alerts.md](docs/alerts.md) explains rules and
 all receivers. [docs/tui.md](docs/tui.md) is about the interface.
 
 **Another interface.** Any program can take the place of the built-in one, with all of its data. That
 is called a face. Ten are ready-made, and `pocketop face new mine` writes a small one that works, to
 change as you like: see [docs/faces.md](docs/faces.md).
+
+**In the browser.** The page is live, with the history, processes, services, logs and alerts. It runs on
+your computer, and only that computer can reach it:
+
+```sh
+pocketop web              # prints a link that works once, and opens it
+pocketop web --control    # the link may also end processes, restart services and change alerts
+```
+
+To add another machine, run `pocketop pair` there and paste its link into the page.
+[docs/web.md](docs/web.md) says what the page can do, how to keep it on, and how to reach it from your
+phone over [Tailscale](https://tailscale.com).
 
 **Android app.** Pair it with the machine, over [Tailscale](https://tailscale.com) or in the local network:
 
@@ -156,8 +170,10 @@ pocketop telemetry off
   that it needs to see all processes. [docs/install.md](docs/install.md#what-the-agent-may-do)
   lists them. They let it read a lot, so treat its account like that of an administrator.
 - Only the user who installed the agent, and administrators, can use it.
-- What you do in the interface, such as ending a process, happens with your own rights.
-- No port is open until you pair a device. Then the agent listens only in the network you chose
+- What you do in the interface, such as ending a process, happens with your own rights. So does what you
+  do on the page in the browser with this computer.
+- `pocketop web` listens on this computer only. A browser signs in with a link that works once.
+- The agent opens no port until you pair a device. Then the agent listens only in the network you chose
   for it, with TLS and its own certificate. The QR code carries the fingerprint of
   that certificate, works once and expires after five minutes.
 - A paired device proves who it is with its own key every time, before the agent sends anything.
@@ -206,6 +222,7 @@ pnpm test
 | Path | |
 |---|---|
 | `apps/agent` | The program: agent, interface and command line |
+| `apps/browser` | The page of `pocketop web` |
 | `apps/faces` | The ready-made faces |
 | `apps/mobile` | The Android app |
 | `apps/web` | The website. It shows the pages in `docs` |

@@ -185,9 +185,15 @@ agent runs as you, so it only sees details of your own processes. Config and his
 `/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is no helper, so paired devices
 cannot end processes there.
 
+## The page in the browser
+
+There is nothing more to install: [`pocketop web`](web.md) shows this computer and your paired machines
+on a page in the browser.
+
 ## Paired devices
 
-[Android app](android.md) explains the same from the side of the phone.
+[Android app](android.md) explains the same from the side of the phone, and
+[In the browser](web.md#add-a-machine) from the side of the page.
 
 ```sh
 pocketop pair
@@ -298,9 +304,10 @@ sudo pocketop uninstall --purge   # deletes them too, after asking
 On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there. The same goes for
 `/usr/local/bin/pkt`, also with the package.
 
-`uninstall` also turns off [`pocketop web --always on`](commands.md#always-on) of the user who runs it
+`uninstall` also turns off [`pocketop web --always on`](web.md#keep-it-on) of the user who runs it
 through `sudo`. Other users run `pocketop web --always off` themselves, and so does whoever removes only
-the program.
+the program. The logins and machines of the page stay in [your own folder](security.md#what-is-kept-where),
+also with `--purge`.
 
 For packages, remove the package. `apt purge` also deletes config and history. With `dnf`,
 `zypper` and `pacman`, run `sudo pocketop uninstall --purge` before that to delete them.

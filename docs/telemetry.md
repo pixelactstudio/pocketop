@@ -30,7 +30,8 @@ There are two switches: **usage data** and **crash reports**.
 | The app itself | The same page. The app has its own switches |
 | The website | [The privacy page](https://pocketop.damnlabs.com/privacy) |
 
-Every device may turn a machine off. To turn it on, a device needs the right `--settings`. A machine that the
+Every paired phone may turn a machine off. To turn it on, it needs the right `--settings`. The
+[page in the browser](web.md) only shows whether it is on. A machine that the
 phone cannot reach is **pending**, and is turned off as soon as the phone reaches it.
 
 Off means that nothing is sent, except for a message that is already on its way. The random number that told
