@@ -607,6 +607,7 @@ mod tests {
         assert_eq!(found.events.len(), MOST_EVENTS + 3);
         assert_eq!(found.left_out.events, 100);
         assert_eq!(found.gaps.len(), 2, "{:?}", found.gaps);
+        drop(store);
         let _ = std::fs::remove_file(&path);
     }
 }
