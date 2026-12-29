@@ -23,7 +23,7 @@ import { type Column, Table } from '../parts/table.tsx';
 import { say } from '../parts/toast.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { dataFigures, DataSpans, rangeOf, type DataSpan } from './data-span.tsx';
-import { Detail, Recorded } from './shared.tsx';
+import { Detail, Recorded, UsingRates } from './shared.tsx';
 
 const NEEDS = { networks: true, busiest: true };
 
@@ -168,59 +168,16 @@ const Address = ({ address }: { address: string }) => (
   </button>
 );
 
-/** A program is a container, or else named by itself: the list that leads to it. */
-const Who = ({ name, program }: { name: string; program: Program | undefined }) => {
-  const { machine } = useScreen();
-  const isContainer = !!program?.container;
-  return (
-    <Link
-      to={isContainer ? '/machines/$id/running/container/$name' : '/machines/$id/running/app/$name'}
-      params={{ id: machine.id, name }}
-      className="program"
-    >
-      <ProgramMark name={name} inside={program?.container ? program.name : (program?.service ?? null)} />
-      <span className="words">
-        <span className="title">{clean(name)}</span>
-        {program ? <span className="second">{isContainer ? 'container' : clean(program.service ?? program.user)}</span> : null}
-      </span>
-    </Link>
-  );
-};
-
 /** What sends and receives now. Without the rights to measure it, there is nothing to show. */
 function UsingNow({ programs }: { programs: Program[] }) {
-  const using = slices(programs, 'network', programs.length, 0, containerOrName).slices;
-  if (using.length === 0) return null;
-  type Row = (typeof using)[number];
-  // The one that uses most of what is added up under this name.
-  const main = (name: string) =>
-    programs
-      .filter((program) => containerOrName(program) === name)
+  const rows = slices(programs, 'network', programs.length, 0, containerOrName).slices.map((one) => {
+    // The one that uses most of what is added up under this name.
+    const main = programs
+      .filter((program) => containerOrName(program) === one.name)
       .sort((a, b) => (b.downRate ?? 0) + (b.upRate ?? 0) - (a.downRate ?? 0) - (a.upRate ?? 0))[0];
-  const columns: Column<Row>[] = [
-    { id: 'name', name: 'Name', by: (one) => one.name },
-    { id: 'down', name: 'Down', by: (one) => one.downRate ?? 0, className: 'details-rate' },
-    { id: 'up', name: 'Up', by: (one) => one.upRate ?? 0, className: 'details-rate' },
-  ];
-  return (
-    <Section title="Using it now">
-      <Table label="Using the network now" columns={columns} rows={using} keyOf={(one) => one.name} initial={{ by: 'down', isDown: true }} noun="programs" first={6} isLive>
-        {(one) => (
-          <tr key={one.name}>
-            <th scope="row">
-              <Who name={one.name} program={main(one.name)} />
-            </th>
-            <td className="details-rate">
-              <b>{speed(one.downRate ?? 0)}</b>
-            </td>
-            <td className="details-rate">
-              <b>{speed(one.upRate ?? 0)}</b>
-            </td>
-          </tr>
-        )}
-      </Table>
-    </Section>
-  );
+    return { name: one.name, isContainer: !!main?.container, program: main, first: one.downRate ?? 0, second: one.upRate ?? 0 };
+  });
+  return <UsingRates label="Using the network now" rows={rows} columns={['Down', 'Up']} />;
 }
 
 /** The closest span of the history to each of these. */

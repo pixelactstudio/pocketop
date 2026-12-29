@@ -41,4 +41,21 @@
   @container main (max-width: 399px) {
     .details-rate { width: 84px; }
   }
+
+  /* Where a disk has the place of the list, what stands above the list goes too. */
+  .machine:has(.split.open) .details-disks-stage { display: none; }
+  @media (max-width: 1199px) {
+    .machine:has(.split.open) .details-disks-top { display: none; }
+  }
+  .details-alert { margin: 0; padding: 0; width: fit-content; max-width: 100%; }
+  /* How full one disk is, and the limit of its rule. */
+  .details-full { position: relative; flex: none; height: 10px; border-radius: 5px; background: var(--track); }
+  .details-full i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  .details-full.warning i { background: var(--warning-fill); }
+  .details-full.critical i { background: var(--critical); }
+  .details-full b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
+  .details-keys .details-first { background: var(--accent); }
+  .details-keys .details-second { background: var(--accent-second); }
+  /* A live graph on the sheet, from edge to edge. */
+  .details-live { --stage: var(--sheet); --pad: var(--in-left); margin: 0 calc(-1 * var(--in-right)) 0 calc(-1 * var(--in-left)); }
 }

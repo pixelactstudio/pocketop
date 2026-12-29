@@ -1,11 +1,11 @@
 // What the pages of one measurement have in common: the live part on the dark stage, what uses it
 // now, and below that what was recorded.
 import { clean } from '@pocketop/client/check.ts';
-import { count } from '@pocketop/client/format.ts';
+import { count, speed } from '@pocketop/client/format.ts';
 import { topApps, topTotals, type By } from '@pocketop/client/measures.ts';
 import { summary } from '@pocketop/client/range.ts';
 import type { Metric, Point, Program } from '@pocketop/protocol';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 
 import { useScreen } from '../context.ts';
@@ -18,6 +18,7 @@ import { PageHead, Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
+import { type Column, Table } from '../parts/table.tsx';
 import { useAsk } from '../use.ts';
 import './details.css';
 
@@ -92,6 +93,56 @@ export function Using({
   );
 }
 
+export type RateRow = {
+  name: string;
+  /** What leads to it is the list of containers, not that of programs. */
+  isContainer: boolean;
+  /** One of the programs under this name, for its mark and where it belongs. */
+  program: Program | undefined;
+  first: number;
+  second: number;
+};
+
+/** What moves data now, with what it takes in and gives out. */
+export function UsingRates({ label, rows, columns }: { label: string; rows: RateRow[]; columns: [string, string] }) {
+  const { machine } = useScreen();
+  if (rows.length === 0) return null;
+  const table: Column<RateRow>[] = [
+    { id: 'name', name: 'Name', by: (row) => row.name },
+    { id: 'first', name: columns[0], by: (row) => row.first, className: 'details-rate' },
+    { id: 'second', name: columns[1], by: (row) => row.second, className: 'details-rate' },
+  ];
+  return (
+    <Section title="Using it now">
+      <Table label={label} columns={table} rows={rows} keyOf={(row) => row.name} initial={{ by: 'first', isDown: true }} noun="programs" first={6} isLive>
+        {({ name, isContainer, program, first, second }) => (
+          <tr key={name}>
+            <th scope="row">
+              <Link
+                to={isContainer ? '/machines/$id/running/container/$name' : '/machines/$id/running/app/$name'}
+                params={{ id: machine.id, name }}
+                className="program"
+              >
+                <ProgramMark name={name} inside={isContainer ? (program?.name ?? null) : (program?.container ?? program?.service ?? null)} />
+                <span className="words">
+                  <span className="title">{clean(name)}</span>
+                  {program ? <span className="second">{isContainer ? 'container' : clean(program.container ?? program.service ?? program.user)}</span> : null}
+                </span>
+              </Link>
+            </th>
+            <td className="details-rate">
+              <b>{speed(first)}</b>
+            </td>
+            <td className="details-rate">
+              <b>{speed(second)}</b>
+            </td>
+          </tr>
+        )}
+      </Table>
+    </Section>
+  );
+}
+
 /** The average and the peak of one curve. */
 export function figuresOf(points: readonly Point[], text: (value: number) => string) {
   const found = summary([...points]);
@@ -119,7 +170,7 @@ export function Recorded<A = undefined>({
   /** What the row "What ran" names first. Without it there is no such row. */
   by?: By;
   initial?: Range;
-  draw: (data: Data & { also: A }) => {
+  draw: (data: Data & { also: A }, range: Range) => {
     figures?: { name: string; value: string; unit?: string }[];
     /** Stands above the graphs, such as which colour is which. */
     above?: ReactNode;
@@ -139,7 +190,7 @@ export function Recorded<A = undefined>({
     <Section title="Recorded" aside={<Ranges ranges={ALL} value={range} onChange={setRange} />}>
       <Answer of={recorded} height={264}>
         {(data) => {
-          const { figures, above, graphs, main } = draw(data);
+          const { figures, above, graphs, main } = draw(data, range);
           const peak = main ? summary([...main]) : null;
           return (
             <>
