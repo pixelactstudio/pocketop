@@ -13,6 +13,7 @@ export const NEWS: readonly News[] = [
     day: '2026-12-30',
     items: [
       { icon: 'keep', title: 'Pin a graphics card', second: 'The overview then always shows that one' },
+      { icon: 'network', title: 'A page for each network interface', second: 'With its own graph, history and addresses' },
     ],
   },
   {
