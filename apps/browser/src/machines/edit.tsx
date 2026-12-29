@@ -114,10 +114,12 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
               </>
             ) : (
               <>
-                <h2>Update Pocketop on {name}</h2>
+                <h2>{trouble === 'version' ? 'Update Pocketop' : `Update Pocketop on ${name}`}</h2>
                 <p>
-                  {trouble === 'version' ? said!.title : `${name} has an older version, so some pages of it show nothing`}. Run the command
-                  that installed it once more there. Config, history and paired devices stay.
+                  {trouble === 'version'
+                    ? `${said!.title}. Run the command that installed it once more, on ${name} and on this computer.`
+                    : `${name} has an older version, so some pages of it show nothing. Run the command that installed it once more there.`}{' '}
+                  Config, history and paired devices stay.
                 </p>
                 {update.map((command) => (
                   <Command key={command} text={command} />
@@ -146,7 +148,8 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
                 ['Up for', online && !trouble && live.memory ? uptime(live.uptimeSecs) : null],
               ]}
             />
-            {trouble && trouble !== 'connecting' && trouble !== 'certificate' && trouble !== 'revoked' && said!.help ? (
+            {/* The other troubles say it above. */}
+            {trouble && !['certificate', 'revoked', 'version'].includes(trouble) && said!.help ? (
               <p className="quiet">
                 <Words text={said!.help} />
               </p>

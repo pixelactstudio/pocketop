@@ -30,7 +30,7 @@
   .machines-problem > p,
   .machines-notice > p { max-width: 38rem; }
   .machines-problem > .command,
-  .machines-notice > .command { align-self: stretch; }
+  .machines-notice > .command { align-self: stretch; max-width: 38rem; }
   .machines-problem.danger h3,
   .machines-notice.danger h2 { color: var(--critical); }
   .machines-notice h2 .icon,
