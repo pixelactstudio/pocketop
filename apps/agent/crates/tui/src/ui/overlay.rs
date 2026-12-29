@@ -332,8 +332,7 @@ fn draw_telemetry(frame: &mut Frame, targets: &mut Targets, area: Rect, state: &
         .into_iter()
         .map(|(key, label, action)| (key, label, Some(action)))
         .collect();
-    let close = if state.chosen { "Close" } else { "Later" };
-    buttons.push(("Esc", close, Some(Action::Close)));
+    buttons.push(("Esc", "Close", Some(Action::Close)));
     draw_dialog(frame, targets, area, "Usage data", text, &buttons);
 }
 

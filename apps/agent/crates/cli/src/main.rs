@@ -7,6 +7,8 @@ mod release;
 mod report;
 mod service;
 mod telemetry;
+#[cfg(windows)]
+mod unraised;
 mod update;
 mod why;
 
