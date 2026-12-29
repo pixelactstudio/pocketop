@@ -356,7 +356,7 @@ function Written({
   /** What stands in one row with the choice of the time shown. */
   children: ReactNode;
 }) {
-  const { connection } = useScreen();
+  const { connection, online } = useScreen();
   const [range, setRange] = useState<Range>('1h');
   const step = STEPS[range]!;
   // The machine only counts apart for services.
@@ -401,7 +401,11 @@ function Written({
   }
   return (
     <div className="running-written">
-      {graph ?? <p className="quiet">{failed ? `How much was written could not be read. ${failed}` : 'Counting the lines.'}</p>}
+      {graph ?? (
+        <p className="quiet">
+          {failed ? `How much was written could not be read. ${failed}` : online ? 'Counting the lines.' : 'The graph shows when the machine is back.'}
+        </p>
+      )}
       <div className="running-bar">
         <Ranges value={range} onChange={setRange} />
         {children}
