@@ -322,6 +322,7 @@ function AppData({ app }: { app: string }) {
                 name="Data"
                 title={step === HOUR ? 'Data in each hour' : 'Data on each day'}
                 kind="bars"
+                lasting={step}
                 range={{ from: starts[0]!, to: Math.max(whole.to, starts.at(-1)! + step) }}
                 lines={[
                   { name: 'Received', points: line('downBytes') },

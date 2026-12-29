@@ -82,6 +82,7 @@ export default function Events() {
                 <RecordedGraph
                   name="How many events"
                   kind="bars"
+                  lasting={STEP[range]}
                   range={{ from: points[0]!.time, to: shownFrom.to }}
                   lines={[{ points }]}
                   format={(value) => plural(Math.round(value), 'event')}

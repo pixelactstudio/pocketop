@@ -132,6 +132,7 @@ function Days({ range, end }: { range: Range; end: number | null }) {
                 name={SAYS[shown]}
                 title={SAYS[shown]}
                 kind={range === '1y' ? 'lines' : 'bars'}
+                lasting={DAY}
                 range={{ from: midnight(span.from), to: midnight(span.to, 1) }}
                 lines={[{ points: range === '1y' ? points : known.map(({ time, value }) => ({ time, average: value, peak: value })) }]}
                 format={kind.words}

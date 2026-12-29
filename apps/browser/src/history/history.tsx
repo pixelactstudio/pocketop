@@ -65,7 +65,8 @@ export default function History() {
   }
 
   const oldest = status?.oldest ?? null;
-  const young = oldest !== null && now - oldest < 2 * HOUR;
+  // An agent that has recorded nothing at all has no oldest record.
+  const young = status !== undefined && (oldest === null || now - oldest < 2 * HOUR);
 
   return (
     <div className="history">
