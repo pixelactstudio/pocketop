@@ -79,8 +79,11 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
   /** This activity came after one that went down to start anew, as for another density. */
   private var turned = false
 
-  /** A link was handed to this activity: its page wins over those from before. */
-  var isLinked = false
+  /**
+   * How many links were handed to the app. Pages that were saved before one of them must not be put
+   * back over it, whether the old activity got it or the new one.
+   */
+  var links = 0
 
   /** True once after the activity was started anew. */
   fun takeTurned() = turned.also { turned = false }
@@ -205,7 +208,6 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
   override fun onActivityDestroyed(activity: Activity) {
     if (activity !is ReactActivity) return
     isRecreated = activity.isChangingConfigurations
-    isLinked = false
     uncover()
     answered(false)
   }

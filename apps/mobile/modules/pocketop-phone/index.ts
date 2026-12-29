@@ -112,8 +112,8 @@ declare class PocketopPhone extends NativeModule<Events> {
    * the two screens of some foldables. JavaScript lived through it.
    */
   restarted(): boolean;
-  /** A link was tapped while this activity was there. */
-  linked(): boolean;
+  /** How many links were tapped while the app was there. */
+  links(): number;
 
   /** The phone has a screen lock. Without one, there is nothing to ask for. */
   canLock(): boolean;

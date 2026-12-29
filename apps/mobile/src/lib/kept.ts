@@ -9,8 +9,8 @@ interface Pages {
 export class Kept<P extends Pages> {
   #now = new Map<string, unknown>();
   #before = new Map<string, unknown>();
-  #pages: P | undefined;
-  #back: P | undefined;
+  #pages: { open: P; links: number } | undefined;
+  #back: { open: P; links: number } | undefined;
 
   /** The app was mounted. Only after a restart is anything given back. */
   start(restarted: boolean): void {
@@ -36,9 +36,9 @@ export class Kept<P extends Pages> {
     this.#now.delete(id);
   }
 
-  /** These pages are open now. What belonged to a closed one goes. */
-  show(pages: P): void {
-    this.#pages = pages;
+  /** These pages are open now, after so many links. What belonged to a closed one goes. */
+  show(pages: P, links: number): void {
+    this.#pages = { open: pages, links };
     const open = new Set(keysOf(pages));
     for (const id of this.#now.keys()) if (!open.has(id.slice(0, id.indexOf(' ')))) this.#now.delete(id);
   }
@@ -48,11 +48,11 @@ export class Kept<P extends Pages> {
     this.#back = this.#pages = undefined;
   }
 
-  /** The pages from before the restart, once. */
-  takePages(): P | undefined {
+  /** The pages from before the restart, once, and not if a link came since they were open. */
+  takePages(links: number): P | undefined {
     const back = this.#back;
     this.#back = undefined;
-    return back;
+    return back && back.links === links ? back.open : undefined;
   }
 }
 

@@ -125,7 +125,7 @@ class PocketopPhoneModule : Module() {
     Function("fold") { Fold.now }
 
     Function("restarted") { Lock.takeTurned() }
-    Function("linked") { Lock.isLinked }
+    Function("links") { Lock.links }
 
     Function("canLock") { Lock.isPossible() }
 

@@ -96,13 +96,13 @@ function KeptPages() {
   useEffect(() => {
     const show = () => {
       const pages = navigation.getRootState();
-      if (pages) kept.show(pages);
+      if (pages) kept.show(pages, phone.links());
     };
     // After the effects of the navigator above, which cannot be told anything before them. By then
     // Android has also handed over a link that was tapped, whose page stays.
     const later = setTimeout(() => {
-      const back = kept.takePages();
-      if (back && !phone.linked()) navigation.reset(back);
+      const back = kept.takePages(phone.links());
+      if (back) navigation.reset(back);
       show();
     });
     const stop = navigation.addListener('state', show);

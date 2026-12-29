@@ -24,19 +24,25 @@ test('a value is given back once, and only after a restart', () => {
 test('the pages come back once, and a link wins over them', () => {
   const kept = new Kept<ReturnType<typeof pages>>();
   kept.start(false);
-  kept.show(pages('a', 'b'));
+  kept.show(pages('a', 'b'), 0);
   kept.start(true);
-  assert.deepEqual(kept.takePages(), pages('a', 'b'));
-  assert.equal(kept.takePages(), undefined);
+  assert.deepEqual(kept.takePages(0), pages('a', 'b'));
+  assert.equal(kept.takePages(0), undefined);
 
-  kept.show(pages('a'));
+  // Native counted a link that JavaScript has not heard of.
+  kept.show(pages('a'), 0);
+  kept.start(true);
+  assert.equal(kept.takePages(1), undefined);
+
+  // JavaScript heard of it before anything opened.
+  kept.show(pages('a'), 1);
   kept.start(true);
   kept.linked();
-  assert.equal(kept.takePages(), undefined);
+  assert.equal(kept.takePages(1), undefined);
 
-  kept.show(pages('a'));
+  kept.show(pages('a'), 1);
   kept.start(false);
-  assert.equal(kept.takePages(), undefined);
+  assert.equal(kept.takePages(1), undefined);
 });
 
 test('what belonged to a closed page goes', () => {
@@ -44,7 +50,7 @@ test('what belonged to a closed page goes', () => {
   kept.start(false);
   kept.keep('tab rule:Disk almost full', 'typed');
   kept.keep('gone filter', 'Failed');
-  kept.show({ routes: [{ key: 'machine', state: pages('tab') }] });
+  kept.show({ routes: [{ key: 'machine', state: pages('tab') }] }, 0);
   kept.start(true);
   assert.equal(kept.value('tab rule:Disk almost full', first), 'typed');
   assert.equal(kept.value('gone filter', first), 'first');

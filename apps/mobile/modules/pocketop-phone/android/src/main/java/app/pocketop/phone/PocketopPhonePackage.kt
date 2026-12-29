@@ -39,7 +39,7 @@ class PocketopPhonePackage : Package {
 
       override fun onNewIntent(intent: Intent?): Boolean {
         if (intent != null) (activityContext as? Activity)?.intent = intent
-        if (intent?.data != null) Lock.isLinked = true
+        if (intent?.data != null) Lock.links++
         return false
       }
 
