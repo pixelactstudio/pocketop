@@ -14,12 +14,12 @@ import { type Mark, RecordedGraph } from '../parts/graph.tsx';
 import { NotAllowed, Nothing, TooOld, Waiting } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import { useAsk, useTitle } from '../use.ts';
+import { barsOf, type Level } from './bars.ts';
 import { LogRow } from './log-row.tsx';
 import { RunningNav } from './nav.tsx';
 import { useLog } from './use-log.ts';
 import './running.css';
 
-type Level = 'all' | 'warning' | 'critical';
 const LEVELS: Record<Level, string> = { all: 'All', warning: 'Warnings', critical: 'Errors' };
 /** How long one bar of the graph stands for. */
 const STEPS: Partial<Record<Range, number>> = { '1h': 60_000, '24h': 600_000, '7d': 3_600_000 };
@@ -378,13 +378,7 @@ function Written({
   let graph: ReactNode = null;
   if (data) {
     const { from, to } = data;
-    const bars = Array.from({ length: Math.round((to - from) / step) }, (_, i) => ({ time: from + i * step, value: 0, errors: 0 }));
-    for (const minute of data.minutes) {
-      const bar = bars[Math.floor((minute.time - from) / step)];
-      if (!bar) continue;
-      bar.value += level === 'critical' ? minute.errors : level === 'warning' ? minute.warnings + minute.errors : minute.lines;
-      bar.errors += minute.errors;
-    }
+    const bars = barsOf(data.minutes, from, to, step, level);
     const marks: Mark[] =
       level === 'critical'
         ? []
