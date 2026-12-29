@@ -439,6 +439,7 @@
   .hold .rule { position: absolute; left: var(--x); top: 26px; bottom: 0; width: 1px; background: var(--text-faint); }
   .dots i { position: absolute; left: var(--x); width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--stage); }
   .dots i.second { background: var(--accent-second); }
+  .dots i.charging { background: var(--charging); }
   .tip { position: absolute; top: 34px; left: calc(var(--x) + 12px); display: flex; flex-direction: column; padding: 8px 12px; border-radius: 12px; background: var(--raised); white-space: nowrap; }
   .tip b { font-size: 14px; line-height: 20px; }
   .tip span { font-size: 12px; line-height: 16px; color: var(--text-quiet); }
@@ -617,6 +618,7 @@
   .recorded-plot path.across { stroke: var(--line); stroke-width: 1; }
   .recorded-plot path.line { stroke: var(--accent); stroke-width: 1.75; }
   .recorded-plot path.line.second { stroke: var(--accent-second); }
+  .recorded-plot path.line.charging { stroke: var(--charging); }
   .recorded-plot path.area { fill: url(#fade260); }
   .recorded-plot path.between { stroke: var(--ground, var(--stage)); stroke-width: 1.5; }
   .recorded-plot .bar { fill: var(--accent); }

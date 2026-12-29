@@ -28,6 +28,8 @@ export type Line = {
   points: readonly Point[];
   /** Such as "Down". Needed with more than one line. */
   name?: string;
+  /** For lines that take turns, such as on battery and charging: each is only said where it has a value. */
+  tone?: 'accent' | 'charging';
 };
 
 export type Limit = {
@@ -176,7 +178,7 @@ function Plot({
 
   // For layers, every line has a value at every time of any of them: 0 where it has none.
   const times =
-    kind === 'layers'
+    kind === 'layers' || lines.some((line) => line.tone)
       ? [...new Set(lines.flatMap((line) => line.points.map((point) => point.time)))].sort((a, b) => a - b)
       : (lines[0]?.points.map((point) => point.time) ?? []);
   const step = lasting ?? (usualStep(times) || span / 240);
@@ -217,8 +219,9 @@ function Plot({
       const total = at.reduce((sum, point) => sum + (point?.value ?? 0), 0);
       return [format(total)];
     }
-    return at.map((point, i) => {
+    return at.flatMap((point, i) => {
       const line = lines[i]!;
+      if (!point && line.tone) return [];
       const peak = line.points.find((one) => one.time === point?.time)?.peak;
       const text = point ? format(point.value) : '–';
       const high = point && peak !== undefined && format(peak) !== text ? `, peak ${format(peak)}` : '';
@@ -240,7 +243,7 @@ function Plot({
   /** The time of the value nearest to the pointer, or the pointer's own where there is none. */
   const snapped = (share: number) => {
     const wanted = range.from + Math.min(1, Math.max(0, share)) * span;
-    return nearest(series[0] ?? [], wanted, step)?.time ?? wanted;
+    return nearest(times.map((time) => ({ time })), wanted, step)?.time ?? wanted;
   };
   const shareOf = (event: { clientX: number; currentTarget: Element }) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -340,7 +343,7 @@ function Plot({
               : drawn.map((path, i) => (
                   <g key={i}>
                     {i === 0 ? <path className="area" d={path.area} /> : null}
-                    <path className={i ? 'line second' : 'line'} d={path.line} />
+                    <path className={`line ${lines[i]!.tone ?? (i ? 'second' : '')}`} d={path.line} />
                   </g>
                 ))}
           {limit ? (
@@ -384,7 +387,7 @@ function Plot({
             {hasAt && kind !== 'bars' ? (
               <span className="dots">
                 {(kind === 'layers' ? [{ value: at!.reduce((sum, one) => sum + (one?.value ?? 0), 0) }] : at!).map((point, i) =>
-                  point ? <i key={i} className={i ? 'second' : ''} style={{ top: y(point.value) }} /> : null,
+                  point ? <i key={i} className={lines[i]!.tone ?? (i ? 'second' : '')} style={{ top: y(point.value) }} /> : null,
                 )}
               </span>
             ) : null}
