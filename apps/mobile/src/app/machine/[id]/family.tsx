@@ -7,9 +7,9 @@ import type { Process } from '@pocketop/protocol';
 import { clean } from '@pocketop/client/check.ts';
 import { cores, coresParts, plural, size, sizeParts } from '@pocketop/client/format.ts';
 import { familyOf, MEASURES, type Family, type Measure } from '@pocketop/client/programs.ts';
-import { inHeldOrder, shortService, shownValues } from '@pocketop/client/running.ts';
+import { shortService, shownValues } from '@pocketop/client/running.ts';
 import { capital } from '@pocketop/client/said.ts';
-import { treeRows } from '@pocketop/client/used.ts';
+import { inHeldTree, treeRows } from '@pocketop/client/used.ts';
 
 import { LAST_PROCESS, numberOf } from '@/lib/links';
 import { useMachineState } from '@/machines';
@@ -29,9 +29,6 @@ import { Says, Waiting } from '@/ui/waiting';
 
 const NEEDS = { processes: true };
 const CHIPS = ['cpu', 'memory'] as const;
-
-type Rows = ReturnType<typeof treeRows>;
-const inHeldTree = (now: Rows, held: Rows) => inHeldOrder(now, held, (row) => row.process.pid);
 
 export default function FamilyPage() {
   const { connection } = useEntry();
@@ -112,7 +109,7 @@ function Body() {
           />
         </>
       }
-      renderItem={({ item: { process, level, more }, index }) => (
+      renderItem={({ item: { process, level, more, through }, index }) => (
         <>
           {index === 0 && hasHead ? <Head family={family} chosen={chosen} old={old} /> : null}
           <Line
@@ -123,6 +120,8 @@ function Body() {
             chosen={process.pid === pid}
             level={level}
             more={more}
+            through={through}
+            headless={!hasHead}
             {...shownValues(process, chosen === 'memory' ? 'Memory' : 'CPU')}
           />
           {index === rows.length - 1 && group ? (
@@ -174,6 +173,8 @@ const Line = memo(function Line({
   chosen,
   level,
   more,
+  through,
+  headless,
   value,
   other,
 }: {
@@ -184,6 +185,8 @@ const Line = memo(function Line({
   chosen: boolean;
   level: number;
   more: boolean;
+  through: number;
+  headless: boolean;
   value: string;
   other: string;
 }) {
@@ -193,6 +196,8 @@ const Line = memo(function Line({
       level={level}
       chosen={chosen}
       more={more}
+      through={through}
+      headless={headless}
       title={clean(name)}
       second={second}
       value={value}

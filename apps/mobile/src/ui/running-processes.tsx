@@ -6,9 +6,10 @@ import { View } from 'react-native';
 import { clean } from '@pocketop/client/check.ts';
 import { count, plural } from '@pocketop/client/format.ts';
 import type { Fallback } from '@pocketop/client/kinds.ts';
-import { finds } from '@pocketop/client/programs.ts';
+import { branchesOf, finds } from '@pocketop/client/programs.ts';
 import { inHeldRows, rowsOfFamilies, rowsOfProcesses, shownValues, SORTS, type Row, type Sort } from '@pocketop/client/running.ts';
 import { capital } from '@pocketop/client/said.ts';
+import { treeRows, type TreeEntry } from '@pocketop/client/used.ts';
 
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
@@ -24,7 +25,7 @@ const NEEDS = { processes: true };
 type Item =
   | { kind: 'row'; key: string; row: Row }
   | { kind: 'family'; key: string; row: Row; open: boolean }
-  | { kind: 'member'; key: string; row: Row; place: number };
+  | { kind: 'member'; key: string; entry: TreeEntry };
 
 export function ProcessList({
   above,
@@ -80,7 +81,9 @@ export function ProcessList({
     : rows.flatMap((row): Item[] => {
         const head: Item = { kind: 'family', key: row.key, row, open: open.has(row.key) };
         if (!head.open || isAlone(row)) return [head];
-        return [head, ...row.processes.map((process, place): Item => ({ kind: 'member', key: `${row.key} ${process.pid}`, row, place }))];
+        // Those of one parent in the order of the row, which is that of the sorting and stands still under a finger.
+        const members = treeRows(branchesOf(row.processes), row.processes);
+        return [head, ...members.map((entry): Item => ({ kind: 'member', key: `${row.key} ${entry.process.pid}`, entry }))];
       });
 
   return (
@@ -109,9 +112,8 @@ export function ProcessList({
       }
       empty={<Says text="No running process matches." />}
       renderItem={({ item }) => {
-        const { row } = item;
         if (item.kind === 'member') {
-          const process = row.processes[item.place]!;
+          const { process, level, more, through } = item.entry;
           const values = shownValues(process, sort);
           return (
             <Member
@@ -121,10 +123,13 @@ export function ProcessList({
               title={clean(process.name)}
               value={values.value}
               other={values.other}
-              more={item.place < row.processes.length - 1}
+              level={level}
+              more={more}
+              through={through}
             />
           );
         }
+        const { row } = item;
         const first = row.processes[0]!;
         const { value, other } = shownValues(row.use, sort);
         if (item.kind === 'family' && !isAlone(row)) {
@@ -256,7 +261,9 @@ const Member = memo(function Member({
   title,
   value,
   other,
+  level,
   more,
+  through,
 }: {
   pid: number;
   started: number;
@@ -264,13 +271,16 @@ const Member = memo(function Member({
   title: string;
   value: string;
   other: string;
+  level: number;
   more: boolean;
+  through: number;
 }) {
   const open = useOpenPage();
   return (
     <TreeRow
-      level={1}
+      level={level}
       more={more}
+      through={through}
       title={title}
       second={`Process ${pid}`}
       value={value}
