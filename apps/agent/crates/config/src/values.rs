@@ -4,6 +4,9 @@ use std::{env, fmt, fs};
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
+use toml::de::DeTable;
+
+use crate::Error;
 
 /// A length of time, written as `30s`, `5m`, `1h`, `14d` or `1y`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -152,6 +155,38 @@ impl fmt::Debug for Secret {
             Self::File { file } => write!(f, "[secret from {}]", file.display()),
         }
     }
+}
+
+/// Sets one value in the text of a config file, and leaves the rest as it is. It only knows sections
+/// with a header of their own, so whoever calls it has to look whether the result is right.
+pub fn set(text: &str, section: &str, key: &str, value: &str) -> Result<String, Error> {
+    let file = DeTable::parse(text).map_err(|error| Error::Invalid(error.to_string()))?;
+    let old = file.get_ref().get(section).and_then(|section| {
+        let value = section.get_ref().as_table()?.get(key)?;
+        Some(value.span())
+    });
+
+    let mut text = text.to_owned();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let mut end = 0;
+    let header = format!("[{section}]");
+    let below_header = text.split_inclusive('\n').find_map(|line| {
+        end += line.len();
+        // Some editors of Windows begin a file with this mark.
+        let code = line.trim_start_matches('\u{feff}').split('#').next()?;
+        (code.trim() == header).then_some(end)
+    });
+    if let Some(old) = old {
+        text.replace_range(old, value);
+    } else if let Some(place) = below_header {
+        text.insert_str(place, &format!("{key} = {value}\n"));
+    } else {
+        let gap = if text.is_empty() { "" } else { "\n" };
+        text.push_str(&format!("{gap}{header}\n{key} = {value}\n"));
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

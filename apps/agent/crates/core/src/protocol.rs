@@ -244,6 +244,19 @@ wire! {
         pub expires: i64,
     }
 
+    pub struct PairingOptions {
+        /// False when the config file turns access for devices off.
+        pub enabled: bool,
+        /// The networks a device can use right now, the best one first.
+        pub networks: Vec<PairingNetwork>,
+    }
+
+    pub struct PairingNetwork {
+        pub route: Route,
+        /// Of this machine, without a port.
+        pub address: String,
+    }
+
     pub struct Device {
         pub id: String,
         pub name: String,
@@ -427,6 +440,9 @@ pub enum Request {
     TestReceiver {
         name: String,
     },
+    /// Over which networks a device could be paired.
+    PairingOptions,
+    /// Without a `route`, the agent takes the best network there is.
     Pair {
         route: Option<Route>,
         permissions: Permissions,
@@ -507,6 +523,7 @@ pub enum Reply {
     Why(Why),
     Telemetry(Telemetry),
     TelemetryReport(String),
+    PairingOptions(PairingOptions),
     Pairing(Pairing),
     Devices(Vec<Device>),
     ProcessDetails(Box<ProcessDetails>),
@@ -623,7 +640,7 @@ impl Access {
             Request::RestartService { .. } => {
                 matches!(self, Self::Device { permissions, .. } if permissions.services)
             }
-            Request::Devices | Request::Revoke { .. } => {
+            Request::PairingOptions | Request::Devices | Request::Revoke { .. } => {
                 matches!(self, Self::Local { .. })
             }
             // Only `pocketop api` does this, with the rights of the user. The agent never does.
@@ -844,7 +861,13 @@ mod tests {
         assert!(device(false, true).allows(&restart) && !device(false, true).allows(&kill));
         let user = Access::Local { admin: false };
         let admin = Access::Local { admin: true };
-        for request in [&pair, &revoke, &raise, &Request::Devices] {
+        for request in [
+            &pair,
+            &revoke,
+            &raise,
+            &Request::Devices,
+            &Request::PairingOptions,
+        ] {
             assert!(!device(true, true).allows(request), "{request:?}");
             assert!(admin.allows(request), "{request:?}");
         }

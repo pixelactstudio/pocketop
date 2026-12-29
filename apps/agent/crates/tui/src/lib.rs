@@ -17,6 +17,7 @@ mod lookup;
 mod palette;
 mod past;
 mod processes;
+pub mod prompt;
 mod source;
 mod suggest;
 mod table;

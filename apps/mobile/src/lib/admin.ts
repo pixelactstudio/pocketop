@@ -7,7 +7,7 @@ export function asAdministrator(command: string, system: string): { where: strin
     : { where: 'On the machine, run:', command: `sudo ${command}` };
 }
 
-/** The command sets all permissions, so it has to repeat those that are already there. */
+/** Up to version 0.2, the command sets all permissions, so it repeats those that are already there. */
 export function allowCommand(device: string, has: Permissions, missing: keyof Permissions): string {
   const permissions = { ...has, [missing]: true };
   return allow(device, RIGHTS.filter((name) => permissions[name]));

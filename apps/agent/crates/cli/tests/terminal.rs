@@ -30,10 +30,12 @@ impl Terminal {
         let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_pocketop"));
         command.args(arguments);
         command.env("TERM", "xterm-256color");
-        for (name, value) in environment {
-            command.env(name, value);
+        if !environment.is_empty() {
             // It would come before the file of the user.
             command.env_remove("POCKETOP_CONFIG");
+        }
+        for (name, value) in environment {
+            command.env(name, value);
         }
         let program = pair.slave.spawn_command(command).unwrap();
         drop(pair.slave);
@@ -206,6 +208,67 @@ fn a_broken_face_leaves_the_interface() {
         terminal.wait_for(name, &["This is the built-in interface", problem]);
         program.kill().unwrap();
     }
+}
+
+/// With an agent of its own, on the loopback interface.
+#[test]
+#[cfg(target_os = "linux")]
+fn pairing_asks_what_it_needs_to_know() {
+    let directory = env::temp_dir().join(format!("pocketop-pairing-{}", process::id()));
+    fs::create_dir(&directory).unwrap();
+    let path = |name: &str| directory.join(name).to_str().unwrap().to_owned();
+    let (config, state, socket) = (path("config.toml"), path("state"), path("agent.sock"));
+    fs::write(
+        &config,
+        "[remote]\nenabled = false\ninterface = \"lo\"\nport = 17677\n",
+    )
+    .unwrap();
+    let environment = [
+        ("POCKETOP_CONFIG", &*config),
+        ("POCKETOP_STATE", &*state),
+        ("POCKETOP_SOCKET", &*socket),
+        ("POCKETOP_INGEST", ""),
+    ];
+    let mut agent = Command::new(env!("CARGO_BIN_EXE_pocketop"))
+        .arg("agent")
+        .envs(environment)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while !PathBuf::from(&socket).exists() && start.elapsed() < Duration::from_secs(20) {
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    let (terminal, mut program) = Terminal::open(&["pair"], &environment);
+    terminal.wait_for("Off", &["Turn it on?", "> Yes"]);
+    terminal.press("\r");
+    terminal.wait_for("Rights", &["besides looking?", "> [ ] End processes"]);
+    terminal.press("jj ");
+    terminal.wait_for("Chosen", &["> [x] Change alerts"]);
+    terminal.press(" \r");
+    terminal.wait_for(
+        "Code",
+        &["None of these", "pocketop://pair?", "The device may: look."],
+    );
+    assert!(!terminal.text().contains("Space to choose"));
+    assert!(
+        fs::read_to_string(&config)
+            .unwrap()
+            .contains("enabled = true")
+    );
+    program.kill().unwrap();
+
+    let (terminal, mut program) = Terminal::open(&["pair", "--lan"], &environment);
+    terminal.wait_for("Rights", &["besides looking?"]);
+    terminal.press("\x1b");
+    terminal.wait_for("Stopped", &["nothing was changed"]);
+    assert!(!program.wait().unwrap().success());
+
+    agent.kill().unwrap();
+    agent.wait().unwrap();
+    fs::remove_dir_all(&directory).unwrap();
 }
 
 #[test]

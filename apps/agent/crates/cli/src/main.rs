@@ -1,4 +1,5 @@
 mod client;
+mod devices;
 mod face;
 mod install;
 mod metrics;
@@ -15,6 +16,8 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use pocketop_core::protocol::{Permissions, Request, Route};
+
+use devices::Change;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -66,12 +69,13 @@ enum Command {
     /// Write a file for a bug report, with status, config and log. Without names, addresses and
     /// passwords, and nothing is sent
     Report,
-    /// Pair an Android device: shows a code that works once, for five minutes
+    /// Pair an Android device: asks how it connects and what it may do, and shows a code that works
+    /// once, for five minutes
     Pair {
-        /// Connect through Tailscale
+        /// Connect through Tailscale. Does not ask
         #[arg(long, conflicts_with = "lan")]
         tailscale: bool,
-        /// Connect through the local network
+        /// Connect through the local network. Does not ask
         #[arg(long)]
         lan: bool,
         /// Let the device end processes. Only an administrator can permit this
@@ -92,10 +96,16 @@ enum Command {
         /// an administrator can permit this
         #[arg(long, alias = "settings")]
         allow_settings: bool,
+        /// If access for devices is off in the config file, turn it on. Only an administrator can
+        /// do this
+        #[arg(long)]
+        enable: bool,
     },
-    /// Paired devices
-    #[command(subcommand)]
-    Devices(Devices),
+    /// Paired devices: pick one to change what it may do, or to remove it
+    Devices {
+        #[command(subcommand)]
+        command: Option<Devices>,
+    },
     /// Programs that take the place of the terminal interface
     #[command(subcommand)]
     Face(Faces),
@@ -138,27 +148,59 @@ enum Devices {
         json: bool,
     },
     /// Forget a device. It cannot connect any more
-    Revoke { id: String },
-    /// Set what a device may do. Without options, it may only look. Only an administrator can
-    /// permit more
-    Allow {
-        id: String,
-        /// End processes
-        #[arg(long)]
-        kill: bool,
-        /// Restart services
-        #[arg(long)]
-        services: bool,
-        /// Change alert rules, receivers and quiet hours
-        #[arg(long)]
-        alerts: bool,
-        /// Read the log of the system. It can hold passwords
-        #[arg(long)]
-        logs: bool,
-        /// Change what is recorded and for how long. This can delete history
-        #[arg(long)]
-        settings: bool,
+    Revoke {
+        /// Its name or ID. Asks without one
+        device: Option<String>,
     },
+    /// Let a device do more. Shows a list to choose from when no right is named. Only an
+    /// administrator can do this
+    Allow {
+        /// Its name or ID. Not needed when there is only one
+        device: Option<String>,
+        #[command(flatten)]
+        rights: Rights,
+        /// Take away all rights that are not named here. Without any, it may only look
+        #[arg(long)]
+        only: bool,
+    },
+    /// Take rights from a device. Shows a list to choose from when no right is named
+    Deny {
+        /// Its name or ID. Not needed when there is only one
+        device: Option<String>,
+        #[command(flatten)]
+        rights: Rights,
+    },
+}
+
+#[derive(clap::Args)]
+struct Rights {
+    /// End processes
+    #[arg(long)]
+    kill: bool,
+    /// Restart services
+    #[arg(long)]
+    services: bool,
+    /// Change alert rules, receivers and quiet hours
+    #[arg(long)]
+    alerts: bool,
+    /// Read the log of the system. It can hold passwords
+    #[arg(long)]
+    logs: bool,
+    /// Change what is recorded and for how long. This can delete history
+    #[arg(long)]
+    settings: bool,
+}
+
+impl From<Rights> for Permissions {
+    fn from(rights: Rights) -> Self {
+        Self {
+            kill: rights.kill,
+            services: rights.services,
+            alerts: rights.alerts,
+            logs: rights.logs,
+            settings: rights.settings,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -266,6 +308,7 @@ fn run(cli: Cli) -> Result {
             allow_alerts,
             allow_logs,
             allow_settings,
+            enable,
         } => {
             let route = if tailscale {
                 Some(Route::Tailscale)
@@ -279,36 +322,26 @@ fn run(cli: Cli) -> Result {
                 logs: allow_logs,
                 settings: allow_settings,
             };
-            client::run(client::pair(route, permissions))
+            client::run(devices::pair(route, permissions, enable))
         }
-        Command::Devices(Devices::List { json }) => client::run(client::devices(json)),
-        Command::Devices(Devices::Revoke { id }) => client::run(client::ask(
-            Request::Revoke { device: id.clone() },
-            format!("{id} cannot connect any more."),
-        )),
-        Command::Devices(Devices::Allow {
-            id,
-            kill,
-            services,
-            alerts,
-            logs,
-            settings,
-        }) => {
-            let permissions = Permissions {
-                kill,
-                services,
-                alerts,
-                logs,
-                settings,
-            };
-            client::run(client::ask(
-                Request::SetPermissions {
-                    device: id.clone(),
-                    permissions,
-                },
-                format!("{id} may now: {}.", client::allowed(permissions)),
-            ))
-        }
+        Command::Devices { command } => client::run(async {
+            match command {
+                None => devices::menu().await,
+                Some(Devices::List { json }) => devices::list(json).await,
+                Some(Devices::Revoke { device }) => devices::revoke(device).await,
+                Some(Devices::Allow {
+                    device,
+                    rights,
+                    only,
+                }) => {
+                    let change = if only { Change::Set } else { Change::Give };
+                    devices::change(device, rights.into(), change).await
+                }
+                Some(Devices::Deny { device, rights }) => {
+                    devices::change(device, rights.into(), Change::Take).await
+                }
+            }
+        }),
         Command::Face(Faces::List) => face::list(),
         Command::Face(Faces::Use { name }) => face::choose(&name),
         Command::Face(Faces::Install { names }) => face::install(&names),

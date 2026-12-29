@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
-use pocketop_core::protocol::{Device, Permissions};
+use pocketop_core::protocol::{Device, Permissions, Route};
 use pocketop_core::{log, now};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
@@ -79,6 +79,9 @@ pub struct Known {
     #[serde(with = "base64url")]
     public_key: Vec<u8>,
     pub permissions: Permissions,
+    /// The network it was paired for.
+    #[serde(default = "before_routes")]
+    route: Route,
     paired: i64,
     last_seen: Option<i64>,
     /// What the file says about `last_seen`.
@@ -86,8 +89,14 @@ pub struct Known {
     written: Option<i64>,
 }
 
+/// Older versions did not keep it. Tailscale was the default.
+fn before_routes() -> Route {
+    Route::Tailscale
+}
+
 struct Pairing {
     code: [u8; 16],
+    route: Route,
     permissions: Permissions,
     expires: i64,
     /// Setting the clock back must not make the code live longer.
@@ -294,9 +303,9 @@ impl Gate {
         public_key: Vec<u8>,
         name: String,
     ) -> Result<Known, Denied> {
-        let permissions = match &state.pairing {
+        let (route, permissions) = match &state.pairing {
             Some(pairing) if pairing.is_open() && pairing.code.ct_eq(code).into() => {
-                pairing.permissions
+                (pairing.route, pairing.permissions)
             }
             _ => return Err(Denied::Code),
         };
@@ -310,6 +319,7 @@ impl Gate {
             Some(known) => {
                 known.name = name;
                 known.permissions = permissions;
+                known.route = route;
                 known.paired = now();
                 known.last_seen = Some(now());
                 known.clone()
@@ -320,6 +330,7 @@ impl Gate {
                     name,
                     public_key,
                     permissions,
+                    route,
                     paired: now(),
                     last_seen: Some(now()),
                     written: None,
@@ -344,16 +355,27 @@ impl Gate {
     }
 
     /// Makes a new code, which replaces the one before.
-    pub fn open_pairing(&self, permissions: Permissions) -> ([u8; 16], i64) {
+    pub fn open_pairing(&self, route: Route, permissions: Permissions) -> ([u8; 16], i64) {
         let code = random();
         let expires = now() + CODE_LIFETIME.as_millis() as i64;
         self.lock().pairing = Some(Pairing {
             code,
+            route,
             permissions,
             expires,
             opened: Instant::now(),
         });
         (code, expires)
+    }
+
+    /// The networks that devices come from, and the one of a pairing that is still open.
+    pub fn routes(&self) -> Vec<Route> {
+        let state = self.lock();
+        let pairing = state.pairing.iter().filter(|pairing| pairing.is_open());
+        let devices = state.devices.iter().map(|known| known.route);
+        devices
+            .chain(pairing.map(|pairing| pairing.route))
+            .collect()
     }
 
     pub fn devices(&self) -> Vec<Device> {

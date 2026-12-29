@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use pocketop_alerts::Notifier;
 use pocketop_config::Commands;
 use pocketop_core::protocol::{
-    Access, Alert, AlertRule, Permissions, ReceiverInfo, Recording, Reply, Request, Status,
+    Access, Alert, AlertRule, PairingOptions, Permissions, ReceiverInfo, Recording, Reply, Request,
+    Status,
 };
 use pocketop_core::{EventKind, GroupBy, HistoryQuery, Severity, TimeRange, UsageQuery, log, now};
 use pocketop_remote::Remote;
@@ -274,6 +275,7 @@ impl Agent {
                 result.await.map_err(|_| "The agent is about to stop")??;
                 Reply::Done
             }
+            Request::PairingOptions => Reply::PairingOptions(self.pairing_options()?),
             Request::Pair { route, permissions } => {
                 Reply::Pairing(self.needed_remote()?.pair(route, permissions)?)
             }
@@ -295,6 +297,19 @@ impl Agent {
                 self.record_device(&name, "was removed and can no longer connect");
                 Reply::Done
             }
+        })
+    }
+
+    fn pairing_options(&self) -> Result<PairingOptions, String> {
+        // Why it could not start is in there.
+        let is_off = self.remote().is_none() && self.problems.get("remote").is_none();
+        Ok(PairingOptions {
+            enabled: !is_off,
+            networks: if is_off {
+                Vec::new()
+            } else {
+                self.needed_remote()?.networks()?
+            },
         })
     }
 
@@ -411,7 +426,9 @@ impl Agent {
         }));
         let receivers = self.notifier.problems().into_iter();
         problems.extend(receivers.map(|(name, problem)| format!("receiver `{name}`: {problem}")));
-        problems.extend(self.remote().and_then(|remote| remote.problem()));
+        let remote = self.remote();
+        let from_remote = remote.iter().flat_map(|remote| remote.problems());
+        problems.extend(from_remote.map(|problem| format!("Devices cannot connect: {problem}")));
         Status {
             version: env!("CARGO_PKG_VERSION").into(),
             host_name: self.host_name.clone(),
@@ -423,7 +440,7 @@ impl Agent {
             database_bytes,
             oldest,
             clients: self.watched.count() as u32,
-            address: self.remote().map(|remote| remote.address()),
+            address: remote.and_then(|remote| remote.address()),
             addresses: pocketop_remote::addresses(),
             problems,
             utc_offset: pocketop_alerts::utc_offset(now()),
@@ -451,7 +468,7 @@ fn describe(request: &Request) -> String {
         Request::SetReceiver { name, .. } => format!("set the receiver {}", shown(name)),
         Request::RemoveReceiver { name } => format!("remove the receiver {}", shown(name)),
         Request::TestReceiver { .. } => "send a test message".into(),
-        Request::Pair { .. } => "pair a device".into(),
+        Request::PairingOptions | Request::Pair { .. } => "pair a device".into(),
         Request::Devices => "list the devices".into(),
         Request::SetPermissions { .. } => "change permissions".into(),
         Request::Revoke { .. } => "remove a device".into(),

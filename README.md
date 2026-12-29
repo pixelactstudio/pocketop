@@ -94,22 +94,14 @@ all receivers. [docs/tui.md](docs/tui.md) is about the interface.
 is called a face. Ten are ready-made, and `pocketop face new mine` writes a small one that works, to
 change as you like: see [docs/faces.md](docs/faces.md).
 
-**Android app.** Turn on access in the config file, for your [Tailscale](https://tailscale.com)
-network or the local one, then pair the device:
-
-```toml
-[remote]
-enabled = true
-interface = "tailscale" # or "lan"
-```
+**Android app.** Pair it with the machine, over [Tailscale](https://tailscale.com) or in the local network:
 
 ```sh
-pocketop pair            # shows a QR code
-pocketop devices list
-pocketop devices revoke <id>
+pocketop pair             # asks how it connects and what it may do, then shows a QR code
+pocketop devices          # pick one to change what it may do, or to remove it
 ```
 
-A device may only look. To let it end processes and restart services takes an administrator:
+A device may only look, until an administrator allows more:
 [docs/install.md](docs/install.md#paired-devices).
 
 ## What is recorded
@@ -165,8 +157,8 @@ pocketop telemetry off
   lists them. They let it read a lot, so treat its account like that of an administrator.
 - Only the user who installed the agent, and administrators, can use it.
 - What you do in the interface, such as ending a process, happens with your own rights.
-- Access from other devices is off until you turn it on. Then the agent listens on the one
-  interface you chose, with TLS and its own certificate. The QR code carries the fingerprint of
+- No port is open until you pair a device. Then the agent listens only in the network you chose
+  for it, with TLS and its own certificate. The QR code carries the fingerprint of
   that certificate, works once and expires after five minutes.
 - A paired device proves who it is with its own key every time, before the agent sends anything.
   It may only look, until an administrator permits more. Every action is recorded.

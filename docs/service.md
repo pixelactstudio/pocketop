@@ -90,8 +90,8 @@ flowchart TB
 | A script or program | [`pocketop api`](api.md). [Examples](examples.md) has some to copy |
 | Somewhere else | The [Android app](android.md) |
 
-**There is no web server.** The agent opens no port unless you turn on [paired
-devices](install.md#paired-devices), and then only on the network you choose.
+**There is no web server.** The agent opens no port until you [pair a
+device](install.md#paired-devices), and then only in the network you choose.
 
 **Use `pocketop api`, not the socket.** The socket is between the parts of one version of Pocketop.
 `pocketop api` adds what the agent leaves to you, such as logs and ending processes, works without the

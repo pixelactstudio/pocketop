@@ -32,9 +32,10 @@ alerts = "1y"
 commands = "redacted" # full, redacted or name: command lines can hold passwords
 
 [remote]
-# Access from paired devices.
-enabled = false
-interface = "tailscale" # tailscale, lan or the name of an interface
+# Access from paired devices. No port is open until you pair one with `pocketop pair`, and then only
+# in the network you choose there. `false` keeps all devices out.
+enabled = true
+interface = "auto" # or only one, whatever is chosen: tailscale, lan or the name of an interface
 port = 7677
 
 [telemetry]

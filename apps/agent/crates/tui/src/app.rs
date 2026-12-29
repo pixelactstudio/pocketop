@@ -987,7 +987,8 @@ impl App {
             Reply::Alerts(alerts) => self.on_alerts(alerts),
             Reply::Done => _ = self.on_change(id, Ok(())),
             // Nothing here asks for these.
-            Reply::Pairing(_)
+            Reply::PairingOptions(_)
+            | Reply::Pairing(_)
             | Reply::Devices(_)
             | Reply::ProcessDetails(_)
             | Reply::Logs(_)

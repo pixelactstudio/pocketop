@@ -44,33 +44,29 @@ updates**. Then the app sends no request for this.
 
 You can also install a new file over the old one yourself.
 
-## Allow access on the machine
-
-Access from other devices is off until you turn it on. As administrator,
-put this into the [config file](configuration.md#remote) of the machine. `pocketop config path`
-prints where it is:
-
-```toml
-[remote]
-enabled = true
-interface = "tailscale" # or "lan"
-```
-
-The agent notices the change by itself. With `tailscale`, the phone needs the Tailscale app, signed in
-to the same network.
-
 ## Pair
 
-1. On the machine, run `pocketop pair`. It shows a QR code and a link.
-2. In the app, tap **Add a machine**, then **Scan the QR code**. Without a camera, paste the link.
-3. The app shows the name and the address of the machine. Tap **Pair**.
+1. On the machine, run `pocketop pair`.
+2. It asks how the phone connects, if there is a choice. With **Tailscale** it works from anywhere, and the
+   phone needs the Tailscale app, signed in to the same network. **Local network** only works at that place.
+3. It asks what the phone may do. Without a choice, it may only look. Then it shows a QR code and a link.
+4. In the app, tap **Add a machine**, then **Scan the QR code**. Without a camera, paste the link.
+5. The app shows the name and the address of the machine. Tap **Pair**.
 
 The code works once and expires after five minutes. For the next phone or machine, run
-`pocketop pair` again.
+`pocketop pair` again. To move a phone to another network, pair it again and choose that one.
+
+If access is off in the [config file](configuration.md#remote), as it was at first up to version 0.2,
+`pocketop pair` asks whether to turn it on.
 
 ## What the phone may do
 
-A new phone may only look. An administrator of the machine can permit more:
+A phone may look, and what you allow it. Run this on the machine, pick the phone, and switch its
+rights on and off:
+
+```sh
+pocketop devices
+```
 
 | Permission | When pairing | Later |
 |---|---|---|
@@ -80,14 +76,17 @@ A new phone may only look. An administrator of the machine can permit more:
 | Read the log of the system, which can hold passwords | `--allow-logs` | `--logs` |
 | Change what is recorded and for how long, and so delete history. Turn on usage data and crash reports | `--allow-settings` | `--settings` |
 
+With the options, nothing is asked. Only an administrator can permit more, so the commands start `sudo` on Linux
+and macOS. On Windows, use a PowerShell that runs as administrator:
+
 ```sh
-sudo pocketop install --helper                      # once, for processes and services
-sudo pocketop pair --allow-kill --allow-services    # a new phone
-sudo pocketop devices allow <id> --kill --services  # a phone that is already paired
+sudo pocketop install --helper               # once, for processes and services
+pocketop pair --allow-kill --allow-services  # a new phone
+pocketop devices allow "Pixel 9" --kill      # gives a phone one more right
+pocketop devices deny "Pixel 9" --kill       # takes it away
 ```
 
-`devices allow` sets all permissions at once, so name those that it should keep.
-[Paired devices](install.md#paired-devices) has the commands for Windows, and
+[Paired devices](install.md#paired-devices) has more about the commands, and
 [Security](security.md#paired-devices) explains what protects the connection.
 
 ## Alerts on the phone
@@ -156,8 +155,7 @@ revoke it on each machine, as below.
 
 ## Remove a phone or a machine
 
-- **A phone that is lost or sold:** `pocketop devices list` shows its ID, and
-  `pocketop devices revoke <id>` ends its access.
+- **A phone that is lost or sold:** run `pocketop devices` on the machine, pick it and choose **Remove it**.
 - **A machine in the app:** open it, tap the three dots, then **Remove**. The phone deletes its key.
 
 ## When it does not connect

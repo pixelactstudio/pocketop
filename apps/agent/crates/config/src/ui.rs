@@ -4,6 +4,7 @@ use std::{env, fs, io};
 
 use serde::Deserialize;
 
+use crate::values::set;
 use crate::{Error, Face};
 
 /// The terminal interface.
@@ -167,40 +168,12 @@ impl Ui {
 
     /// The text of a config file, with this face as the one to open. The rest stays as it is.
     pub fn with_face(text: &str, name: &str) -> Result<String, Error> {
-        #[derive(Deserialize)]
-        struct File {
-            ui: Option<Section>,
-        }
-        #[derive(Deserialize)]
-        struct Section {
-            face: Option<toml::Spanned<String>>,
-        }
         let expected = Self {
             face: name.into(),
             ..Self::parse(text)?.unwrap_or_default()
         };
-        let file: File = toml::from_str(text).map_err(|error| Error::Invalid(error.to_string()))?;
-
-        let mut text = text.to_owned();
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        let mut end = 0;
-        let below_header = text.split_inclusive('\n').find_map(|line| {
-            end += line.len();
-            // Some editors of Windows begin a file with this mark.
-            let code = line.trim_start_matches('\u{feff}').split('#').next()?;
-            (code.trim() == "[ui]").then_some(end)
-        });
-        if let Some(face) = file.ui.and_then(|ui| ui.face) {
-            text.replace_range(face.span(), &format!("\"{name}\""));
-        } else if let Some(place) = below_header {
-            text.insert_str(place, &format!("face = \"{name}\"\n"));
-        } else {
-            let gap = if text.is_empty() { "" } else { "\n" };
-            text.push_str(&format!("{gap}[ui]\nface = \"{name}\"\n"));
-        }
-        // TOML has more ways to write a section than the ones above.
+        let text = set(text, "ui", "face", &format!("\"{name}\""))?;
+        // TOML has more ways to write a section than `set` knows.
         match Self::parse(&text) {
             Ok(Some(ui)) if ui == expected => Ok(text),
             _ => Err(Error::Invalid(format!(

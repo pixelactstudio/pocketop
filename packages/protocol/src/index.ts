@@ -30,6 +30,8 @@ export type * from "./Metric";
 export type * from "./Needs";
 export type * from "./Network";
 export type * from "./Pairing";
+export type * from "./PairingNetwork";
+export type * from "./PairingOptions";
 export type * from "./Permissions";
 export type * from "./Point";
 export type * from "./Port";

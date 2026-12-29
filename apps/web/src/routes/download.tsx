@@ -42,8 +42,8 @@ const FIRST_STEPS = [
 
 const PHONE_STEPS = [
   "Open the file on the phone. Android asks once whether your browser may install apps.",
-  "Turn on access from other devices in the config of the machine.",
-  "Run pocketop pair on it, and scan the code with the app.",
+  "Run pocketop pair on the machine. It asks how the phone connects and what it may do.",
+  "Scan the code that it shows with the app.",
 ];
 
 function Download() {

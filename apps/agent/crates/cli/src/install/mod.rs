@@ -35,6 +35,26 @@ pub fn advice(command: &str) -> String {
     }
 }
 
+/// Runs a command of this program again through sudo, which asks for the password, and does not
+/// return then. Otherwise, such as in a script, it returns `reason` and how to do it.
+pub fn elevate(reason: &str, command: &[String]) -> Box<dyn std::error::Error> {
+    #[cfg(unix)]
+    // SAFETY: geteuid cannot fail and touches no memory.
+    if pocketop_tui::prompt::can_ask() && unsafe { libc::geteuid() } != 0 {
+        use std::os::unix::process::CommandExt;
+
+        if let Ok(program) = env::current_exe() {
+            println!("This needs sudo, because {reason}.");
+            // Only returns when there is no sudo.
+            let _ = std::process::Command::new("sudo")
+                .arg(program)
+                .args(command)
+                .exec();
+        }
+    }
+    format!("{reason}. {}", advice(&command.join(" "))).into()
+}
+
 /// The command that updates this program, when it came from a package manager, and the one for the
 /// agent when the first one leaves that out.
 pub fn package_manager() -> Result<Option<(&'static str, Option<&'static str>)>> {

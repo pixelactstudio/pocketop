@@ -100,7 +100,7 @@ fn choose(wanted: &str, all: Vec<Interface>, defaults: &[String]) -> Result<Inte
     let Some(found) = found else {
         return Err(match wanted {
             "tailscale" => "Tailscale is not connected on this machine. Start it with \
-                `tailscale up`, or choose another interface for remote.interface."
+                `tailscale up`, or use another network."
                 .into(),
             "lan" => "This machine is not in a local network, or reaches it through a VPN. Set \
                 remote.interface to the name of the interface to use."

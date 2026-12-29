@@ -496,6 +496,7 @@ fn random_id() -> String {
 fn remote(config: &Config) -> &'static str {
     match &*config.remote.interface {
         _ if !config.remote.enabled => "off",
+        "auto" => "auto",
         "tailscale" => "tailscale",
         "lan" => "lan",
         _ => "interface",
