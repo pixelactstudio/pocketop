@@ -97,6 +97,15 @@ If you used the install script before, the agent moves to the package, with its 
 paired devices. The program of the script stays until version 0.2.0 and hides the new one, so delete it:
 `sudo rm /usr/local/bin/pocketop`.
 
+## The short name
+
+`pkt` does the same as `pocketop`, with all its commands: `pkt status`, `sudo pkt update`. `install` makes it,
+as a link to the program. If another program is called `pkt`, that one stays, `install` says so and only
+`pocketop` works. `uninstall` removes the link again.
+
+On Linux with a package, the link comes with the agent. Homebrew and Scoop make it themselves. On Windows
+there is none with `-Cli`, because links need an administrator there.
+
 ## Files
 
 All files are on the [download page](https://pocketop.damnlabs.com/download), with their checksums
@@ -124,6 +133,7 @@ This is what `install` does:
 | | |
 |---|---|
 | `/usr/local/bin/pocketop` | The program. Packages use `/usr/bin` |
+| `/usr/local/bin/pkt` | A link to the program, the [short name](#the-short-name) |
 | `/etc/pocketop/config.toml` | The config, readable for root and the agent. An existing file stays |
 | `/var/lib/pocketop` | History, certificate and paired devices, only for the agent |
 | `/etc/systemd/system/pocketop.service` | The agent |
@@ -285,12 +295,13 @@ sudo pocketop uninstall           # keeps config and history
 sudo pocketop uninstall --purge   # deletes them too, after asking
 ```
 
-On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there.
+On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there. The same goes for
+`/usr/local/bin/pkt`, also with the package.
 
 For packages, remove the package. `apt purge` also deletes config and history. With `dnf`,
 `zypper` and `pacman`, run `sudo pocketop uninstall --purge` before that to delete them.
 
-If you only installed the program, delete `~/.local/bin/pocketop`, or
+If you only installed the program, delete `~/.local/bin/pocketop` and `~/.local/bin/pkt`, or
 `%LOCALAPPDATA%\Programs\pocketop` on Windows.
 
 On Windows, one thing is left: the empty profile that Windows made for the account of the agent. It

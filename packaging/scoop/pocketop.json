@@ -10,7 +10,7 @@
       "extract_dir": "pocketop-x86_64-pc-windows-msvc"
     }
   },
-  "bin": "pocketop.exe",
+  "bin": ["pocketop.exe", ["pocketop.exe", "pkt"]],
   "notes": "History and alerts need the agent. In PowerShell as administrator, also after an upgrade: & \"$(scoop prefix pocketop)\\pocketop.exe\" install",
   "checkver": "github",
   "autoupdate": {

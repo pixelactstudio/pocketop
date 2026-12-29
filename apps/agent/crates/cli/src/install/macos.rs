@@ -7,10 +7,11 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt, lchown};
 use std::path::Path;
 use std::process::Command;
 
-use super::{advice, confirm_purge};
+use super::{advice, confirm_purge, shortcut};
 use crate::{Result, client};
 
 const PROGRAM: &str = "/usr/local/bin/pocketop";
+const SHORTCUT: &str = "/usr/local/bin/pkt";
 const CONFIG_DIR: &str = "/usr/local/etc/pocketop";
 const STATE_DIR: &str = "/usr/local/var/pocketop";
 const SERVICE: &str = "system/dev.pocketop.agent";
@@ -65,6 +66,10 @@ pub fn install(helper: bool) -> Result {
     output("/bin/launchctl", &["bootstrap", "system", PLIST])?;
     client::run(client::wait_for_agent())?;
     println!("The agent is running as {name}. `pocketop` opens the interface.");
+    // Homebrew makes its own.
+    if program == PROGRAM {
+        shortcut::add(Path::new(SHORTCUT), Path::new(PROGRAM));
+    }
     Ok(())
 }
 
@@ -83,6 +88,7 @@ pub fn uninstall(purge: bool) -> Result {
     if fs::symlink_metadata(PROGRAM).is_ok_and(|found| found.is_file()) {
         remove(PROGRAM)?;
     }
+    shortcut::remove(Path::new(SHORTCUT))?;
     if purge {
         remove(CONFIG_DIR)?;
         remove(STATE_DIR)?;

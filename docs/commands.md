@@ -4,7 +4,7 @@ description: Everything the command line can do
 ---
 
 `pocketop` without a command opens the [terminal interface](tui.md), or the [face](faces.md)
-of your choice. `pocketop help <command>`
+of your choice. `pkt` is [short for `pocketop`](install.md#the-short-name) in all commands. `pocketop help <command>`
 explains a command, and `pocketop --version` prints the version.
 
 ## The agent

@@ -77,7 +77,7 @@ use windows_service::service::{
 };
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
-use super::{advice, confirm_purge, search_path};
+use super::{advice, confirm_purge, search_path, shortcut};
 use crate::{Result, client, update};
 
 pub const AGENT: &str = "pocketop";
@@ -198,6 +198,8 @@ pub fn install(helper: bool) -> Result {
         "\nThe agent is running. Your user and administrators can use it.\n\
          Open a new terminal and run `pocketop` for the interface."
     );
+    // `uninstall` removes it with the folder.
+    shortcut::add(&places.program_dir.join("pkt.exe"), &places.program);
     Ok(())
 }
 

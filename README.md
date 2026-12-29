@@ -66,7 +66,7 @@ To see it without installing anything, unpack an archive and run `./pocketop`.
 ## First steps
 
 ```sh
-pocketop                 # the interface
+pocketop                 # the interface. `pkt` is short for `pocketop`
 pocketop status          # what the agent does, what it uses, what it misses
 pocketop alerts list     # the rules, and which ones are firing
 ```
