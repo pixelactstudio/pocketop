@@ -74,4 +74,6 @@
   .form .chips { padding: 0; }
   .alerts-label { font-size: 13px; line-height: 18px; color: var(--text-quiet); }
   .alerts-on .toggle, .alerts-row .toggle { margin: 0; }
+  .alerts-broken { display: block; }
+  .alerts-test { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 }
