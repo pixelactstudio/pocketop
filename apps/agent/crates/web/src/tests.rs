@@ -878,6 +878,8 @@ async fn plain_http_through_tailscale_only_learns_where_https_is() {
 
 const HTTPS: &str = "https://atlas.tail1234.ts.net:7679";
 const OWNER: &str = "dana@example.com";
+/// The addresses of this computer in the tailnet.
+const OWN: [&str; 2] = ["100.64.0.1", "fd7a:115c:a1e0::1"];
 /// As `tailscale serve` passes on what a device of the owner asks.
 const FROM_OWNER: [(&str, &str); 6] = [
     ("host", "atlas.tail1234.ts.net:7679"),
@@ -893,6 +895,7 @@ fn note(machine: &Machine, owner: Option<&str>) {
     let tailnet = Tailnet {
         address: HTTPS.to_owned(),
         owner: owner.map(str::to_owned),
+        own: OWN.map(|one| one.parse().unwrap()).to_vec(),
     };
     machine.server.store.note_tailnet(&tailnet).unwrap();
 }
@@ -947,6 +950,15 @@ async fn a_device_of_the_owner_needs_no_code_through_tailscale() {
             from_owner_but(&[("tailscale-user-login", "eve@example.com")]),
         ),
         ("no login", without("tailscale-user-login")),
+        ("no address", without("x-forwarded-for")),
+        (
+            "this computer",
+            from_owner_but(&[("x-forwarded-for", OWN[0])]),
+        ),
+        (
+            "this computer by IPv6",
+            from_owner_but(&[("x-forwarded-for", OWN[1])]),
+        ),
         ("two logins", and(("tailscale-user-login", OWNER))),
         ("funnel", and(("tailscale-funnel-request", "?1"))),
         (
@@ -988,6 +1000,30 @@ async fn a_device_of_the_owner_needs_no_code_through_tailscale() {
     assert_eq!(machine.says(&token).await, (true, false, true));
     machine.headers = vec![PASSED_ON];
     assert_eq!(machine.says(&token).await, (true, false, false));
+}
+
+/// Every user of this computer can open its address in the tailnet.
+#[tokio::test]
+async fn a_page_from_this_computer_through_tailscale_goes_to_the_local_address() {
+    let mut machine = Machine::new().await;
+    note(&machine, Some(OWNER));
+    let there = format!("http://127.0.0.1:{}/m/this?a=b", machine.address.port());
+    for scheme in ["https", "http"] {
+        machine.headers =
+            from_owner_but(&[("x-forwarded-for", OWN[0]), ("x-forwarded-proto", scheme)]);
+        let answer = machine.get("/m/this?a=b", &[GZIP]).await;
+        if cfg!(target_os = "linux") {
+            assert_eq!(answer.status, 307, "{scheme}");
+            assert_eq!(answer.header("location"), Some(&*there), "{scheme}");
+        } else {
+            assert_ne!(answer.header("location"), Some(&*there), "{scheme}");
+        }
+    }
+    // Only pages, and only where somebody needs no sign-in.
+    assert_ne!(machine.get("/api/hello", &[]).await.status, 307);
+    note(&machine, None);
+    machine.headers = from_owner_but(&[("x-forwarded-for", OWN[0])]);
+    assert_eq!(machine.get("/", &[GZIP]).await.status, 200);
 }
 
 /// On Linux, the programs of the same user. The tests are those.

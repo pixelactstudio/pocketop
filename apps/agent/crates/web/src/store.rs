@@ -3,6 +3,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -63,6 +64,8 @@ pub struct Tailnet {
     pub address: String,
     /// The login in Tailscale of the owner, who needs no sign-in. A computer with tags has none.
     pub owner: Option<String>,
+    /// The addresses of this computer in the tailnet.
+    pub own: Vec<IpAddr>,
 }
 
 pub struct Store {
@@ -143,7 +146,8 @@ impl Store {
     pub fn note_tailnet(&self, tailnet: &Tailnet) -> Result<(), String> {
         let file = self.dir.join(ADDRESS);
         let owner = tailnet.owner.as_deref().unwrap_or_default();
-        let note = format!("{}\n{owner}\n", tailnet.address);
+        let own: Vec<String> = tailnet.own.iter().map(ToString::to_string).collect();
+        let note = format!("{}\n{owner}\n{}\n", tailnet.address, own.join(" "));
         private::write(&file, note.as_bytes())
             .map_err(|error| format!("cannot write {}: {error}", file.display()))
     }
@@ -154,9 +158,11 @@ impl Store {
         let mut lines = note.lines();
         let address = lines.next().filter(|line| line.starts_with("https://"))?;
         let owner = lines.next().filter(|line| !line.is_empty());
+        let own = lines.next().unwrap_or_default().split_whitespace();
         Some(Tailnet {
             address: address.to_owned(),
             owner: owner.map(str::to_owned),
+            own: own.filter_map(|one| one.parse().ok()).collect(),
         })
     }
 

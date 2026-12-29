@@ -7,6 +7,7 @@ use std::env;
 use std::fs;
 use std::io::{self, IsTerminal, Read};
 use std::iter;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -43,6 +44,7 @@ pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
     store.note_tailnet(&Tailnet {
         address: address.clone(),
         owner: node.owner.clone(),
+        own: node.own.clone(),
     })?;
     node.add(&missing, io::stdin().is_terminal())
         .map_err(|error| {
@@ -352,6 +354,8 @@ struct Node {
     has_https: bool,
     /// The login whose devices need no sign-in, see [`owner`].
     owner: Option<String>,
+    /// Its addresses in the tailnet.
+    own: Vec<IpAddr>,
 }
 
 impl Node {
@@ -381,11 +385,14 @@ impl Node {
             );
         }
         let certificates = status["CertDomains"].as_array();
+        let own = status["Self"]["TailscaleIPs"].as_array();
+        let own = own.into_iter().flatten().filter_map(Value::as_str);
         Ok(Self {
             program,
             name: name.to_owned(),
             has_https: certificates.is_some_and(|names| !names.is_empty()),
             owner: owner(status),
+            own: own.filter_map(|one| one.parse().ok()).collect(),
         })
     }
 
@@ -656,6 +663,11 @@ mod tests {
         let node = read(status.clone()).unwrap();
         assert_eq!(node.address(9000), "https://atlas.tail1234.ts.net:9001");
         assert_eq!(node.typed(9000), "atlas:9000");
+        assert_eq!(node.own, [] as [IpAddr; 0]);
+        let mut addressed = status.clone();
+        addressed["Self"]["TailscaleIPs"] = json!(["100.64.0.1", "fd7a:115c:a1e0::1"]);
+        let own = ["100.64.0.1", "fd7a:115c:a1e0::1"].map(|one| one.parse::<IpAddr>().unwrap());
+        assert_eq!(read(addressed).unwrap().own, own);
         assert!(!node.has_https);
         let mut secure = status.clone();
         secure["CertDomains"] = json!([NAME]);

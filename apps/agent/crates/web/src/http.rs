@@ -1,7 +1,7 @@
 //! One HTTP connection: the files of the page, the login, and the way to the WebSocket.
 
 use std::convert::Infallible;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use http_body_util::{BodyExt, Full, Limited};
@@ -145,6 +145,9 @@ async fn route(
     peer: SocketAddr,
     mut request: Request<Incoming>,
 ) -> Response<Body> {
+    if let Some(response) = to_this_computer(server, &request) {
+        return response;
+    }
     // Before all else, so that nothing of the page goes over plain HTTP to another device.
     if is_plain_from_elsewhere(request.headers()) {
         return to_https(server, request.method(), request.uri());
@@ -302,16 +305,19 @@ fn is_owner(server: &Server, headers: &HeaderMap, peer: SocketAddr) -> bool {
         return !passed_on.iter().any(|name| headers.contains_key(*name))
             && runs_as(peer, server.port, &[]) == Some(true);
     }
-    is_from_owner_in_tailnet(server, headers)
+    // Tailscale runs as root or as the user. Anyone else here who connects can make its headers up.
+    is_from_owner_in_tailnet(server, headers) && runs_as(peer, server.port, &[0]) != Some(false)
 }
 
 /// Whether `tailscale serve` passes this on with HTTPS from a device of the owner. It drops what a
 /// client says in the headers of Tailscale, and names the user of the device. A device with tags
-/// has none.
+/// has none. Not from this computer: every user and program here can open its address in the
+/// tailnet, and Tailscale names the owner for all of them.
 fn is_from_owner_in_tailnet(server: &Server, headers: &HeaderMap) -> bool {
     let Some(Tailnet {
         address,
         owner: Some(owner),
+        own,
     }) = server.store.tailnet()
     else {
         return false;
@@ -324,6 +330,7 @@ fn is_from_owner_in_tailnet(server: &Server, headers: &HeaderMap) -> bool {
         && only(headers, "x-forwarded-proto") == Some("https")
         && only(headers, "tailscale-user-login") == Some(owner.as_str())
         && !headers.contains_key("tailscale-funnel-request")
+        && passed_on_from(headers).is_some_and(|from| !own.contains(&from))
 }
 
 /// Whether the program at the other end of the connection runs as the user of this server, or as
@@ -377,21 +384,46 @@ fn to_https(server: &Server, method: &Method, uri: &Uri) -> Response<Body> {
     if !matches!(*method, Method::GET | Method::HEAD) || uri.path().starts_with("/api/") {
         return error(StatusCode::FORBIDDEN, "https");
     }
-    // After the address of this computer, so `//other` stays a path here.
-    let path = uri.path_and_query().map(|path| path.as_str());
-    let path = path.filter(|path| path.starts_with('/')).unwrap_or("/");
-    let location = server
+    let there = server
         .store
         .tailnet()
-        .and_then(|tailnet| HeaderValue::from_str(&format!("{}{path}", tailnet.address)).ok());
-    let Some(location) = location else {
+        .and_then(|tailnet| redirect(&tailnet.address, uri));
+    there.unwrap_or_else(|| {
         let sentence = "Run `pocketop web --tailscale on` on the computer of this page.";
-        return text(StatusCode::NOT_FOUND, sentence);
-    };
+        text(StatusCode::NOT_FOUND, sentence)
+    })
+}
+
+/// A browser on this computer that opens the page through Tailscale is sent to the local address.
+/// There it needs no sign-in only if it runs as the user of the server, see [`is_owner`].
+fn to_this_computer(server: &Server, request: &Request<Incoming>) -> Option<Response<Body>> {
+    let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
+    if !cfg!(target_os = "linux") || !is_read || request.uri().path().starts_with("/api/") {
+        return None;
+    }
+    let from = passed_on_from(request.headers())?;
+    let tailnet = server.store.tailnet()?;
+    if tailnet.owner.is_none() || !tailnet.own.contains(&from) {
+        return None;
+    }
+    redirect(&format!("http://127.0.0.1:{}", server.port), request.uri())
+}
+
+/// Sends to the same path at `address`, which never comes from the request.
+fn redirect(address: &str, uri: &Uri) -> Option<Response<Body>> {
+    // After the address, so `//other` stays a path there.
+    let path = uri.path_and_query().map(|path| path.as_str());
+    let path = path.filter(|path| path.starts_with('/')).unwrap_or("/");
+    let location = HeaderValue::from_str(&format!("{address}{path}")).ok()?;
     let mut response = empty(StatusCode::TEMPORARY_REDIRECT);
     response.headers_mut().insert(header::LOCATION, location);
     set(&mut response, header::CACHE_CONTROL, "no-store");
-    response
+    Some(response)
+}
+
+/// Where Tailscale, or another proxy, says that it got the request from.
+fn passed_on_from(headers: &HeaderMap) -> Option<IpAddr> {
+    only(headers, "x-forwarded-for")?.parse().ok()
 }
 
 async fn add(server: &Server, request: Request<Incoming>) -> Response<Body> {
