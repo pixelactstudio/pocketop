@@ -2,6 +2,7 @@
 import { useScreen } from '../context.ts';
 import { ListDetail } from '../parts/detail.tsx';
 import { Section } from '../parts/page.tsx';
+import './details.css';
 
 export default function Disks() {
   const { machine } = useScreen();

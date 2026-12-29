@@ -2,6 +2,7 @@
 import { useScreen } from '../context.ts';
 import { ListDetail } from '../parts/detail.tsx';
 import { Section } from '../parts/page.tsx';
+import './running.css';
 
 export default function Running() {
   const { machine } = useScreen();

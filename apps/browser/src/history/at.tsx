@@ -3,6 +3,7 @@ import { dateAndYear, clock } from '@pocketop/client/format.ts';
 import { useParams } from '@tanstack/react-router';
 
 import { PageHead } from '../parts/page.tsx';
+import './history.css';
 
 export default function At() {
   const time = Number(useParams({ strict: false }).time);

@@ -2,6 +2,7 @@
 import { useParams } from '@tanstack/react-router';
 
 import { DetailHead } from '../parts/detail.tsx';
+import './alerts.css';
 
 export default function Receiver() {
   const { name } = useParams({ strict: false });

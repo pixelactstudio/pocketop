@@ -1,0 +1,4 @@
+/* Styles of the history screens. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `history-`. */
+@layer components {
+}

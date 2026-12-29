@@ -1,0 +1,4 @@
+/* Styles of the pages of one measurement. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `details-`. */
+@layer components {
+}

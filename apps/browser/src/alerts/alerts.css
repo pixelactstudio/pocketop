@@ -1,0 +1,4 @@
+/* Styles of alerts, rules and receivers. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `alerts-`. */
+@layer components {
+}

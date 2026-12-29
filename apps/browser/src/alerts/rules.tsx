@@ -2,6 +2,7 @@
 import { useScreen } from '../context.ts';
 import { ListDetail } from '../parts/detail.tsx';
 import { Section } from '../parts/page.tsx';
+import './alerts.css';
 
 export default function Rules() {
   const { machine } = useScreen();
