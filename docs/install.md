@@ -306,7 +306,7 @@ On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there
 
 `uninstall` also turns off [`pocketop web --always on`](web.md#keep-it-on) of the user who runs it
 through `sudo`, and stops [Tailscale passing it on](web.md#from-a-phone-or-another-computer). If
-Tailscale needs an administrator for that, `uninstall` prints the command and does not run it. Other
+Tailscale needs an administrator for that, `uninstall` prints the commands and does not run them. Other
 users run `pocketop web --always off` themselves, and so does whoever removes only the program. The
 logins and machines of the page stay in [your own folder](security.md#what-is-kept-where), also with
 `--purge`.

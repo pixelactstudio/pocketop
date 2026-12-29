@@ -225,13 +225,21 @@ pocketop web --tailscale on     # starts the page with your login, and lets your
 pocketop web --tailscale off    # stops passing it on. The page stays on for this computer
 ```
 
-`on` does what [`--always on`](#keep-it-on) does, and asks Tailscale to pass the page on. It prints the
-address, such as `https://atlas.tail1234.ts.net:7678`, and a link that signs in, also as a QR code.
+`on` does what [`--always on`](#keep-it-on) does, and asks Tailscale to pass the page on. It prints a
+short address to type, such as `atlas:7678`, and a link that signs in, also as a QR code.
 
-1. Scan the code with the other device, or open the link there. It works once, for five minutes, and
+1. Turn Tailscale on, on the other device.
+2. To sign in, scan the code with it, or open the link there. The link works once, for five minutes, and
    whoever uses it first gets in.
-2. For a new link, run `pocketop web --tailscale on` again. With `--control`, the link may also
-   [change things](#what-the-page-may-do).
+3. Later, type `atlas:7678` there: the name of the computer in Tailscale, and the port. There is no DNS
+   to set up, because a tailnet has MagicDNS on from the start. If the browser searches for it instead,
+   type `http://atlas:7678`.
+
+For a new link, run `pocketop web --tailscale on` again. With `--control`, the link may also
+[change things](#what-the-page-may-do).
+
+The short address only forwards to the long one, such as `https://atlas.tail1234.ts.net:7679`. The page is
+there, with HTTPS, and [never over plain HTTP](security.md#a-proxy-in-front).
 
 - Tailscale has to be installed and connected on this computer, and MagicDNS has to be on in your
   tailnet.
@@ -239,8 +247,8 @@ address, such as `https://atlas.tail1234.ts.net:7678`, and a link that signs in,
   its operator, so `sudo` runs `tailscale serve`.
 - The first time, Tailscale may show an address where you allow HTTPS for your tailnet. With HTTPS, the
   names of your computers and of your tailnet appear in public logs of certificates.
-- The port is the same on both sides, 7678 without `--port`. If Tailscale already passes that port on to
-  something else, pick another one.
+- Tailscale takes two ports: 7678 for the short address and 7679 for the page. With `--port`, that one and
+  the next. If Tailscale already passes one of them on to something else, pick another one.
 
 The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only a link signs in,
 so give it to nobody else. Do not use `tailscale funnel`: it puts the page into the internet.
@@ -292,15 +300,16 @@ then, the machine still lets the key in.
 | `this needs Tailscale` | [Install Tailscale](https://tailscale.com/download), sign in, and run the command again |
 | `Tailscale is not connected`, or `tailscale status --json` did not work | Open Tailscale, or run `tailscale up` |
 | `this computer has no name in your tailnet` | Turn on MagicDNS in the [DNS settings](https://login.tailscale.com/admin/dns) of the tailnet |
-| `Tailscale already passes port 7678 on to something else` | Pick another one with `--port`. `tailscale serve status` shows what has it |
-| `Tailscale Funnel opens port 7678 to the whole internet` | Run the command that the message names |
-| `Tailscale needs an administrator for this` | Run the command that it prints, or run yours again in a terminal, where `sudo` can ask for the password |
-| `Tailscale does not pass the page on yet` | Allow HTTPS for your tailnet, at the address that Tailscale shows or in its DNS settings, and run the command again |
+| `Tailscale already passes port … on to something else` | The page needs two ports, 7678 and 7679. Pick another one with `--port`. `tailscale serve status` shows what has them |
+| `Tailscale Funnel opens port … to the whole internet` | Run the command that the message names |
+| `Tailscale needs an administrator for this` | Run the commands that it prints, or run yours again in a terminal, where `sudo` can ask for the password |
+| `Tailscale does not pass port … on yet` | Allow HTTPS for your tailnet, at the address that Tailscale shows or in its DNS settings, and run the command again |
 
 ### In the browser
 
 | The page says | Do this |
 |---|---|
+| Run `pocketop web --tailscale on` on the computer of this page | The short address reached it, but it has no HTTPS address for you. Run that command there |
 | Open Pocketop with a link | Run `pocketop web` and open the new link. A login counts for one address: to a browser, `localhost` and `127.0.0.1` are two, and so are two ports |
 | This link was already used or is too old | Run `pocketop web` again. If you did not use it, and the terminal says `Signed in: …`, somebody else did: [end all logins](security.md#end-all-logins) |
 | Pocketop web does not answer | Run `pocketop web` on the computer again. The page comes back by itself |

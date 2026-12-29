@@ -125,6 +125,7 @@ links.
 | `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, and a random key by which a second `pocketop web` knows the first one |
 | `web-machines.json` | For each paired machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it |
 | `web-always` | The port and process of the page that starts with your login |
+| `web-tailscale` | The HTTPS address at which Tailscale passes the page on, for who comes over plain HTTP |
 | The browser | Its login, the alerts that you ignore, and your price of electricity |
 
 The files are in `~/.local/state/pocketop` on Linux, or in `$XDG_STATE_HOME/pocketop`, in
@@ -150,16 +151,23 @@ machine in the page only forgets it on this computer. So that the machine refuse
 ### A proxy in front
 
 [`pocketop web --tailscale on`](web.md#from-a-phone-or-another-computer) lets Tailscale pass the page on to
-your tailnet. Pocketop sets up no other way in: `pocketop web` still listens on `127.0.0.1` only. Whoever
-reaches the page this way can load it and see the version of Pocketop, but cannot sign in without a link.
+your tailnet. Pocketop sets up no other way in: `pocketop web` still listens on `127.0.0.1` only. Tailscale
+passes on two ports: the page with HTTPS, and plain HTTP for the short name of the computer.
+
+The page is never given over plain HTTP. When Tailscale is off on a device, somebody in its network can
+answer for a short name such as `atlas`. Over HTTP, their page would have the same address as yours, and
+could read the login or leave a script in the browser. So over plain HTTP the server only says where HTTPS
+is, at the long name, for which nobody else can get a certificate.
+
+Whoever reaches the page can load it and see the version of Pocketop, but cannot sign in without a link.
 A login has the same rights on every way.
 
 `tailscale funnel` would open the page to the whole internet, so do not use it. `--tailscale on` refuses
-when Funnel is already on for the port.
+when Funnel is already on for one of the ports.
 
-Tailscale keeps passing the port on while the page does not run, such as after a restart before you log
-in. Whatever program has the port then is what your tailnet reaches. `pocketop web --tailscale off` and
-`--always off` end that.
+Tailscale keeps passing the ports on while the page does not run, such as after a restart before you log
+in. Whatever program has the port of the page then is what your tailnet reaches. `pocketop web --tailscale
+off` and `--always off` end that.
 
 ## The Android app
 
