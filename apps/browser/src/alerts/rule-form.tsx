@@ -40,11 +40,14 @@ import { RuleHistory } from './rule-history.tsx';
 const OTHER = '\u0001';
 
 /** The rule in one sentence, as the app reads it back. */
-const readBack = (form: RuleForm) =>
-  sentenceOf(form, 'C')
+const readBack = (form: RuleForm) => {
+  const words = sentenceOf(form, 'C')
     .map(({ text, part }) => (part === 'severity' ? `${text} message` : text))
     .join(' ')
     .replace(/ send (an?) /, ', send $1 ');
+  // A written condition has no words of its own.
+  return form.simple ? words : `When ${form.when.trim() || '…'} ${words}`;
+};
 
 const sameSettings = (a: RuleSettings | null, b: RuleSettings | null) => JSON.stringify(a) === JSON.stringify(b);
 
