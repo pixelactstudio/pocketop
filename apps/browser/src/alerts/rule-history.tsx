@@ -16,6 +16,7 @@ import { useScreen } from '../context.ts';
 import { Marks, RecordedGraph } from '../parts/graph.tsx';
 import { Figure } from '../parts/stage.tsx';
 import { Failed, Waiting } from '../parts/states.tsx';
+import { useScale } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
 import { ALERT_EVENTS, said, useRecording } from './data.ts';
 
@@ -64,6 +65,7 @@ function Fired({ range, fired, severity, label }: { range: TimeRange; fired: rea
 
 function Numbers({ form, rule, watched, onLimit }: Props & { watched: Target }) {
   const { connection } = useScreen();
+  const scale = useScale();
   const { what, which, compare, limit } = watched;
   const condition = testsOf(form.when);
   const tests = condition && !condition.state ? condition.tests : null;
@@ -109,7 +111,7 @@ function Numbers({ form, rule, watched, onLimit }: Props & { watched: Target }) 
   }
   if (!bounds || all.length === 0) return <Note>Nothing was recorded for this in the last 7 days.</Note>;
 
-  const format = (value: number) => valueText(what, value, 'C');
+  const format = (value: number) => valueText(what, value, scale);
   const days = Math.min(DAYS, Math.max(1, Math.ceil((data.range.to - all[0]!.time) / DAY)));
   const firings = tests ? wouldHaveFired(tracks, tests, periodMs(form.lasting) ?? 0) : [];
   const most = isRoom(what)
@@ -123,7 +125,7 @@ function Numbers({ form, rule, watched, onLimit }: Props & { watched: Target }) 
       {limit === null ? (
         <Said
           name={nameOf(what)}
-          number={nowText(what, all.reduce((sum, point) => sum + point.value, 0) / all.length, 'C')}
+          number={nowText(what, all.reduce((sum, point) => sum + point.value, 0) / all.length, scale)}
           unit={`on average in ${plural(days, 'day')}`}
           below={drawn}
         />

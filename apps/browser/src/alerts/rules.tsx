@@ -14,12 +14,14 @@ import { Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Failed, NotAllowed, Nothing, TooOld, useMay, Waiting } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
+import { useScale } from '../prefs.ts';
 import { said, useRules } from './data.ts';
 import { AlertsNav } from './nav.tsx';
 import './alerts.css';
 
 function Row({ rule }: { rule: AlertRule }) {
   const { machine, connection, state, online, now } = useScreen();
+  const scale = useScale();
   const may = useMay('alerts');
   const open = useOpenDetail();
   const [switched, setSwitched] = useState<{ of: AlertRule; on: boolean } | null>(null);
@@ -42,7 +44,7 @@ function Row({ rule }: { rule: AlertRule }) {
         icon={signOf(when)}
         name={capital(clean(name))}
         second={
-          <span className={alert ? `alerts-fires ${alert.severity}` : ''}>{clean(ruleLine(rule, alert, now, 'C'))}</span>
+          <span className={alert ? `alerts-fires ${alert.severity}` : ''}>{clean(ruleLine(rule, alert, now, scale))}</span>
         }
       />
       {may && rule.source !== 'file' ? (

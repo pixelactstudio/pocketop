@@ -12,6 +12,7 @@ import type { Range } from '../graph.ts';
 import { Icon } from '../parts.tsx';
 import { useOpenDetail } from '../parts/detail.tsx';
 import { LinkItem } from '../parts/rows.tsx';
+import { useScale } from '../prefs.ts';
 import { useRules } from './data.ts';
 
 /** The times that "Past" can show, and how far back each goes. */
@@ -40,13 +41,14 @@ export const stamp = (time: number, now: number) =>
 /** `Disk /backup: 95% used`, with the value as it is now. */
 export function useSaid() {
   const { state } = useScreen();
+  const scale = useScale();
   const rules = useRules().data;
   // As it is: it may begin with the name of a service or a file.
   return (alert: PastAlert) =>
     saidOf(
       cleanText(
         alert.to === null
-          ? presentText(alert, rules?.find(({ settings }) => settings.name === alert.rule), state.live, 'C')
+          ? presentText(alert, rules?.find(({ settings }) => settings.name === alert.rule), state.live, scale)
           : alert.message,
         200,
       ),

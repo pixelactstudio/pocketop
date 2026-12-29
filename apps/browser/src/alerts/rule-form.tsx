@@ -32,6 +32,7 @@ import { NumberField, SelectField, TextField } from '../parts/form.tsx';
 import { Facts } from '../parts/rows.tsx';
 import { Command, NotAllowed, useMay } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
+import { type Scale, useScale } from '../prefs.ts';
 import { useWatch } from '../use.ts';
 import { said, useReceivers } from './data.ts';
 import { RuleHistory } from './rule-history.tsx';
@@ -40,8 +41,8 @@ import { RuleHistory } from './rule-history.tsx';
 const OTHER = '\u0001';
 
 /** The rule in one sentence, as the app reads it back. */
-const readBack = (form: RuleForm) => {
-  const words = sentenceOf(form, 'C')
+const readBack = (form: RuleForm, scale: Scale) => {
+  const words = sentenceOf(form, scale)
     // What is not filled in yet is left open, and does not read as a word of the sentence.
     .map(({ text, part }) =>
       (part === 'number' && text === 'number') || (part === 'which' && text === 'name') ? '…' : part === 'severity' ? `${text} message` : text,
@@ -102,13 +103,14 @@ function Which({ simple, onChange }: { simple: Simple; onChange: (which: string)
 /** What is watched and compared with what. */
 function Condition({ simple, onChange }: { simple: Simple; onChange: (simple: Simple) => void }) {
   const { state } = useScreen();
+  const scale = useScale();
   const id = useId();
   const all = watchable(state.level);
   const { what, which, compare, number, unit } = simple;
   const isState = what.includes(' ');
   const units = unitsOf(what);
   const shown = (one: string) => (what.endsWith('rate') ? `${one}/s` : one);
-  const now = !isState && !watchedBy(simple).thing ? optionValue(state.live, what, which, 'C') : undefined;
+  const now = !isState && !watchedBy(simple).thing ? optionValue(state.live, what, which, scale) : undefined;
   return (
     <>
       <div className="form-field">
@@ -194,11 +196,12 @@ function Who({ notify, onChange }: { notify: string[] | null; onChange: (notify:
 /** A rule from the config file, or one that this browser may not change. */
 export function ReadOnly({ rule }: { rule: AlertRule }) {
   const { when, severity, lasting, cooldown, except, message } = rule.settings;
+  const scale = useScale();
   const name = capital(clean(rule.settings.name));
   return (
     <>
       <DetailHead title={name} second={[SOURCES[rule.source], !rule.on && 'off'].filter(Boolean).join(', ')} />
-      <p className="alerts-sentence">{readBack(formOf(rule.settings))}</p>
+      <p className="alerts-sentence">{readBack(formOf(rule.settings), scale)}</p>
       <RuleHistory form={formOf(rule.settings)} rule={rule} />
       <Facts
         rows={[
@@ -236,6 +239,7 @@ export function RuleEditor({
   filled?: RuleForm | null;
 }) {
   const { machine, connection, online } = useScreen();
+  const scale = useScale();
   const may = useMay('alerts');
   const navigate = useNavigate();
   /** The settings that the form began with, to see what somebody else did meanwhile. */
@@ -369,7 +373,7 @@ export function RuleEditor({
         <div className="note" role="alert">
           <h3>Somebody else changed this rule</h3>
           <p className="quiet">
-            Theirs: {readBack(formOf(theirs))}
+            Theirs: {readBack(formOf(theirs), scale)}
           </p>
           <div className="actions">
             <button className="button" onClick={() => adopt(theirs)}>
@@ -382,7 +386,7 @@ export function RuleEditor({
         </div>
       ) : null}
       <RuleHistory form={form} rule={rule} onLimit={may ? moveLimit : undefined} />
-      <p className="alerts-sentence">{readBack(form)}</p>
+      <p className="alerts-sentence">{readBack(form, scale)}</p>
       <form
         className="form"
         onSubmit={(event) => {

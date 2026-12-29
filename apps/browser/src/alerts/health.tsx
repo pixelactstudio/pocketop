@@ -20,6 +20,7 @@ import { GraphGroup, RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
+import { useScale } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
 import { alertSearch, Sign } from './view.tsx';
 
@@ -60,6 +61,7 @@ function Name({ one, groups, children }: { one: Nearness; groups: Groups; childr
 
 function Row({ one, groups }: { one: Nearness; groups: Groups }) {
   const { rule, test, value, alert } = one;
+  const scale = useScale();
   const { name, when, lasting } = rule.settings;
   const { title, which } = watchedWords(one);
   const state = testsOf(when)?.state ?? null;
@@ -78,10 +80,10 @@ function Row({ one, groups }: { one: Nearness; groups: Groups }) {
       </th>
       <td>
         {alert ? <Sign severity={alert.severity} /> : null}
-        <b>{test ? (value === null ? '–' : nowText(test.what, value, 'C').replace(/ free$/, '')) : stateText(state, value)}</b>
+        <b>{test ? (value === null ? '–' : nowText(test.what, value, scale).replace(/ free$/, '')) : stateText(state, value)}</b>
       </td>
       <td>
-        <span>{test ? `${test.compare.startsWith('<') ? 'below ' : ''}${valueText(test.what, test.limit, 'C')}` : '–'}</span>
+        <span>{test ? `${test.compare.startsWith('<') ? 'below ' : ''}${valueText(test.what, test.limit, scale)}` : '–'}</span>
         {lasting ? <span className="alerts-lasting quiet">for {period(lasting)}</span> : null}
       </td>
     </tr>
@@ -110,6 +112,7 @@ export function Health({ rules, groups }: { rules: AlertRule[]; groups: Groups }
 /** The last day of the values that come nearest to their limits, one graph each. */
 export function Nearest({ rules }: { rules: AlertRule[] }) {
   const { machine, connection, state } = useScreen();
+  const scale = useScale();
   const near = nearest(rules, state.live);
   const metrics = [...new Set(near.map((one) => metricOf(one.test!.what)!))];
   const asked = useAsk(
@@ -130,7 +133,7 @@ export function Nearest({ rules }: { rules: AlertRule[] }) {
               const { what, limit, compare } = one.test!;
               const points = series.find((found) => found.metric === metricOf(what) && (!one.name || found.label === one.name))?.points ?? [];
               const name = clean(laneName(what, one.name));
-              const format = (value: number) => valueText(what, value, 'C');
+              const format = (value: number) => valueText(what, value, scale);
               return (
                 <RecordedGraph
                   key={`${what} ${one.name}`}

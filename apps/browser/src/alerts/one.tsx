@@ -29,6 +29,7 @@ import { Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { Answer, Failed, NotAllowed, Nothing, useMay, Waiting } from '../parts/states.tsx';
+import { useScale } from '../prefs.ts';
 import { useAsk, useStatus, useWatch } from '../use.ts';
 import { ALERT_EVENTS, MOST_EVENTS, said, useReceivers, useRecording, useRules } from './data.ts';
 import { bringBack, ignore, useIgnored } from './ignored.ts';
@@ -63,6 +64,7 @@ type Figure = { name: string; value: string; unit?: string };
 /** The value of a rule about a number, now or when the alert began, its limit and the time around it. */
 function Value({ alert, rule, lasted, children }: { alert: PastAlert; rule: AlertRule; lasted: Figure; children: ReactNode }) {
   const { connection, state, online } = useScreen();
+  const scale = useScale();
   const condition = testsOf(rule.settings.when)!;
   const { what, compare, limit } = condition.tests[0]!;
   const firing = alert.to === null;
@@ -81,7 +83,7 @@ function Value({ alert, rule, lasted, children }: { alert: PastAlert; rule: Aler
   const points = asked.data?.points ?? [];
   const start = points.find(({ time }) => time >= alert.from)?.average ?? null;
   const value = firing ? (live ?? points.at(-1)?.average ?? null) : start;
-  const format = (value: number) => valueText(what, value, 'C');
+  const format = (value: number) => valueText(what, value, scale);
   return (
     <>
       <Figures
@@ -90,7 +92,7 @@ function Value({ alert, rule, lasted, children }: { alert: PastAlert; rule: Aler
           {
             name: firing ? 'Now' : 'At the start',
             // The word behind the number already says "free".
-            value: value === null ? '–' : nowText(what, value, 'C').replace(/ free$/, ''),
+            value: value === null ? '–' : nowText(what, value, scale).replace(/ free$/, ''),
             unit: (value !== null && unitWord(what)) || undefined,
           },
           { name: 'Limit', value: format(limit) },
@@ -262,6 +264,7 @@ function Times({ alert, all, words }: { alert: PastAlert; all: readonly PastAler
 /** The rule in a sentence, with the way to change it. */
 function RuleSays({ rule, name }: { rule: AlertRule | undefined; name: string }) {
   const { machine } = useScreen();
+  const scale = useScale();
   // Without the list of rules nothing says that this one is gone.
   const known = useRules().data !== undefined;
   if (!rule && !known) return null;
@@ -277,7 +280,7 @@ function RuleSays({ rule, name }: { rule: AlertRule | undefined; name: string })
       }
     >
       {rule ? (
-        <p className="alerts-sentence">{ruleSentence(rule, 'C', clean) ?? clean(rule.settings.when)}</p>
+        <p className="alerts-sentence">{ruleSentence(rule, scale, clean) ?? clean(rule.settings.when)}</p>
       ) : (
         <Nothing>The rule “{clean(name)}” is not there any more.</Nothing>
       )}
@@ -288,6 +291,7 @@ function RuleSays({ rule, name }: { rule: AlertRule | undefined; name: string })
 /** Who the rule tells, and when this alert was told. Whether it arrived is not known. */
 function MessageTo({ alert, rule, events }: { alert: PastAlert; rule: AlertRule; events: readonly Event[] }) {
   const { machine, connection, online, now } = useScreen();
+  const scale = useScale();
   const receivers = useReceivers().data;
   const hours = useRecording().data?.values.quietHours;
   const ahead = minutesAhead(useStatus(connection, online)?.utcOffset, now);
@@ -295,7 +299,7 @@ function MessageTo({ alert, rule, events }: { alert: PastAlert; rule: AlertRule;
   // What is not critical waits for the end of the quiet hours, so this was not the time.
   const isLate = waited(alert.severity, hours, time, ahead);
   // The sentence of the rule already says that no message is sent.
-  if (rule.goesTo.length === 0 && ruleSentence(rule, 'C')) return null;
+  if (rule.goesTo.length === 0 && ruleSentence(rule, scale)) return null;
   return (
     <Section title="Message to">
       {rule.goesTo.length === 0 ? <Nothing>Nobody. No receiver takes this rule.</Nothing> : null}
