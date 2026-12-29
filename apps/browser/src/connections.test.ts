@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Connection } from '@pocketop/client/connection.ts';
 
 import { HIDDEN_MS, LOST_MS, pauseWhenHidden, QUIET_MS, socketTransport } from './connections.ts';
+import { troubleOf } from './words.ts';
 
 class FakeSocket {
   readyState = 0;
@@ -104,5 +105,33 @@ test('a server that stops answering is lost, and one that answers is not', (t) =
   t.mock.timers.tick(LOST_MS);
   assert.equal(socket.isClosed, true);
   assert.equal(connection.state.status, 'connecting');
+  connection.stop();
+});
+
+test('when the time to change things is up, the page connects again without a word about the server', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sockets: FakeSocket[] = [];
+  const transport = socketTransport('/live', () => 'token', () => {
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket as unknown as WebSocket;
+  });
+  const connection = new Connection(transport, { hosts: ['this'], fingerprint: '', key: '', device: '' });
+  const welcome = (may: boolean) => {
+    sockets.at(-1)!.open();
+    sockets.at(-1)!.onmessage({ data: JSON.stringify({ type: 'welcome', device: 'd', permissions: { kill: may, services: may }, hostName: 'box', level: 5 }) });
+  };
+  connection.start();
+  welcome(true);
+  assert.equal(connection.state.permissions.kill, true);
+
+  // The server closes the socket, as `live.rs` does when the time is up.
+  sockets[0]!.onclose();
+  assert.equal(troubleOf(connection.state), 'connecting');
+  t.mock.timers.tick(1000);
+  assert.equal(sockets.length, 2);
+  welcome(false);
+  assert.equal(connection.state.status, 'online');
+  assert.equal(connection.state.permissions.kill, false);
   connection.stop();
 });
