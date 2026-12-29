@@ -44,7 +44,8 @@ CPU % = CPU time used / time between readings × 100
 ```
 
 This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it. Task Manager
-shows the part of the whole machine instead, so 100% here are 6.25% there.
+shows the part of the whole machine instead, so 100% here are 6.25% there. The programs on the overview
+of the terminal interface do the same, so that they add up to the number of the machine.
 
 On a Linux machine with little to do, all processes together can show more than the machine. The kernel
 measures the time of a process exactly, but that of the machine only by looking at each core up to a
@@ -282,4 +283,5 @@ core.
 
 ## Colors
 
-Bars and numbers with a limit are green below 60%, yellow below 85% and red from there on.
+Bars and graphs with a limit have the color that the [theme](tui.md#themes) gives their part of the
+computer below 75%, yellow below 90% and red from there on. Numbers with a limit are plain text below 75%.

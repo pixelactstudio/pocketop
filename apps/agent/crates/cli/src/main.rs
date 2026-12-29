@@ -66,8 +66,13 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Say what is out of the ordinary now, and which programs cause it
-    Why,
+    /// Say what is out of the ordinary now and which programs cause it, or what happened around a
+    /// moment in the past
+    Why {
+        /// A moment in the past, such as 15:37, 15:37:12 or "2026-12-29 15:37"
+        #[arg(long, value_name = "TIME")]
+        at: Option<String>,
+    },
     /// Write a file for a bug report, with status, config and log. Without names, addresses and
     /// passwords, and nothing is sent
     Report,
@@ -337,7 +342,8 @@ fn run(cli: Cli) -> Result {
         Command::Start => install::start(),
         Command::Stop => install::stop(),
         Command::Status { json } => client::run(client::status(json)),
-        Command::Why => client::run(why::explain()),
+        Command::Why { at: None } => client::run(why::explain()),
+        Command::Why { at: Some(at) } => client::run(why::around(&at)),
         Command::Report => client::run(report::write()),
         Command::Pair {
             tailscale,

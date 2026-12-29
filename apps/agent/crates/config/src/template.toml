@@ -101,16 +101,20 @@ skip = [] # names of ready-made rules to leave out
 # one: ~/.config/pocketop/config.toml, or %APPDATA%\pocketop\config.toml on Windows.
 face = "default" # or the name of another one: see docs/faces.md
 theme = "dark" # dark, light, contrast, catppuccin, gruvbox, terminal or one of your own
+every = "3s" # how often the lists of processes change, 1s to 60s. They show the average of that time
 
 [ui.overview]
-# Panels: cpu, memory, battery, network, disks, gpu, temperatures, processes.
+# Panels: cpu, memory, battery, network, disks, gpu, temperatures, hardware, processes.
 top = ["cpu"] # over the full width
-left = ["memory", "battery", "network"]
-right = ["disks", "gpu", "temperatures"]
+row = ["memory", "disks", "network", "hardware"] # next to each other
+left = []
+right = []
+bottom = ["processes"] # over the full width
 split = 50 # width of the left side in percent
 # heights = { cpu = 12 } # in lines. The other panels share the rest
 
 # [ui.themes.mine]
 # base = "dark"
 # accent = "#ff8800"  # or a number of the 256-color palette, or "none"
-# Colors: background, text, dim, border, accent, selected, good, warn, bad, down, up.
+# Colors: background, text, dim, border, accent, selected, good, warn, bad, down, up,
+# cpu, memory, disk, gpu.

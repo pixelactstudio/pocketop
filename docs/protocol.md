@@ -91,7 +91,7 @@ agent sends nothing about the machine until the device has signed a challenge.
        "settings": false
      },
      "hostName": "workstation",
-     "level": 5
+     "level": 6
    }
    ```
 

@@ -33,6 +33,7 @@ enum Job {
     Event(Event),
     Settings(Settings),
     Ask(Query),
+    Flush,
     Close(Sender<()>),
 }
 
@@ -87,6 +88,11 @@ impl History {
 
     pub fn event(&self, event: Event) {
         let _ = self.0.send(Job::Event(event));
+    }
+
+    /// Writes what was recorded so far, before a question that reads only what is written.
+    pub fn flush(&self) {
+        let _ = self.0.send(Job::Flush);
     }
 
     pub fn set_config(&self, config: &Config) {
@@ -184,6 +190,7 @@ impl Keeper {
                     self.open();
                 }
                 Job::Ask(query) => queries.push_back(query),
+                Job::Flush => self.flush(),
                 Job::Close(done) => {
                     self.flush();
                     // Another agent may be waiting for the file.

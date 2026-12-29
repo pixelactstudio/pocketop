@@ -24,7 +24,7 @@ use crate::outside::aside;
 use crate::own::{Own, process_name};
 use crate::problems::Problems;
 use crate::telemetry::{self, Telemetry};
-use crate::why;
+use crate::{around, why};
 
 /// More than any screen has, and what a phone gets.
 const MAX_POINTS: u32 = 2_000;
@@ -32,6 +32,7 @@ const MAX_DEVICE_POINTS: u32 = 500;
 const MAX_EVENTS: u32 = 1_000;
 const MAX_NAMES: usize = 10;
 const MAX_RUNS: u32 = 200;
+const WRITTEN_LATE: i64 = 70 * 60_000;
 
 pub struct Agent {
     pub history: History,
@@ -214,6 +215,18 @@ impl Agent {
             Request::Why => {
                 let why = self.history.ask(turn, |store| why::explain(store, now()));
                 Reply::Why(why.await?)
+            }
+            Request::WhyAt { time } => {
+                let now = now();
+                // Processes that have just started are still in memory, for as long as `write` in
+                // the config file says, which is an hour at most.
+                if time <= now && now.saturating_sub(time) < WRITTEN_LATE {
+                    self.history.flush();
+                }
+                let found = self
+                    .history
+                    .ask(turn, move |store| around::explain(store, time, now));
+                Reply::WhyAt(Box::new(found.await??))
             }
             Request::AlertRules => Reply::AlertRules(self.rules.borrow().clone()),
             Request::Receivers => {
@@ -496,6 +509,7 @@ fn describe(request: &Request) -> String {
         | Request::Runs { .. }
         | Request::Recording
         | Request::Why
+        | Request::WhyAt { .. }
         | Request::Events { .. }
         | Request::Alerts
         | Request::AlertRules

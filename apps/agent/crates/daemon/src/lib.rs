@@ -4,6 +4,7 @@
 //! serves the clients. Alone, the agent wakes up only for the first two.
 
 mod agent;
+pub mod around;
 mod busiest;
 mod changes;
 mod clients;

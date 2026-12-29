@@ -104,7 +104,7 @@ const AGENT = [
 ];
 const CONFIG =
   "printf '[telemetry]\\nusage = false\\ncrashes = false\\n[updates]\\ncheck = false\\n' > /tmp/config.toml";
-// Pocketop's first screen does not list the processes, and every other tool here does. So it is
+// The first screen of version 0.2 does not list the processes, and every other tool here does. So it is
 // also measured with them on it, which is the number to compare.
 const LIST = `${CONFIG} && printf '[ui.overview]\\nleft = ["memory", "battery", "network", "disks", "gpu", "temperatures"]\\nright = ["processes"]\\n' >> /tmp/config.toml`;
 const POCKETOP = [

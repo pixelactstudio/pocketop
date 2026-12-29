@@ -22,7 +22,7 @@ pnpm test     # builds, then checks pages and links
 - **Install scripts** are `public/install.sh` and `public/install.ps1`. CI runs both.
 - **Pictures** are placeholders until the look of the app is final. To change one, replace the file
   and keep its name: the phones are `src/images/phone-*.png`, 412 by 917 or a multiple of it. The
-  terminal is in `docs/images`, which the README and the docs use too.
+  terminal is in `docs/images`, which the README and the docs use too, 1584 by 988 or a multiple of it.
 - **The day** in the first graph is invented, and so is the use of the network. Their numbers are in
   `src/lib/day.json` and `src/lib/usage.ts`.
 - **What Pocketop costs** is measured. The processor and memory numbers in `src/routes/index.tsx` are

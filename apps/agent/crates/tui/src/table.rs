@@ -134,6 +134,9 @@ impl Value<'_> {
 pub trait Entry: Sized {
     const COLUMNS: &'static [Column];
 
+    /// The column that has the lines of a tree. Nothing for the last one.
+    const BRANCHES: Option<&'static str> = None;
+
     /// The same after every update, so the selection stays on the same thing.
     fn key(&self) -> u64;
     /// `now` is in Unix milliseconds.

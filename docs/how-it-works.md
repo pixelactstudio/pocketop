@@ -108,7 +108,7 @@ sequenceDiagram
 ```
 
 - A client says what its current screen shows, and only that is read more often. The process list is
-  the expensive part. The overview only shows the busiest programs, so the processes are read every 3
+  the expensive part. The overview of the app only shows the busiest programs, so the processes are read every 3
   seconds for it, and not with each reading.
 - Several clients share one reading.
 - The counter for the power of the processor starts over after a few minutes of heavy work. When

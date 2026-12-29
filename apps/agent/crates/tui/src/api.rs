@@ -24,7 +24,7 @@ pub const HELP: &str = r#"One JSON text per line. Every request gets one reply w
   echo '{"id":2,"request":{"type":"events","range":{"from":0,"to":9999999999999},"kinds":[],"limit":20}}' | pocketop api
 
 Requests:
-  watch status history processesAt usage usageOver runs events why alerts
+  watch status history processesAt usage usageOver runs events why whyAt alerts
   processDetails logs logActivity names kill forceKill restartService
   alertRules setRule switchRule removeRule
   receivers setReceiver removeReceiver testReceiver
@@ -207,8 +207,8 @@ struct Bridge {
     readings: usize,
     /// Calls from before it was clear whether there is an agent.
     waiting: Vec<Call>,
-    /// Calls that the agent has not answered yet.
-    open: Vec<u32>,
+    /// Calls that the agent has not answered yet, and whether an older agent does not know them.
+    open: Vec<(u32, bool)>,
     /// Jobs that are not done.
     working: usize,
     /// Messages that have not left.
@@ -276,7 +276,8 @@ impl Bridge {
             request => match &self.source {
                 Source::Starting => self.waiting.push(Call { id, request }),
                 Source::Agent { .. } => {
-                    self.open.push(id);
+                    self.open
+                        .push((id, matches!(request, Request::WhyAt { .. })));
                     self.asks.push(Ask::Call(id, request));
                 }
                 Source::Here(problem) => {
@@ -308,7 +309,7 @@ impl Bridge {
             }
             Event::Source(source) => self.on_source(source),
             Event::Reply(id, reply) => {
-                if let Some(place) = self.open.iter().position(|open| *open == id) {
+                if let Some(place) = self.open.iter().position(|(open, _)| *open == id) {
                     self.open.swap_remove(place);
                     self.reply(id, reply);
                 }
@@ -321,8 +322,15 @@ impl Bridge {
     fn on_source(&mut self, source: Source) {
         let is_agent = matches!(source, Source::Agent { .. });
         if !is_agent {
-            for id in mem::take(&mut self.open) {
-                self.reply(id, Reply::Failed("The agent has gone.".into()));
+            for (id, is_new) in mem::take(&mut self.open) {
+                // An agent hangs up when it gets a request that it does not know.
+                let problem = if is_new {
+                    "The agent has gone, or it is older than this program and does not know this \
+                     request. `pocketop install` updates and restarts it."
+                } else {
+                    "The agent has gone."
+                };
+                self.reply(id, Reply::Failed(problem.into()));
             }
         }
         let problem = match &source {

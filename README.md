@@ -8,7 +8,7 @@
 A system monitor for Linux and Windows, written in Rust. It shows what a machine does now and what
 it did before, in the terminal, in the browser and on your Android phone.
 
-![The terminal interface: the live overview, the processes, a day of history and the alerts](docs/images/demo.gif)
+![The terminal interface: the overview, the processes, one of them up close, a day of history and the alerts](docs/images/demo.gif)
 
 <p>
   <img src="docs/images/app/overview.png" width="24%" alt="Android app: the live CPU use of a machine, with memory, network, disks and graphics card">

@@ -1006,6 +1006,46 @@ fn an_end_is_exact_only_when_somebody_saw_it() {
     assert_eq!(last(&store, "other"), (Some(at(3)), false));
 }
 
+#[test]
+fn what_started_and_ended_in_a_range_and_where_nothing_was_recorded() {
+    let directory = Directory::new("lived");
+    let mut store = directory.open(&short_limits(2));
+    let at = |scan: i64| START + scan * 30 * SECOND;
+    assert_eq!(store.processes_since().unwrap(), None);
+    let new = ProcessUsage {
+        started: at(1) as u64 / 1000,
+        ..process(2, "new")
+    };
+    store.record(scan(
+        at(0),
+        at(1),
+        vec![process(1, "old"), process(3, "shell")],
+    ));
+    // Also while it still waits in memory.
+    assert_eq!(store.processes_since().unwrap(), Some(at(0)));
+    // The same process as before under another name, which is no end.
+    let changed = process(3, "editor");
+    store.record(scan(at(1), at(2), vec![process(1, "old"), new, changed]));
+    store.flush().unwrap();
+    // Off for a while.
+    let still = vec![process(1, "old"), process(3, "editor")];
+    store.record(scan(at(10), at(11), still));
+    store.flush().unwrap();
+
+    assert_eq!(store.processes_since().unwrap(), Some(at(0)));
+    let lived = store.lived(range(at(1), at(8)), 100).unwrap();
+    assert_eq!(lived.len(), 1, "{lived:?}");
+    assert_eq!((lived[0].name.as_str(), lived[0].started), ("new", at(1)));
+    assert_eq!((lived[0].ended, lived[0].exact), (Some(at(2)), false));
+    let gap = Gap {
+        range: range(at(2), at(10)),
+        scanned: at(2),
+    };
+    assert_eq!(store.gaps(range(at(0), at(11))).unwrap(), [gap]);
+    let starts = store.starts(range(at(0), at(8))).unwrap();
+    assert_eq!(starts[&("new".to_owned(), String::new())], 1);
+}
+
 /// Records two processes that run all the time, with a clock that is wrong by some time for a while
 /// or from then on, and returns what is known about the first.
 fn runs_with(name: &str, steps: &[(i64, i64)]) -> Vec<Run> {
