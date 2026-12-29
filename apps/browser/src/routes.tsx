@@ -30,6 +30,26 @@ const machine = createRoute({ getParentRoute: () => root, path: '/machines/$id',
 const under = <const P extends string>(tab: Tab, path: P, title: string, load: Parameters<typeof screen>[0]) =>
   createRoute({ getParentRoute: () => machine, path, component: screen(load), staticData: { tab, title } });
 
+// ---- History. What it shows is in the address, so that a reload and a copied link show the same.
+
+export type Look = { range?: string; end?: number; show?: string; by?: string; app?: string; find?: string };
+
+const past = <const P extends string>(path: P, title: string, load: Parameters<typeof screen>[0]) =>
+  createRoute({
+    getParentRoute: () => machine,
+    path,
+    component: screen(load),
+    staticData: { tab: 'history', title },
+    validateSearch: (search: Record<string, unknown>): Look => ({
+      range: text(search.range),
+      end: Number(search.end) || undefined,
+      show: text(search.show),
+      by: text(search.by),
+      app: text(search.app),
+      find: text(search.find),
+    }),
+  });
+
 // ---- Overview, and the pages of one measurement below it.
 
 const overview = createRoute({
@@ -173,11 +193,11 @@ const routeTree = root.addChildren([
     under('overview', 'battery', 'Battery', () => import('./details/battery.tsx')),
     under('overview', 'about', 'About', () => import('./details/about.tsx')),
     under('overview', 'recording', 'Recording', () => import('./details/recording.tsx')),
-    under('history', 'history', 'History', () => import('./history/history.tsx')),
+    past('history', 'History', () => import('./history/history.tsx')),
     under('history', 'history/at/$time', 'History', () => import('./history/at.tsx')),
-    under('history', 'history/records', 'Records', () => import('./history/records.tsx')),
-    under('history', 'history/events', 'Events', () => import('./history/events.tsx')),
-    under('history', 'history/usage', 'Who used what', () => import('./history/usage.tsx')),
+    past('history/records', 'Records', () => import('./history/records.tsx')),
+    past('history/events', 'Events', () => import('./history/events.tsx')),
+    past('history/usage', 'Who used what', () => import('./history/usage.tsx')),
     under('history', 'history/night', 'Night watch', () => import('./history/night.tsx')),
     programs.addChildren([program, process]),
     services.addChildren([serviceList, service]),
