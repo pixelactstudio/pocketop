@@ -60,7 +60,7 @@ function FiringRow({ machine, connection, state, alert, times, now }: Firing & {
           </span>
         </Link>
       </th>
-      <td className="machines-wide">
+      <td className="machines-wide machines-c-machine">
         <Link to="/machines/$id" params={{ id: machine.id }}>
           {name}
         </Link>

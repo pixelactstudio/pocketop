@@ -61,15 +61,19 @@
   /* ---- Tables of all machines and of their alerts */
   .machines-table { container: machines / inline-size; }
   .machines-table thead th { position: sticky; top: 56px; z-index: 1; background: var(--sheet); }
-  .machines-table tbody tr { height: 68px; }
+  .machines-table tbody tr { height: 60px; }
   .machines-table tbody td { font-size: 14px; }
   .machines-row { cursor: pointer; }
   .machines-gone th .machines-name { color: var(--text-quiet); }
   .machines-name { display: inline-block; max-width: 100%; border-radius: 6px; font-size: 16px; line-height: 22px; font-weight: 600; letter-spacing: -0.005em; overflow-wrap: anywhere; vertical-align: top; }
   .machines-table th .sys { display: flex; }
   .machines-under { display: block; font-size: 13px; line-height: 18px; color: var(--text-quiet); overflow: hidden; text-overflow: ellipsis; }
-  .machines-c-state { width: 180px; }
-  .machines-table tbody td.machines-c-state { white-space: normal; }
+  /* The state stands after the name, and what is left over goes to it. */
+  .machines-all .machines-c-name { width: 300px; }
+  .machines-table .machines-c-state,
+  .machines-table .machines-c-machine { text-align: left; white-space: normal; }
+  .machines-table thead th.machines-c-state button,
+  .machines-table thead th.machines-c-machine button { flex-direction: row; }
   .machines-c-cpu { width: 88px; }
   .machines-c-memory { width: 130px; }
   .machines-c-disk { width: 130px; }
@@ -85,7 +89,7 @@
   .circle.machines-critical { color: var(--critical); }
   .circle.machines-warning { color: var(--warning); }
   .machines-table tbody td a { border-radius: 6px; }
-  .machines-narrow { display: none; }
+  .machines-table th .machines-narrow { display: none; }
   .machines-asking { align-self: stretch; }
   .machines-silent { align-self: stretch; margin-top: 16px; }
   .machines-one > .machines-table { align-self: stretch; }
@@ -95,11 +99,12 @@
   }
   @container machines (max-width: 859px) {
     .machines-table .machines-wide { display: none; }
-    .machines-c-state { width: 130px; }
+    .machines-all .machines-c-name { width: 34%; }
   }
   @container machines (max-width: 599px) {
     .machines-table .machines-c-state { display: none; }
-    .machines-table .machines-narrow { display: block; font-size: 13px; line-height: 18px; }
+    .machines-all .machines-c-name { width: auto; }
+    .machines-table th .machines-narrow { display: block; font-size: 13px; line-height: 18px; }
     .machines-table th .sys { display: none; }
     .machines-c-cpu { width: 56px; }
     .machines-c-memory,

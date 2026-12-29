@@ -1,6 +1,6 @@
 // All machines beside each other: one row each, sorted by any of what they do.
 import { clean } from '@pocketop/client/check.ts';
-import { clock, partOf, plural, share, speedParts, uptime } from '@pocketop/client/format.ts';
+import { clock, diskName, partOf, plural, share, speedParts, uptime } from '@pocketop/client/format.ts';
 import type { Connection, State } from '@pocketop/client/connection.ts';
 import { fullest, percent, sum } from '@pocketop/client/live.ts';
 import { repeated } from '@pocketop/client/said.ts';
@@ -56,7 +56,7 @@ function rank({ trouble, alerts }: Row): number {
 }
 
 const COLUMNS: Column<Row>[] = [
-  { id: 'name', name: 'Machine', by: ({ machine }) => machine.name },
+  { id: 'name', name: 'Machine', by: ({ machine }) => machine.name, className: 'machines-c-name' },
   { id: 'state', name: 'State', by: rank, className: 'machines-c-state' },
   { id: 'cpu', name: 'CPU', by: (row) => row.cpu, className: 'machines-c-cpu' },
   { id: 'memory', name: 'Memory', by: (row) => row.memory, className: 'machines-c-memory' },
@@ -151,7 +151,7 @@ function MachineRow({ row }: { row: Row }) {
         {disk ? (
           <>
             <b>{share(disk.percent)}</b>
-            <span className="machines-under">{clean(disk.mount)}</span>
+            <span className="machines-under">{diskName(clean(disk.mount))}</span>
           </>
         ) : (
           <Dash />
@@ -177,7 +177,7 @@ export default function All() {
 
   return (
     <div className="machines-wrap">
-      <Head title="All machines" second={`${plural(machines.length, 'machine')}${gone ? `, ${gone} not live` : ''}, side by side`} />
+      <Head title="All machines" second={`${plural(machines.length, 'machine')}${gone ? `, ${gone} not live` : ''}`} />
       <div className="sheet machines-table machines-all">
         <Table
           label="All machines"
