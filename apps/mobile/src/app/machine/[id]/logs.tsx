@@ -20,7 +20,7 @@ import { shortService } from '@pocketop/client/running.ts';
 
 import { copy } from '@/copy';
 import { numberOf } from '@/lib/links';
-import { bySource, minutesOf, type Numbered } from '@/lib/log';
+import { bySource, minutesOf, type Numbered } from '@pocketop/client/log.ts';
 import { TopBar } from '@/ui/bars';
 import { Button, Chip, Chips, IconButton } from '@/ui/button';
 import { LogLine, LogMap, LogText, NewLines } from '@/ui/logs';

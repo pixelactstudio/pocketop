@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Disconnected, type Connection } from '@pocketop/client/connection.ts';
 
-import { asked, MOST_LINES, numbered, type LogFilter, type Numbered } from '../lib/log.ts';
+import { asked, MOST_LINES, numbered, type LogFilter, type Numbered } from '@pocketop/client/log.ts';
 
 /** Of one page, and of what may have been written since the last question. */
 const PAGE = 200;

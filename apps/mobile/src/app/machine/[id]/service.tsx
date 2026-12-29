@@ -10,7 +10,7 @@ import { sum } from '@pocketop/client/live.ts';
 import { MEASURES, type Measure } from '@pocketop/client/programs.ts';
 import { shortService } from '@pocketop/client/running.ts';
 
-import { asked } from '@/lib/log';
+import { asked } from '@pocketop/client/log.ts';
 import { useMachineState } from '@/machines';
 import { AlertMe } from '@/ui/alert-me';
 import { Button, Chips } from '@/ui/button';

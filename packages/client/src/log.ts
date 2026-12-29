@@ -1,10 +1,10 @@
-// The lines of a log on the phone: numbered so that a list can tell them apart, counted by
+// The lines of a log as a screen shows them: numbered so that a list can tell them apart, counted by
 // minute for the map, and by who wrote them.
 import type { LogLine, LogMinute } from '@pocketop/protocol';
 
 export type Numbered = LogLine & { id: number };
 
-/** More than a finger scrolls through, and few enough to stay smooth. */
+/** More than anyone scrolls through, and few enough to stay smooth. */
 export const MOST_LINES = 5000;
 
 let last = 0;
