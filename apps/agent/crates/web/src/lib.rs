@@ -394,11 +394,14 @@ fn may(control: bool) -> &'static str {
     }
 }
 
+/// Somebody else can have had the port while this was off, and can have left a page in the cache of
+/// the browser. So each link is an address that no cache knows, and its answer empties the cache.
 fn link(url: Option<&str>, port: u16, code: &str) -> String {
     let local = || format!("http://127.0.0.1:{port}");
     format!(
-        "{}/#login={code}",
-        url.map_or_else(local, ToOwned::to_owned)
+        "{}/?new={}#login={code}",
+        url.map_or_else(local, ToOwned::to_owned),
+        store::random::<6>()
     )
 }
 

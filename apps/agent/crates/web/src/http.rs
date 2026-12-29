@@ -138,7 +138,17 @@ async fn route(
     let is_read = method == Method::GET || method == Method::HEAD;
     if !path.starts_with("/api/") {
         return if is_read {
-            file(server.files, &path, request.headers())
+            let from_link = request
+                .uri()
+                .query()
+                .is_some_and(|query| query.starts_with("new="));
+            let mut response = file(server.files, &path, request.headers());
+            if from_link {
+                // See `link`.
+                let clear = HeaderName::from_static("clear-site-data");
+                set(&mut response, clear, "\"cache\"");
+            }
+            response
         } else {
             wrong_method("GET, HEAD")
         };
@@ -377,8 +387,24 @@ pub fn browser(headers: &HeaderMap) -> String {
     )
 }
 
+/// The page has no service worker. One that asks for its script is from somebody else who had the
+/// port, and could show its own page for ever. This one takes its place and removes itself.
+const NO_WORKER: &str = "addEventListener('install', () => skipWaiting());
+addEventListener('activate', (event) => event.waitUntil(registration.unregister()));
+";
+
 /// A file of the page. Other paths are pages of it, which its own router shows.
 fn file(files: Files, path: &str, headers: &HeaderMap) -> Response<Body> {
+    if headers.contains_key("service-worker") {
+        let mut response = respond(StatusCode::OK, NO_WORKER.into());
+        set(
+            &mut response,
+            header::CONTENT_TYPE,
+            "text/javascript; charset=utf-8",
+        );
+        set(&mut response, header::CACHE_CONTROL, "no-store");
+        return response;
+    }
     let find = |path: &str| files.iter().find(|(name, ..)| *name == path);
     let found = find(path).or_else(|| {
         let is_asset = path.starts_with("/assets/");

@@ -341,6 +341,20 @@ async fn is_gone(pid: i32) {
 const GZIP: (&str, &str) = ("Accept-Encoding", "gzip, deflate, br");
 
 #[tokio::test]
+async fn removes_the_worker_of_somebody_else() {
+    let machine = Machine::new().await;
+    for path in ["/sw.js", "/assets/sw.js"] {
+        let answer = machine.get(path, &[("Service-Worker", "script")]).await;
+        assert_eq!(answer.status, 200);
+        assert_eq!(
+            answer.header("content-type"),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert!(answer.body.contains("unregister()"));
+    }
+}
+
+#[tokio::test]
 async fn gives_out_the_page() {
     let machine = Machine::new().await;
     for (path, kind, cache, body) in [
@@ -580,7 +594,12 @@ async fn a_second_command_hands_a_code_to_the_server() {
         .await
         .unwrap();
     let (start, code) = link.split_once("#login=").unwrap();
-    assert_eq!(start, format!("{}/", machine.origin()));
+    let path = start.strip_prefix(&machine.origin()).unwrap();
+    assert!(path.starts_with("/?new=") && path.len() > 12, "{path}");
+    let page = machine.get(path, &[GZIP]).await;
+    assert_eq!(page.header("clear-site-data"), Some("\"cache\""));
+    let page = machine.get("/", &[GZIP]).await;
+    assert_eq!(page.header("clear-site-data"), None);
     assert_eq!(machine.try_login(code).await.status, 200);
 
     let hello = machine.get("/api/hello", &[]).await.json();

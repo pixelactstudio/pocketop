@@ -29,9 +29,11 @@ test('the code leaves the address at once', () => {
   const replaced: string[] = [];
   const history = { replaceState: (_: unknown, __: string, url?: string | URL | null) => void replaced.push(String(url)) };
   assert.equal(takeCode({ hash: '#login=a-B_1', pathname: '/', search: '' }, history), 'a-B_1');
-  assert.deepEqual(replaced, ['/']);
+  takeCode({ hash: '#login=a', pathname: '/', search: '?new=x-_1' }, history);
+  takeCode({ hash: '#login=a', pathname: '/logs', search: '?level=error' }, history);
+  assert.deepEqual(replaced, ['/', '/', '/logs?level=error']);
   assert.equal(takeCode({ hash: '', pathname: '/machines/this', search: '' }, history), null);
-  assert.equal(replaced.length, 1);
+  assert.equal(replaced.length, 3);
 });
 
 test('a good code gives a token that stays', async () => {

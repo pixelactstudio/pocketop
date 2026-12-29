@@ -20,13 +20,16 @@ type Deps = {
 
 export const KEY = 'pocketop-token';
 
-/** Takes the code of a login link out of the address, so that it stays in no history or bookmark. */
+/**
+ * Takes the code of a login link out of the address, so that it stays in no history or bookmark. The
+ * link also has `?new=…`, which only makes its address a new one.
+ */
 export function takeCode(
   location: Pick<Location, 'hash' | 'pathname' | 'search'>,
   history: Pick<History, 'replaceState'>,
 ): string | null {
   const code = new URLSearchParams(location.hash.slice(1)).get('login');
-  if (code !== null) history.replaceState(null, '', location.pathname + location.search);
+  if (code !== null) history.replaceState(null, '', location.pathname + location.search.replace(/^\?new=[\w-]*$/, ''));
   return code;
 }
 
