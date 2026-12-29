@@ -8,7 +8,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
-use super::{Targets, draw_buttons, draw_panel, draw_split, form, panel, wrap};
+use super::{Targets, draw_buttons, draw_panel, draw_split, form, popup, wrap};
 use crate::app::{Action, App, Confirm, Overlay, Screen, Source, Target, telemetry_choices};
 use crate::commands::{COMMANDS, Command};
 use crate::palette::Palette;
@@ -80,7 +80,7 @@ pub fn draw_box(
     frame.render_widget(Clear, place);
     // A click inside does nothing, instead of closing it.
     targets.push((place, Action::Scroll(0)));
-    draw_panel(frame, place, panel(title).border_style(theme::ACCENT))
+    draw_panel(frame, place, popup(title).border_style(theme::ACCENT))
 }
 
 pub type Button = (&'static str, &'static str, Option<Action>);
@@ -413,7 +413,12 @@ fn draw_help(
         ("Click", "Tabs, rows, column titles, and these hints"),
         ("Click again", "Open the selected row"),
         ("Click a graph", "Go back to that moment"),
-        ("Wheel", "Scroll, or zoom the timeline"),
+        ("Wheel", "Scroll, or go through the time in the history"),
+        ("Right click", "Zoom in there, in the history"),
+        (
+            "Middle click",
+            "Zoom out, and so does the wheel on the ranges",
+        ),
         ("Drag", "Move the timeline"),
     ] {
         lines.push(Line::from(vec![

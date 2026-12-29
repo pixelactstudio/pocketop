@@ -5,7 +5,7 @@ use std::{env, fs, io};
 use serde::Deserialize;
 
 use crate::values::set;
-use crate::{Error, Face};
+use crate::{Error, Face, Period};
 
 /// The terminal interface.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -16,17 +16,23 @@ pub struct Ui {
     pub theme: String,
     /// Colors by role, on top of the theme that `base` names.
     pub themes: BTreeMap<String, BTreeMap<String, String>>,
+    /// How often the lists of processes change. They show the average of that time.
+    pub every: Period,
     pub overview: Overview,
 }
 
 /// Which panels the first screen shows, from top to bottom.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "WrittenOverview")]
 pub struct Overview {
     /// Over the full width.
     pub top: Vec<String>,
+    /// Next to each other, in boxes of the same size.
+    pub row: Vec<String>,
     pub left: Vec<String>,
     pub right: Vec<String>,
+    /// Over the full width, below all others.
+    pub bottom: Vec<String>,
     /// Width of the left side in percent.
     pub split: u16,
     /// Fixed heights in lines. The other panels share the rest.
@@ -39,6 +45,7 @@ impl Default for Ui {
             face: Face::DEFAULT.into(),
             theme: "dark".into(),
             themes: BTreeMap::new(),
+            every: Period::seconds(3),
             overview: Overview::default(),
         }
     }
@@ -49,10 +56,49 @@ impl Default for Overview {
         let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
         Self {
             top: names(&["cpu"]),
-            left: names(&["memory", "battery", "network"]),
-            right: names(&["disks", "gpu", "temperatures"]),
+            row: names(&["memory", "disks", "network", "hardware"]),
+            left: Vec::new(),
+            right: Vec::new(),
+            bottom: names(&["processes"]),
             split: 50,
             heights: BTreeMap::new(),
+        }
+    }
+}
+
+/// What the file says about the overview, where a part can be missing.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct WrittenOverview {
+    top: Option<Vec<String>>,
+    row: Option<Vec<String>>,
+    left: Option<Vec<String>>,
+    right: Option<Vec<String>>,
+    bottom: Option<Vec<String>>,
+    split: Option<u16>,
+    heights: BTreeMap<String, u16>,
+}
+
+impl From<WrittenOverview> for Overview {
+    fn from(written: WrittenOverview) -> Self {
+        let mut default = Self::default();
+        // Files from when there were only a top and two sides keep what they had then.
+        let is_old = written.top.is_some() || written.left.is_some() || written.right.is_some();
+        if is_old && written.row.is_none() && written.bottom.is_none() {
+            let names = |names: [&str; 3]| names.map(str::to_owned).into();
+            default.row.clear();
+            default.bottom.clear();
+            default.left = names(["memory", "battery", "network"]);
+            default.right = names(["disks", "gpu", "temperatures"]);
+        }
+        Self {
+            top: written.top.unwrap_or(default.top),
+            row: written.row.unwrap_or(default.row),
+            left: written.left.unwrap_or(default.left),
+            right: written.right.unwrap_or(default.right),
+            bottom: written.bottom.unwrap_or(default.bottom),
+            split: written.split.unwrap_or(default.split),
+            heights: written.heights,
         }
     }
 }
@@ -84,6 +130,10 @@ impl Ui {
         "bad",
         "down",
         "up",
+        "cpu",
+        "memory",
+        "disk",
+        "gpu",
     ];
     pub const PANELS: &[&str] = &[
         "cpu",
@@ -93,6 +143,7 @@ impl Ui {
         "disks",
         "gpu",
         "temperatures",
+        "hardware",
         "processes",
     ];
 
@@ -227,6 +278,9 @@ impl Ui {
                 }
             }
         }
+        if !(1_000..=60_000).contains(&self.every.millis()) {
+            problems.push("ui.every must be between 1s and 60s".into());
+        }
         self.overview.check(problems);
     }
 }
@@ -236,8 +290,10 @@ impl Overview {
         let mut seen = Vec::new();
         for (side, panels) in [
             ("top", &self.top),
+            ("row", &self.row),
             ("left", &self.left),
             ("right", &self.right),
+            ("bottom", &self.bottom),
         ] {
             for panel in panels {
                 if !Ui::PANELS.contains(&&**panel) {
@@ -306,9 +362,12 @@ mod tests {
             ("overview.left = [\"cpus\"]", "no panel `cpus`. Panels: cpu"),
             ("overview.left = [\"cpu\"]", "`cpu` is there twice"),
             ("overview.split = 90", "ui.overview.split"),
+            ("every = \"0s\"", "ui.every must be between"),
+            ("every = \"2m\"", "ui.every must be between"),
             ("overview.heights.cpu = 1", "ui.overview.heights.cpu"),
             ("overview.heights.cpus = 9", "no panel `cpus`"),
-            ("overview = { top = [], left = [], right = [] }", "at least"),
+            ("overview = { top = [], row = [], bottom = [] }", "at least"),
+            ("overview.bottom = [\"cpu\"]", "`cpu` is there twice"),
             ("teme = \"dark\"", "teme"),
         ] {
             let text = format!("[ui]\n{text}");
@@ -333,6 +392,16 @@ mod tests {
         assert_eq!(ui.themes["my"]["accent"], "#ff8800");
         assert_eq!(ui.overview.right, ["processes"]);
         assert_eq!(ui.overview.top, ["cpu"], "the rest keeps its default");
+        assert_eq!(ui.overview.left, ["memory", "battery", "network"]);
+        assert!(
+            ui.overview.row.is_empty(),
+            "a file from before stays as it was"
+        );
+        let ui = Ui::parse("[ui.overview]\nrow = [\"memory\", \"gpu\"]")
+            .unwrap()
+            .unwrap();
+        assert_eq!(ui.overview.row, ["memory", "gpu"]);
+        assert_eq!(ui.overview.bottom, ["processes"]);
     }
 
     #[test]

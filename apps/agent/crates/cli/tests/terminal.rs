@@ -103,7 +103,7 @@ fn opens_switches_filters_and_quits_cleanly() {
 
     terminal.wait_for(
         "Overview",
-        &["CPU", "Memory", "RAM", "Disks", "Network", "peak", "up "],
+        &["CPU", "Memory", "Disks", "Network", "Programs", "Quit"],
     );
     terminal.press("2");
     terminal.wait_for("Processes", &["PID", "COMMAND", "sorted by CPU%"]);

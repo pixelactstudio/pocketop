@@ -60,8 +60,9 @@ A terminal of 160 by 48 characters with the list of processes, refreshed every s
 
 **With its service, Pocketop needs more memory than btop, bottom and htop**, which keep no history:
 9 MB with the part in the kernel, and they need 2.6 to 4.9 MB. The screens also do not show the same
-things. Pocketop's first screen has no list of processes, and without it Pocketop on its own needs
-0.15% and 0.7 MB. The numbers above have the list on it, because every other tool shows one.
+things. The first screen of the Pocketop that was measured had no list of processes by default, and without it
+Pocketop on its own needed 0.15% and 0.7 MB. The numbers above have the list on it, because every other
+tool shows one. Newer versions have it there by default, with another layout that was not measured yet.
 
 ### Ready-made faces
 

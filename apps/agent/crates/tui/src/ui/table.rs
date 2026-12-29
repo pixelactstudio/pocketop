@@ -26,13 +26,13 @@ pub fn draw<T: Entry>(
     if let Some(filter) = filter(table, look.filtering) {
         block = block.title(filter);
     }
-    let sort = format!(
-        " {}sorted by {} ",
-        if table.tree { "tree, " } else { "" },
-        table.columns[table.sort].name
-    );
-    block = block.title(Line::from(sort).fg(theme::DIM).right_aligned());
+    block = block.title(Line::from(order(table)).fg(theme::DIM).right_aligned());
     draw_in(frame, targets, area, block, table, items, look);
+}
+
+pub fn order(table: &Table) -> String {
+    let tree = if table.tree { "tree, " } else { "" };
+    format!(" {tree}sorted by {} ", table.columns[table.sort].name)
 }
 
 pub struct Look<'a> {
@@ -92,7 +92,10 @@ pub fn draw_in<T: Entry>(
     for (&column, &place) in shown.iter().zip(places.iter()) {
         targets.push((place, Action::Sort(column)));
     }
-    let last = shown.last().copied();
+    let branches = match T::BRANCHES {
+        Some(name) => table.column(name),
+        None => shown.last().copied(),
+    };
     let mut rows = Vec::new();
     let visible = table.rows.iter().enumerate().skip(table.offset);
     for ((index, row), place) in visible.zip(body.rows()) {
@@ -103,13 +106,14 @@ pub fn draw_in<T: Entry>(
         let selected = table.selected.is_some() && table.cursor == index;
         let cells = shown.iter().map(|&column| {
             let info = &table.columns[column];
-            let mut value = show(item.value(info.name, look.now));
+            let mut line = show(item.value(info.name, look.now));
             // What steps back would disappear on the selected line.
-            if selected && value.style.fg == Some(theme::BORDER) {
-                value = value.fg(theme::DIM);
+            for span in &mut line.spans {
+                if selected && span.style.fg == Some(theme::BORDER) {
+                    span.style.fg = Some(theme::DIM);
+                }
             }
-            let mut line = Line::from(value);
-            if !row.branch.is_empty() && Some(column) == last {
+            if !row.branch.is_empty() && Some(column) == branches {
                 line.spans.insert(0, row.branch.clone().fg(theme::DIM));
             }
             align(info.number, line)
@@ -153,7 +157,7 @@ pub fn draw_in<T: Entry>(
     table.visible = shown;
 }
 
-/// On the border to the right of a list, when not everything fits.
+/// In the free column to the right of a list, when not everything fits.
 pub fn draw_scrollbar(frame: &mut Frame, area: Rect, offset: usize, total: usize) {
     let height = usize::from(area.height);
     if total <= height || height == 0 {
@@ -161,7 +165,7 @@ pub fn draw_scrollbar(frame: &mut Frame, area: Rect, offset: usize, total: usize
     }
     let length = (height * height / total).max(1);
     let start = (offset * (height - length)).div_ceil(total - height);
-    let x = area.right() + 1;
+    let x = area.right();
     for y in start..(start + length).min(height) {
         if let Some(cell) = frame.buffer_mut().cell_mut((x, area.y + y as u16)) {
             cell.set_symbol("┃").set_fg(theme::DIM);
@@ -175,8 +179,12 @@ fn align(number: bool, line: Line<'static>) -> Cell<'static> {
 }
 
 /// Zero is the normal case, so it steps back.
-fn show(value: Value) -> Span<'static> {
-    match value {
+fn show(value: Value) -> Line<'static> {
+    // Most services run, so only the mark has the color, or the whole list would.
+    let on = |text: &'static str| Line::from(vec!["● ".fg(theme::GOOD), text.into()]);
+    let span: Span = match value {
+        Value::State(ServiceState::Running) | Value::Running(true) => return on("running"),
+        Value::On(true) => return on("on"),
         Value::Missing => "–".fg(theme::BORDER),
         Value::Text(text) => text.to_owned().into(),
         Value::Aside(text) => text.to_owned().fg(theme::DIM),
@@ -184,7 +192,7 @@ fn show(value: Value) -> Span<'static> {
         Value::Count(0) => "0".fg(theme::BORDER),
         Value::Count(count) => count.to_string().into(),
         Value::Cpu(cpu) if cpu < 0.05 => "0.0".fg(theme::BORDER),
-        Value::Cpu(cpu) => format!("{cpu:.1}").fg(theme::load(cpu / 100.0)),
+        Value::Cpu(cpu) => format!("{cpu:.1}").fg(theme::level(cpu / 100.0)),
         Value::Bytes(0) => "·".fg(theme::BORDER),
         Value::Bytes(bytes) => format::bytes(bytes).into(),
         Value::Rate(rate) if rate < 1.0 => "·".fg(theme::BORDER),
@@ -193,18 +201,16 @@ fn show(value: Value) -> Span<'static> {
         Value::Moment(time) => format::moment(time).fg(theme::DIM),
         Value::Severity(value) => severity(value),
         Value::State(state) => match state {
-            ServiceState::Running => "● running".fg(theme::GOOD),
-            ServiceState::Stopped => "○ stopped".fg(theme::DIM),
+            ServiceState::Running | ServiceState::Stopped => "○ stopped".fg(theme::DIM),
             ServiceState::Failed => "✖ failed".fg(theme::BAD),
             ServiceState::Changing => "◐ changing".fg(theme::WARN),
         },
-        Value::Running(true) => "● running".fg(theme::GOOD),
-        Value::Running(false) => "○ stopped".fg(theme::DIM),
-        Value::On(true) => "● on".fg(theme::GOOD),
-        Value::On(false) => "○ off".fg(theme::DIM),
+        Value::Running(_) => "○ stopped".fg(theme::DIM),
+        Value::On(_) => "○ off".fg(theme::DIM),
         Value::Flag(true) => "yes".fg(theme::DIM),
         Value::Flag(false) => "no".fg(theme::BORDER),
-    }
+    };
+    span.into()
 }
 
 fn severity(value: Severity) -> Span<'static> {

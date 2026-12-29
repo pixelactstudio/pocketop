@@ -10,8 +10,7 @@ const STEPS: [&str; 8] = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"
 /// From the bottom of a line to its top.
 const DOTS: [&str; 4] = ["⣀", "⠤", "⠒", "⠉"];
 
-/// One column, with 1.0 up to the top. The higher, the brighter, so peaks stand out and the rest
-/// stays calm.
+/// One column, with 1.0 up to the top.
 pub fn draw_bar(frame: &mut Frame, area: Rect, column: u16, ratio: f64, color: Color) {
     if column >= area.width || area.height == 0 || ratio <= 0.0 {
         return;
@@ -25,11 +24,10 @@ pub fn draw_bar(frame: &mut Frame, area: Rect, column: u16, ratio: f64, color: C
         } else {
             "█"
         };
-        let strength = (line as f64 + 0.5) / f64::from(area.height);
         let y = area.bottom() - 1 - line as u16;
         frame.buffer_mut()[(area.x + column, y)]
             .set_symbol(symbol)
-            .set_fg(theme::shade(color, strength));
+            .set_fg(theme::faded(color));
     }
 }
 

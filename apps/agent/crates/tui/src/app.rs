@@ -17,7 +17,7 @@ use pocketop_core::{
     Needs, Port, Process, ProcessDetails, Series, Service, Severity, Snapshot, TimeRange,
 };
 use ratatui::crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind,
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Position, Rect};
 
@@ -29,15 +29,26 @@ use crate::lookup::{Lookup, Outbox};
 use crate::palette::{Item, Palette};
 use crate::past::{self, GROUPS, Moment, PANES, Pane, Past, SPANS};
 use crate::processes::key;
+use crate::programs::{KINDS, Kind, Programs};
+use crate::steady::Steady;
 use crate::table::{Entry, Table, hash};
 use crate::theme::{Depth, Theme};
 use crate::views::{self, View};
 
 /// Enough readings for a graph on a very wide terminal.
 const HISTORY: usize = 600;
+/// What the live graphs show, in the order that `fill_history` takes them.
+const RECENT: [Metric; 4] = [
+    Metric::CpuUsed,
+    Metric::MemoryUsed,
+    Metric::NetworkDown,
+    Metric::NetworkUp,
+];
 /// Readings of every process, to show where it comes from when someone looks closely.
 const TREND: usize = 180;
 const HOUR: i64 = 3_600_000;
+/// The tabs with a list that changes only every few seconds.
+const PACED: [Screen; 2] = [Screen::Overview, Screen::Processes];
 /// How long a message stays in the footer.
 const NOTICE: i64 = 8_000;
 /// Time between two close looks at the same process.
@@ -127,6 +138,9 @@ pub enum Action {
 
     /// Stops what is shown from changing, or lets it go on.
     Pause,
+    /// Seconds between two changes of the lists of processes.
+    Pace(i64),
+    ChangePace(isize),
     End,
     /// Windows has no key for it.
     #[cfg_attr(windows, allow(dead_code))]
@@ -317,6 +331,7 @@ pub struct Reading {
     pub time: i64,
     /// Percent.
     pub cpu: f64,
+    pub memory: f64,
     /// Bytes per second.
     pub down: f64,
     pub up: f64,
@@ -331,18 +346,30 @@ pub struct Trend {
     seen: i64,
 }
 
+/// CPU in percent, memory in bytes, and what goes to and from disks and the network per second.
+pub type Use = [f32; 4];
+
+pub fn use_of(process: &Process) -> Use {
+    let network = process.down_rate.unwrap_or(0.0) + process.up_rate.unwrap_or(0.0);
+    let disk = process.read_rate + process.write_rate;
+    // Bytes have more digits than a graph can show.
+    [
+        process.cpu,
+        process.memory as f32,
+        disk as f32,
+        network as f32,
+    ]
+}
+
 #[derive(Clone)]
 struct Step {
-    /// Percent.
-    cpu: f32,
-    /// Bytes, with more digits than a graph can show.
-    memory: f32,
+    values: Use,
     /// This many readings in a row were the same.
-    times: usize,
+    times: u32,
 }
 
 impl Trend {
-    fn add(&mut self, cpu: f32, memory: f32) {
+    fn add(&mut self, values: Use) {
         if self.readings == TREND {
             if let Some(first) = self.steps.front_mut() {
                 first.times -= 1;
@@ -352,21 +379,16 @@ impl Trend {
             self.readings += 1;
         }
         match self.steps.back_mut() {
-            Some(last) if last.cpu == cpu && last.memory == memory => last.times += 1,
-            _ => self.steps.push_back(Step {
-                cpu,
-                memory,
-                times: 1,
-            }),
+            Some(last) if last.values == values => last.times += 1,
+            _ => self.steps.push_back(Step { values, times: 1 }),
         }
     }
 
-    /// CPU and memory of the last ones, oldest first. Nothing where there are not that many.
-    pub fn newest(&self, count: usize) -> impl Iterator<Item = Option<(f64, f64)>> {
-        let all = self.steps.iter().flat_map(|step| {
-            let values = (step.cpu.into(), step.memory.into());
-            std::iter::repeat_n(Some(values), step.times)
-        });
+    /// The last ones, oldest first. Nothing where there are not that many.
+    pub fn newest(&self, count: usize) -> impl Iterator<Item = Option<Use>> {
+        let steps = self.steps.iter();
+        let all =
+            steps.flat_map(|step| std::iter::repeat_n(Some(step.values), step.times as usize));
         let missing = count.saturating_sub(self.readings);
         std::iter::repeat_n(None, missing).chain(all.skip(self.readings.saturating_sub(count)))
     }
@@ -382,9 +404,9 @@ pub struct Details {
     pub more: Option<Box<ProcessDetails>>,
     looking: bool,
     looked: i64,
-    /// CPU and memory over the last day or since it started, oldest first. Nothing where it was
-    /// not recorded.
-    pub past: Vec<Option<(f64, f64)>>,
+    /// What it used over the last day or since it started, oldest first. Nothing where it was not
+    /// recorded.
+    pub past: Vec<Option<Use>>,
     /// The end of that day.
     until: i64,
     sample: Lookup<()>,
@@ -423,8 +445,7 @@ impl Details {
     fn on_moment(&mut self, id: u32, processes: &[Process]) {
         let own = self.process.key();
         let own = processes.iter().find(|process| process.key() == own);
-        self.past
-            .push(own.map(|process| (process.cpu.into(), process.memory as f64)));
+        self.past.push(own.map(use_of));
         self.sample.settle(id, Ok(()));
     }
 }
@@ -498,14 +519,18 @@ pub enum Panel {
     Disks,
     Gpus,
     Temperatures,
+    /// The most important of graphics card, battery, temperatures and fans.
+    Hardware,
     Processes,
 }
 
 /// Panels of the overview and their fixed heights.
 pub struct Layout {
     pub top: Vec<(Panel, Option<u16>)>,
+    pub row: Vec<(Panel, Option<u16>)>,
     pub left: Vec<(Panel, Option<u16>)>,
     pub right: Vec<(Panel, Option<u16>)>,
+    pub bottom: Vec<(Panel, Option<u16>)>,
     pub split: u16,
 }
 
@@ -522,6 +547,7 @@ impl Layout {
                     "disks" => Panel::Disks,
                     "gpu" => Panel::Gpus,
                     "temperatures" => Panel::Temperatures,
+                    "hardware" => Panel::Hardware,
                     "processes" => Panel::Processes,
                     _ => return None,
                 };
@@ -531,14 +557,17 @@ impl Layout {
         };
         Self {
             top: panels(&config.top),
+            row: panels(&config.row),
             left: panels(&config.left),
             right: panels(&config.right),
+            bottom: panels(&config.bottom),
             split: config.split,
         }
     }
 
     pub fn has(&self, wanted: Panel) -> bool {
-        let mut all = self.top.iter().chain(&self.left).chain(&self.right);
+        let parts = [&self.top, &self.row, &self.left, &self.right, &self.bottom];
+        let mut all = parts.into_iter().flatten();
         all.any(|(panel, _)| *panel == wanted)
     }
 }
@@ -565,6 +594,9 @@ fn add_reading(history: &mut VecDeque<Reading>, snapshot: &Snapshot) {
     history.push_back(Reading {
         time: snapshot.time,
         cpu: snapshot.cpu.as_ref().map_or(0.0, |cpu| cpu.usage.into()),
+        memory: snapshot.memory.as_ref().map_or(0.0, |memory| {
+            memory.used as f64 / memory.total.max(1) as f64 * 100.0
+        }),
         down,
         up,
     });
@@ -574,7 +606,7 @@ fn add_trends(trends: &mut HashMap<u64, Trend>, snapshot: &Snapshot) {
     for process in &snapshot.processes {
         let trend = trends.entry(process.key()).or_default();
         trend.seen = snapshot.time;
-        trend.add(process.cpu, process.memory as f32);
+        trend.add(use_of(process));
     }
     trends.retain(|_, trend| trend.seen == snapshot.time);
 }
@@ -611,6 +643,9 @@ pub struct App {
     used: Vec<String>,
     last_place: Option<Screen>,
 
+    /// What the lists of processes show.
+    pub steady: Steady,
+    pub programs: Programs,
     pub processes: Table,
     pub services: Table,
     pub containers: Table,
@@ -664,6 +699,8 @@ impl App {
             has_asked: false,
             used: vec!["face default".into()],
             last_place: None,
+            steady: Steady::new(config.every.millis() / 1000),
+            programs: Programs::new(),
             processes: Table::new::<Process>("CPU%"),
             services: Table::new::<Service>("STATE"),
             containers: Table::new::<Container>("STATE"),
@@ -745,6 +782,7 @@ impl App {
     pub fn needs(&self) -> Needs {
         let screen = self.place();
         let shows = |panel| screen == Screen::Overview && self.layout.has(panel);
+        let hardware = shows(Panel::Hardware);
         let searching = matches!(self.overlay, Some(Overlay::Palette(_)));
         // The form suggests names of everything that a rule can be about.
         let writing = matches!(&self.overlay, Some(Overlay::Form(form)) if form.is_rule());
@@ -754,9 +792,9 @@ impl App {
             memory: true,
             networks: true,
             disks: shows(Panel::Disks) || writing,
-            temperatures: shows(Panel::Temperatures) || writing,
-            batteries: shows(Panel::Battery) || writing,
-            gpus: shows(Panel::Gpus) || writing,
+            temperatures: shows(Panel::Temperatures) || hardware || writing,
+            batteries: shows(Panel::Battery) || hardware || writing,
+            gpus: shows(Panel::Gpus) || hardware || writing,
             processes: [Screen::Processes, Screen::Details].contains(&screen)
                 || shows(Panel::Processes)
                 || searching
@@ -764,7 +802,7 @@ impl App {
             services: screen == Screen::Services || searching || writing,
             containers: screen == Screen::Containers || writing,
             ports: screen == Screen::Ports,
-            fans: shows(Panel::Temperatures) || writing,
+            fans: shows(Panel::Temperatures) || hardware || writing,
             busiest: false,
         }
     }
@@ -807,6 +845,7 @@ impl App {
     fn resume(&mut self) {
         if let Some(live) = self.latest.take() {
             (self.snapshot, self.history, self.trends) = (live.snapshot, live.history, live.trends);
+            self.steady.hurry();
             self.show_data(self.needs());
         }
     }
@@ -838,7 +877,12 @@ impl App {
         (self.down_rate, self.up_rate) = rates(&self.snapshot);
         self.past.now = self.snapshot.time;
 
+        // The largest list by far, so it is not worked out again while it stays the same.
+        let mut is_same = false;
         if fresh.processes {
+            let time = self.snapshot.time;
+            is_same =
+                !self.steady.add(time, &self.snapshot.processes) && PACED.contains(&self.screen);
             self.check_details();
             if let Some(Overlay::Confirm(
                 Confirm::End { target, gone, .. } | Confirm::Priority { target, gone, .. },
@@ -854,7 +898,9 @@ impl App {
             form.refresh(&self.snapshot);
         }
         self.on_time();
-        self.update_rows();
+        if !is_same {
+            self.update_rows();
+        }
     }
 
     fn check_details(&mut self) {
@@ -1082,7 +1128,10 @@ impl App {
                 self.logs.on_lines(&query, lines);
                 self.update_rows();
             }
-            Done::Acted(what, Ok(())) => self.notify(what, false),
+            Done::Acted(what, Ok(())) => {
+                self.steady.hurry();
+                self.notify(what, false);
+            }
             Done::Acted(what, Err(problem)) => {
                 self.message("That did not work", format!("{what}\n\n{problem}"));
             }
@@ -1103,16 +1152,20 @@ impl App {
             from: first - HISTORY as i64 * 1000,
             to: first,
         };
-        let [cpu, down, up] = [Metric::CpuUsed, Metric::NetworkDown, Metric::NetworkUp]
-            .map(|metric| past::bars(series, metric, range, HISTORY));
+        let [cpu, memory, down, up] =
+            RECENT.map(|metric| past::bars(series, metric, range, HISTORY));
         // Nothing can have been recorded yet at the end, so it takes the value before.
         let mut last = None;
         let mut before = Vec::new();
-        for (second, ((cpu, down), up)) in cpu.into_iter().zip(down).zip(up).enumerate() {
+        let network = down.into_iter().zip(up);
+        for (second, ((cpu, memory), (down, up))) in
+            cpu.into_iter().zip(memory).zip(network).enumerate()
+        {
             if let Some(cpu) = cpu {
                 last = Some(Reading {
                     time: 0,
                     cpu: cpu.average,
+                    memory: memory.map_or(0.0, |memory| memory.average),
                     down: down.map_or(0.0, |down| down.average),
                     up: up.map_or(0.0, |up| up.average),
                 });
@@ -1134,6 +1187,7 @@ impl App {
             return;
         }
         self.status.ask(Request::Status, &mut self.outbox);
+        self.past.oldest = self.status.answer.as_ref().and_then(|status| status.oldest);
         self.ask_about_telemetry();
         let wanted = self.recent.answer.is_none() && self.recent.problem.is_none();
         if wanted && !self.recent.is_waiting() && self.ready {
@@ -1144,7 +1198,7 @@ impl App {
                     to,
                 },
                 points: HISTORY as u32,
-                metrics: vec![Metric::CpuUsed, Metric::NetworkDown, Metric::NetworkUp],
+                metrics: RECENT.to_vec(),
             };
             self.recent
                 .ask(Request::History { query }, &mut self.outbox);
@@ -1286,12 +1340,35 @@ impl App {
                 self.past.release();
                 false
             }
+            // In at the place of the mouse, and out again.
+            MouseEventKind::Down(button) if on_plot => {
+                let moment = self.past.time_at(mouse.column);
+                let by = if button == MouseButton::Right { 1 } else { -1 };
+                self.past.zoom(by, Some(moment));
+                true
+            }
+            MouseEventKind::ScrollLeft if on_plot => self.act(Action::Pan(-1)),
+            MouseEventKind::ScrollRight if on_plot => self.act(Action::Pan(1)),
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                 let down = mouse.kind == MouseEventKind::ScrollDown;
-                if on_plot {
+                let mut targets = self.targets.iter();
+                let on_spans = targets.any(|(area, action)| {
+                    matches!(action, Action::Span(_)) && area.contains(position)
+                });
+                // Many terminals keep one of these for themselves, so both do it.
+                let zooms = KeyModifiers::CONTROL | KeyModifiers::ALT;
+                if on_plot && mouse.modifiers.intersects(zooms) {
                     let moment = self.past.time_at(mouse.column);
                     self.past.zoom(if down { -1 } else { 1 }, Some(moment));
                     return true;
+                }
+                if on_spans && self.overlay.is_none() {
+                    return self.act(Action::Zoom(if down { -1 } else { 1 }));
+                }
+                if on_plot {
+                    // Up goes back, like in a log. A wide window has more columns to go through.
+                    let step = (self.past.plot.width / 60).max(1) as isize;
+                    return self.act(Action::Step(if down { step } else { -step }));
                 }
                 self.act(Action::Scroll(if down { 3 } else { -3 }))
             }
@@ -1441,6 +1518,7 @@ impl App {
             Screen::History => Some(self.past.table()),
             Screen::Alerts => Some(self.alerts.table()),
             Screen::Logs => Some(&mut self.logs.table),
+            Screen::Overview if self.layout.has(Panel::Processes) => Some(&mut self.programs.table),
             Screen::Overview | Screen::Details | Screen::Rules | Screen::Receivers => None,
         }
     }
@@ -1501,6 +1579,14 @@ impl App {
             Action::Reverse => {
                 return self.change_table(|table| table.descending = !table.descending);
             }
+            Action::ToggleTree if self.screen == Screen::Overview => {
+                let kind = match self.programs.kind {
+                    Kind::Tree => Kind::Programs,
+                    _ => Kind::Tree,
+                };
+                self.programs.show(kind);
+                self.update_rows();
+            }
             Action::ToggleTree => return self.change_table(|table| table.tree = !table.tree),
             Action::Columns => self.open_palette("column "),
             Action::Column(column) => {
@@ -1524,6 +1610,14 @@ impl App {
                 }));
             }
             Action::Pause => return false,
+            Action::Pace(seconds) => {
+                self.steady.set_pace(seconds);
+                self.say_pace();
+            }
+            Action::ChangePace(by) => {
+                self.steady.change_pace(by);
+                self.say_pace();
+            }
             Action::End => self.ask_to_end(),
             Action::Priority => self.ask_priority(),
             Action::Adjust(by) => return self.adjust(by),
@@ -1608,6 +1702,11 @@ impl App {
                         let mut panes = ALERT_PANES.iter();
                         let pane = panes.position(|(_, pane)| *pane == self.alerts.pane);
                         (pane, ALERT_PANES.len())
+                    }
+                    Screen::Overview => {
+                        let mut kinds = KINDS.iter();
+                        let kind = kinds.position(|(_, kind)| *kind == self.programs.kind);
+                        (kind, KINDS.len())
                     }
                     _ => {
                         let mut panes = PANES.iter();
@@ -1740,6 +1839,14 @@ impl App {
         self.update_rows();
     }
 
+    fn say_pace(&mut self) {
+        let text = match self.steady.pace {
+            1 => "The list changes every second".into(),
+            pace => format!("The list changes every {pace} seconds, and shows the average"),
+        };
+        self.notify(text, false);
+    }
+
     fn change_table(&mut self, change: impl FnOnce(&mut Table)) -> bool {
         let Some(table) = self.table() else {
             return false;
@@ -1802,7 +1909,7 @@ impl App {
         let snapshot = &self.snapshot;
         let now = snapshot.time;
         match self.screen {
-            Screen::Processes => self.processes.update(&snapshot.processes, now),
+            Screen::Processes => self.processes.update(&self.steady.processes, now),
             Screen::Services => self.services.update(&snapshot.services, now),
             Screen::Containers => self.containers.update(&snapshot.containers, now),
             Screen::Ports => self.ports.update(&snapshot.ports, now),
@@ -1819,13 +1926,22 @@ impl App {
                 alerts.receivers_table.update(receivers, now);
             }
             Screen::Logs => self.logs.update_rows(),
-            Screen::Overview | Screen::Details | Screen::Rules | Screen::Receivers => {}
+            Screen::Overview => {
+                let cores = snapshot.cpu.as_ref().map_or(1, |cpu| cpu.cores.len());
+                self.programs.update(&self.steady.processes, cores, now);
+            }
+            Screen::Details | Screen::Rules | Screen::Receivers => {}
         }
     }
 
     fn selected_process(&self) -> Option<&Process> {
         match self.screen {
-            Screen::Processes => self.snapshot.processes.get(self.processes.selected_item()?),
+            Screen::Overview => {
+                let key = self.programs.selected()?.process_key()?;
+                let mut processes = self.steady.processes.iter();
+                processes.find(|process| process.key() == key)
+            }
+            Screen::Processes => self.steady.processes.get(self.processes.selected_item()?),
             Screen::History if self.past.pane == Pane::Moment => {
                 let moment = self.past.moment.answer.as_ref()?;
                 moment
@@ -1842,7 +1958,8 @@ impl App {
 
     fn open(&mut self) -> bool {
         match self.screen {
-            Screen::Processes => {
+            Screen::Overview if self.programs.toggle() => self.update_rows(),
+            Screen::Overview | Screen::Processes => {
                 let Some(process) = self.selected_process().cloned() else {
                     return false;
                 };
@@ -1983,7 +2100,7 @@ impl App {
             offset: 0,
         });
         // The list can be old on other screens, so wait for the next one there.
-        if self.screen == Screen::Processes {
+        if [Screen::Overview, Screen::Processes].contains(&self.screen) {
             self.check_details();
             self.on_time();
         }
@@ -2005,6 +2122,7 @@ impl App {
     fn set_pane(&mut self, pane: usize) {
         match self.screen {
             Screen::Alerts => self.alerts.pane = ALERT_PANES[pane].1,
+            Screen::Overview => self.programs.show(KINDS[pane].1),
             _ => self.past.pane = PANES[pane].1,
         }
         self.filtering = false;
@@ -2163,8 +2281,11 @@ impl App {
             None => self.selected_process(),
         };
         let Some(process) = process else {
+            let several = self.screen == Screen::Overview && self.programs.selected().is_some();
             let text = if self.details.is_some() {
                 "This process has ended"
+            } else if several {
+                "This program has several processes. Enter shows them, then select one"
             } else {
                 "Select a process first"
             };
@@ -2394,7 +2515,9 @@ impl App {
 
     fn save_view(&mut self, name: &str) {
         let screen = self.screen;
-        let view = View::new(name, screen, self.table().map(|table| &*table));
+        // The overview has other views of its own, and is saved as a tab only.
+        let table = self.table().filter(|_| screen != Screen::Overview);
+        let view = View::new(name, screen, table.map(|table| &*table));
         self.change_views(format!("Saved {name}. : finds it"), |views| {
             views.retain(|old| old.name != view.name);
             views.push(view);
@@ -2423,7 +2546,9 @@ impl App {
             return;
         };
         self.show(screen);
-        self.change_table(|table| view.apply(table));
+        if screen != Screen::Overview {
+            self.change_table(|table| view.apply(table));
+        }
     }
 }
 
@@ -2439,7 +2564,10 @@ mod tests {
     const NOW: i64 = 1_798_111_800_000;
 
     fn new() -> App {
-        App::new("host".into(), Ui::default(), Depth::Full)
+        let mut app = App::new("host".into(), Ui::default(), Depth::Full);
+        // Most tests are about what a reading changes at once.
+        app.steady.set_pace(1);
+        app
     }
 
     fn app(pids: &[u32]) -> App {
@@ -2512,7 +2640,7 @@ mod tests {
     #[test]
     fn asks_only_for_what_the_screen_shows() {
         let mut app = new();
-        assert!(app.needs().disks && !app.needs().processes);
+        assert!(app.needs().disks && app.needs().processes);
         assert!(app.needs().fans, "shown below the temperatures");
         for (key, needed) in [('2', "processes"), ('3', "services"), ('5', "ports")] {
             press(&mut app, KeyCode::Char(key));
@@ -2524,7 +2652,8 @@ mod tests {
         }
         press(&mut app, KeyCode::Char(':'));
         assert!(app.needs().services && app.needs().processes);
-        let layout = "[ui.overview]\ntop = []\nleft = [\"processes\"]\nright = []";
+        let layout =
+            "[ui.overview]\ntop = []\nrow = []\nbottom = []\nleft = [\"processes\"]\nright = []";
         let ui = pocketop_config::Config::parse(layout).unwrap().ui;
         let needs = App::new(String::new(), ui, Depth::Full).needs();
         assert!(needs.processes && !needs.disks, "the layout decides");
@@ -2553,6 +2682,24 @@ mod tests {
         );
         update(&mut app, &[]);
         assert_eq!(selected(&app), None);
+    }
+
+    #[test]
+    fn the_list_changes_less_often_than_the_graphs() {
+        let mut app = app(&[1]);
+        update(&mut app, &[1]);
+        press(&mut app, KeyCode::Char('+'));
+        press(&mut app, KeyCode::Char('+'));
+        assert_eq!(app.steady.pace, 3);
+        let mut seen = Vec::new();
+        for pids in [&[1, 2][..], &[1, 2, 3], &[1], &[1, 2, 3, 4]] {
+            update(&mut app, pids);
+            seen.push(app.processes.rows.len());
+        }
+        assert_eq!(seen, [2, 2, 2, 4], "the first one at once");
+        assert_eq!(app.history.len(), 5, "one for every reading");
+        press(&mut app, KeyCode::Char('-'));
+        assert_eq!(app.steady.pace, 2);
     }
 
     #[test]
@@ -2807,24 +2954,23 @@ mod tests {
     #[test]
     fn a_trend_has_the_last_readings_and_little_else() {
         let mut trend = Trend::default();
-        let values = |trend: &Trend, count| -> Vec<Option<(f64, f64)>> {
+        let values = |trend: &Trend, count| -> Vec<Option<Use>> {
             let newest = trend.newest(count).collect::<Vec<_>>();
             assert_eq!(newest.len(), count);
             newest
         };
-        trend.add(1.0, 5.0);
-        trend.add(1.0, 5.0);
-        trend.add(2.0, 5.0);
-        let (one, two) = (Some((1.0, 5.0)), Some((2.0, 5.0)));
+        trend.add([1.0, 5.0, 0.0, 0.0]);
+        trend.add([1.0, 5.0, 0.0, 0.0]);
+        trend.add([2.0, 5.0, 0.0, 0.0]);
+        let [zero, one, two] = [0.0, 1.0, 2.0].map(|cpu| Some([cpu, 5.0, 0.0, 0.0]));
         assert_eq!(values(&trend, 5), [None, None, one, one, two]);
         assert_eq!(values(&trend, 2), [one, two]);
         for _ in 0..TREND - 2 {
-            trend.add(0.0, 5.0);
+            trend.add([0.0, 5.0, 0.0, 0.0]);
         }
-        let zero = Some((0.0, 5.0));
         assert_eq!(values(&trend, TREND + 1)[..4], [None, one, two, zero]);
         assert_eq!(trend.steps.len(), 3);
-        trend.add(0.0, 5.0);
+        trend.add([0.0, 5.0, 0.0, 0.0]);
         assert_eq!(values(&trend, TREND)[..2], [two, zero]);
         assert_eq!(trend.steps.len(), 2);
     }
@@ -3034,7 +3180,7 @@ mod tests {
         app.ask();
         assert_eq!(app.outbox.asks.len(), all, "nothing new to ask");
 
-        // Down on the timeline, and the wheel zooms where the mouse is.
+        // Down on the timeline, and the wheel goes through the time.
         app.on_input(mouse(CLICK, 30, 5));
         let moment = app.past.cursor.unwrap();
         answer(&mut app);
@@ -3042,6 +3188,17 @@ mod tests {
         assert!((range.from..range.to).contains(&moment));
         let span = app.past.span;
         app.on_input(mouse(MouseEventKind::ScrollUp, 30, 5));
+        let before = app.past.cursor.unwrap();
+        assert!(before < moment && app.past.span == span);
+        app.on_input(mouse(MouseEventKind::ScrollDown, 30, 5));
+        assert!(app.past.cursor.unwrap() > before);
+        // The other buttons zoom, and so does the wheel on the choice of the range.
+        app.on_input(mouse(MouseEventKind::Down(MouseButton::Right), 30, 5));
+        assert!(app.past.span < span);
+        app.on_input(mouse(MouseEventKind::Down(MouseButton::Middle), 30, 5));
+        assert_eq!(app.past.span, span);
+        app.targets = vec![(Rect::new(60, 0, 5, 1), Action::Span(0))];
+        app.on_input(mouse(MouseEventKind::ScrollUp, 61, 0));
         assert!(app.past.span < span);
 
         press(&mut app, KeyCode::Char('v'));

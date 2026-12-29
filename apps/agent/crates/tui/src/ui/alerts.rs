@@ -69,7 +69,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
         let text = format!(
             "Alerts are only shown here, nobody gets a message. Press {key} to add a receiver"
         );
-        wrap(&text, area.width.saturating_sub(4).into())
+        wrap(&text, area.width.saturating_sub(2).into())
     } else {
         Vec::new()
     };
@@ -82,8 +82,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
     if !warning.is_empty() {
         let text: Vec<Line> = warning.into_iter().map(Line::from).collect();
         let place = Rect {
-            x: hint.x + 2,
-            width: hint.width.saturating_sub(4),
+            x: hint.x + 1,
+            width: hint.width.saturating_sub(2),
             ..hint
         };
         frame.render_widget(Text::from(text).fg(theme::WARN), place);
@@ -145,8 +145,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
     };
     for (area, panes) in [(now, 0..1), (below, 1..4)] {
         let border = Rect {
-            x: area.x + 2,
-            width: area.width.saturating_sub(4),
+            x: area.x,
+            width: area.width,
             height: area.height.min(1),
             ..area
         };

@@ -151,7 +151,8 @@ fn draw_timeline(
             {
                 cell.set_symbol("│");
             }
-            cell.set_fg(theme::ACCENT);
+            // Not a color that a chart has.
+            cell.set_fg(theme::TEXT);
         }
     }
     let axis = Rect {
@@ -211,21 +212,23 @@ fn draw_chart(
         width: past.plot.width,
         ..area
     };
+    // A rate has no limit that it could be close to.
+    let color = |value: f64| match chart.unit {
+        Unit::Rate => chart.color,
+        _ => theme::status(chart.color, value / 100.0),
+    };
     for (column, bar) in bars.iter().enumerate() {
         let Some(bar) = bar else { continue };
         let column = column as u16;
-        let color = chart
-            .color
-            .unwrap_or_else(|| theme::load(bar.average / 100.0));
-        draw_bar(frame, plot, column, (bar.average / scale).max(0.001), color);
+        let ratio = (bar.average / scale).max(0.001);
+        draw_bar(frame, plot, column, ratio, color(bar.average));
         if bar.peak > bar.average {
-            let color = chart.color.unwrap_or_else(|| theme::load(bar.peak / 100.0));
             draw_dots(
                 frame,
                 plot,
                 column,
                 bar.peak / scale,
-                theme::shade(color, 0.4),
+                theme::faded(color(bar.peak)),
             );
         }
     }
@@ -242,12 +245,7 @@ fn draw_chart(
     };
     let here = cursor.and_then(|column| *bars.get(usize::from(column))?);
     let value = match here {
-        Some(bar) => {
-            let color = chart
-                .color
-                .unwrap_or_else(|| theme::load(bar.average / 100.0));
-            show(chart, bar.average).fg(color)
-        }
+        Some(bar) => show(chart, bar.average).fg(color(bar.average)),
         None => "no data".fg(theme::BORDER),
     };
     let max = format!("max {}", show(chart, top)).fg(theme::DIM);
@@ -453,8 +451,8 @@ fn draw_pane(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect
     }
 
     let border = Rect {
-        x: area.x + 2,
-        width: area.width.saturating_sub(4),
+        x: area.x,
+        width: area.width,
         height: 1,
         ..area
     };

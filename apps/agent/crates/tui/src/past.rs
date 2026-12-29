@@ -41,8 +41,7 @@ pub struct Chart {
     pub name: &'static str,
     pub metric: Metric,
     pub unit: Unit,
-    /// Nothing for the color of the load.
-    pub color: Option<Color>,
+    pub color: Color,
     /// The column that explains it, for processes and for totals.
     pub sort: (&'static str, &'static str),
 }
@@ -51,7 +50,7 @@ const fn chart(
     name: &'static str,
     metric: Metric,
     unit: Unit,
-    color: Option<Color>,
+    color: Color,
     sort: (&'static str, &'static str),
 ) -> Chart {
     Chart {
@@ -66,17 +65,17 @@ const fn chart(
 pub const CHARTS: [Chart; 8] = {
     use Metric::*;
     use Unit::*;
-    let (down, up) = (Some(theme::DOWN), Some(theme::UP));
+    use theme::{CPU, DISK, DOWN, GPU, MEMORY, TEXT, UP};
     let cpu = ("CPU%", "CPU TIME");
     [
-        chart("CPU", CpuUsed, Percent, None, cpu),
-        chart("Memory", MemoryUsed, Percent, None, ("MEM", "MEM AVG")),
-        chart("Download", NetworkDown, Rate, down, ("DOWN/s", "DOWN")),
-        chart("Upload", NetworkUp, Rate, up, ("UP/s", "UP")),
-        chart("Disk read", DiskRead, Rate, down, ("READ/s", "READ")),
-        chart("Disk write", DiskWrite, Rate, up, ("WRITE/s", "WRITTEN")),
-        chart("GPU", GpuUsed, Percent, None, cpu),
-        chart("Hottest", Metric::Temperature, Celsius, None, cpu),
+        chart("CPU", CpuUsed, Percent, CPU, cpu),
+        chart("Memory", MemoryUsed, Percent, MEMORY, ("MEM", "MEM AVG")),
+        chart("Download", NetworkDown, Rate, DOWN, ("DOWN/s", "DOWN")),
+        chart("Upload", NetworkUp, Rate, UP, ("UP/s", "UP")),
+        chart("Disk read", DiskRead, Rate, DISK, ("READ/s", "READ")),
+        chart("Disk write", DiskWrite, Rate, DISK, ("WRITE/s", "WRITTEN")),
+        chart("GPU", GpuUsed, Percent, GPU, cpu),
+        chart("Hottest", Metric::Temperature, Celsius, TEXT, cpu),
     ]
 };
 
@@ -129,6 +128,8 @@ impl From<ProcessesAt> for Moment {
 pub struct Past {
     /// The time of the last update.
     pub now: i64,
+    /// The start of everything that was recorded, if the agent has said so.
+    pub oldest: Option<i64>,
     pub span: i64,
     /// The right edge. Nothing follows the clock.
     pub end: Option<i64>,
@@ -160,6 +161,7 @@ impl Past {
     pub fn new() -> Self {
         Self {
             now: 0,
+            oldest: None,
             span: HOUR,
             end: None,
             cursor: None,
@@ -291,6 +293,7 @@ impl Past {
         self.span = span;
         self.cursor = Some(time);
         self.set_end(time + span / 2);
+        self.keep_cursor();
     }
 
     pub fn back_to_now(&mut self) {
@@ -299,6 +302,9 @@ impl Past {
     }
 
     fn set_end(&mut self, end: i64) {
+        // There is nothing to see before the first record, and it is easy to get lost there.
+        let first = self.oldest.map_or(i64::MIN, |oldest| oldest + self.span);
+        let end = end.max(first);
         // The right edge sticks to the clock.
         self.end = (end < self.now).then_some(end);
     }
@@ -314,6 +320,7 @@ impl Past {
             self.back_to_now();
             return;
         }
+        let time = time.max(self.oldest.unwrap_or(i64::MIN));
         self.cursor = Some(time);
         if time < range.from {
             self.set_end(range.to - (range.from - time) - self.span / 10);
@@ -326,6 +333,11 @@ impl Past {
     pub fn pan(&mut self, by: isize) {
         let to = self.range().to + self.span / 10 * by as i64;
         self.set_end(to);
+        self.keep_cursor();
+    }
+
+    /// The cursor is never out of sight.
+    fn keep_cursor(&mut self) {
         let range = self.range();
         if let Some(cursor) = &mut self.cursor {
             *cursor = (*cursor).clamp(range.from, range.to - 1);
@@ -336,19 +348,28 @@ impl Past {
     pub fn zoom(&mut self, by: isize, around: Option<i64>) {
         let now = SPANS.iter().position(|(_, span)| *span >= self.span);
         let next = now.unwrap_or(SPANS.len() - 1).saturating_add_signed(-by);
-        self.set_span(SPANS[next.min(SPANS.len() - 1)].1, around);
+        // The first one that shows everything is far enough.
+        let recorded = self.oldest.map_or(i64::MAX, |oldest| self.now - oldest);
+        let all = SPANS.iter().position(|(_, span)| *span >= recorded);
+        let most = all.unwrap_or(SPANS.len() - 1).max(now.unwrap_or(0));
+        self.set_span(SPANS[next.min(most)].1, around);
     }
 
     pub fn set_span(&mut self, span: i64, around: Option<i64>) {
         let range = self.range();
-        if let Some(moment) = around.or(self.cursor) {
+        let moment = around.or(self.cursor);
+        if let Some(moment) = moment.map(|moment| moment.max(self.oldest.unwrap_or(i64::MIN))) {
             let part = (moment - range.from) as f64 / self.span as f64;
             let part = part.clamp(0.0, 1.0);
             self.span = span;
             self.set_end(moment + ((1.0 - part) * span as f64) as i64);
         } else {
             self.span = span;
+            if let Some(end) = self.end {
+                self.set_end(end);
+            }
         }
+        self.keep_cursor();
     }
 
     pub fn focus_on(&mut self, chart: usize) {
@@ -543,6 +564,33 @@ mod tests {
         assert_eq!(averages(&bars), [Some(4.5); 10]);
         assert_eq!(bars[0].unwrap().peak, 18.0, "peaks are not averaged away");
         assert!(columns(&series(Metric::CpuUsed, &[]), range, 3) == [None; 3]);
+    }
+
+    #[test]
+    fn nobody_gets_lost_before_the_first_record() {
+        let now = 900 * DAY;
+        let mut past = past(now);
+        past.oldest = Some(now - 2 * DAY);
+        // Out as far as it goes, and in again where nothing can be.
+        past.zoom(-20, None);
+        assert_eq!(past.span, 7 * DAY, "more would only add emptiness");
+        past.set_span(365 * DAY, None);
+        past.zoom(1, Some(now - 300 * DAY));
+        past.zoom(1, Some(now - 80 * DAY));
+        for _ in 0..4 {
+            let far = past.range().from;
+            past.zoom(1, Some(far));
+        }
+        assert!(past.range().from >= now - 2 * DAY - HOUR);
+        for _ in 0..100 {
+            past.pan(-9);
+            past.step_cursor(-50);
+        }
+        assert_eq!(past.range().from, now - 2 * DAY);
+        assert_eq!(past.at(), now - 2 * DAY);
+        past.go_to(now - 500 * DAY, HOUR);
+        assert_eq!(past.range().from, now - 2 * DAY);
+        assert!(past.column_of(past.at()).is_some());
     }
 
     #[test]

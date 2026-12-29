@@ -14,13 +14,13 @@ use crate::{format, theme};
 pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect) {
     let logs = &mut app.logs;
     let selected = logs.selected().map(|line| {
-        let width = usize::from(area.width.saturating_sub(4));
+        let width = usize::from(area.width.saturating_sub(2));
         let (mark, color) = mark(line.severity);
         let title = format!(" {mark} {}  {} ", line.source, format::moment(line.time));
         (wrap(&line.message, width), Line::from(title).fg(color))
     });
     let height = match &selected {
-        Some((text, _)) if area.height >= 12 => (text.len() as u16 + 2).min(area.height / 3),
+        Some((text, _)) if area.height >= 12 => (text.len() as u16 + 1).min(area.height / 3),
         _ => 0,
     };
     let [list, whole] =

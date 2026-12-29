@@ -19,26 +19,37 @@ pub const WARN: Color = Color::Indexed(7);
 pub const BAD: Color = Color::Indexed(8);
 pub const DOWN: Color = Color::Indexed(9);
 pub const UP: Color = Color::Indexed(10);
+// Each part of the computer has a color of its own, on every screen. `WARN` and `BAD` are for nothing
+// but what needs a look.
+pub const CPU: Color = Color::Indexed(11);
+pub const MEMORY: Color = Color::Indexed(12);
+pub const DISK: Color = Color::Indexed(13);
+pub const GPU: Color = Color::Indexed(14);
 
 const ROLES: usize = Ui::ROLES.len();
 
-/// Color for a load, where 1.0 is the limit.
-pub fn load(ratio: f64) -> Color {
+/// The color of something until its load needs a look, where 1.0 is the limit.
+pub fn status(color: Color, ratio: f64) -> Color {
     match ratio {
-        ..0.6 => GOOD,
-        ..0.85 => WARN,
+        ..0.75 => color,
+        ..0.9 => WARN,
         _ => BAD,
     }
 }
 
-/// How much of a color is left in its shades, in percent. The rest is the background.
-const SHADES: [u16; 8] = [100, 92, 84, 76, 68, 60, 52, 44];
+/// Color for a number with a limit. It is plain text for as long as all is well.
+pub fn level(ratio: f64) -> Color {
+    status(TEXT, ratio)
+}
 
-/// A calmer version of a color, for the lower parts of a graph. 1.0 is the color itself.
-pub fn shade(role: Color, strength: f64) -> Color {
-    let shade = (1.0 - strength.clamp(0.0, 1.0)) * (SHADES.len() - 1) as f64;
+/// How much of a color is left when it is faded, in percent. The rest is the background. With less,
+/// some would be gray in 256 colors.
+const FADED: u16 = 80;
+
+/// A calmer version of a color, for the large areas of a graph.
+pub fn faded(role: Color) -> Color {
     match role {
-        Color::Indexed(role) => Color::Indexed(role + shade.round() as u8 * ROLES as u8),
+        Color::Indexed(role) => Color::Indexed(role % ROLES as u8 + ROLES as u8),
         other => other,
     }
 }
@@ -46,28 +57,30 @@ pub fn shade(role: Color, strength: f64) -> Color {
 /// In the order of `Ui::ROLES`.
 type Colors = [&'static str; ROLES];
 
+/// The parts of the computer can be told apart by everyone, also in 256 colors.
 const DARK: Colors = [
-    "none", "252", "244", "238", "80", "237", "114", "221", "203", "75", "176",
+    "none", "252", "244", "238", "111", "237", "114", "221", "203", "117", "218", "75", "176",
+    "80", "141",
 ];
 const LIGHT: Colors = [
-    "#fafafa", "#24292f", "#656d76", "#c4cad1", "#0a6c74", "#dbe9f9", "#1a7f37", "#9a6700",
-    "#cf222e", "#0969da", "#8250df",
+    "#fafafa", "#24292f", "#656d76", "#c4cad1", "#1f5fbf", "#dbe9f9", "#1a7f37", "#9a6700",
+    "#cf222e", "#0284c7", "#bf3989", "#0969da", "#a626a4", "#0e7c86", "#6f5bd0",
 ];
 const CONTRAST: Colors = [
     "#000000", "#ffffff", "#d7d7d7", "#a8a8a8", "#00ffff", "#0000af", "#00ff00", "#ffff00",
-    "#ff8787", "#87d7ff", "#ffafff",
+    "#ff8787", "#87d7ff", "#ffafff", "#5fafff", "#ff87ff", "#5fffff", "#c9b0ff",
 ];
 const CATPPUCCIN: Colors = [
-    "#1e1e2e", "#cdd6f4", "#9399b2", "#45475a", "#cba6f7", "#313244", "#a6e3a1", "#f9e2af",
-    "#f38ba8", "#89b4fa", "#f5c2e7",
+    "#1e1e2e", "#cdd6f4", "#9399b2", "#45475a", "#b4befe", "#313244", "#a6e3a1", "#f9e2af",
+    "#f38ba8", "#74c7ec", "#f5c2e7", "#89b4fa", "#cba6f7", "#89dceb", "#94e2d5",
 ];
 const GRUVBOX: Colors = [
     "#282828", "#ebdbb2", "#a89984", "#504945", "#fe8019", "#3c3836", "#b8bb26", "#fabd2f",
-    "#fb4934", "#83a598", "#d3869b",
+    "#fb4934", "#83a598", "#d3869b", "#83a598", "#d3869b", "#8ec07c", "#b16286",
 ];
 /// Numbers below 16 are what the user made of them.
 const TERMINAL: Colors = [
-    "none", "none", "none", "none", "6", "none", "2", "3", "1", "12", "5",
+    "none", "none", "none", "none", "6", "none", "2", "3", "1", "12", "5", "12", "13", "14", "5",
 ];
 
 /// How many colors the terminal can show.
@@ -99,8 +112,8 @@ impl Depth {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
     background: Color,
-    /// What to change in a cell: for each role, then for each role in the next shade.
-    styles: [Style; ROLES * SHADES.len()],
+    /// What to change in a cell: for each role, then for each role when it is faded.
+    styles: [Style; ROLES * 2],
 }
 
 impl Theme {
@@ -124,18 +137,18 @@ impl Theme {
             let dark_text = color(1).and_then(rgb).is_some_and(|text| text[1] < 100);
             if dark_text { [250; 3] } else { [18; 3] }
         });
-        let mut styles = [Style::new(); ROLES * SHADES.len()];
-        for (shade, part) in SHADES.into_iter().enumerate() {
+        let mut styles = [Style::new(); ROLES * 2];
+        for is_faded in [false, true] {
             for role in 1..ROLES {
-                let style = &mut styles[shade * ROLES + role];
+                let style = &mut styles[usize::from(is_faded) * ROLES + role];
                 let Some(color) = color(role) else {
                     *style = style.add_modifier(without_color(Color::Indexed(role as u8)));
                     continue;
                 };
-                let mixed = rgb(color).filter(|_| shade > 0).map_or(color, |color| {
+                let mixed = rgb(color).filter(|_| is_faded).map_or(color, |color| {
                     let [r, g, b] = [0, 1, 2].map(|index| {
                         let (front, back) = (u16::from(color[index]), u16::from(behind[index]));
-                        ((front * part + back * (100 - part)) / 100) as u8
+                        ((front * FADED + back * (100 - FADED)) / 100) as u8
                     });
                     Color::Rgb(r, g, b)
                 });
@@ -216,17 +229,36 @@ fn rgb(color: Color) -> Option<[u8; 3]> {
 }
 
 fn nearest(wanted: [u8; 3]) -> Color {
-    let distance = |index: u8| -> u32 {
-        let color = rgb(Color::Indexed(index)).unwrap_or_default();
-        (0..3)
-            .map(|part| u32::from(color[part].abs_diff(wanted[part])).pow(2))
-            .sum()
+    let spread = |[r, g, b]: [u8; 3]| r.max(g).max(b) - r.min(g).min(b);
+    // The nearest of a dark green is a gray, and that of a dark blue a violet. But a graph should
+    // have one color from top to bottom.
+    let needs_color = spread(wanted) >= 24;
+    let distance = |color: [u8; 3]| -> f64 {
+        let parts = color.into_iter().zip(wanted);
+        let plain: f64 = parts.map(|(a, b)| f64::from(a.abs_diff(b)).powi(2)).sum();
+        plain
+            + if needs_color {
+                other_hue(color, wanted) * 20_000.0
+            } else {
+                0.0
+            }
     };
-    Color::Indexed(
-        (16..=255)
-            .min_by_key(|index| distance(*index))
-            .unwrap_or(16),
-    )
+    let colors = (16..=255).filter_map(|index| Some((index, rgb(Color::Indexed(index))?)));
+    colors
+        .filter(|(_, color)| !needs_color || spread(*color) >= 40)
+        .min_by(|(_, a), (_, b)| distance(*a).total_cmp(&distance(*b)))
+        .map_or(Color::Indexed(16), |(index, _)| Color::Indexed(index))
+}
+
+/// 0.0 for the same hue, and 2.0 for the opposite one. Not for grays, which have none.
+fn other_hue(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let [a, b] = [a, b].map(|color| {
+        let color = color.map(f64::from);
+        let gray = color.iter().sum::<f64>() / 3.0;
+        color.map(|part| part - gray)
+    });
+    let product = |a: [f64; 3], b: [f64; 3]| -> f64 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
+    1.0 - product(a, b) / (product(a, a) * product(b, b)).sqrt()
 }
 
 #[cfg(test)]
@@ -249,7 +281,7 @@ mod tests {
 
     #[test]
     fn the_config_and_the_colors_agree() {
-        for (role, color) in [("text", TEXT), ("selected", SELECTED), ("up", UP)] {
+        for (role, color) in [("text", TEXT), ("selected", SELECTED), ("gpu", GPU)] {
             let place = Ui::ROLES.iter().position(|name| *name == role).unwrap();
             assert_eq!(color, Color::Indexed(place as u8));
         }
@@ -275,6 +307,43 @@ mod tests {
         assert_eq!(cells[3].1, Color::Indexed(231));
         assert_eq!(nearest([95, 135, 175]), Color::Indexed(67));
         assert_eq!(nearest([8, 8, 8]), Color::Indexed(232));
+        // A dark green is no gray.
+        assert_eq!(nearest([69, 104, 69]), Color::Indexed(65));
+        // A dark blue is no violet.
+        assert_eq!(nearest([64, 112, 160]), Color::Indexed(67));
+        assert_eq!(nearest([58, 99, 141]), Color::Indexed(67));
+    }
+
+    #[test]
+    fn graphs_keep_their_hue_in_256_colors() {
+        let roles = [GOOD, WARN, BAD, DOWN, UP, CPU, MEMORY, DISK, GPU];
+        let mut buffer = Buffer::empty(Rect::new(0, 0, roles.len() as u16, 1));
+        for (cell, role) in buffer.content.iter_mut().zip(roles) {
+            cell.fg = faded(role);
+        }
+        Theme::new("dark", &BTreeMap::new(), Depth::Palette).apply(&mut buffer);
+        let shown = buffer.content.iter().map(|cell| match cell.fg {
+            Color::Indexed(index) => index,
+            _ => 0,
+        });
+        assert_eq!(
+            shown.collect::<Vec<_>>(),
+            [71, 179, 167, 74, 175, 68, 133, 73, 98]
+        );
+    }
+
+    #[test]
+    fn parts_have_their_own_colors_until_they_need_a_look() {
+        for name in ["dark", "light", "contrast", "catppuccin"] {
+            let colors = builtin(name);
+            let mut parts = [9, 10, 11, 12, 13, 14].map(|role| colors[role]).to_vec();
+            parts.sort_unstable();
+            parts.dedup();
+            assert_eq!(parts.len(), 6, "{name}");
+        }
+        let colors = [0.7, 0.8, 0.95].map(|load| status(CPU, load));
+        assert_eq!(colors, [CPU, WARN, BAD]);
+        assert_eq!(level(0.1), TEXT);
     }
 
     #[test]

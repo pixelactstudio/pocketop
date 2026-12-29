@@ -1,24 +1,46 @@
-use pocketop_core::{BatteryState, Gpu, GpuProgram, Process};
+use std::cmp::Reverse;
+
+use pocketop_core::{BatteryState, Disk, Gpu, GpuProgram};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, Text};
+use ratatui::widgets::Block;
 
-use super::graph::draw_bar;
-use super::{Targets, celsius, counted, draw_panel, draw_split, meter, panel, percent};
+use super::graph::{draw_bar, draw_dots};
+use super::table::{Look, draw_in, filter, mark};
+use super::{
+    Targets, celsius, counted, draw_choices, draw_paces, draw_panel, draw_split, meter, percent,
+    popup,
+};
 use crate::app::{Action, App, Panel, Reading, Screen};
-use crate::table::Entry;
+use crate::programs::KINDS;
 use crate::{format, theme};
 
-/// Width of one core in the grid: number, bar and percent.
-const CORE_WIDTH: u16 = 14;
+/// Smallest width of one core in the grid: number, bar and percent.
+const CORE_WIDTH: u16 = 12;
+/// The same with the word before the number.
+const NAMED_CORE: u16 = 24;
+/// From this height on there is only room for the numbers.
+const SMALL: u16 = 16;
+/// From this size on, the boxes of the row are below each other, next to the list.
+const LARGE: (u16, u16) = (170, 38);
+/// Smallest width of a box in the row.
+const CARD: u16 = 20;
 const NO_LIMIT: u16 = u16::MAX;
 
 /// Smallest height, the one it likes, and the largest it can use.
 type Heights = (u16, u16, u16);
 
-pub fn draw(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
+pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, mut area: Rect) {
     let layout = &app.layout;
+    if !app.alerts.firing.is_empty() && area.height > SMALL {
+        let line = Rect { height: 1, ..area };
+        draw_alerts(frame, app, line);
+        targets.push((line, Action::Show(Screen::Alerts)));
+        area.y += 1;
+        area.height -= 1;
+    }
     let sized = |panels: &[(Panel, Option<u16>)]| -> Vec<(Panel, Heights)> {
         let sized = panels.iter().filter_map(|&(panel, fixed)| {
             let heights = heights(app, panel, area)?;
@@ -26,17 +48,18 @@ pub fn draw(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
         });
         sized.collect()
     };
-    let (top, left, right) = (
-        sized(&layout.top),
-        sized(&layout.left),
-        sized(&layout.right),
-    );
+    let top = sized(&layout.top);
+    let left = sized(&layout.left);
+    let right = sized(&layout.right);
+    let bottom = sized(&layout.bottom);
+    let row = sized(&layout.row);
+    let split = layout.split;
+    let has_sides = !left.is_empty() || !right.is_empty();
+    let is_large = area.width >= LARGE.0 && area.height >= LARGE.1;
 
     let mut places = Vec::new();
-    if area.width < 80 {
-        places.extend(stack(area, &[top, left, right].concat()));
-    } else if left.is_empty() && right.is_empty() {
-        places.extend(stack(area, &top));
+    if area.width < 80 && has_sides {
+        places.extend(stack(area, &[top, row, left, right, bottom].concat()));
     } else {
         // The upper panels get what they like, and the ones below share the rest.
         let liked: Vec<_> = top
@@ -44,164 +67,560 @@ pub fn draw(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
             .map(|&(panel, (smallest, liked, _))| (panel, (smallest, liked, liked)))
             .collect();
         places.extend(stack(area, &liked));
-        let used: u16 = places.iter().map(|(_, place)| place.height).sum();
-        let [_, below] =
-            Layout::vertical([Constraint::Length(used), Constraint::Min(0)]).areas(area);
+        let used = places.iter().map(|(_, place)| place.height).sum();
+        let below = without_top(area, used);
+        if is_large && !has_sides && !row.is_empty() && !bottom.is_empty() {
+            // Boxes over the whole width would be mostly empty. Below each other there is room for
+            // their graphs, and the list has the full height.
+            let halves = [Constraint::Percentage(62), Constraint::Fill(1)];
+            let [on_left, on_right] = Layout::horizontal(halves).areas(below);
+            // The memory gets what is left, and the network never becomes the largest thing here.
+            let row: Vec<_> = row
+                .into_iter()
+                .map(|(panel, heights)| match (panel, heights) {
+                    (Panel::Memory, (least, liked, _)) => (panel, (least, liked, NO_LIMIT)),
+                    (Panel::Network, (least, liked, NO_LIMIT)) => (panel, (least, liked, 14)),
+                    _ => (panel, heights),
+                })
+                .collect();
+            places.extend(stack(on_left, &bottom));
+            places.extend(stack(on_right, &row));
+            for (panel, area) in places {
+                draw_one(frame, app, targets, panel, area);
+            }
+            return;
+        }
+        let below = draw_row(frame, app, targets, below, area.height);
+        let lowest = match has_sides {
+            true => bottom.iter().map(|(_, heights)| heights.0).sum(),
+            false => below.height,
+        };
+        let parts = [Constraint::Min(0), Constraint::Length(lowest)];
+        let [sides, lowest] = Layout::vertical(parts).areas(below);
         let split = match (left.is_empty(), right.is_empty()) {
             (true, _) => 0,
             (_, true) => 100,
-            _ => layout.split,
+            _ => split,
         };
-        let sides = [Constraint::Percentage(split), Constraint::Fill(1)];
-        let [on_left, on_right] = Layout::horizontal(sides).areas(below);
+        let halves = [Constraint::Percentage(split), Constraint::Fill(1)];
+        let [on_left, on_right] = Layout::horizontal(halves).areas(sides);
         places.extend(stack(on_left, &left));
         places.extend(stack(on_right, &right));
+        places.extend(stack(lowest, &bottom));
     }
     for (panel, area) in places {
-        match panel {
-            Panel::Cpu => draw_cpu(frame, app, targets, area),
-            Panel::Memory => draw_memory(frame, app, area),
-            Panel::Battery => draw_batteries(frame, app, area),
-            Panel::Network => draw_network(frame, app, targets, area),
-            Panel::Disks => draw_disks(frame, app, area),
-            Panel::Gpus => draw_gpus(frame, app, area),
-            Panel::Temperatures => draw_temperatures(frame, app, area),
-            Panel::Processes => draw_processes(frame, app, targets, area),
+        draw_one(frame, app, targets, panel, area);
+    }
+}
+
+fn draw_one(frame: &mut Frame, app: &mut App, targets: &mut Targets, panel: Panel, area: Rect) {
+    match panel {
+        Panel::Cpu => draw_cpu(frame, app, targets, area),
+        Panel::Memory => draw_memory(frame, app, targets, area),
+        Panel::Battery => draw_batteries(frame, app, area),
+        Panel::Network => draw_network(frame, app, targets, area),
+        Panel::Disks => draw_disks(frame, app, area),
+        Panel::Gpus => draw_gpus(frame, app, area),
+        Panel::Temperatures => draw_temperatures(frame, app, area),
+        Panel::Hardware => draw_hardware(frame, app, area),
+        Panel::Processes => draw_programs(frame, app, targets, area),
+    }
+}
+
+fn without_top(area: Rect, lines: u16) -> Rect {
+    let lines = lines.min(area.height);
+    Rect {
+        y: area.y + lines,
+        height: area.height - lines,
+        ..area
+    }
+}
+
+/// A box, so that it is plain to see where a panel starts and ends. Its name has the color of what
+/// is in it.
+pub fn section(title: impl Into<String>, color: Color) -> Block<'static> {
+    let title = title.into();
+    let block = popup("").border_style(theme::DIM);
+    if title.is_empty() {
+        return block;
+    }
+    block.title(Line::from(format!(" {title} ")).fg(color).bold())
+}
+
+/// Boxes of the same size next to each other, with a few numbers each. Returns what is left below.
+fn draw_row(
+    frame: &mut Frame,
+    app: &mut App,
+    targets: &mut Targets,
+    area: Rect,
+    whole: u16,
+) -> Rect {
+    let row = app.layout.row.iter().copied();
+    let row: Vec<_> = row
+        .filter(|(panel, _)| heights(app, *panel, area).is_some())
+        .collect();
+    if row.is_empty() {
+        return area;
+    }
+    let fixed = row.iter().filter_map(|(_, fixed)| *fixed).max();
+    let height = fixed.unwrap_or_else(|| {
+        // Two lines for each disk, where there is room.
+        let wanted = (app.snapshot.disks.len() as u16 * 2).max(5) + 2;
+        wanted.min(match whole {
+            0..=25 => 5,
+            26..=33 => 6,
+            _ => 8,
+        })
+    });
+    let columns = usize::from(area.width / CARD).clamp(1, row.len());
+    // Two rows of two in a narrow window, and never three with one below.
+    let columns = if columns < row.len() {
+        columns.min(2)
+    } else {
+        columns
+    };
+    let mut below = area;
+    for panels in row.chunks(columns) {
+        if below.height < height {
+            break;
+        }
+        let line = Rect { height, ..below };
+        let places = Layout::horizontal(vec![Constraint::Fill(1); columns]).split(line);
+        for ((panel, _), place) in panels.iter().zip(places.iter()) {
+            match panel {
+                Panel::Memory => draw_memory_card(frame, app, *place),
+                Panel::Disks => draw_disks_card(frame, app, *place),
+                Panel::Network => draw_network_card(frame, app, *place),
+                panel => draw_one(frame, app, targets, *panel, *place),
+            }
+        }
+        below = without_top(below, height);
+    }
+    below
+}
+
+/// A bar over the whole line.
+fn bar(color: Color, percent: f64, width: u16) -> Line<'static> {
+    let mut line = meter(color, "", percent, "", width + 1);
+    line.spans.truncate(3);
+    line
+}
+
+fn draw_memory_card(frame: &mut Frame, app: &App, area: Rect) {
+    let Some(memory) = &app.snapshot.memory else {
+        draw_panel(frame, area, section("Memory", theme::MEMORY));
+        return;
+    };
+    let used = percent(memory.used, memory.total);
+    let inner = draw_panel(frame, area, panel_with("Memory", theme::MEMORY, Some(used)));
+    let of = |used, total| format!("{} of {}", format::bytes(used), format::bytes(total));
+    let mut lines = vec![
+        bar(theme::MEMORY, used, inner.width),
+        Line::from(of(memory.used, memory.total)).fg(theme::TEXT),
+    ];
+    let more = |name: &'static str, value: String| {
+        Line::from(vec![
+            format!("{name:<6}").fg(theme::DIM),
+            value.fg(theme::TEXT),
+        ])
+    };
+    if memory.swap_total > 0 {
+        let whole = of(memory.swap_used, memory.swap_total);
+        let fits = whole.len() + 6 <= inner.width.into();
+        let swap = if fits {
+            whole
+        } else {
+            format::bytes(memory.swap_used)
+        };
+        lines.push(more("Swap", swap));
+    }
+    lines.extend(
+        memory
+            .cache
+            .map(|cache| more("Cache", format::bytes(cache))),
+    );
+    lines.extend(memory.free.map(|free| more("Free", format::bytes(free))));
+    frame.render_widget(Text::from(lines), inner);
+}
+
+/// How full each disk is, and what is left where there is room. The fullest ones if not all fit.
+fn draw_disks_card(frame: &mut Frame, app: &App, area: Rect) {
+    let mut disks: Vec<&Disk> = app.snapshot.disks.iter().collect();
+    let height = usize::from(area.height) - 2;
+    if disks.len() > height {
+        let full = |disk: &Disk| percent(disk.used, disk.total);
+        disks.sort_by(|a, b| full(b).total_cmp(&full(a)));
+    }
+    let title = counted("Disks", disks.len().min(height), disks.len());
+    let inner = draw_panel(frame, area, section(title, theme::DISK));
+    let has_two = height >= disks.len() * 2;
+    let mut rows = inner.rows();
+    for disk in disks {
+        let Some(line) = rows.next() else { break };
+        let percent = percent(disk.used, disk.total);
+        let color = theme::level(percent / 100.0);
+        let name = Line::from(disk.mount.clone()).fg(theme::TEXT);
+        let free = format!(
+            "{} free",
+            format::bytes(disk.total.saturating_sub(disk.used))
+        );
+        let mut right = Line::from(format!("{percent:>3.0}%").fg(color).bold());
+        if name.width() + free.len() + 7 <= line.width.into() {
+            right.spans.insert(0, format!("{free} ").fg(theme::DIM));
+        }
+        draw_split(frame, line, name, right);
+        if has_two && let Some(line) = rows.next() {
+            frame.render_widget(bar(theme::DISK, percent, line.width), line);
         }
     }
+}
+
+fn draw_network_card(frame: &mut Frame, app: &App, area: Rect) {
+    let inner = draw_panel(frame, area, section("Network", theme::DOWN));
+    let mut rows = inner.rows();
+    for (name, rate, color) in [
+        ("↓ Down", app.down_rate, theme::DOWN),
+        ("↑ Up", app.up_rate, theme::UP),
+    ] {
+        let Some(line) = rows.next() else { return };
+        let rate = Line::from(format::rate(rate).fg(theme::TEXT).bold());
+        draw_split(frame, line, name.fg(color).into(), rate);
+    }
+    // Where others reach this computer, with a real interface first. The bridges of containers and
+    // virtual machines only lead to those.
+    let inside = ["docker", "br-", "veth", "virbr"];
+    let networks = app.snapshot.networks.iter();
+    let mut networks: Vec<_> = networks
+        .filter(|network| !inside.iter().any(|start| network.name.starts_with(start)))
+        .collect();
+    networks.sort_by_key(|network| !network.physical);
+    for network in networks {
+        let Some(address) = network.addresses.first() else {
+            continue;
+        };
+        if address.starts_with("127.") || address == "::1" {
+            continue;
+        }
+        let Some(line) = rows.next() else { return };
+        let address = Line::from(address.clone()).fg(theme::TEXT);
+        let name = Line::from(network.name.clone()).fg(theme::DIM);
+        if name.width() + 1 + address.width() <= line.width.into() {
+            draw_split(frame, line, name, address);
+        } else {
+            frame.render_widget(address, line);
+        }
+    }
+}
+
+/// One line for each part of the computer: the hottest sensor of it, and how busy a card is.
+fn draw_hardware(frame: &mut Frame, app: &App, area: Rect) {
+    let inner = draw_panel(frame, area, section("Hardware", theme::ACCENT));
+    let snapshot = &app.snapshot;
+    let mut heat: Vec<(String, Span)> = Vec::new();
+    let mut hottest: Vec<_> = snapshot.temperatures.iter().collect();
+    hottest.sort_by(|a, b| b.celsius.total_cmp(&a.celsius));
+    let knows_card = snapshot.gpus.iter().any(|gpu| gpu.celsius.is_some());
+    for sensor in hottest {
+        let name = part(&sensor.label).unwrap_or(&sensor.label);
+        if !heat.iter().any(|(other, _)| other == name) && !(name == "GPU" && knows_card) {
+            heat.push((name.to_owned(), celsius(sensor.celsius, sensor.critical)));
+        }
+    }
+    // The processor is what people look for first.
+    heat.sort_by_key(|(name, _)| name != "CPU");
+    let mut heat = heat
+        .into_iter()
+        .map(|(name, value)| (name, Line::from(value)));
+    let mut lines: Vec<(String, Line)> = heat.next().into_iter().collect();
+    for battery in &snapshot.batteries {
+        let state = match battery.state {
+            BatteryState::Charging => " charging",
+            _ => "",
+        };
+        let color = theme::level(1.0 - f64::from(battery.percent) / 100.0);
+        let value = format!("{:.0}%{state}", battery.percent).fg(color);
+        lines.push(("Battery".into(), value.into()));
+    }
+    for (index, gpu) in snapshot.gpus.iter().enumerate() {
+        let name = match index {
+            0 => "GPU".to_owned(),
+            _ => format!("GPU {}", index + 1),
+        };
+        let mut value = Line::default();
+        if gpu.asleep {
+            value.push_span("asleep".fg(theme::DIM));
+        }
+        if let Some(usage) = gpu.usage {
+            let color = theme::level(f64::from(usage) / 100.0);
+            value.push_span(format!("{usage:.0}%").fg(color));
+        }
+        if let Some(degrees) = gpu.celsius {
+            value.push_span("  ");
+            value.push_span(celsius(degrees, None));
+        }
+        lines.push((name, value));
+    }
+    lines.extend(heat);
+    for fan in &snapshot.fans {
+        let value = format!("{} rpm", fan.rpm).fg(theme::TEXT);
+        // The name of the chip in front says nothing.
+        let name = fan
+            .label
+            .split_once(' ')
+            .map_or(&*fan.label, |(_, name)| name);
+        lines.push((name.to_owned(), value.into()));
+    }
+    if lines.is_empty() && app.ready {
+        let text = Line::from("No sensors").fg(theme::DIM);
+        frame.render_widget(text, inner);
+    }
+    for (line, (name, value)) in inner.rows().zip(lines) {
+        draw_split(frame, line, Line::from(name).fg(theme::DIM), value);
+    }
+}
+
+/// What is wrong, in words, the worst first. What does not fit is only counted.
+fn draw_alerts(frame: &mut Frame, app: &App, area: Rect) {
+    let mut alerts: Vec<_> = app.alerts.firing.iter().collect();
+    alerts.sort_by_key(|alert| Reverse(alert.severity));
+    let mut line = Line::default();
+    for (index, alert) in alerts.iter().enumerate() {
+        let (mark, color) = mark(alert.severity);
+        let text = format!(" {mark} {} ", alert.message).fg(color).bold();
+        let rest = alerts.len() - index;
+        // The others still have to be counted behind it.
+        let reserve = if rest > 1 { 12 } else { 0 };
+        if index > 0 && line.width() + text.width() + reserve > area.width.into() {
+            line.push_span(format!(" and {rest} more").fg(theme::DIM));
+            break;
+        }
+        line.push_span(text);
+    }
+    frame.render_widget(line, area);
 }
 
 /// Nothing for hardware that is not there.
 fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
     let snapshot = &app.snapshot;
-    let two_lines_each = |count: usize| (count * 2 + 2) as u16;
+    let lines = |lines: usize| lines as u16 + 2;
     Some(match panel {
         Panel::Cpu => {
-            let cores = snapshot.cpu.as_ref().map_or(0, |cpu| cpu.cores.len()) as u16;
-            let core_rows = cores.div_ceil((area.width * 3 / 5 / CORE_WIDTH).max(1));
-            let height = (core_rows + 2).clamp(6, (area.height / 2).max(6));
-            (6, height, height)
+            let height = match area.height {
+                ..16 => 5,
+                height => {
+                    let most = if area.width >= LARGE.0 { 22 } else { 16 };
+                    (height * 3 / 10).clamp(8, most)
+                }
+            };
+            (5, height, height)
         }
-        // One more line for what is cache and what is free, where the system says.
+        // The graph is left out first, then what is cache and what is free.
         Panel::Memory => {
-            let memory = snapshot.memory.as_ref();
-            let more = memory.is_some_and(|memory| memory.cache.or(memory.free).is_some());
-            (4, 4 + u16::from(more), 4 + u16::from(more))
+            let height = match area.height {
+                ..30 => 5,
+                height => (height / 5).clamp(9, 13),
+            };
+            (4, height, height)
         }
         Panel::Battery if snapshot.batteries.is_empty() => return None,
         Panel::Battery => {
-            let height = snapshot.batteries.len() as u16 + 2;
+            let height = lines(snapshot.batteries.len());
             (3, height, height)
         }
-        Panel::Network => (6, 12, NO_LIMIT),
+        Panel::Network => (6, 10, NO_LIMIT),
         Panel::Disks => {
-            let most = two_lines_each(snapshot.disks.len()).max(3);
-            (snapshot.disks.len().clamp(1, 3) as u16 + 2, most, most)
+            let count = snapshot.disks.len();
+            let most = lines(count * 2).max(3);
+            // In a small window the other panels need the second line of each disk more.
+            let liked = if area.height < 30 {
+                lines(count.max(1))
+            } else {
+                most
+            };
+            (lines(count.clamp(1, 3)), liked, most)
         }
         Panel::Gpus if snapshot.gpus.is_empty() => return None,
         // It likes to show all cards, and can use a line for each of their programs.
         Panel::Gpus => {
-            let cards = two_lines_each(snapshot.gpus.len());
+            let cards = lines(snapshot.gpus.len() * 2);
             let programs = snapshot.gpus.iter().map(|gpu| programs(gpu).len() as u16);
-            let smallest = two_lines_each(snapshot.gpus.len().min(2));
-            (smallest, cards, cards + programs.sum::<u16>())
+            (lines(2), cards, cards + programs.sum::<u16>())
         }
-        Panel::Temperatures => (3, 8, NO_LIMIT),
+        Panel::Temperatures => {
+            let sensors = lines(snapshot.temperatures.len() + snapshot.fans.len()).max(3);
+            (3, sensors.min(9), sensors)
+        }
+        Panel::Hardware => {
+            let parts = snapshot.temperatures.len() + snapshot.gpus.len() + snapshot.fans.len();
+            let height = lines(parts + snapshot.batteries.len()).clamp(5, 10);
+            (5, height, height)
+        }
         Panel::Processes => (4, 12, NO_LIMIT),
     })
 }
 
-/// Places panels from top to bottom. Panels that do not fit are left out, and spare lines go to
-/// the first panels that can use them.
+/// Places panels from top to bottom. Panels that do not fit are left out. Spare lines first go to
+/// what each panel likes, then to those that have more to say, and the rest to a graph or a list.
 fn stack(area: Rect, panels: &[(Panel, Heights)]) -> Vec<(Panel, Rect)> {
     let mut spare = area.height;
     let mut placed = Vec::new();
     for &(panel, heights) in panels {
         if heights.0 <= spare {
             spare -= heights.0;
-            placed.push((panel, heights));
+            placed.push((panel, heights.0, heights));
+        }
+    }
+    let limits: [fn(Heights) -> u16; 3] = [
+        |(_, liked, _)| liked,
+        |(_, liked, largest)| if largest == NO_LIMIT { liked } else { largest },
+        |(_, _, largest)| largest,
+    ];
+    for limit in limits {
+        for (panel, height, heights) in &mut placed {
+            let wanted = limit(*heights) - *height;
+            // A second line for each disk, or for none.
+            if *panel != Panel::Disks || wanted <= spare {
+                let extra = wanted.min(spare);
+                *height += extra;
+                spare -= extra;
+            }
         }
     }
     let mut y = area.y;
-    placed
-        .iter()
-        .enumerate()
-        .map(|(index, &(panel, (smallest, liked, largest)))| {
-            let extra = match panel {
-                // A second line for each disk, or for none.
-                Panel::Disks if spare < largest - smallest => 0,
-                // Programs only get lines that the panels below do not want.
-                Panel::Gpus => {
-                    let cards = (liked - smallest).min(spare);
-                    let below = placed[index + 1..].iter();
-                    let below: u16 = below.map(|(_, (least, liked, _))| liked - least).sum();
-                    cards + (largest - liked).min((spare - cards).saturating_sub(below))
-                }
-                _ => (largest - smallest).min(spare),
-            };
-            spare -= extra;
-            let place = Rect::new(area.x, y, area.width, smallest + extra);
-            y += place.height;
-            (panel, place)
-        })
-        .collect()
+    let places = placed.into_iter().map(|(panel, height, _)| {
+        let place = Rect::new(area.x, y, area.width, height);
+        y += height;
+        (panel, place)
+    });
+    places.collect()
+}
+
+/// A panel with a number right behind its name.
+fn panel_with(title: &'static str, color: Color, value: Option<f64>) -> Block<'static> {
+    let mut line = Line::from(format!(" {title} ").fg(color).bold());
+    if let Some(percent) = value {
+        let color = theme::level(percent / 100.0);
+        line.push_span(format!(" {percent:.0}% ").fg(color).bold());
+    }
+    section("", color).title(line)
 }
 
 fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
-    let mut block = panel("CPU");
     let Some(cpu) = &app.snapshot.cpu else {
-        draw_panel(frame, area, block);
+        draw_panel(frame, area, panel_with("CPU", theme::CPU, None));
         return;
     };
-    let model = format!(" {} ", cpu.model);
-    // The corners and the title are already there.
-    let room = usize::from(area.width).saturating_sub(2 + " CPU ".len() + model.len());
-    block = block.title(Line::from(model).fg(theme::DIM));
-    let watts = cpu.watts.map(|watts| format!(" {watts:.0} W "));
-    let load = cpu
-        .load
-        .map(|[one, five, fifteen]| format!(" load {one:.2} {five:.2} {fifteen:.2} "));
-    let mut right = watts.unwrap_or_default() + &load.unwrap_or_default();
-    // Under 1% there is nothing to see.
+    let mut block = panel_with("CPU", theme::CPU, Some(cpu.usage.into()));
+    let model = Line::from(format!(" {} ", cpu.model)).fg(theme::DIM);
+    block = block.title(model.right_aligned());
+    // For those who know what they mean, out of the way of all others. Under 1% there is nothing to
+    // see. The most telling is on the right, and what does not fit is left out.
     let high = |name: &str, percent: Option<f32>| {
         let percent = percent.filter(|percent| *percent >= 1.0)?;
         Some(format!(" {name} {percent:.0}% "))
     };
+    let load = cpu.load.map(|[one, five, fifteen]| {
+        format!(" load {one:.2} {five:.2} {fifteen:.2} (1, 5, 15 min) ")
+    });
     let clock = cpu
         .clock_mhz
         .map(|mhz| format!(" {:.1} GHz ", mhz as f32 / 1000.0));
-    // The most telling first. What would cover the name of the processor is left out.
+    let watts = cpu.watts.map(|watts| format!(" {watts:.0} W "));
+    let mut details = String::new();
     for part in [
+        load,
         high("disk wait", cpu.io_wait),
         high("steal", cpu.steal),
         clock,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if part.len() + right.len() <= room {
-            right.insert_str(0, &part);
+        watts,
+    ] {
+        if let Some(part) = part
+            && details.len() + part.len() + 4 <= area.width.into()
+        {
+            details.insert_str(0, &part);
         }
     }
-    if !right.is_empty() {
-        block = block.title(Line::from(right).fg(theme::DIM).right_aligned());
+    if !details.is_empty() {
+        block = block.title_bottom(Line::from(details).fg(theme::DIM).right_aligned());
     }
     let inner = draw_panel(frame, area, block);
-    let [graph, cores] = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(3)])
+    // The cores get what they can use, with their names only if half of the width stays for the graph.
+    // A few of them get longer bars.
+    let columns = cpu.cores.len().div_ceil(usize::from(inner.height.max(1))) as u16;
+    let wanted = match columns.saturating_mul(NAMED_CORE) {
+        named if named <= inner.width / 2 => named.max(inner.width * 3 / 10).min(columns * 40),
+        _ => columns.saturating_mul(CORE_WIDTH + 3),
+    };
+    let cores = Constraint::Length(wanted.min(inner.width * 2 / 3));
+    let [graph, cores] = Layout::horizontal([Constraint::Min(0), cores])
         .spacing(2)
         .areas(inner);
-    let color = |percent: f64| theme::load(percent / 100.0);
-    draw_live(
-        frame,
-        app,
-        targets,
-        graph,
-        0,
-        |reading| reading.cpu,
-        100.0,
-        color,
-    );
+    draw_percent(frame, app, targets, graph, 0, theme::CPU, |reading| {
+        reading.cpu
+    });
     draw_cores(frame, cores, &cpu.cores);
+}
+
+/// A graph from 0% to 100%, which says so, and how far back it goes.
+fn draw_percent(
+    frame: &mut Frame,
+    app: &App,
+    targets: &mut Targets,
+    area: Rect,
+    chart: usize,
+    color: Color,
+    value: fn(&Reading) -> f64,
+) {
+    const GUTTER: u16 = 5;
+    let has_time = area.height >= 5;
+    let mut plot = Rect {
+        height: area.height - u16::from(has_time),
+        ..area
+    };
+    if plot.width > GUTTER * 4 && plot.height > 1 {
+        plot.x += GUTTER;
+        plot.width -= GUTTER;
+        let mut label = |y, text: &'static str| {
+            let place = Rect::new(area.x, y, GUTTER, 1);
+            frame.render_widget(text.fg(theme::DIM), place);
+        };
+        label(plot.y, "100%");
+        label(plot.bottom() - 1, "  0%");
+    }
+    let color = |percent: f64| theme::status(color, percent / 100.0);
+    draw_live(frame, app, targets, plot, chart, value, 100.0, color);
+    for column in 0..plot.width {
+        draw_dots(frame, plot, column, 0.5, theme::BORDER);
+    }
+    if has_time {
+        let line = Rect::new(plot.x, plot.bottom(), plot.width, 1);
+        draw_time(frame, app, line);
+    }
+}
+
+/// When the first column of the live graphs was, below them.
+fn draw_time(frame: &mut Frame, app: &App, line: Rect) {
+    let mut shown = app.history.iter().rev().take(line.width.into());
+    let oldest = shown
+        .next_back()
+        .map_or(app.snapshot.time, |first| first.time);
+    let seconds = (app.snapshot.time - oldest).max(0) as u64 / 1000;
+    let left = match seconds {
+        ..120 => format!("{seconds} s ago"),
+        _ => format!("{} min ago", seconds / 60),
+    };
+    if seconds > 0 {
+        // A graph that has only just begun is not as wide as its place.
+        let free = usize::from(line.width).saturating_sub(app.history.len());
+        let x = free.min(usize::from(line.width).saturating_sub(left.len() + 4)) as u16;
+        let place = Rect {
+            x: line.x + x,
+            width: line.width - x,
+            ..line
+        };
+        frame.render_widget(Line::from(left).fg(theme::DIM), place);
+    }
+    frame.render_widget(Line::from("now").fg(theme::DIM).right_aligned(), line);
 }
 
 fn draw_cores(frame: &mut Frame, area: Rect, cores: &[f32]) {
@@ -216,7 +635,7 @@ fn draw_cores(frame: &mut Frame, area: Rect, cores: &[f32]) {
             .iter()
             .map(|core| {
                 let load = f64::from(*core) / 100.0;
-                super::graph::block(load).fg(theme::load(load))
+                super::graph::block(load).fg(theme::status(theme::CPU, load))
             })
             .collect();
         for (line, row) in area.rows().zip(blocks.chunks(area.width as usize)) {
@@ -224,31 +643,52 @@ fn draw_cores(frame: &mut Frame, area: Rect, cores: &[f32]) {
         }
         return;
     }
+    // Columns of the same length.
+    let rows = cores.len().div_ceil(columns);
     let digits = (cores.len() - 1).to_string().len();
+    let name = if width >= NAMED_CORE { "core " } else { "" };
     for (index, core) in cores.iter().enumerate() {
-        let (column, row) = (index / area.height as usize, index % area.height as usize);
-        let place = Rect::new(
-            area.x + column as u16 * width,
-            area.y + row as u16,
-            width - 1,
-            1,
+        let (column, row) = (index / rows, index % rows);
+        // Two free columns where there is room, so that no number stands next to the next name.
+        let own = width - if width >= NAMED_CORE { 2 } else { 1 };
+        let x = area.x + column as u16 * width;
+        let place = Rect::new(x, area.y + row as u16, own, 1);
+        let label = format!("{name}{index:>digits$}");
+        let line = meter(
+            theme::CPU,
+            &label,
+            (*core).into(),
+            &format!("{core:>3.0}%"),
+            own,
         );
-        let label = format!("{index:>digits$}");
-        let line = meter(&label, (*core).into(), &format!("{core:>3.0}%"), width - 1);
         frame.render_widget(line, place);
     }
 }
 
-fn draw_memory(frame: &mut Frame, app: &App, area: Rect) {
-    let inner = draw_panel(frame, area, panel("Memory"));
+fn draw_memory(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
     let Some(memory) = &app.snapshot.memory else {
+        draw_panel(frame, area, panel_with("Memory", theme::MEMORY, None));
         return;
     };
+    let block = panel_with(
+        "Memory",
+        theme::MEMORY,
+        Some(percent(memory.used, memory.total)),
+    );
+    let inner = draw_panel(frame, area, block);
     let rows = [
         ("RAM ", memory.used, memory.total),
         ("Swap", memory.swap_used, memory.swap_total),
     ];
-    for (line, (label, used, total)) in inner.rows().zip(rows) {
+    let numbers = 3.min(inner.height);
+    let [graph, numbers] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(numbers)]).areas(inner);
+    if graph.height > 1 {
+        draw_percent(frame, app, targets, graph, 1, theme::MEMORY, |reading| {
+            reading.memory
+        });
+    }
+    for (line, (label, used, total)) in numbers.rows().zip(rows) {
         let widget = if total == 0 {
             Line::from(format!("{label} none")).fg(theme::DIM)
         } else {
@@ -260,24 +700,24 @@ fn draw_memory(frame: &mut Frame, app: &App, area: Rect) {
         .into_iter()
         .filter_map(|(name, bytes)| Some(format!("{name} {}", format::bytes(bytes?))))
         .collect::<Vec<_>>();
-    if let Some(line) = inner.rows().nth(rows.len()) {
+    if let Some(line) = numbers.rows().nth(rows.len()) {
         frame.render_widget(Line::from(rest.join("   ")).fg(theme::DIM), line);
     }
 }
 
-/// A meter with `used / total percent` behind it.
+/// A meter with `used of total percent` behind it.
 fn usage(label: &str, used: u64, total: u64, width: u16) -> Line<'static> {
     let percent = percent(used, total);
     let text = format!(
-        "{:>5} / {:<5} {percent:>3.0}%",
+        "{:>5} of {:<5} {percent:>3.0}%",
         format::bytes(used),
         format::bytes(total)
     );
-    meter(label, percent, &text, width)
+    meter(theme::MEMORY, label, percent, &text, width)
 }
 
 fn draw_batteries(frame: &mut Frame, app: &App, area: Rect) {
-    let inner = draw_panel(frame, area, panel("Battery"));
+    let inner = draw_panel(frame, area, section("Battery", theme::ACCENT));
     for (line, battery) in inner.rows().zip(&app.snapshot.batteries) {
         let mut text = format!("{:.0}% ", battery.percent);
         text += match battery.state {
@@ -290,22 +730,29 @@ fn draw_batteries(frame: &mut Frame, app: &App, area: Rect) {
             text += &format!(", {} left", format::duration(seconds));
         }
         if let Some(watts) = battery.watts {
-            text += &format!(", {watts:.1} W");
+            let watts = format!(", {watts:.1} W");
+            // The meter needs some room as well.
+            if text.len() + watts.len() + 6 <= line.width.into() {
+                text += &watts;
+            }
         }
         // An empty battery is the problem, so the color is that of the missing part.
-        let color = theme::load(1.0 - f64::from(battery.percent) / 100.0);
-        let mut widget = meter("", battery.percent.into(), &text, line.width);
+        let color = theme::status(theme::GOOD, 1.0 - f64::from(battery.percent) / 100.0);
+        let mut widget = meter(color, "", battery.percent.into(), &text, line.width);
         widget.spans[1].style = Style::new().fg(color);
         frame.render_widget(widget, line);
     }
 }
 
 fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
+    // The ends of containers inside this machine have no address, and their traffic is also that of
+    // their bridge.
     let mut networks: Vec<_> = app
         .snapshot
         .networks
         .iter()
         .filter(|network| network.down_total + network.up_total > 0)
+        .filter(|network| network.physical || !network.addresses.is_empty())
         .collect();
     networks.sort_by_key(|network| {
         let total = network.down_total + network.up_total;
@@ -317,8 +764,11 @@ fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect)
         .saturating_sub(4)
         .min((height / 3).max(1))
         .min(networks.len() as u16);
-    let title = counted("Network", list_height.into(), networks.len());
-    let inner = draw_panel(frame, area, panel(title));
+    let title = match list_height {
+        0 => "Network".into(),
+        shown => counted("Network", shown.into(), networks.len()),
+    };
+    let inner = draw_panel(frame, area, section(title, theme::DOWN));
     let [down, up, list] = Layout::vertical([
         Constraint::Fill(1),
         Constraint::Fill(1),
@@ -396,11 +846,15 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
     let height = area.height as usize - 2;
     let with_rates = height >= disks.len() * 2;
     let title = counted("Disks", disks.len().min(height), disks.len());
-    let inner = draw_panel(frame, area, panel(title));
+    let inner = draw_panel(frame, area, section(title, theme::DISK));
+    let shown = disks.iter().take(height);
+    let longest = shown.map(|disk| Span::raw(&disk.mount).width()).max();
+    let longest = longest.unwrap_or(0).min(inner.width as usize / 3);
     let mut rows = inner.rows();
     for disk in disks {
         let Some(line) = rows.next() else { break };
-        let label: String = disk.mount.chars().take(line.width as usize / 3).collect();
+        let label: String = disk.mount.chars().take(longest).collect();
+        let label = format!("{label:longest$}");
         // Only worth the room when they are running out.
         let inodes = disk
             .inodes_used_percent
@@ -409,20 +863,28 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
         match &inodes {
             Some(inodes) if !with_rates => {
                 let width = line.width.saturating_sub(inodes.width() as u16 + 1);
-                let meter = usage(&label, disk.used, disk.total, width);
-                draw_split(frame, line, meter, Line::from(inodes.clone()));
+                draw_split(
+                    frame,
+                    line,
+                    space(&label, disk, width),
+                    Line::from(inodes.clone()),
+                );
             }
-            _ => frame.render_widget(usage(&label, disk.used, disk.total, line.width), line),
+            _ => frame.render_widget(space(&label, disk, line.width), line),
         }
         if with_rates && let Some(line) = rows.next() {
-            let rates = Line::from(vec![
-                "read ".fg(theme::DIM),
-                format!("{:<7}", format::rate(disk.read_rate)).fg(theme::TEXT),
-                " write ".fg(theme::DIM),
-                format::rate(disk.write_rate).fg(theme::TEXT),
-            ]);
+            let rates = if disk.read_rate + disk.write_rate < 1.0 {
+                Line::from("idle").fg(theme::DIM)
+            } else {
+                Line::from(vec![
+                    "read ".fg(theme::DIM),
+                    format!("{:<7}", format::rate(disk.read_rate)).fg(theme::TEXT),
+                    " write ".fg(theme::DIM),
+                    format::rate(disk.write_rate).fg(theme::TEXT),
+                ])
+            };
             let mut more = Vec::new();
-            if let Some(busy) = disk.busy {
+            if let Some(busy) = disk.busy.filter(|busy| *busy >= 1.0) {
                 more.push("busy ".fg(theme::DIM));
                 more.push(format!("{busy:.0}%").fg(theme::TEXT));
             }
@@ -442,6 +904,24 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
+/// How full a disk is, and what is left, because that is the question.
+fn space(label: &str, disk: &Disk, width: u16) -> Line<'static> {
+    let percent = percent(disk.used, disk.total);
+    let free = format::bytes(disk.total.saturating_sub(disk.used));
+    let of = if width >= 40 {
+        format!(" of {:<5}", format::bytes(disk.total))
+    } else {
+        String::new()
+    };
+    meter(
+        theme::DISK,
+        label,
+        percent,
+        &format!("{percent:>3.0}%  {free:>5} free{of}"),
+        width,
+    )
+}
+
 /// The programs that use the most memory of a card.
 fn programs(gpu: &Gpu) -> &[GpuProgram] {
     let programs = gpu.programs.as_deref().unwrap_or_default();
@@ -451,7 +931,11 @@ fn programs(gpu: &Gpu) -> &[GpuProgram] {
 fn draw_gpus(frame: &mut Frame, app: &App, area: Rect) {
     let gpus = &app.snapshot.gpus;
     let shown = gpus.len().min((area.height as usize - 2) / 2);
-    let inner = draw_panel(frame, area, panel(counted("GPU", shown, gpus.len())));
+    let inner = draw_panel(
+        frame,
+        area,
+        section(counted("GPU", shown, gpus.len()), theme::GPU),
+    );
     let mut rows = inner.rows();
     // Lines that no card needs for itself.
     let mut spare = usize::from(inner.height).saturating_sub(shown * 2);
@@ -484,14 +968,21 @@ fn gpu_usage(gpu: &Gpu, width: u16) -> Line<'static> {
     }
     let memory = match (gpu.memory_used, gpu.memory_total) {
         (Some(used), Some(total)) => {
-            format!("{:>5} / {:<5}", format::bytes(used), format::bytes(total))
+            let (used, total) = (format::bytes(used), format::bytes(total));
+            format!("  memory {used} of {total}")
         }
-        (Some(used), None) => format::bytes(used),
+        (Some(used), None) => format!("  memory {}", format::bytes(used)),
         _ => String::new(),
     };
     match gpu.usage {
-        Some(usage) => meter("", usage.into(), &format!("{memory} {usage:>3.0}%"), width),
-        None => Line::from(format!("usage unavailable {memory}")).fg(theme::DIM),
+        Some(usage) => meter(
+            theme::GPU,
+            "busy",
+            usage.into(),
+            &format!("{usage:>3.0}%{memory}"),
+            width,
+        ),
+        None => Line::from(format!("usage unavailable{memory}")).fg(theme::DIM),
     }
 }
 
@@ -511,7 +1002,7 @@ fn draw_temperatures(frame: &mut Frame, app: &App, area: Rect) {
     };
     let total = temperatures.len() + fans.len();
     let title = counted(title, shown + shown_fans, total);
-    let inner = draw_panel(frame, area, panel(title));
+    let inner = draw_panel(frame, area, section(title, theme::ACCENT));
     if total == 0 && app.ready {
         let text = Line::from("The system shares none").fg(theme::DIM);
         frame.render_widget(text, inner);
@@ -520,31 +1011,85 @@ fn draw_temperatures(frame: &mut Frame, app: &App, area: Rect) {
     let mut rows = inner.rows();
     for (temperature, line) in temperatures.iter().take(shown).zip(rows.by_ref()) {
         let value = celsius(temperature.celsius, temperature.critical);
-        let label = temperature.label.clone().fg(theme::DIM);
-        draw_split(frame, line, label.into(), value.into());
+        let label = match part(&temperature.label) {
+            Some(part) => Line::from(vec![
+                format!("{part:<9} ").fg(theme::TEXT),
+                temperature.label.clone().fg(theme::DIM),
+            ]),
+            None => temperature.label.clone().fg(theme::TEXT).into(),
+        };
+        draw_split(frame, line, label, value.into());
     }
     for (line, fan) in rows.zip(fans) {
         let value = format!("{} rpm", fan.rpm).fg(theme::TEXT);
-        let label = fan.label.clone().fg(theme::DIM);
+        let label = fan.label.clone().fg(theme::TEXT);
         draw_split(frame, line, label.into(), value.into());
     }
 }
 
-/// The busiest ones.
-fn draw_processes(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
-    let processes = &app.snapshot.processes;
-    let title = format!("Processes {}", processes.len());
-    let inner = draw_panel(frame, area, panel(title));
-    let mut busiest: Vec<&Process> = processes.iter().collect();
-    busiest.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(a.pid.cmp(&b.pid)));
-    for (line, process) in inner.rows().zip(busiest) {
-        let right = Line::from(vec![
-            format!("{:>6.1}%", process.cpu).fg(theme::load(f64::from(process.cpu) / 100.0)),
-            format!("{:>7}", format::bytes(process.memory)).fg(theme::TEXT),
-        ]);
-        draw_split(frame, line, process.name.as_str().into(), right);
-        targets.push((line, Action::Reveal(Screen::Processes, process.key())));
+/// The part of the computer that a sensor of Linux belongs to. The names are those of its drivers.
+fn part(label: &str) -> Option<&'static str> {
+    // A second card of the same kind has a number behind it, such as `iwlwifi_1`.
+    let driver = label.split([' ', '_']).next()?;
+    Some(match driver {
+        "k10temp" | "coretemp" | "zenpower" | "cpu" => "CPU",
+        "amdgpu" | "nouveau" | "nvidia" | "radeon" | "i915" | "xe" => "GPU",
+        "nvme" | "drivetemp" => "Disk",
+        "iwlwifi" | "ath10k" | "ath11k" | "ath12k" | "mt7921" | "mt7925" => "Wi-Fi",
+        "r8169" | "igc" | "atlantic" | "ixgbe" => "Network",
+        "acpitz" => "Mainboard",
+        _ => return None,
+    })
+}
+
+/// What runs, with a choice of how to list it in the border.
+fn draw_programs(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect) {
+    let cores = app.snapshot.cpu.as_ref().map_or(1, |cpu| cpu.cores.len());
+    let programs = &mut app.programs;
+    let count = format!(" {} processes ", app.steady.processes.len());
+    let right = count.len() as u16;
+    let mut block =
+        section("", theme::ACCENT).title(Line::from(count).fg(theme::DIM).right_aligned());
+    if let Some(filter) = filter(&programs.table, app.filtering) {
+        block = block.title_bottom(filter);
     }
+    let share = format!(" CPU% is the share of all {cores} cores ");
+    if share.len() * 2 <= area.width.into() {
+        block = block.title_bottom(Line::from(share).fg(theme::DIM).right_aligned());
+    }
+    let look = Look {
+        now: app.snapshot.time,
+        filtering: app.filtering,
+        empty: "Reading processes…",
+        focus: None,
+    };
+    draw_in(
+        frame,
+        targets,
+        area,
+        block,
+        &mut programs.table,
+        &programs.items,
+        look,
+    );
+    let border = Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(2),
+        height: area.height.min(1),
+        ..area
+    };
+    let kinds = KINDS.iter().enumerate();
+    let choices = kinds.map(|(index, (name, kind))| {
+        let choice = (*kind == programs.kind).into();
+        ((*name).to_owned(), choice, Action::Pane(index))
+    });
+    let left = draw_choices(frame, targets, border, choices);
+    let free = Rect {
+        x: border.x + left,
+        width: border.width.saturating_sub(left + right),
+        ..border
+    };
+    draw_paces(frame, app, targets, free);
 }
 
 /// The last readings, with the newest on the right. A click goes back to that moment.
@@ -588,5 +1133,10 @@ mod tests {
         assert_eq!(heights(20, &panels), [4, 13, 3]);
         assert_eq!(heights(8, &panels), [4, 4 - 1], "network does not fit");
         assert!(heights(2, &panels).is_empty());
+        let panels = [
+            (Panel::Network, (5, 9, NO_LIMIT)),
+            (Panel::Temperatures, (2, 8, 11)),
+        ];
+        assert_eq!(heights(30, &panels), [19, 11], "a graph gets what is left");
     }
 }
