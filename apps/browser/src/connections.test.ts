@@ -135,3 +135,20 @@ test('when the time to change things is up, the page connects again without a wo
   assert.equal(connection.state.permissions.kill, false);
   connection.stop();
 });
+
+test('without its agent a machine has no alerts, and says so', () => {
+  const socket = new FakeSocket();
+  const transport = socketTransport('/live', () => 'token', () => socket as unknown as WebSocket);
+  const connection = new Connection(transport, { hosts: ['this'], fingerprint: '', key: '', device: '' });
+  connection.start();
+  socket.open();
+  const say = (message: object) => socket.onmessage({ data: JSON.stringify(message) });
+  say({ type: 'welcome', device: 'd', permissions: { kill: false, services: false }, hostName: 'box', level: 5 });
+  say({ type: 'alerts', alerts: [{ rule: 'r', subject: '', severity: 'warning', message: 'm', since: 1 }] });
+  assert.equal(connection.state.alerts.length, 1);
+  say({ type: 'source', agent: false, problem: null });
+  assert.deepEqual([connection.state.agent, connection.state.alerts], [false, []]);
+  say({ type: 'source', agent: true, problem: null });
+  assert.equal(connection.state.agent, true);
+  connection.stop();
+});

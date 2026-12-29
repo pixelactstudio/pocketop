@@ -217,6 +217,8 @@ export type State = {
   /** The last minute, for `curve`. */
   recent: Moment[];
   alerts: Alert[];
+  /** False while `pocketop web` reads its computer without an agent: then nothing fires and nothing is recorded. */
+  agent: boolean;
 };
 
 export type Address = { hosts: string[]; fingerprint: string; key: string; device: string };
@@ -338,6 +340,7 @@ export class Connection {
     ahead: null,
     recent: [],
     alerts: [],
+    agent: true,
   };
 
   /** Told what was done on the machine, after it worked. */
@@ -705,6 +708,7 @@ export class Connection {
       host,
       hostName,
       device,
+      agent: true,
       trend: [],
       ahead: null,
       recent: [],
@@ -754,6 +758,9 @@ export class Connection {
       });
     } else if (message?.type === 'alerts') {
       this.#alerts(message.alerts);
+    } else if (message?.type === 'source') {
+      // Alerts from before no longer count without the agent.
+      this.#set(message.agent === false ? { agent: false, alerts: [] } : { agent: true });
     } else if (message?.type === 'reply') {
       if (message.id === this.#renamed) this.#renamed = 0;
       const pending = this.#pending.get(message.id as number);

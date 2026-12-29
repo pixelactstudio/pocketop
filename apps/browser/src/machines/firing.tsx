@@ -98,7 +98,8 @@ export default function Firing() {
         isQuiet: isIgnored(ignored, { ...same[0], machine: machine.id }, now),
       })),
     );
-  const silent = troubles.filter(({ trouble }) => trouble && trouble !== 'connecting');
+  // Without its agent nothing can fire, so what would is not known either.
+  const silent = troubles.filter(({ trouble, state }) => (trouble ? trouble !== 'connecting' : !state.agent));
   const asking = troubles.filter(({ trouble }) => trouble === 'connecting').length;
   const asked = machines.length - silent.length - asking;
   // The same number as on the bell: what is ignored is not counted there.
@@ -144,7 +145,9 @@ export default function Firing() {
             <p className="quiet">What fires on these cannot be asked now.</p>
             <ul className="items">
               {silent.filter(shown).map(({ machine, state, trouble }) => {
-                const words = TROUBLE[trouble!].short + (state.live.time ? `, seen ${clock(state.live.time)}` : '');
+                const words = trouble
+                  ? TROUBLE[trouble].short + (state.live.time ? `, seen ${clock(state.live.time)}` : '')
+                  : 'The agent does not run';
                 return (
                   <li key={machine.id}>
                     {machine.id === 'this' ? (
