@@ -22,8 +22,10 @@
   .machines-rights .form-field { padding: 6px 0; gap: 0; }
   .machines-rights .switch-line { min-height: 24px; }
 
-  .machines-paste .form,
+  /* A field, a message and its command are one column, narrower than a wide window gives. */
+  .machines-paste > *,
   .machines-edit .form { max-width: 520px; }
+  .machines-edit .form > .button { align-self: flex-start; }
   .machines-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
   .machines-problem > p,
   .machines-warning > p { max-width: 38rem; }

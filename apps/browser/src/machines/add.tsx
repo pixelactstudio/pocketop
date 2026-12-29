@@ -122,7 +122,8 @@ function Paste() {
     } else if (error === 'known') {
       setKnown((body as { machine: Machine }).machine);
     } else {
-      setProblem(addProblem(error, link.name, addresses));
+      // With the port, which a firewall is told about.
+      setProblem(addProblem(error, link.name, link.hosts.join(', ')));
       // The server started again, and this sign-in may only look now.
       if (error === 'old') await reload();
     }

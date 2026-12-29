@@ -27,8 +27,8 @@ import { addProblem } from './said.ts';
 
 const NEEDS = { cpu: true, memory: true, disks: true };
 
-/** What is left to say about a machine that was removed. */
-type Removed = { id: string; name: string; who: string };
+/** What is left to say about a machine that was removed. `who` is null when it refuses the key. */
+type Removed = { id: string; name: string; who: string | null };
 
 export default function Edit() {
   const { id } = useParams({ strict: false });
@@ -45,10 +45,15 @@ function Gone({ name, who }: Removed) {
     <div className="machines-wrap">
       <Head title={`${name} was removed`} />
       <div className="sheet machines-one" role="status">
-        <p>
-          This page has forgotten it. {name} still lets the key of this browser in until you revoke it there. Run on {name}:
-        </p>
-        <Command text={`pocketop devices revoke ${who}`} />
+        <p>This page has forgotten it.</p>
+        {who ? (
+          <>
+            <p>
+              {name} still lets the key of this browser in until you revoke it there. Run on {name}:
+            </p>
+            <Command text={`pocketop devices revoke ${who}`} />
+          </>
+        ) : null}
         <Link to="/" className="button">
           Back to the machines
         </Link>
@@ -58,7 +63,7 @@ function Gone({ name, who }: Removed) {
 }
 
 function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed: Removed) => void }) {
-  const { machines, fresh, reload } = useApp();
+  const { machines, fresh } = useApp();
   const { connection, state } = useMachine(machine.id, NEEDS);
   const online = state.status === 'online';
   const status = useStatus(connection, online);
@@ -160,7 +165,7 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
               <p className="quiet">
                 <Words text="It changes this computer with your own rights, never with more than you have in a terminal. The link that you signed in with says what it may do: `pocketop web --control` makes one that may change things." />
               </p>
-            ) : (
+            ) : trouble === 'revoked' || trouble === 'certificate' ? null : (
               <>
                 <p className="quiet">
                   {system.startsWith('Windows')
@@ -178,7 +183,7 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
               <p className="quiet">This computer is always in the list and cannot be removed.</p>
             </Section>
           ) : (
-            <Remove machine={machine} who={who} onRemoved={onRemoved} reload={reload} />
+            <Remove machine={machine} who={who} isRevoked={trouble === 'revoked'} onRemoved={onRemoved} />
           )}
         </div>
       </div>
@@ -233,15 +238,16 @@ function Rename({ machine }: { machine: Machine }) {
 function Remove({
   machine,
   who,
+  isRevoked,
   onRemoved,
-  reload,
 }: {
   machine: Machine;
   who: string;
+  /** The machine refuses the key already, so nothing is left to do there. */
+  isRevoked: boolean;
   onRemoved: (removed: Removed) => void;
-  reload: () => Promise<void>;
 }) {
-  const { fresh } = useApp();
+  const { fresh, reload } = useApp();
   const name = clean(machine.name);
   const command = `pocketop devices revoke ${who}`;
 
@@ -252,21 +258,29 @@ function Remove({
       await reload();
       throw new Error(whyNot(error, name));
     }
-    onRemoved({ id: machine.id, name, who });
+    onRemoved({ id: machine.id, name, who: isRevoked ? null : who });
     await reload();
     forget(machine.id);
   }
 
   return (
     <Section title="Remove">
-      <p className="quiet">
-        Removing forgets {name} and the key for it on this computer. It does not take the access away on {name}: that still lets this key
-        in until you run there:
-      </p>
-      <Command text={command} />
-      <p className="quiet">
-        <Words text="`pocketop devices` lists the devices that may connect." />
-      </p>
+      {isRevoked ? (
+        <p className="quiet">
+          Removing forgets {name} and the key for it on this computer. {name} refuses that key already.
+        </p>
+      ) : (
+        <>
+          <p className="quiet">
+            Removing forgets {name} and the key for it on this computer. It does not take the access away on {name}: that still lets
+            this key in until you run there:
+          </p>
+          <Command text={command} />
+          <p className="quiet">
+            <Words text="`pocketop devices` lists the devices that may connect." />
+          </p>
+        </>
+      )}
       {fresh ? (
         <div className="actions">
           <button
@@ -274,7 +288,9 @@ function Remove({
             onClick={() =>
               askFirst({
                 title: `Remove ${name}?`,
-                text: (
+                text: isRevoked ? (
+                  `This page forgets ${name} and the key for it.`
+                ) : (
                   <>
                     This page forgets {name} and the key for it. {name} is not changed and still lets this key in, until you run{' '}
                     <code>{command}</code> there.
