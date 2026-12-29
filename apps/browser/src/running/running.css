@@ -6,7 +6,9 @@
      of the first one begins under the middle of the mark of its row, and its name stands below the
      name there. `--most` levels have lines; what is deeper stands one step further in, without. */
   .running-table { --mark: 46px; --name: 78px; --step: 24px; --in: 8px; --gap: 6px; --most: 8; }
-  .running-table tbody th { position: relative; }
+  /* The color of the row, on a box of its own: here the shadow of the cell does not get out of the table. */
+  .running-table tbody tr > :first-child { position: relative; isolation: isolate; background: none; box-shadow: none; }
+  .running-table tbody tr > :first-child::before { content: ''; position: absolute; z-index: -1; inset: 0 0 0 -10px; border-radius: 12px 0 0 12px; background: var(--row); }
   .running-member { padding-left: calc(var(--name) + (min(var(--level), var(--most) + 1) - 1) * var(--step)); }
   .running-tree { position: absolute; inset: 0; pointer-events: none; color: color-mix(in srgb, var(--text-faint) 65%, var(--sheet)); }
   .running-tree i { position: absolute; top: 0; bottom: 0; left: calc(var(--name) + (var(--column) - 2) * var(--step) + var(--in) - .75px); --turn: calc(var(--step) - var(--in) - var(--gap) + .75px); }
