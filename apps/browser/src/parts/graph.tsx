@@ -399,11 +399,11 @@ function Plot({
             ) : null}
             {title ? null : (
               <span className="tip">
-                {said.map((word) => (
-                  <b key={word}>{word}</b>
+                {said.map((word, i) => (
+                  <b key={i}>{word}</b>
                 ))}
-                {markAt.map((mark) => (
-                  <span key={mark.text}>{clean(mark.text)}</span>
+                {markAt.map((mark, i) => (
+                  <span key={i}>{clean(mark.text)}</span>
                 ))}
                 <span>{timeWords(time!, span)}</span>
               </span>
