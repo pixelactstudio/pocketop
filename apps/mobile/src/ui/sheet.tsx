@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
   sheet: { flexGrow: 1, minHeight: 120, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
   grow: { flexGrow: 1 },
   beside: { position: 'absolute', top: 0, right: 0, bottom: 0, marginTop: 0, overflow: 'hidden' },
-  below: { flex: 1, marginTop: 0, overflow: 'hidden' },
+  below: { flex: 1, flexBasis: 0, flexShrink: 1, marginTop: 0, overflow: 'hidden' },
   halves: { flexDirection: 'row' },
   half: { flex: 1, gap: space.groups },
   fill: { flex: 1 },

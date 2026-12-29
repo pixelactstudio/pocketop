@@ -68,8 +68,9 @@ export function Page({
                 keyboardShouldPersistTaps="handled"
                 // So that a pull in a pane only refreshes once that pane is at its top.
                 nestedScrollEnabled={split !== null}
-                // The first page ends before the fold, and the sheet lies beyond it.
-                contentContainerStyle={[styles.grow, split && !split.table && { paddingRight: split.right + split.at - split.left }]}
+                // Two panes are exactly as high as the page, so that each scrolls by itself and not the whole.
+                // The first one ends before the fold, and the sheet lies beyond it.
+                contentContainerStyle={split ? [styles.whole, !split.table && { paddingRight: split.right + split.at - split.left }] : styles.grow}
               >
                 <Panes value={panes}>{children}</Panes>
               </FoldingScroll>
@@ -250,6 +251,8 @@ export function OldMachine({ says, state }: { says: string; state: State }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flexGrow: 1 },
+  // Not `flex: 1`: in a scroll view that is the height of what is in it.
+  whole: { height: '100%' },
   sheet: { flexGrow: 1, marginTop: space.inner },
   why: { paddingHorizontal: space.margin, paddingVertical: space.mark, gap: space.mark },
 });

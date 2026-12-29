@@ -58,12 +58,14 @@ export function Stage({ children, before, after }: PropsWithChildren<{ before?: 
           onLayout={({ nativeEvent }) => setPlace(nativeEvent.layout)}
           style={split && (split.table ? { height: split.upper, marginBottom: split.hinge } : styles.fill)}
         >
-          {/* There on one page too, so that nothing in it starts anew when the phone is unfolded. */}
+          {/* There on one page too, so that nothing in it starts anew when the phone is unfolded. In a pane it
+              is always 1 longer than the pane: a page that cannot scroll takes a swipe on its big button for a tap. */}
           <ScrollView
             scrollEnabled={split !== null}
             nestedScrollEnabled={split !== null}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={split && [styles.grow, { paddingBottom: split.table ? space.margin : covered || bottom }]}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={split && [styles.grow, { minHeight: height + 1, paddingBottom: split.table ? space.margin : covered || bottom }]}
           >
             <Grows value={split && (split.table ? LEAST_ON_TABLE : LEAST_GRAPH)}>
               <PaneWidth value={split ? (split.table ? split.width : split.left) : room}>
