@@ -194,13 +194,60 @@ impl Machine {
     }
 
     fn code(&self) -> String {
-        self.server.store.add_code(self.server.times.code).unwrap()
+        self.server
+            .store
+            .add_code(self.server.times.code, false)
+            .unwrap()
     }
 
     async fn login(&self) -> String {
         let answer = self.try_login(&self.code()).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.json()["token"].as_str().unwrap().to_owned()
+    }
+
+    /// Whether the login is fresh and may change things, as `GET /api/machines` says.
+    async fn rights(&self, token: &str) -> (bool, bool) {
+        let bearer = format!("Bearer {token}");
+        let answer = self
+            .get("/api/machines", &[("Authorization", &bearer)])
+            .await;
+        let body = answer.json();
+        (
+            body["fresh"].as_bool().unwrap(),
+            body["control"].as_bool().unwrap(),
+        )
+    }
+
+    /// A socket to a machine, and the answer to the hello.
+    async fn welcome(&self, token: &str, machine: &str) -> (Socket, Value) {
+        let mut socket = self.socket(machine).await;
+        say(&mut socket, &hello(token)).await;
+        let answer = read(&mut socket).await.expect("welcome or denied");
+        (socket, answer)
+    }
+
+    /// Stops the server and starts another one with the same state.
+    #[cfg(unix)]
+    async fn reopen(mut old: Self) -> Self {
+        old.stop.take().unwrap().send(()).unwrap();
+        timeout(LONG, &mut old.task).await.unwrap().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let api = old.server.api.clone();
+        let store = old.dir.store();
+        let server = Arc::new(Server::new(PAGE, store, api, address.port(), PATIENT));
+        let (stop, stopped) = oneshot::channel();
+        let task = tokio::spawn(serve(server.clone(), listener, async {
+            let _ = stopped.await;
+        }));
+        Self {
+            address,
+            server,
+            dir: old.dir,
+            stop: Some(stop),
+            task,
+        }
     }
 
     async fn open(&self, machine: &str, origin: Option<&str>) -> Result<Socket, Error> {
@@ -431,17 +478,21 @@ async fn a_code_works_once_and_not_for_long() {
     assert_eq!(statuses, [200, 403]);
     assert_eq!(machine.try_login(&code).await.status, 403);
 
-    let old = machine.server.store.add_code(Duration::ZERO).unwrap();
+    let old = machine
+        .server
+        .store
+        .add_code(Duration::ZERO, false)
+        .unwrap();
     assert_eq!(machine.try_login(&old).await.status, 403);
     // A clock that was set back does not make a code live longer.
-    let later = machine.server.store.add_code(LONG * 10).unwrap();
+    let later = machine.server.store.add_code(LONG * 10, false).unwrap();
     assert_eq!(machine.try_login(&later).await.status, 403);
 }
 
 #[test]
 fn only_one_wins_a_race_for_a_code_and_nothing_gets_lost() {
     let dir = Directory::new();
-    let code = dir.store().add_code(LONG).unwrap();
+    let code = dir.store().add_code(LONG, false).unwrap();
     let barrier = Barrier::new(8);
     // Each with a store of its own, as two processes have.
     let (tokens, codes): (Vec<_>, Vec<_>) = std::thread::scope(|scope| {
@@ -450,8 +501,8 @@ fn only_one_wins_a_race_for_a_code_and_nothing_gets_lost() {
                 scope.spawn(|| {
                     let store = dir.store();
                     barrier.wait();
-                    let token = store.login(&code, LONG).unwrap();
-                    let code = store.add_code(LONG).unwrap();
+                    let token = store.login(&code, LONG).unwrap().map(|login| login.token);
+                    let code = store.add_code(LONG, false).unwrap();
                     (token, code)
                 })
             })
@@ -475,8 +526,8 @@ fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
     let dir = Directory::new();
     let store = dir.store();
     let login = || {
-        let code = store.add_code(LONG).unwrap();
-        let token = store.login(&code, LONG).unwrap().unwrap();
+        let code = store.add_code(LONG, false).unwrap();
+        let token = store.login(&code, LONG).unwrap().unwrap().token;
         (code, token)
     };
     let (code, first) = login();
@@ -514,7 +565,9 @@ fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
 async fn a_second_command_hands_a_code_to_the_server() {
     let machine = Machine::new().await;
     let port = machine.address.port();
-    let link = hand_over(&machine.dir.store(), port, LONG).await.unwrap();
+    let link = hand_over(&machine.dir.store(), port, LONG, false)
+        .await
+        .unwrap();
     let (start, code) = link.split_once("#login=").unwrap();
     assert_eq!(start, format!("{}/", machine.origin()));
     assert_eq!(machine.try_login(code).await.status, 200);
@@ -523,7 +576,9 @@ async fn a_second_command_hands_a_code_to_the_server() {
     assert_eq!(hello, json!({ "pocketop": env!("CARGO_PKG_VERSION") }));
 
     let other = Directory::new();
-    let error = hand_over(&other.store(), port, LONG).await.unwrap_err();
+    let error = hand_over(&other.store(), port, LONG, false)
+        .await
+        .unwrap_err();
     assert!(
         error.contains("not yours") && error.contains("--port"),
         "{error}"
@@ -535,7 +590,9 @@ async fn a_second_command_hands_a_code_to_the_server() {
         let (mut stream, _) = listener.accept().await.unwrap();
         let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nhello").await;
     });
-    let error = hand_over(&other.store(), port, LONG).await.unwrap_err();
+    let error = hand_over(&other.store(), port, LONG, false)
+        .await
+        .unwrap_err();
     assert!(error.contains("another program"), "{error}");
     let content = fs::read_to_string(other.0.join(store::FILE)).unwrap();
     assert!(content.contains(r#""codes":[]"#), "{content}");
@@ -555,8 +612,14 @@ async fn tokens_and_logout() {
         }
     };
     let answer = machines(&token).await;
-    assert_eq!(answer.json()[0]["id"], "this");
-    assert_eq!(answer.json()[0]["name"], pocketop_core::host_name());
+    assert_eq!(
+        answer.json(),
+        json!({
+            "fresh": true,
+            "control": false,
+            "machines": [{ "id": "this", "name": pocketop_core::host_name() }]
+        })
+    );
     assert_eq!(answer.header("cache-control"), Some("no-store"));
 
     assert_eq!(machine.post("/api/logout", &token, "").await.status, 204);
@@ -644,7 +707,7 @@ async fn a_socket_needs_a_token_and_a_machine() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn welcomes_like_the_agent_without_any_right() {
+async fn welcomes_like_the_agent_with_the_right_to_read_logs() {
     let machine = Machine::new().await;
     let token = machine.login().await;
     let mut socket = machine.socket("this").await;
@@ -659,13 +722,73 @@ async fn welcomes_like_the_agent_without_any_right() {
                 "kill": false,
                 "services": false,
                 "alerts": false,
-                "logs": false,
+                "logs": true,
                 "settings": false
             },
             "hostName": pocketop_core::host_name(),
             "level": pocketop_core::protocol::LEVEL
         })
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
+    let machine = Machine::new().await;
+    let port = machine.address.port();
+    let old = machine.login().await;
+    assert_eq!(machine.rights(&old).await, (true, false));
+    // Also when the code comes from a second command.
+    let link = hand_over(&machine.dir.store(), port, LONG, true)
+        .await
+        .unwrap();
+    let (_, code) = link.split_once("#login=").unwrap();
+    let token = machine.try_login(code).await.json()["token"].clone();
+    let control = token.as_str().unwrap().to_owned();
+    assert_eq!(machine.rights(&control).await, (true, true));
+
+    let none = json!({
+        "kill": false, "services": false, "alerts": false, "logs": false, "settings": false
+    });
+    let logs = json!({
+        "kill": false, "services": false, "alerts": false, "logs": true, "settings": false
+    });
+    let all = json!({
+        "kill": true, "services": true, "alerts": true, "logs": true, "settings": true
+    });
+    assert_eq!(machine.welcome(&old, "this").await.1["permissions"], logs);
+    let (mut socket, welcome) = machine.welcome(&control, "this").await;
+    assert_eq!(welcome["permissions"], all);
+    read(&mut socket).await.unwrap();
+    for call in [
+        r#"{"id":1,"request":{"type":"kill","pid":4194303,"started":1}}"#,
+        r#"{"id":2,"request":{"type":"restartService","name":"a"}}"#,
+        r#"{"id":3,"request":{"type":"removeRule","name":"a"}}"#,
+    ] {
+        say(&mut socket, call).await;
+        assert_eq!(read_text(&mut socket).await.unwrap(), call);
+    }
+    // Not even with every right.
+    for request in [
+        r#"{"type":"forceKill","pid":4194303,"started":1}"#,
+        r#"{"type":"setTelemetry","usage":false}"#,
+        r#"{"type":"pairingOptions"}"#,
+        r#"{"type":"devices"}"#,
+        r#"{"type":"revoke","device":"a"}"#,
+        r#"{"type":"used","what":[]}"#,
+        r#"{"type":"crashed","crash":{}}"#,
+    ] {
+        say(&mut socket, &format!(r#"{{"id":4,"request":{request}}}"#)).await;
+        let reply = read(&mut socket).await.unwrap();
+        assert_eq!(reply["reply"]["type"], "denied", "{request}");
+    }
+
+    // A restart takes the rights away, and the logins stay.
+    let machine = Machine::reopen(machine).await;
+    for token in [&old, &control] {
+        assert_eq!(machine.rights(token).await, (false, false));
+        assert_eq!(machine.welcome(token, "this").await.1["permissions"], none);
+    }
 }
 
 #[cfg(unix)]
@@ -685,6 +808,7 @@ async fn messages_pass_and_only_views_do() {
         r#"{"id":1,"request":{"type":"status"}}"#,
         r#"{"id":2,"request":{"type":"telemetry"}}"#,
         r#"{"id":3,"request":{"type":"alerts"}}"#,
+        r#"{"id":4,"request":{"type":"logs","query":{"service":null,"after":null,"before":null,"limit":5,"severity":null,"search":null}}}"#,
     ] {
         say(&mut socket, call).await;
         assert_eq!(read_text(&mut socket).await.unwrap(), call);
@@ -725,8 +849,6 @@ async fn messages_pass_and_only_views_do() {
             values("null"),
             values(r#""22:00-07:00""#)
         ),
-        r#"{"type":"logs","query":{"limit":5}}"#.to_owned(),
-        r#"{"type":"logActivity","range":{"from":0,"to":1}}"#.to_owned(),
         r#"{"type":"pairingOptions"}"#.to_owned(),
         format!(r#"{{"type":"pair","permissions":{none}}}"#),
         format!(r#"{{"type":"pair","permissions":{all}}}"#),

@@ -18,6 +18,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::handshake::server::create_response;
 
+use crate::store::{self, Login};
 use crate::{Files, Server, live, say};
 
 /// Bytes of the request line and the headers together, and of a body.
@@ -50,7 +51,7 @@ pub struct Hello {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Login {
+struct Code {
     code: String,
 }
 
@@ -174,9 +175,15 @@ async fn route(
                 Err(problem) => return broken(&problem),
             }
             if path == "/api/machines" {
-                let machines = json!([{ "id": live::THIS, "name": server.host_name }]);
+                let rights = server.rights(token);
+                let machines = json!({
+                    "fresh": rights.fresh,
+                    "control": rights.control,
+                    "machines": [{ "id": live::THIS, "name": server.host_name }],
+                });
                 return json(StatusCode::OK, &machines);
             }
+            server.fresh.lock().unwrap().remove(&store::hash(token));
             if let Err(problem) = server.store.logout(token) {
                 return broken(&problem);
             }
@@ -192,11 +199,14 @@ async fn login(server: &Server, request: Request<Incoming>) -> Response<Body> {
     let Ok(body) = Limited::new(request.into_body(), MAX_BODY).collect().await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "size");
     };
-    let Ok(Login { code }) = serde_json::from_slice(&body.to_bytes()) else {
+    let Ok(Code { code }) = serde_json::from_slice(&body.to_bytes()) else {
         return error(StatusCode::BAD_REQUEST, "request");
     };
     match server.store.login(&code, server.times.code) {
-        Ok(Some(token)) => {
+        Ok(Some(Login { token, control })) => {
+            let mut fresh = server.fresh.lock().unwrap();
+            fresh.insert(store::hash(&token), control);
+            drop(fresh);
             say(&format!("Signed in: {browser}"));
             json(StatusCode::OK, &json!({ "token": token }))
         }

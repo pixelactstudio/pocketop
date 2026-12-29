@@ -31,6 +31,15 @@ struct Data {
 struct Code {
     hash: String,
     expires: i64,
+    /// The login from this code may change things, as long as the server that takes it runs.
+    #[serde(default)]
+    control: bool,
+}
+
+/// What a code is traded for.
+pub struct Login {
+    pub token: String,
+    pub control: bool,
 }
 
 pub struct Store {
@@ -83,8 +92,8 @@ impl Store {
         Ok(file)
     }
 
-    /// A new code, which works once.
-    pub fn add_code(&self, lifetime: Duration) -> Result<String, String> {
+    /// A new code, which works once. With `control`, its login may change things.
+    pub fn add_code(&self, lifetime: Duration, control: bool) -> Result<String, String> {
         let code = random::<16>();
         let expires = now() + lifetime.as_millis() as i64;
         self.change(|data| {
@@ -92,31 +101,31 @@ impl Store {
             data.codes.push(Code {
                 hash: hash(&code),
                 expires,
+                control,
             });
         })?;
         Ok(code)
     }
 
     /// Trades a code for a token. Nothing when the code is wrong, used or old.
-    pub fn login(&self, code: &str, lifetime: Duration) -> Result<Option<String>, String> {
+    pub fn login(&self, code: &str, lifetime: Duration) -> Result<Option<Login>, String> {
         let token = random::<32>();
         let code = hash(code);
-        let won = self.change(|data| {
+        let control = self.change(|data| {
             // A clock that was set back must not make a code live longer.
             let open = now() + 1..=now() + lifetime.as_millis() as i64;
             let found = data
                 .codes
                 .iter()
                 .position(|other| other.hash == code && open.contains(&other.expires));
-            let Some(index) = found else { return false };
-            data.codes.remove(index);
+            let control = data.codes.remove(found?).control;
             data.logins.push(hash(&token));
             if data.logins.len() > MAX_LOGINS {
                 data.logins.remove(0);
             }
-            true
+            Some(control)
         })?;
-        Ok(won.then_some(token))
+        Ok(control.map(|control| Login { token, control }))
     }
 
     /// Whether the token works. If so, it is the last one that has to go.
@@ -159,6 +168,6 @@ pub fn random<const N: usize>() -> String {
     BASE64URL_NOPAD.encode(&bytes)
 }
 
-fn hash(secret: &str) -> String {
+pub fn hash(secret: &str) -> String {
     BASE64URL_NOPAD.encode(digest(&SHA256, secret.as_bytes()).as_ref())
 }

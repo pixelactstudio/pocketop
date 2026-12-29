@@ -1,6 +1,6 @@
 //! `pocketop web`: a page in the browser that shows this computer. The server gives out the page,
 //! checks the login, and passes messages between the browser and `pocketop api`. It listens on
-//! this computer only, and the page can only look.
+//! this computer only. What a login may do is in docs/security.md.
 
 mod http;
 mod live;
@@ -8,6 +8,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::env;
 use std::future::Future;
 use std::io::{self, ErrorKind, Write};
@@ -15,9 +16,10 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pocketop_core::protocol::Permissions;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
@@ -40,6 +42,30 @@ pub struct Options {
     pub port: u16,
     /// Open the link in the browser.
     pub open: bool,
+    /// The link may change things: end processes, restart services, alert rules and what is
+    /// recorded.
+    pub control: bool,
+}
+
+/// What a login may do on top of looking.
+#[derive(Clone, Copy, Default)]
+struct Rights {
+    /// Made while this server runs. A token from before can have been read by another user of the
+    /// computer who took the port while the server was off.
+    fresh: bool,
+    control: bool,
+}
+
+impl Rights {
+    fn permissions(self) -> Permissions {
+        Permissions {
+            kill: self.control,
+            services: self.control,
+            alerts: self.control,
+            logs: self.fresh,
+            settings: self.control,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -77,6 +103,9 @@ struct Server {
     times: Times,
     /// Places for WebSockets that are logged in.
     live: Semaphore,
+    /// The logins that were made while this server runs, by the hash of the token, and whether
+    /// each may change things. Never written anywhere, so a restart takes these rights away.
+    fresh: Mutex<HashMap<String, bool>>,
     /// True once the server stops. It also counts as changed after a logout, so that connections
     /// look again whether they may stay.
     changed: watch::Sender<bool>,
@@ -98,7 +127,16 @@ impl Server {
             port,
             times,
             live: Semaphore::new(MAX_LIVE),
+            fresh: Mutex::default(),
             changed: watch::Sender::new(false),
+        }
+    }
+
+    fn rights(&self, token: &str) -> Rights {
+        let control = self.fresh.lock().unwrap().get(&store::hash(token)).copied();
+        Rights {
+            fresh: control.is_some(),
+            control: control == Some(true),
         }
     }
 
@@ -133,10 +171,11 @@ pub async fn run(options: Options) -> Result<(), String> {
             if error.kind() == ErrorKind::AddrInUse
                 || cfg!(windows) && error.kind() == ErrorKind::PermissionDenied =>
         {
-            let link = hand_over(&store, port, TIMES.code).await?;
+            let link = hand_over(&store, port, TIMES.code, options.control).await?;
             say(&format!(
                 "`pocketop web` already runs. Open this link in your browser. It works once, for \
-                 5 minutes:\n\n    {link}\n"
+                 5 minutes:\n\n    {link}\n\n{}\n",
+                may(options.control)
             ));
             if options.open {
                 open_browser(&link);
@@ -150,12 +189,13 @@ pub async fn run(options: Options) -> Result<(), String> {
         .map_err(|error| format!("cannot listen: {error}"))?
         .port();
     let stop = stop_signal().map_err(|error| format!("cannot wait for Ctrl-C: {error}"))?;
-    let link = link(port, &store.add_code(TIMES.code)?);
+    let link = link(port, &store.add_code(TIMES.code, options.control)?);
     let api = (program, vec!["api".to_owned()]);
     let server = Arc::new(Server::new(FILES, store, api, port, TIMES));
     say(&format!(
         "Open this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n\
-         Press Ctrl-C to stop."
+         {}\nPress Ctrl-C to stop.",
+        may(options.control)
     ));
     if options.open {
         open_browser(&link);
@@ -192,12 +232,28 @@ async fn serve(server: Arc<Server>, listener: TcpListener, stop: impl Future<Out
     while connections.join_next().await.is_some() {}
 }
 
+/// What the link may do, in one line.
+fn may(control: bool) -> &'static str {
+    if control {
+        "This link may also change things: end processes, restart services, alert rules and what \
+         is recorded."
+    } else {
+        "This link may look, read logs and add machines. To change things, use `pocketop web \
+         --control`."
+    }
+}
+
 fn link(port: u16, code: &str) -> String {
     format!("http://127.0.0.1:{port}/#login={code}")
 }
 
 /// A new link for the server that has the port, if that is one that reads the same logins.
-async fn hand_over(store: &Store, port: u16, lifetime: Duration) -> Result<String, String> {
+async fn hand_over(
+    store: &Store,
+    port: u16,
+    lifetime: Duration,
+    control: bool,
+) -> Result<String, String> {
     let nonce = store::random::<16>();
     let answer = timeout(Duration::from_secs(3), ask(port, &nonce)).await;
     let Ok(Some(hello)) = answer else {
@@ -211,7 +267,7 @@ async fn hand_over(store: &Store, port: u16, lifetime: Duration) -> Result<Strin
              user. Pick another one with `--port`."
         ));
     }
-    Ok(link(port, &store.add_code(lifetime)?))
+    Ok(link(port, &store.add_code(lifetime, control)?))
 }
 
 /// Asks who is on the port. Nothing if it is no `pocketop web`.

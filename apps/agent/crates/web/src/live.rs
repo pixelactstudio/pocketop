@@ -60,15 +60,14 @@ enum Denied {
 
 type Problem = Box<dyn std::error::Error + Send + Sync>;
 
-/// The page only shows. It may send what a device without any right may send, and nothing that
-/// changes something.
-fn is_view(request: &Request) -> bool {
+/// Whether the page may send this: what a device with these permissions may send, and never a
+/// change of the usage data, which every device may turn off.
+fn passes(request: &Request, permissions: Permissions) -> bool {
     let device = Access::Device {
         id: String::new(),
         name: String::new(),
-        permissions: Permissions::default(),
+        permissions,
     };
-    // Every device may turn usage data off, but that changes something.
     !matches!(request, Request::SetTelemetry { .. }) && device.allows(request)
 }
 
@@ -125,6 +124,7 @@ pub async fn talk(
         WebSocketStream::from_raw_socket(stream, Role::Server, Some(limits(MAX_CALL))).await;
     let (mut to, mut from) = socket.split();
     let (refuse, mut refused) = mpsc::channel(16);
+    let permissions = server.rights(&token).permissions();
 
     let read = async {
         // Anything that is no call ends the connection.
@@ -132,7 +132,7 @@ pub async fn talk(
             match message? {
                 Message::Text(text) => {
                     let call: Call = serde_json::from_str(&text)?;
-                    if is_view(&call.request) {
+                    if passes(&call.request, permissions) {
                         // Written anew, so the child gets exactly what was looked at, on one
                         // line.
                         let mut line = serde_json::to_vec(&call)?;
@@ -152,7 +152,7 @@ pub async fn talk(
     let write = async {
         let welcome = Greeting::Welcome {
             device: THIS,
-            permissions: Permissions::default(),
+            permissions,
             host_name: &server.host_name,
             level: LEVEL,
         };

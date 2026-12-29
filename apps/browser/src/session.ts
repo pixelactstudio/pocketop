@@ -7,7 +7,11 @@ export type Session =
   | { is: 'out'; why: 'none' | 'link' | 'server' | 'ended' | 'signed-out' }
   | { is: 'checking' };
 
-export type Machine = { id: string; name: string };
+/** `hosts` is missing for this computer. */
+export type Machine = { id: string; name: string; hosts?: string[] };
+
+/** What this login may do on top of looking. See docs/security.md. */
+export type Rights = { fresh: boolean; control: boolean };
 
 type Deps = {
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -30,6 +34,7 @@ export function createSession({ storage, fetch }: Deps) {
   const stored = storage.getItem(KEY);
   let session: Session = stored ? { is: 'in', token: stored } : { is: 'out', why: 'none' };
   const listeners = new Set<() => void>();
+  let rights: Rights = { fresh: false, control: false };
   const set = (next: Session) => {
     session = next;
     for (const listener of listeners) listener();
@@ -49,6 +54,8 @@ export function createSession({ storage, fetch }: Deps) {
       return () => listeners.delete(listener);
     },
     ended,
+    /** As the server said with the latest list of machines. */
+    rights: () => rights,
 
     async login(code: string): Promise<void> {
       if (!storage.getItem(KEY)) set({ is: 'checking' });
@@ -100,7 +107,9 @@ export function createSession({ storage, fetch }: Deps) {
         const response = await fetch('/api/machines', { headers: { authorization: `Bearer ${token}` } });
         if (response.status === 401) ended(token);
         if (!response.ok) return null;
-        return (await response.json()) as Machine[];
+        const body = (await response.json()) as Rights & { machines: Machine[] };
+        rights = { fresh: body.fresh, control: body.control };
+        return body.machines;
       } catch {
         return null;
       }

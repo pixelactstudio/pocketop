@@ -111,8 +111,8 @@ enum Command {
     Face(Faces),
     /// All data and actions for your own programs: one JSON text per line, on stdin and stdout
     Api,
-    /// Open Pocketop in the browser: a page on this computer only, which shows it live and cannot
-    /// change anything. Runs until Ctrl-C
+    /// Open Pocketop in the browser: a page on this computer only, which shows it and your paired
+    /// machines live. Runs until Ctrl-C
     Web {
         /// Listen on this port of 127.0.0.1
         #[arg(long, default_value_t = 7678)]
@@ -120,6 +120,10 @@ enum Command {
         /// Only print the link, and open no browser
         #[arg(long)]
         no_open: bool,
+        /// Let the link change things: end processes, restart services, alert rules and what is
+        /// recorded. Until this `pocketop web` stops
+        #[arg(long)]
+        control: bool,
     },
     /// Print the current readings once, in the text format of Prometheus
     Metrics,
@@ -361,10 +365,15 @@ fn run(cli: Cli) -> Result {
         Command::Face(Faces::Remove { name }) => face::remove(&name),
         Command::Face(Faces::New { name }) => face::new(&name),
         Command::Api => Ok(pocketop_tui::api::run()?),
-        Command::Web { port, no_open } => client::run(async move {
+        Command::Web {
+            port,
+            no_open,
+            control,
+        } => client::run(async move {
             let options = pocketop_web::Options {
                 port,
                 open: !no_open,
+                control,
             };
             Ok(pocketop_web::run(options).await?)
         }),
