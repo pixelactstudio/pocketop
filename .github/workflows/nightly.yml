@@ -1,4 +1,5 @@
-# Builds main after each push to it and replaces the release `nightly` with it, so its links never change.
+# Builds main after each push to it. The release `nightly` is replaced with the build, so its links never
+# change. The build also gets a release of its own, named after its version, which stays.
 name: Nightly
 
 on:
@@ -99,8 +100,9 @@ jobs:
         if: needs.check.outputs.private == 'false'
         with:
           subject-path: dist/*
-      # Uploads first, as a draft. The old build is only gone for the moment of the exchange.
-      - name: Replace the nightly release
+      # Uploads first, as a draft. The old build is only gone for the moment of the exchange. Then the
+      # same files go into a release of their own, which stays, as the history of the nightly builds.
+      - name: Publish the nightly releases
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -120,3 +122,14 @@ jobs:
             gh release delete nightly --cleanup-tag --yes
           fi
           gh release edit "$draft" --tag nightly --target "$GITHUB_SHA" --draft=false --prerelease
+          # After `nightly`, so that a failure here never holds up an update.
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            exit 0
+          fi
+          # The list of changes starts at the nightly build before, or at the last release for the first one.
+          previous=$(gh release list --exclude-drafts --limit 100 --json tagName \
+            --jq 'map(.tagName | select(test("-nightly\\."))) | first // empty')
+          previous=${previous:-$(gh release view --json tagName --jq .tagName)}
+          gh release create "v$VERSION" dist/* --prerelease --target "$GITHUB_SHA" --title "Nightly $VERSION" \
+            --notes "A nightly build of \`main\`. It can have bugs that no release has." \
+            --generate-notes --notes-start-tag "$previous"
