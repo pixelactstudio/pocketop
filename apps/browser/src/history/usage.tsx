@@ -135,15 +135,15 @@ function Ranking({
   const { range, end } = useLook(SHOWN, '24h');
   const values = VALUES.filter((value) => by !== 'remote' || value.measure === 'data');
   const total = sum(rows, AMOUNT[measure]);
-  // A sum of zero is mostly something the agent cannot see, or that is not known by address.
+  // A sum of zero is mostly something the agent cannot see, so it is left out.
   const figure = (name: string, of: (total: UsageTotal) => number, words = size) => {
     const value = sum(rows, of);
     return value > 0 ? figureOf(name, words(value)) : null;
   };
   const figures = [
-    figure('CPU time', AMOUNT.cpu, cpuHours),
-    figure('Read', (t) => t.readBytes),
-    figure('Written', (t) => t.writtenBytes),
+    by === 'remote' ? null : figure('CPU time', AMOUNT.cpu, cpuHours),
+    by === 'remote' ? null : figure('Read', (t) => t.readBytes),
+    by === 'remote' ? null : figure('Written', (t) => t.writtenBytes),
     figure('Received', (t) => t.downBytes),
     figure('Sent', (t) => t.upBytes),
     energy?.total === null || energy?.total === undefined
