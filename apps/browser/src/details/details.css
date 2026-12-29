@@ -29,4 +29,16 @@
   .details-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .details-keys i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
   .details-stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+
+  /* Tables of rates and amounts: the numbers take what they need, the names the rest. */
+  .details-rate { width: 104px; }
+  .details-name { display: block; font-size: 16px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
+  .details-address { display: flex; align-items: center; gap: 6px; max-width: 100%; border-radius: 4px; text-align: left; font-size: 13px; line-height: 20px; color: var(--text-quiet); }
+  .details-address span { min-width: 0; overflow-wrap: anywhere; }
+  .details-address .icon { color: var(--text-faint); }
+  .details-address:hover, .details-address:hover .icon { color: var(--text); }
+  tbody th:has(.details-name) { padding: 6px 12px 6px 0; }
+  @container main (max-width: 399px) {
+    .details-rate { width: 84px; }
+  }
 }
