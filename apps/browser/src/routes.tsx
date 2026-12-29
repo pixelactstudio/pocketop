@@ -34,7 +34,7 @@ const under = <const P extends string>(tab: Tab, path: P, title: string, load: P
 
 export type Look = { range?: string; end?: number; show?: string; by?: string; app?: string; find?: string };
 
-const past = <const P extends string>(path: P, title: string, load: Parameters<typeof screen>[0]) =>
+const historyPage = <const P extends string>(path: P, title: string, load: Parameters<typeof screen>[0]) =>
   createRoute({
     getParentRoute: () => machine,
     path,
@@ -137,6 +137,30 @@ const logs = createRoute({
 
 // ---- Alerts.
 
+// With a rule, one alert of it: firing, or since `since`.
+const firing = createRoute({
+  getParentRoute: () => machine,
+  path: 'alerts',
+  validateSearch: (search: Record<string, unknown>): { rule?: string; subject?: string; since?: number } => ({
+    rule: text(search.rule),
+    subject: text(search.subject),
+    since: Number(search.since) || undefined,
+  }),
+  component: screen(() => import('./alerts/alerts.tsx')),
+  staticData: { tab: 'alerts', title: 'Alerts' },
+});
+// With a rule and a thing, only the times that this one came back.
+const past = createRoute({
+  getParentRoute: () => machine,
+  path: 'alerts/past',
+  validateSearch: (search: Record<string, unknown>): { rule?: string; thing?: string; range?: string } => ({
+    rule: text(search.rule),
+    thing: text(search.thing),
+    range: text(search.range),
+  }),
+  component: screen(() => import('./alerts/past.tsx')),
+  staticData: { tab: 'alerts', title: 'Past alerts' },
+});
 const rules = under('alerts', 'alerts/rules', 'Alert rules', () => import('./alerts/rules.tsx'));
 const rule = createRoute({
   getParentRoute: () => rules,
@@ -193,19 +217,19 @@ const routeTree = root.addChildren([
     under('overview', 'battery', 'Battery', () => import('./details/battery.tsx')),
     under('overview', 'about', 'About', () => import('./details/about.tsx')),
     under('overview', 'recording', 'Recording', () => import('./details/recording.tsx')),
-    past('history', 'History', () => import('./history/history.tsx')),
+    historyPage('history', 'History', () => import('./history/history.tsx')),
     under('history', 'history/at/$time', 'History', () => import('./history/at.tsx')),
-    past('history/records', 'Records', () => import('./history/records.tsx')),
-    past('history/events', 'Events', () => import('./history/events.tsx')),
-    past('history/usage', 'Who used what', () => import('./history/usage.tsx')),
+    historyPage('history/records', 'Records', () => import('./history/records.tsx')),
+    historyPage('history/events', 'Events', () => import('./history/events.tsx')),
+    historyPage('history/usage', 'Who used what', () => import('./history/usage.tsx')),
     under('history', 'history/night', 'Night watch', () => import('./history/night.tsx')),
     programs.addChildren([program, process]),
     services.addChildren([serviceList, service]),
     containers.addChildren([containerList, container]),
     under('running', 'running/ports', 'Ports', () => import('./running/ports.tsx')),
     logs,
-    under('alerts', 'alerts', 'Alerts', () => import('./alerts/alerts.tsx')),
-    under('alerts', 'alerts/past', 'Past alerts', () => import('./alerts/past.tsx')),
+    firing,
+    past,
     rules.addChildren([newRule, rule]),
     receivers.addChildren([newReceiver, receiver]),
   ]),
