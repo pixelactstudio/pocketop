@@ -9,7 +9,7 @@ import { Kept } from './lib/storage.ts';
 import { widgetData } from './lib/widgets.ts';
 import { feed, watchedFor } from './lib/reading.ts';
 import { wantsOf } from './lib/widget-setup.ts';
-import { getMachines, subscribeToMachines, type Entry } from './machines.ts';
+import { getMachines, isArranged, subscribeToMachines, type Entry } from './machines.ts';
 import { changeNotifications, getNotifications, subscribeToNotifications } from './notifications.ts';
 import { askForWidgets, getReading, keepSeen, readMachines, type About } from './reading.ts';
 import { getSettings, subscribeToSettings } from './settings.ts';
@@ -42,7 +42,7 @@ async function tellAndroid(): Promise<void> {
     reading: getReading(id),
     away: away.get().includes(id),
   }));
-  const text = JSON.stringify(widgetData(settings, sources, state, now));
+  const text = JSON.stringify(widgetData(settings, sources, state, now, isArranged()));
   if (text === written) return;
   await phone.setWidgets(text);
   written = text;
