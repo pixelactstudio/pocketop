@@ -282,7 +282,7 @@ function Form({ found, there, reload }: { found: Recording; there: Status | null
           </p>
           {permissions.settings || isRefused ? null : (
             <p className="quiet">
-              This link only looks. One from <code>{LINK_COMMAND} --control</code> may change things, such as alerts and quiet hours.
+              This sign-in only looks. A link from <code>{LINK_COMMAND} --control</code> may change things, such as alerts and quiet hours.
             </p>
           )}
         </div>

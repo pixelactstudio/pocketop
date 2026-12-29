@@ -36,6 +36,7 @@ session.subscribe(() => {
 });
 
 if (code !== null) void session.login(code);
+else void session.start();
 // A link that is put into the address bar of an open page changes only the part after `#`.
 addEventListener('hashchange', () => {
   const next = takeCode(location, history);

@@ -1,5 +1,5 @@
-// The login of this browser: a link's code becomes a token, which stays in `localStorage` until the
-// server does not take it any more.
+// The login of this browser: a token, which stays in `localStorage` until the server does not take
+// it any more. It comes from the code of a link, or by itself on a device of the owner.
 
 export type Session =
   | { is: 'in'; token: string; oldLink?: boolean }
@@ -11,7 +11,12 @@ export type Session =
 export type Machine = { id: string; name: string; hosts?: string[] };
 
 /** What this login may do on top of looking. See docs/security.md. */
-export type Rights = { fresh: boolean; control: boolean };
+export type Rights = {
+  fresh: boolean;
+  control: boolean;
+  /** The server knows this device as the owner's, which needs no link. */
+  owner: boolean;
+};
 
 type Deps = {
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -37,7 +42,9 @@ export function createSession({ storage, fetch }: Deps) {
   const stored = storage.getItem(KEY);
   let session: Session = stored ? { is: 'in', token: stored } : { is: 'out', why: 'none' };
   const listeners = new Set<() => void>();
-  let rights: Rights = { fresh: false, control: false };
+  let rights: Rights = { fresh: false, control: false, owner: false };
+  /** False after a try without a code, until a token has worked: a server that refuses what it gave must not be asked for ever. */
+  let mayTry = true;
   const set = (next: Session) => {
     session = next;
     for (const listener of listeners) listener();
@@ -47,7 +54,44 @@ export function createSession({ storage, fetch }: Deps) {
   function ended(token: string): void {
     if (storage.getItem(KEY) !== token) return;
     storage.removeItem(KEY);
-    set({ is: 'out', why: 'ended' });
+    void enter('ended');
+  }
+
+  /** Asks for a token without a code, which only the owner's devices get. `why` is what to say otherwise. */
+  async function enter(why: 'none' | 'ended'): Promise<void> {
+    if (!mayTry) return set({ is: 'out', why });
+    mayTry = false;
+    await trade(undefined, why);
+  }
+
+  /** Trades the code of a link, or nothing, for a token. */
+  async function trade(code: string | undefined, why: 'none' | 'link' | 'ended'): Promise<void> {
+    if (!storage.getItem(KEY)) set({ is: 'checking' });
+    let token: unknown;
+    let problem: typeof why | 'server' = 'server';
+    try {
+      const response = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const body = (await response.json()) as { token?: unknown; error?: unknown };
+      if (response.ok) token = body.token;
+      else if (body.error === 'code') problem = why;
+    } catch {
+      // No answer, or none that is JSON.
+    }
+    const before = storage.getItem(KEY);
+    // Without a code, a login that came meanwhile stays: it can be one that may change things.
+    if (typeof token === 'string' && (code !== undefined || !before)) {
+      storage.setItem(KEY, token);
+      set({ is: 'in', token });
+    } else if (before) {
+      // A link that does not work must not sign out a browser that is signed in.
+      set({ is: 'in', token: before, oldLink: problem === 'link' });
+    } else {
+      set({ is: 'out', why: problem });
+    }
   }
 
   return {
@@ -60,32 +104,11 @@ export function createSession({ storage, fetch }: Deps) {
     /** As the server said with the latest list of machines. */
     rights: () => rights,
 
-    async login(code: string): Promise<void> {
-      if (!storage.getItem(KEY)) set({ is: 'checking' });
-      let token: unknown;
-      let why: 'link' | 'server' = 'server';
-      try {
-        const response = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ code }),
-        });
-        const body = (await response.json()) as { token?: unknown; error?: unknown };
-        if (response.ok) token = body.token;
-        else if (body.error === 'code') why = 'link';
-      } catch {
-        // No answer, or none that is JSON.
-      }
-      const before = storage.getItem(KEY);
-      if (typeof token === 'string') {
-        storage.setItem(KEY, token);
-        set({ is: 'in', token });
-      } else if (before) {
-        // A link that does not work must not sign out a browser that is signed in.
-        set({ is: 'in', token: before, oldLink: why === 'link' });
-      } else {
-        set({ is: 'out', why });
-      }
+    login: (code: string): Promise<void> => trade(code, 'link'),
+
+    /** For a page that is loaded without a code: a device of the owner gets in by itself. */
+    async start(): Promise<void> {
+      if (!storage.getItem(KEY)) await enter('none');
     },
 
     /** This browser forgets the token at once, also when the server cannot be told. */
@@ -111,7 +134,8 @@ export function createSession({ storage, fetch }: Deps) {
         if (response.status === 401) ended(token);
         if (!response.ok) return null;
         const body = (await response.json()) as Rights & { machines: Machine[] };
-        rights = { fresh: body.fresh, control: body.control };
+        rights = { fresh: body.fresh, control: body.control, owner: body.owner === true };
+        mayTry = true;
         return body.machines;
       } catch {
         return null;

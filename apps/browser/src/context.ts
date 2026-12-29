@@ -12,7 +12,7 @@ export type App = Rights & {
   reload: () => Promise<void>;
 };
 
-export const AppContext = createContext<App>({ machines: [], fresh: false, control: false, reload: async () => {} });
+export const AppContext = createContext<App>({ machines: [], fresh: false, control: false, owner: false, reload: async () => {} });
 export const useApp = (): App => useContext(AppContext);
 
 export type Screen = {

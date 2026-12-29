@@ -109,7 +109,7 @@ export default function General() {
             )}
             {isThis ? (
               <p className="quiet">
-                <Words text={`It changes this computer with your own rights, never with more than you have in a terminal. The link that you signed in with says what it may do: \`${LINK_COMMAND} --control\` makes one that may change things.`} />
+                <Words text={`It changes this computer with your own rights, never with more than you have in a terminal. To change things here, this browser needs a link from \`${LINK_COMMAND} --control\`.`} />
               </p>
             ) : trouble === 'revoked' || trouble === 'certificate' ? null : (
               <>

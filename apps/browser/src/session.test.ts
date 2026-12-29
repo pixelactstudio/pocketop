@@ -64,6 +64,93 @@ test('a login that does not reach Pocketop keeps what there is', async () => {
   }
 });
 
+/** A server that gives a token to whoever asks without a code, and answers the list with `status`. */
+function owners(status = 200) {
+  const logins: string[] = [];
+  const fetch = (async (url: string, init?: RequestInit) => {
+    if (url === '/api/login') return Response.json({ token: `token ${logins.push(String(init?.body))}` });
+    return Response.json({ fresh: true, control: false, owner: true, machines: [] }, { status });
+  }) as typeof globalThis.fetch;
+  return { fetch, logins };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a device of the owner gets in by itself', async () => {
+  const store = storage();
+  const { fetch, logins } = owners();
+  const session = createSession({ storage: store, fetch });
+  const started = session.start();
+  // Nothing about a link shows meanwhile.
+  assert.deepEqual(session.get(), { is: 'checking' });
+  await started;
+  assert.deepEqual(session.get(), { is: 'in', token: 'token 1' });
+  assert.deepEqual(logins, ['{}']);
+  await session.machines('token 1');
+  assert.equal(session.rights().owner, true);
+  // With a token, there is nothing to ask.
+  await session.start();
+  assert.equal(logins.length, 1);
+});
+
+test('who is not the owner is told why, as before', async () => {
+  const none = createSession({ storage: storage(), ...answers(403, { error: 'code' }) });
+  await none.start();
+  assert.deepEqual(none.get(), { is: 'out', why: 'none' });
+
+  const { fetch, calls } = answers(403, { error: 'code' });
+  const ended = createSession({ storage: storage('old'), fetch });
+  ended.ended('old');
+  await settled();
+  assert.deepEqual(ended.get(), { is: 'out', why: 'ended' });
+  assert.equal(calls.length, 1);
+
+  const away = createSession({ storage: storage(), fetch: unreachable });
+  await away.start();
+  assert.deepEqual(away.get(), { is: 'out', why: 'server' });
+});
+
+test('a token that ended is replaced, and again after one that worked', async () => {
+  const session = createSession({ storage: storage('old'), ...owners() });
+  session.ended('old');
+  await settled();
+  await session.machines('token 1');
+  session.ended('token 1');
+  await settled();
+  assert.deepEqual(session.get(), { is: 'in', token: 'token 2' });
+});
+
+test('a server that refuses what it gave is not asked for ever', async () => {
+  const { fetch, logins } = owners(401);
+  const session = createSession({ storage: storage('old'), fetch });
+  await session.machines('old');
+  await settled();
+  await session.machines('token 1');
+  await settled();
+  assert.deepEqual(session.get(), { is: 'out', why: 'ended' });
+  assert.equal(logins.length, 1);
+});
+
+test('after Sign out, nothing signs in by itself', async () => {
+  const { fetch, logins } = owners();
+  const session = createSession({ storage: storage('old'), fetch });
+  await session.signOut();
+  // What was still on its way is refused now.
+  session.ended('old');
+  await settled();
+  assert.deepEqual(session.get(), { is: 'out', why: 'signed-out' });
+  assert.deepEqual(logins, []);
+});
+
+test('a login without a code does not take the place of one from a link', async () => {
+  const store = storage();
+  const session = createSession({ storage: store, ...owners() });
+  const started = session.start();
+  store.setItem(KEY, 'control');
+  await started;
+  assert.deepEqual(session.get(), { is: 'in', token: 'control', oldLink: false });
+});
+
 test('401 forgets the token, 500 and no answer keep it', async () => {
   for (const [status, kept] of [[401, null], [500, 'old']] as const) {
     const store = storage('old');

@@ -3,6 +3,7 @@
 import { clean } from '@pocketop/client/check.ts';
 import { CURRENCIES } from '@pocketop/client/energy.ts';
 
+import { useApp } from '../context.ts';
 import { session } from '../login.ts';
 import { Head } from '../machines/head.tsx';
 import '../machines/machines.css';
@@ -26,6 +27,7 @@ export default function BrowserSettings() {
   const { price, keep, cost } = usePrice();
   const { connection, state } = useMachine('this', NOTHING);
   const status = useStatus(connection, state.status === 'online');
+  const { owner } = useApp();
   return (
     <div className="machines-wrap">
       <Head title="Settings" second="Of this browser. Each machine has its own under its tab Settings." />
@@ -58,15 +60,18 @@ export default function BrowserSettings() {
           </Section>
         </div>
         <div className="settings-column">
-          <Section title="Sign-in">
-            <p className="quiet">Signing out takes the access of this browser away. To come back, open a new link from this command:</p>
-            <Command text={LINK_COMMAND} />
-            <div className="actions">
-              <button className="button" onClick={() => void session.signOut()}>
-                Sign out
-              </button>
-            </div>
-          </Section>
+          {/* A device of the owner gets in again at once, so signing out would mean nothing. */}
+          {owner ? null : (
+            <Section title="Sign-in">
+              <p className="quiet">Signing out takes the access of this browser away. To come back, open a new link from this command:</p>
+              <Command text={LINK_COMMAND} />
+              <div className="actions">
+                <button className="button" onClick={() => void session.signOut()}>
+                  Sign out
+                </button>
+              </div>
+            </Section>
+          )}
           <Section title="Pocketop">
             <Facts
               rows={[
