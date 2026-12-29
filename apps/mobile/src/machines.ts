@@ -25,6 +25,8 @@ export type Machine = {
   /** What the machine calls this phone. */
   device: string;
   lastSeen: number | null;
+  /** The name of the graphics card that the overview shows. Without one, the app chooses. */
+  gpu?: string | null;
 };
 
 export type Entry = { machine: Machine; connection: Connection };
@@ -123,6 +125,11 @@ export function rename(id: string, name: string, tags: string[]): void {
   change(id, { name: clean(name), tags: [...new Set(tags.map(clean).filter(Boolean))].slice(0, 10) });
 }
 
+/** Null lets the app choose again. */
+export function pinGpu(id: string, gpu: string | null): void {
+  change(id, { gpu });
+}
+
 /**
  * Pairing again with the same machine replaces the old pairing. It uses the same key then, so that
  * the machine recognizes this phone. That is also why the key stays when an attempt fails.
@@ -138,6 +145,7 @@ export async function add(link: PairingLink): Promise<void> {
     hosts: link.hosts,
     device: welcome.device,
     lastSeen: Date.now(),
+    gpu: old?.machine.gpu,
   };
   SecureStore.setItem(entryName(id), JSON.stringify(machine));
   const added = entry(machine);

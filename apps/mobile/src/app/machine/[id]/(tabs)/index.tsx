@@ -43,6 +43,7 @@ import { highestToday, nearestToLimit } from '@pocketop/client/range.ts';
 import { saidOf } from '@pocketop/client/said.ts';
 import { niceTop } from '@pocketop/client/series.ts';
 
+import { gpuName, shownGpu } from '@/lib/gpus';
 import { firingOn } from '@/lib/notifications';
 import { useAlerts, useMachineState } from '@/machines';
 import { useNotifications } from '@/notifications';
@@ -372,15 +373,22 @@ function DisksStage() {
 }
 
 function GpuStage() {
+  const { machine } = useEntry();
   const { state, old, open } = useStage('gpu');
   const { scale } = useSettings();
+  const { gpus } = state.live;
   // The chip is only there while there is a card.
-  const gpu = state.live.gpus.find((one) => !one.asleep) ?? state.live.gpus[0];
+  const gpu = gpus[shownGpu(gpus, machine.gpu)];
   if (!gpu) return null;
   const { memoryUsed, memoryTotal } = gpu;
-  const below = gpu.asleep
-    ? 'Asleep'
-    : [gpu.celsius !== null && heat(gpu.celsius, scale), gpu.watts !== null && power(gpu.watts)].filter(Boolean).join(', ');
+  const below = [
+    gpus.length > 1 && gpuName(clean(gpu.name)),
+    gpu.asleep && 'Asleep',
+    gpu.celsius !== null && heat(gpu.celsius, scale),
+    gpu.watts !== null && power(gpu.watts),
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <>
       <Headline
@@ -418,7 +426,7 @@ function GpuStage() {
 
 /** Every measurement but the chosen one, which stands above. */
 function Measures({ chosen }: { chosen: Chosen }) {
-  const { connection } = useEntry();
+  const { machine, connection } = useEntry();
   const state = useMachineState(connection);
   const alerts = useAlerts(connection);
   const { scale } = useSettings();
@@ -428,7 +436,7 @@ function Measures({ chosen }: { chosen: Chosen }) {
   const physical = networks.filter((one) => one.physical);
   const full = [...disks].sort((a, b) => percent(b.used, b.total) - percent(a.used, a.total))[0];
   const fullAlert = alerts.find((alert) => alert.subject === full?.mount);
-  const gpu = gpus.find((one) => !one.asleep) ?? gpus[0];
+  const gpu = gpus[shownGpu(gpus, machine.gpu)];
   const sensor = nearestToLimit(temperatures, [])[0];
   const battery = batteries[0];
   const drawn = watts(state.live);
@@ -488,7 +496,7 @@ function Measures({ chosen }: { chosen: Chosen }) {
       {chosen !== 'Graphics card' && gpu ? (
         <ListRow
           icon="graphics"
-          title="Graphics card"
+          title={gpus.length > 1 ? gpuName(clean(gpu.name)) : 'Graphics card'}
           second={
             gpu.asleep
               ? 'Asleep'
