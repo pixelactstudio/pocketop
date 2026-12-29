@@ -43,10 +43,48 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop web --control` | The same, and the link also lets the browser end processes, restart services, and change alert rules, receivers and what is recorded, until `pocketop web` stops |
 | `pocketop web --port <port>` | Uses another port than 7678 |
 | `pocketop web --no-open` | Only prints the link |
+| `pocketop web --always on` | Starts the page [with your login](#always-on), and now. `off` stops it and removes that |
+| `pocketop web --url <address>` | Gives the link this address in place of `http://127.0.0.1:<port>`, for a proxy in front, and opens no browser. `http://` or `https://`, a host and perhaps a port |
 
 To show another machine on the page, run `pocketop pair` there and give the link to the page. That
 machine sees it as a paired device: it may only look, until an administrator there allows more. See
 [what the page may do](security.md#the-page-in-the-browser).
+
+### Always on
+
+`pocketop web --always on` keeps the page running from your login on. It runs as you, never as root or
+as part of the agent, and prints a link as `pocketop web` does. Run it again to change the `--port`.
+
+| | What it makes | Where it says `Signed in: …` and errors |
+|---|---|---|
+| Linux | The systemd user unit `pocketop-web.service`. Without systemd, it changes nothing | `journalctl --user -u pocketop-web` |
+| macOS | The LaunchAgent `dev.pocketop.web` | `~/Library/Logs/pocketop-web.log` |
+| Windows | An entry `Pocketop web` in the programs that start with your login. No window, no administrator | Nowhere |
+
+On Linux, it runs while you are logged in. On a server, `loginctl enable-linger` keeps it running without
+a login.
+
+For a new link, run `pocketop web` or `pocketop web --control`, with the same `--port` if it is not 7678.
+After an update, the page goes on with the new program within a minute. Browsers stay signed in, but need
+a new link to [read logs, add machines or change things](security.md#the-page-in-the-browser) again.
+
+### From another device
+
+The page listens on this computer only. [Tailscale](https://tailscale.com) can pass it on to your other
+devices:
+
+```sh
+pocketop web --always on                          # or keep `pocketop web` running
+tailscale serve --bg 7678
+pocketop web --url https://atlas.example.ts.net   # a link for the other device
+```
+
+Use the address that `tailscale serve` prints, and `tailscale serve status` shows again. On Linux,
+`tailscale serve` needs `sudo`, unless you are the operator of Tailscale. `tailscale serve --https=443 off`
+ends it.
+
+The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only a link signs in, so
+give it to nobody. Do not use `tailscale funnel` for this: it puts the page into the internet.
 
 ## What is going on
 

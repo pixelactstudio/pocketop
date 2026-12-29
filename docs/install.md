@@ -298,6 +298,10 @@ sudo pocketop uninstall --purge   # deletes them too, after asking
 On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there. The same goes for
 `/usr/local/bin/pkt`, also with the package.
 
+`uninstall` also turns off [`pocketop web --always on`](commands.md#always-on) of the user who runs it
+through `sudo`. Other users run `pocketop web --always off` themselves, and so does whoever removes only
+the program.
+
 For packages, remove the package. `apt purge` also deletes config and history. With `dnf`,
 `zypper` and `pacman`, run `sudo pocketop uninstall --purge` before that to delete them.
 

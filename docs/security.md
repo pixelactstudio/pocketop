@@ -58,9 +58,9 @@ can only be changed in the config file.
 
 ## The page in the browser
 
-`pocketop web` runs with your rights, only while you run it, and does not run as root. It listens on
-`127.0.0.1`, so other machines cannot reach it. The page shows this computer and the machines that you
-pair with it.
+`pocketop web` runs with your rights, and does not run as root. It runs only while you run it, or from
+your login on after [`pocketop web --always on`](commands.md#always-on). It listens on `127.0.0.1`, so
+other machines cannot reach it. The page shows this computer and the machines that you pair with it.
 
 What a browser may do depends on when it signed in:
 
@@ -70,7 +70,9 @@ What a browser may do depends on when it signed in:
 | Made while it runs | Also read logs, and add, rename and remove machines |
 | Made with a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers and what is recorded |
 
-The last two end when `pocketop web` stops. Your own rights stay the limit: on this computer the page
+The last two end when `pocketop web` stops. With `--always on`, that is only when the computer restarts,
+Pocketop is updated, or you log out (on Linux with linger, not even then). So a link from `--control` can let
+a browser change things for weeks. Sign out in the page when you are done. Your own rights stay the limit: on this computer the page
 can change nothing that you cannot change with `pocketop` yourself. Pairing other devices, their
 rights and the usage reports cannot be changed from the page.
 
@@ -86,6 +88,16 @@ rights and the usage reports cannot be changed from the page.
 - On a computer that you share, also sign out when you are done. While `pocketop web` is not running,
   another user can take its port, and would get the login of your browser if you open the address then.
   Such a login can look at this computer and your paired machines, without logs, and nothing more.
+
+`--always on` makes a systemd user unit, a LaunchAgent or an entry for your Windows login: your own, run
+as you, and never as root or in the agent. `--always off` removes it. So does `pocketop uninstall`, for the
+user who runs it through `sudo`, or on Windows for the account that runs it. It does not touch what is in
+your folders as root, but lets a program that runs as you do it. Other users remove theirs themselves.
+
+A proxy in front, such as [`tailscale serve`](commands.md#from-another-device), changes who can reach the
+page: `pocketop web` still listens on `127.0.0.1` only, and the proxy passes it on. Whoever reaches the
+proxy can load the page and see the version of Pocketop, but cannot sign in without a link. A login has the
+same rights on every way. `tailscale funnel` would open the page to the whole internet, so do not use it.
 
 To another machine, `pocketop web` is a paired device, like a phone. It accepts only the certificate
 from the pairing link. The machine decides what it may do there: only look, until an administrator
