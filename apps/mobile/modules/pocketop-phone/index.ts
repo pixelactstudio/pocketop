@@ -46,9 +46,15 @@ export type WidgetSetup = {
 export type Updating = {
   /** `confirm`: the download is there, and the dialog of Android has to be opened or answered. */
   step: 'idle' | 'downloading' | 'installing' | 'confirm';
-  /** Of the download. */
-  percent: number;
-  /** Why the last update did not happen, while `step` is `idle`. */
+  /** The one on its way, or the last one that did not happen. Null when there is neither. */
+  version: string | null;
+  /** Bytes of the download. Both are zero until it has begun. */
+  done: number;
+  total: number;
+  /**
+   * Why the last update did not happen, while `step` is `idle`. Also after a new start of the app,
+   * until the next try.
+   */
   problem: Problem | null;
 };
 

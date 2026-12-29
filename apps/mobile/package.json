@@ -7,7 +7,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "lint": "tsc --noEmit && eslint . --max-warnings 0",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=20000 \"src/**/*.test.ts\""
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=20000 \"src/**/*.test.ts\" \"scripts/*.test.mjs\""
   },
   "dependencies": {
     "@pocketop/telemetry": "workspace:*",

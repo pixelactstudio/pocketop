@@ -44,6 +44,8 @@ If you change a type that the agent sends or gets, in `apps/agent/crates/core`, 
   Pocketop. `feat`, `fix`, `perf` and `refactor` lead to a release, `docs`, `test`, `ci` and `chore` do not.
 - Say what you tested, and on which system.
 - When something changes for people who use it, change its page in `docs` too.
+- Something new in the Android app also goes into its **What is new**, with a picture if it matters. A check
+  asks for it, and [AGENTS.md](AGENTS.md#the-android-app-says-what-is-new) says how.
 - A new dependency needs a reason, and a licence that fits.
 
 `cargo deny --manifest-path apps/agent/Cargo.toml check` tells whether the licence of a crate fits.

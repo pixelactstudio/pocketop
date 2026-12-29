@@ -16,7 +16,7 @@ class PocketopPhonePackage : Package {
     object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
         Lock.attach(application)
-        Updater.clear(application)
+        Updater.resume(application)
       }
 
       /** Such as the dark theme of the phone. Android does not redraw widgets for that. */
@@ -36,7 +36,10 @@ class PocketopPhonePackage : Package {
         return false
       }
 
-      override fun onResume(activity: Activity?) = Reading.opened(activityContext.applicationContext)
+      override fun onResume(activity: Activity?) {
+        Reading.opened(activityContext.applicationContext)
+        Updater.opened(activityContext.applicationContext)
+      }
     }
   )
 }

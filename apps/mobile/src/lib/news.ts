@@ -1,23 +1,39 @@
 // What is new in this app, in the words of the app. It comes with the build, so nothing is asked for.
-// Whoever adds something that a user should know of adds it here, at the top.
+// Whoever adds something that a user should know of adds it here, as AGENTS.md says.
 import type { IconName } from '../ui/icons.ts';
+import type { PICTURES } from '../ui/news/index.ts';
+
+type Item = {
+  icon: IconName;
+  title: string;
+  second: string;
+  /** Only in the newest entry, for up to three of its items. */
+  picture?: keyof typeof PICTURES;
+};
 
 export type News = {
   /** Which part of the list was seen is kept as this, so it only grows: `2026-12-28`. */
   day: string;
-  items: readonly { icon: IconName; title: string; second: string }[];
+  /** The version that was out then. All that is new until the next release goes into one entry. */
+  after: string;
+  items: readonly Item[];
 };
 
 export const NEWS: readonly News[] = [
   {
     day: '2026-12-30',
+    after: '0.2.0',
     items: [
+      { icon: 'machine', title: 'Put your machines in your own order', second: 'Hold one in the list and drag it', picture: 'order' },
+      { icon: 'program', title: 'See what crashed, and when', second: 'In the events of each machine that runs Linux', picture: 'crashes' },
+      { icon: 'updates', title: 'Updates say how they go', second: 'How far they are, and what came of them', picture: 'updates' },
       { icon: 'keep', title: 'Pin a graphics card', second: 'The overview then always shows that one' },
       { icon: 'network', title: 'A page for each network interface', second: 'With its own graph, history and addresses' },
     ],
   },
   {
     day: '2026-12-28',
+    after: '0.1.0',
     items: [
       { icon: 'bell', title: 'Alert me about this', second: 'For a disk, a program or a service' },
       { icon: 'offline', title: 'Help when a machine is offline', second: 'What was tried, and what to check' },
@@ -28,6 +44,15 @@ export const NEWS: readonly News[] = [
     ],
   },
 ];
+
+type WithPicture = Item & Required<Pick<Item, 'picture'>>;
+
+/** What is shown with a picture. */
+export const slidesOf = ({ items }: News): WithPicture[] => items.filter((item): item is WithPicture => item.picture !== undefined);
+
+/** Where the news open after an update. */
+export const newsPage = (news = NEWS): '/news' | '/settings/news' =>
+  news[0] && slidesOf(news[0]).length > 0 ? '/news' : '/settings/news';
 
 /** The last day that was seen. Null for an app that has never kept one. */
 export const checkSeen = (value: unknown): string | null =>
