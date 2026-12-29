@@ -62,7 +62,7 @@ pub fn host_name() -> String {
 }
 
 /// Changes with every start of the machine, also when the clock is wrong. Nothing when the system
-/// does not tell.
+/// does not tell, and on macOS.
 pub fn boot_id() -> Option<String> {
     #[cfg(windows)]
     {
