@@ -10,10 +10,10 @@ import { useState } from 'react';
 import { useScreen } from '../context.ts';
 import { TimeField } from '../parts/form.tsx';
 import { Item } from '../parts/rows.tsx';
-import { Command, NotAllowed, useMay } from '../parts/states.tsx';
+import { Command, Failed, NotAllowed, useMay } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import { useStatus } from '../use.ts';
-import { useRecording } from './data.ts';
+import { said, useRecording } from './data.ts';
 
 /** What Pocketop proposes. */
 const PROPOSED = { from: '22:00', until: '07:00' };
@@ -28,7 +28,12 @@ export function QuietHours() {
   const [draft, setDraft] = useState(PROPOSED);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  if (!recording.data) return null;
+  // Nothing for an agent from before the quiet hours.
+  if (!recording.data) {
+    return recording.failed ? (
+      <Failed text={`Quiet hours could not be read: ${said(recording.failed)}`} onRetry={recording.reload} />
+    ) : null;
+  }
   const { values } = recording.data;
   const set = values.quietHours;
   const inFile = isInFile(recording.data, 'quietHours');
