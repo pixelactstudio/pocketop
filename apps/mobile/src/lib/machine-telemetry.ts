@@ -1,6 +1,7 @@
 // The switches "Usage data" and "Crash reports" of a machine: what the pages say about them, and
 // what of a choice is sent to it.
 import type { Telemetry } from '@pocketop/protocol';
+import { telemetryWords } from '@pocketop/client/admin.ts';
 import { Disconnected, type Connection } from '@pocketop/client/connection.ts';
 
 import type { Switches } from './telemetry.ts';
@@ -46,11 +47,7 @@ export function machineLine({ online, old, telemetry, wish }: Known): string {
   if (old) return 'Sends nothing: this version is older';
   if (wish) return 'Pending';
   if (!telemetry) return online ? 'Reading' : 'Cannot be reached';
-  const { usage, crashes, chosen, asks } = telemetry;
-  // One of the two can be on while the other one is not decided.
-  if (!usage && !crashes && !chosen && asks !== false) return asks ? 'Not decided yet: sends nothing' : 'Sends nothing yet';
-  if (usage && crashes) return 'Sends usage data and crash reports';
-  return usage ? 'Sends usage data' : crashes ? 'Sends crash reports' : 'Sends nothing';
+  return telemetryWords(telemetry);
 }
 
 /** What is not known counts as on, so that it can still be turned off. */

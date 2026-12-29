@@ -1,5 +1,5 @@
 // The commands that a face shows for what only the machine itself can do.
-import type { Permissions } from '@pocketop/protocol';
+import type { Permissions, Telemetry } from '@pocketop/protocol';
 
 /** Runs the installer once more. */
 export const UPDATE = {
@@ -31,4 +31,15 @@ export function allowAllCommand(device: string, level: number): string {
 
 function allow(device: string, rights: readonly string[]): string {
   return `pocketop devices allow ${device} ${rights.map((name) => `--${name}`).join(' ')}`;
+}
+
+/** Lets the agent read the socket of Docker. */
+export const DOCKER_ACCESS = 'sudo usermod -aG docker pocketop && sudo systemctl restart pocketop';
+
+/** What a machine says about its usage data and crash reports. */
+export function telemetryWords({ usage, crashes, chosen, asks }: Telemetry): string {
+  // One of the two can be on while the other one is not decided.
+  if (!usage && !crashes && !chosen && asks !== false) return asks ? 'Not decided yet: sends nothing' : 'Sends nothing yet';
+  if (usage && crashes) return 'Sends usage data and crash reports';
+  return usage ? 'Sends usage data' : crashes ? 'Sends crash reports' : 'Sends nothing';
 }
