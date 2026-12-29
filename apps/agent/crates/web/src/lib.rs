@@ -10,6 +10,7 @@ mod link;
 mod live;
 mod machines;
 mod store;
+mod tailscale;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -36,6 +37,7 @@ use tokio::time::{sleep, timeout};
 
 pub use always::{turn_off, turn_on};
 use store::Store;
+pub use tailscale::{turn_off as tailscale_off, turn_on as tailscale_on};
 
 /// The page, as `build.rs` found it: path, content type and gzip bytes of every file.
 type Files = &'static [(&'static str, &'static str, &'static [u8])];
@@ -59,9 +61,6 @@ pub struct Options {
     /// The link may change things: end processes, restart services, alert rules and what is
     /// recorded.
     pub control: bool,
-    /// The address of a proxy in front, as [`address`] takes it. The link has it in place of
-    /// 127.0.0.1, and no browser is opened.
-    pub url: Option<String>,
     /// The system started it, as `--always on` set it up: it gives no link, waits for its port,
     /// and goes on with a new program after an update.
     pub service: bool,
@@ -207,25 +206,6 @@ impl Server {
     }
 }
 
-/// `http://` or `https://`, a host and perhaps a port, and nothing else: the address of a proxy
-/// in front of the page, such as `tailscale serve`.
-pub fn address(text: &str) -> Result<String, String> {
-    let address = text.strip_suffix('/').unwrap_or(text);
-    let host = ["http://", "https://"].iter().find_map(|scheme| {
-        let start = address.get(..scheme.len())?;
-        start
-            .eq_ignore_ascii_case(scheme)
-            .then(|| &address[scheme.len()..])
-    });
-    host.filter(|host| link::is_host(host) || link::is_host(&format!("{host}:1")))
-        .map(|_| address.to_owned())
-        .ok_or_else(|| {
-            "it takes `http://` or `https://`, a host and perhaps a port, and nothing else, such \
-             as https://atlas.example.ts.net"
-                .into()
-        })
-}
-
 fn refuse_root() -> Result<(), String> {
     #[cfg(unix)]
     // SAFETY: geteuid cannot fail and touches no memory.
@@ -270,7 +250,6 @@ pub async fn run(options: Options) -> Result<(), String> {
     }
     // Looked at first, so that an update while this starts is not missed.
     let own = always::mark(&program);
-    let url = options.url.as_deref();
 
     let port = chosen_port(&store, options.port).await;
     if options.service {
@@ -294,13 +273,13 @@ pub async fn run(options: Options) -> Result<(), String> {
                     sleep(TAKEN).await;
                     continue;
                 }
-                let link = hand_over(&store, port, TIMES.code, options.control, url).await?;
+                let link = hand_over(&store, port, TIMES.code, options.control, None).await?;
                 say(&format!(
                     "`pocketop web` already runs. Open this link in your browser. It works once, \
                      for 5 minutes:\n\n    {link}\n\n{}\n",
                     may(options.control)
                 ));
-                if options.open && url.is_none() {
+                if options.open {
                     open_browser(&link);
                 }
                 return Ok(());
@@ -327,13 +306,13 @@ pub async fn run(options: Options) -> Result<(), String> {
         ));
     } else {
         let code = server.store.add_code(TIMES.code, options.control)?;
-        let link = link(url, port, &code);
+        let link = link(None, port, &code);
         say(&format!(
             "Open this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n\
              {}\nPress Ctrl-C to stop.",
             may(options.control)
         ));
-        if options.open && url.is_none() {
+        if options.open {
             open_browser(&link);
         }
     }

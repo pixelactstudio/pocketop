@@ -5,7 +5,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs;
-use std::io;
+use std::io::{self, IsTerminal};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -15,7 +15,11 @@ use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::{Options, TIMES, chosen_port, hand_over, may, open_browser, ours, prepare, say, store};
+use crate::store::Store;
+use crate::{
+    Options, PORT, TIMES, chosen_port, hand_over, may, open_browser, ours, prepare, say, store,
+    tailscale,
+};
 
 #[cfg(target_os = "linux")]
 use self::linux as system;
@@ -33,40 +37,9 @@ const AGAIN: u32 = 15;
 /// Lets the page start with the login, starts it now, and gives a link for it.
 pub async fn turn_on(options: Options) -> Result<(), String> {
     let store = prepare()?;
-    // Without `--port`, the one that runs keeps its port.
-    let port = chosen_port(&store, options.port).await;
-    if port == 0 {
-        return Err("`--always on` needs a port that stays the same, not `--port 0`".into());
-    }
-    system::check()?;
-    // Something else on the port would keep the new one waiting for good.
-    let is_taken = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
-        .await
-        .is_ok();
-    if is_taken && !ours(&store, port).await? {
-        return Err(format!(
-            "a `pocketop web` already runs on port {port}. Stop it with Ctrl-C and run this \
-             again. Nothing was changed."
-        ));
-    }
-    let program = env::current_exe().map_err(|error| format!("cannot find itself: {error}"))?;
-    if !system::turn_on(&stable(program), port)? {
-        say(
-            "The page now starts with your login. There is no session at the desktop, so it \
-             starts with your next one.",
-        );
+    let port = lasting_port(&store, options.port, "--always").await?;
+    if !start(&store, port, false).await? {
         return Ok(());
-    }
-    // It takes a moment until it listens.
-    let started = Instant::now();
-    while !matches!(ours(&store, port).await, Ok(true)) {
-        if started.elapsed() > Duration::from_secs(10) {
-            return Err(format!(
-                "the page starts with your login now, but does not answer. Its log: {}",
-                system::LOG
-            ));
-        }
-        sleep(Duration::from_millis(100)).await;
     }
     say(&format!(
         "The page now starts with your login, and already runs on port {port}, as you. \
@@ -75,22 +48,95 @@ pub async fn turn_on(options: Options) -> Result<(), String> {
     if cfg!(target_os = "linux") {
         say("On a server, `loginctl enable-linger` keeps it running without a login.");
     }
-    let url = options.url.as_deref();
-    let link = hand_over(&store, port, TIMES.code, options.control, url).await?;
+    let link = hand_over(&store, port, TIMES.code, options.control, None).await?;
     say(&format!(
         "\nOpen this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n{}",
         may(options.control)
     ));
-    if options.open && url.is_none() {
+    if options.open {
         open_browser(&link);
     }
     Ok(())
+}
+
+/// The port for a page that starts with the login, as `flag` asked for.
+pub async fn lasting_port(store: &Store, asked: Option<u16>, flag: &str) -> Result<u16, String> {
+    // Without `--port`, the one that runs keeps its port.
+    let port = chosen_port(store, asked).await;
+    if port == 0 {
+        return Err(format!(
+            "`{flag} on` needs a port that stays the same, not `--port 0`"
+        ));
+    }
+    Ok(port)
+}
+
+/// Lets the page start with the login and starts it now, for `--always on` and `--tailscale on`.
+/// False when it only starts with the next login.
+pub async fn start(store: &Store, port: u16, for_tailscale: bool) -> Result<bool, String> {
+    system::check()?;
+    // Something else on the port would keep the new one waiting for good.
+    let is_taken = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .is_ok();
+    if is_taken && !ours(store, port).await? {
+        return Err(format!(
+            "a `pocketop web` already runs on port {port}. Stop it with Ctrl-C and run this \
+             again. Nothing was changed."
+        ));
+    }
+    let program = env::current_exe().map_err(|error| format!("cannot find itself: {error}"))?;
+    let program = stable(program);
+    // A restart takes rights from signed-in browsers, so `--tailscale on` needs a reason for one.
+    if for_tailscale && is_taken && system::is_set_up(&program, port) {
+        return Ok(true);
+    }
+    // Looked at first: the new one notes its own port.
+    let old = store.noted_always().map(|(old, _)| old);
+    let runs = system::turn_on(&program, port)?;
+    if let Some(old) = old.filter(|&old| old != port)
+        && tailscale::leave(old, io::stdin().is_terminal())
+        && !for_tailscale
+    {
+        say("`pocketop web --tailscale on` passes the new port on.");
+    }
+    if !runs {
+        say(
+            "The page now starts with your login. There is no session at the desktop, so it \
+             starts with your next one.",
+        );
+        return Ok(false);
+    }
+    // It takes a moment until it listens.
+    let started = Instant::now();
+    while !matches!(ours(store, port).await, Ok(true)) {
+        if started.elapsed() > Duration::from_secs(10) {
+            return Err(format!(
+                "the page starts with your login now, but does not answer. Its log: {}",
+                system::LOG
+            ));
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Ok(true)
+}
+
+/// The port of the page that starts with the login, as it noted it. Creates nothing.
+pub fn noted_port() -> Option<u16> {
+    let state = crate::state_dir().filter(|state| state.is_dir())?;
+    Some(Store::open(state).ok()?.noted_always()?.0)
 }
 
 /// Stops the page that starts with the login, and removes it. `quiet` says nothing when there is
 /// none, as for `pocketop uninstall`.
 pub fn turn_off(quiet: bool) -> Result<(), String> {
     crate::refuse_root()?;
+    // First: whatever takes the port later must not be passed on to the tailnet. `uninstall` never
+    // asks for a password.
+    tailscale::leave(
+        noted_port().unwrap_or(PORT),
+        !quiet && io::stdin().is_terminal(),
+    );
     let was_on = system::turn_off()?;
     if let Some(state) = crate::state_dir() {
         // Only now: Windows reads the process from it.
@@ -303,6 +349,15 @@ mod linux {
         Unit::find()?.turn_off()
     }
 
+    /// Whether the unit is as [`turn_on`] would write it.
+    pub fn is_set_up(program: &Path, port: u16) -> bool {
+        Unit::find().is_ok_and(|unit| {
+            let found = fs::read_to_string(unit.folder.join(&unit.name));
+            text(program, port, &variables())
+                .is_ok_and(|text| found.is_ok_and(|found| found == text))
+        })
+    }
+
     /// A unit of the user.
     pub struct Unit {
         pub name: String,
@@ -480,6 +535,14 @@ mod macos {
         }
     }
 
+    /// Whether the file is as [`turn_on`] would write it.
+    pub fn is_set_up(program: &Path, port: u16) -> bool {
+        files().is_ok_and(|(file, log)| {
+            let text = plist(&program.to_string_lossy(), port, &log, &variables());
+            fs::read_to_string(file).is_ok_and(|found| found == text)
+        })
+    }
+
     pub fn turn_off() -> Result<bool, String> {
         let (file, _) = files()?;
         if fs::symlink_metadata(&file).is_err() {
@@ -580,6 +643,12 @@ mod windows {
         start_hidden(program, &arguments)
             .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
         Ok(true)
+    }
+
+    /// A server that answers as the one of this entry goes on with new programs by itself, so it
+    /// is enough that the entry is there.
+    pub fn is_set_up(_program: &Path, _port: u16) -> bool {
+        registry(&["query", KEY, "/v", NAME]).is_ok()
     }
 
     pub fn turn_off() -> Result<bool, String> {

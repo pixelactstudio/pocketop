@@ -25,7 +25,7 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 #[cfg(unix)]
 use crate::MAX_LIVE;
 use crate::store::{self, MAX_LOGINS, Store};
-use crate::{Files, MAX_CONNECTIONS, PORT, Server, Times, address, chosen_port, hand_over, serve};
+use crate::{Files, MAX_CONNECTIONS, PORT, Server, Times, chosen_port, hand_over, serve};
 
 /// A directory that is gone after the test.
 pub struct Directory(pub PathBuf);
@@ -756,43 +756,6 @@ async fn gets_in_behind_a_proxy_that_passes_the_host_on() {
         );
         let answer = machine.send(request.as_bytes()).await;
         assert_eq!(answer.status, status, "{host} {origin}");
-    }
-}
-
-#[test]
-fn takes_only_the_address_of_a_proxy() {
-    for (given, taken) in [
-        (
-            "https://atlas.example.ts.net",
-            "https://atlas.example.ts.net",
-        ),
-        (
-            "https://atlas.example.ts.net/",
-            "https://atlas.example.ts.net",
-        ),
-        ("HTTPS://atlas:8443", "HTTPS://atlas:8443"),
-        ("http://192.168.1.2:80", "http://192.168.1.2:80"),
-        ("http://[fd7a::1]", "http://[fd7a::1]"),
-    ] {
-        assert_eq!(address(given).as_deref(), Ok(taken), "{given}");
-    }
-    for given in [
-        "",
-        "atlas.example.ts.net",
-        "ftp://atlas",
-        "https://",
-        "https://atlas/page",
-        "https://atlas//",
-        "https://atlas?a=1",
-        "https://atlas#login=x",
-        "https://me@atlas",
-        "https://atlas:0",
-        "https://atlas:99999",
-        "https://atl as",
-        "https://atlas\n",
-        "https://\u{e4}tlas",
-    ] {
-        assert!(address(given).is_err(), "{given:?}");
     }
 }
 

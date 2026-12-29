@@ -115,7 +115,8 @@ enum Command {
     #[command(after_help = pocketop_tui::api::HELP)]
     Api,
     /// Open Pocketop in the browser: a page on this computer only, which shows it and your paired
-    /// machines live. Runs until Ctrl-C, or with `--always on` from your login on
+    /// machines live. Runs until Ctrl-C, or with `--always on` from your login on.
+    /// `--tailscale on` lets your other devices reach it
     Web {
         /// Listen on this port of 127.0.0.1. Without it 7678, or the port of the page that
         /// `--always on` started
@@ -129,14 +130,14 @@ enum Command {
         /// sign-in, and only while this `pocketop web` runs
         #[arg(long)]
         control: bool,
-        /// Give the link this address in place of 127.0.0.1, for a proxy in front such as
-        /// `tailscale serve`, and open no browser
-        #[arg(long, value_name = "ADDRESS", value_parser = pocketop_web::address)]
-        url: Option<String>,
         /// Let the page start with your login and start it now (on), or stop it and remove that
         /// (off)
         #[arg(long, value_name = "ON OR OFF")]
         always: Option<Switch>,
+        /// Let your other devices reach the page through Tailscale, which also does what
+        /// `--always on` does (on), or stop passing it on (off)
+        #[arg(long, value_name = "ON OR OFF", conflicts_with_all = ["always", "service"])]
+        tailscale: Option<Switch>,
         /// What the system starts after `--always on`
         #[arg(long, hide = true, conflicts_with = "always")]
         service: bool,
@@ -388,8 +389,8 @@ fn run(cli: Cli) -> Result {
             port,
             no_open,
             control,
-            url,
             always,
+            tailscale,
             service,
             quiet,
         } => client::run(async move {
@@ -397,13 +398,22 @@ fn run(cli: Cli) -> Result {
                 port,
                 open: !no_open,
                 control,
-                url,
                 service,
             };
-            match always {
-                None => pocketop_web::run(options).await?,
-                Some(Switch::On) => pocketop_web::turn_on(options).await?,
-                Some(Switch::Off) => pocketop_web::turn_off(quiet)?,
+            match (tailscale, always) {
+                (Some(Switch::On), _) => {
+                    let link = pocketop_web::tailscale_on(options).await?;
+                    if let Some(link) = link
+                        && stdout().is_terminal()
+                    {
+                        devices::enable_colors();
+                        println!("\nOr scan this code:\n\n{}", devices::qr_code(&link)?);
+                    }
+                }
+                (Some(Switch::Off), _) => pocketop_web::tailscale_off(options.port)?,
+                (None, None) => pocketop_web::run(options).await?,
+                (None, Some(Switch::On)) => pocketop_web::turn_on(options).await?,
+                (None, Some(Switch::Off)) => pocketop_web::turn_off(quiet)?,
             }
             Ok(())
         }),
@@ -476,8 +486,20 @@ mod tests {
         assert!(Cli::try_parse_from(["pocketop", "pair", "--lan", "--tailscale"]).is_err());
         let web = |more: &[&str]| Cli::try_parse_from([&["pocketop", "web"], more].concat());
         assert!(web(&["--always", "on", "--port", "9000", "--control"]).is_ok());
-        assert!(web(&["--url", "https://atlas.example.ts.net"]).is_ok());
-        assert!(web(&["--url", "https://atlas.example.ts.net/page"]).is_err());
         assert!(web(&["--always", "on", "--service"]).is_err());
+        assert!(
+            web(&[
+                "--tailscale",
+                "on",
+                "--port",
+                "9000",
+                "--control",
+                "--no-open"
+            ])
+            .is_ok()
+        );
+        assert!(web(&["--tailscale", "off", "--port", "9000"]).is_ok());
+        assert!(web(&["--tailscale", "on", "--always", "on"]).is_err());
+        assert!(web(&["--tailscale", "on", "--service"]).is_err());
     }
 }
