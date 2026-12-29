@@ -1,8 +1,9 @@
 // The pages that look back: which stretch of time they show, what was recorded of the processes, and
 // how the days of a year are coloured.
-import type { EventKind, Process, ProcessesAt, TimeRange } from '@pocketop/protocol';
+import type { EventKind, Metric, Point, Process, ProcessesAt, Series, TimeRange } from '@pocketop/protocol';
 
 import { midnight } from './format.ts';
+import { combine } from './series.ts';
 
 export const PAST_SPANS = ['Day', 'Week', 'Month', 'Year'] as const;
 export type PastSpan = (typeof PAST_SPANS)[number];
@@ -86,3 +87,38 @@ export function stepsOf(values: number[]): [number, number, number, number] {
 /** From little (1) to much (5). */
 export const levelOf = (value: number, steps: readonly number[]): Level =>
   (1 + steps.filter((step) => value >= step).length) as Level;
+
+/** What a look at the past reads. */
+export const HISTORY_METRICS: Metric[] = [
+  'cpu.used_percent',
+  'memory.used_percent',
+  'network.down_rate',
+  'network.up_rate',
+  'disk.read_rate',
+  'disk.write_rate',
+  'gpu.used_percent',
+  'temperature.celsius',
+  'battery.percent',
+];
+
+export type Curves = Record<'cpu' | 'memory' | 'received' | 'sent' | 'read' | 'written' | 'graphics' | 'heat' | 'battery', Point[]>;
+
+/** One curve for each thing that was measured: traffic is added up, of the others the highest counts. */
+export function curvesOf(series: Series[]): Curves {
+  const of = (metric: Metric, how: 'sum' | 'max') =>
+    combine(
+      series.filter((one) => one.metric === metric),
+      how,
+    );
+  return {
+    cpu: of('cpu.used_percent', 'max'),
+    memory: of('memory.used_percent', 'max'),
+    received: of('network.down_rate', 'sum'),
+    sent: of('network.up_rate', 'sum'),
+    read: of('disk.read_rate', 'sum'),
+    written: of('disk.write_rate', 'sum'),
+    graphics: of('gpu.used_percent', 'max'),
+    heat: of('temperature.celsius', 'max'),
+    battery: of('battery.percent', 'max'),
+  };
+}

@@ -8,13 +8,22 @@ import type { Recording } from '@pocketop/protocol';
 import { cleanText } from '@pocketop/client/check.ts';
 import { gaps } from '@pocketop/client/events.ts';
 import { clock, day, period } from '@pocketop/client/format.ts';
-import { opensAt, PAST_SPANS, shifted, SPAN_MS, windowOf, type PastSpan } from '@pocketop/client/past.ts';
+import {
+  curvesOf,
+  HISTORY_METRICS,
+  opensAt,
+  PAST_SPANS,
+  shifted,
+  SPAN_MS,
+  windowOf,
+  type PastSpan,
+} from '@pocketop/client/past.ts';
 
 import { copy } from '@/copy';
 import { numberOf } from '@/lib/links';
 import { Button, Segments } from '@/ui/button';
 import { Stage } from '@/ui/fold';
-import { curvesOf, METRICS, POINTS, stepOf, type Past, type Recorded } from '@/ui/history-data';
+import { POINTS, stepOf, type Past, type Recorded } from '@/ui/history-data';
 import { Busiest, RanAt } from '@/ui/history-moment';
 import { EventsPart, UsedMost } from '@/ui/history-summary';
 import { Timeline } from '@/ui/history-timeline';
@@ -96,7 +105,7 @@ function Body() {
       const past = span as Past;
       const range = windowOf(past, end, Date.now());
       const [series, events] = await Promise.all([
-        connection.history({ range, points: POINTS[past], metrics: METRICS }),
+        connection.history({ range, points: POINTS[past], metrics: HISTORY_METRICS }),
         connection.events(range, 2000),
       ]);
       return { span: past, live: end === null, range, series, events };

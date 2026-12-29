@@ -1,6 +1,6 @@
 // What the events of a machine say together: alerts from start to end, gaps in the records, and how
 // long a service or container ran.
-import type { Alert, Event, Point, Severity, TimeRange } from '@pocketop/protocol';
+import type { Alert, Event, EventKind, Point, Severity, TimeRange } from '@pocketop/protocol';
 
 /** `Disk /home` of `Disk /home: 93% used`. It is the same when an alert begins and ends. */
 export const thingOf = (message: string): string => message.split(': ')[0]!;
@@ -154,3 +154,19 @@ export function ran(events: Event[], name: string, range: TimeRange, now: RunSta
   const all = running + stopped.ms + failed.ms;
   return { percent: all > 0 ? (running / all) * 100 : null, parts, stopped, failed };
 }
+
+/** The choices of a list of events. */
+export const EVENT_FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Phones', 'Pocketop'] as const;
+export type EventFilter = (typeof EVENT_FILTERS)[number];
+
+const FILTERED: Partial<Record<EventFilter, EventKind[]>> = {
+  Alerts: ['alertFiring', 'alertResolved'],
+  Services: ['service'],
+  Containers: ['container'],
+  Ports: ['port'],
+  Phones: ['device', 'action'],
+  Pocketop: ['agent'],
+};
+
+export const isOfFilter = (filter: EventFilter, { kind, severity }: Event): boolean =>
+  filter === 'All' || (filter === 'Warnings' ? severity !== 'info' : FILTERED[filter]!.includes(kind));

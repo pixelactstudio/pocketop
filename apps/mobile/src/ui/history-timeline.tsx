@@ -5,11 +5,12 @@ import { StyleSheet, View } from 'react-native';
 import type { Gap } from '@pocketop/client/events.ts';
 import { clock, day } from '@pocketop/client/format.ts';
 import { gapWords, momentText, ticksOf } from '@pocketop/client/measures.ts';
+import type { Curves } from '@pocketop/client/past.ts';
 
 import { useSettings } from '../settings.ts';
 import { IconButton } from './button.tsx';
 import { Lanes, type Happened } from './graphs/lanes.tsx';
-import { lanesOf, LONG_STEP, stepOf, type Curves, type Recorded } from './history-data.ts';
+import { lanesOf, LONG_STEP, stepOf, type Recorded } from './history-data.ts';
 import { useOpenPage } from './program-rows.tsx';
 import { Headline } from './stage.tsx';
 
