@@ -205,6 +205,8 @@ class IgnoreReceiver : BroadcastReceiver() {
 internal object Links {
   /** Opens a page of the app, whose links are in src/lib/links.ts. */
   fun intent(context: Context, link: String): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
+    // Never another app, also when the activity is not found.
+    .setPackage(context.packageName)
     .setComponent(context.packageManager.getLaunchIntentForPackage(context.packageName)?.component)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
