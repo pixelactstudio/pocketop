@@ -8,9 +8,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLocked } from '../locking.ts';
 import { Button } from './button.tsx';
-import { Beside } from './choosing.ts';
+import { Beside, Choosing } from './choosing.ts';
 import { EASE, MS, useReducedMotion } from './motion.ts';
-import { Covered, Panes, PaneWidth, Rail } from './panes.ts';
+import { Covered, Panes, PaneWidth, Rail, useForm } from './panes.ts';
 import { Text } from './text.tsx';
 import { radius, space, useTheme } from './theme.ts';
 
@@ -79,16 +79,45 @@ export function Halves({ left, right }: { left: ReactNode; right: ReactNode }) {
 }
 
 /**
+ * The part of the window that a sheet opens in: the page it came from, where the window holds two.
+ * Null for the whole of it. The tabs stay outside.
+ */
+function useSheetBox(first: boolean) {
+  const { from, to, width, height } = useForm();
+  const rail = use(Rail);
+  const bottom = use(Covered);
+  const split = use(Panes)?.split ?? null;
+  const choosing = use(Choosing);
+  const beside = use(Beside);
+  const left = { left: rail, width: from - rail, top: 0, bottom };
+  const right = { left: to, width: width - to, top: 0, bottom };
+  if (choosing) return left;
+  if (beside) return right;
+  if (!split) return null;
+  if (!split.table) return first ? left : right;
+  return first ? { left: 0, width, top: 0, bottom: height - from } : { left: 0, width, top: to, bottom };
+}
+
+/**
  * Opens over a page, which stays below a veil: for a choice, a menu or a question. Closed by a pull
- * down, a tap on the veil or back.
+ * down, a tap on the veil or back, and a tap on the other page where there are two.
  */
 export function SheetOverPage({
   visible,
   title,
   sub,
+  first = false,
   onClose,
   children,
-}: PropsWithChildren<{ visible: boolean; title: string; sub?: string; onClose: () => void }>) {
+}: PropsWithChildren<{
+  visible: boolean;
+  title: string;
+  sub?: string;
+  /** It was opened from the first of two pages. */
+  first?: boolean;
+  onClose: () => void;
+}>) {
+  const box = useSheetBox(first);
   // One that opens by itself waits until the app is unlocked, because it would lie above the lock.
   const locked = useLocked();
   // Stays until it has left the screen.
@@ -97,9 +126,13 @@ export function SheetOverPage({
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent visible={shown} onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.fill}>
-        <Moving visible={visible} title={title} sub={sub} onClose={onClose} onGone={() => setShown(false)}>
-          {children}
-        </Moving>
+        {/* A screen reader has the button on the veil. */}
+        {box ? <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={visible ? onClose : undefined} /> : null}
+        <View style={box ? [styles.box, box] : styles.fill}>
+          <Moving visible={visible} title={title} sub={sub} top={box?.top ?? 0} onClose={onClose} onGone={() => setShown(false)}>
+            {children}
+          </Moving>
+        </View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -109,10 +142,19 @@ function Moving({
   visible,
   title,
   sub,
+  top,
   onClose,
   onGone,
   children,
-}: PropsWithChildren<{ visible: boolean; title: string; sub?: string; onClose: () => void; onGone: () => void }>) {
+}: PropsWithChildren<{
+  visible: boolean;
+  title: string;
+  sub?: string;
+  /** Of the part of the window it is in. */
+  top: number;
+  onClose: () => void;
+  onGone: () => void;
+}>) {
   const theme = useTheme();
   const still = useReducedMotion();
   const insets = useSafeAreaInsets();
@@ -195,6 +237,8 @@ function Moving({
   return (
     <KeyboardAvoidingView
       behavior="padding"
+      // The keyboard is measured from the top of the window.
+      keyboardVerticalOffset={top}
       style={styles.end}
       // While it leaves, a second tap must not do again what the first one did.
       pointerEvents={visible ? 'auto' : 'none'}
@@ -249,6 +293,7 @@ const styles = StyleSheet.create({
   half: { flex: 1, gap: space.groups },
   fill: { flex: 1 },
   end: { flex: 1, justifyContent: 'flex-end' },
+  box: { position: 'absolute', overflow: 'hidden' },
   over: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
   grip: { height: 24, paddingTop: 10, alignItems: 'center' },
   line: { width: 36, height: 4, borderRadius: 2 },

@@ -82,7 +82,7 @@ export function TagChips({
 
 export function SwitchMachine({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   return (
-    <SheetOverPage visible={visible} title="Machines" onClose={onClose}>
+    <SheetOverPage first visible={visible} title="Machines" onClose={onClose}>
       <Choices onClose={onClose} />
     </SheetOverPage>
   );

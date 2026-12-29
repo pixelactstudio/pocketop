@@ -62,30 +62,35 @@ export function Page({
   const clear = toastBottom ?? (use(Beside) && covered ? covered + space.inner : undefined);
   return (
     <Say value={(next) => (systemSays(next) ? undefined : setSaid(next))}>
-      <View style={[styles.fill, { backgroundColor: theme.stage }]}>
-        <View onLayout={onTop}>{top}</View>
-        <Pull value={pull}>
-          {scrolls ? (
-            // The window does not shrink for the keyboard, so the page must.
-            <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-              <FoldingScroll
-                keyboardShouldPersistTaps="handled"
-                // So that a pull in a pane only refreshes once that pane is at its top.
-                nestedScrollEnabled={split !== null}
-                // Two panes are exactly as high as the page, so that each scrolls by itself and not the whole.
-                // The first one ends before the fold, and the sheet lies beyond it.
-                contentContainerStyle={split ? [styles.whole, !split.table && { paddingRight: split.right + split.at - split.left }] : styles.grow}
-              >
-                <Panes value={panes}>{children}</Panes>
-              </FoldingScroll>
-            </KeyboardAvoidingView>
-          ) : (
-            children
-          )}
-        </Pull>
-        {over}
-        {said ? <Toast {...said} bottom={rail ? undefined : clear} onDone={() => setSaid(null)} /> : null}
-      </View>
+      {/* Around the bar too: a sheet that opens from it goes over one of the two pages. */}
+      <Panes value={panes}>
+        <View style={[styles.fill, { backgroundColor: theme.stage }]}>
+          <View onLayout={onTop}>{top}</View>
+          <Pull value={pull}>
+            {scrolls ? (
+              // The window does not shrink for the keyboard, so the page must.
+              <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+                <FoldingScroll
+                  keyboardShouldPersistTaps="handled"
+                  // So that a pull in a pane only refreshes once that pane is at its top.
+                  nestedScrollEnabled={split !== null}
+                  // Two panes are exactly as high as the page, so that each scrolls by itself and not the whole.
+                  // The first one ends before the fold, and the sheet lies beyond it.
+                  contentContainerStyle={split ? [styles.whole, !split.table && { paddingRight: split.right + split.at - split.left }] : styles.grow}
+                >
+                  {children}
+                </FoldingScroll>
+              </KeyboardAvoidingView>
+            ) : (
+              children
+            )}
+          </Pull>
+          {over}
+          {said ? (
+            <Toast {...said} bottom={rail ? undefined : clear} left={split && !split.table ? split.at : 0} onDone={() => setSaid(null)} />
+          ) : null}
+        </View>
+      </Panes>
     </Say>
   );
 }
