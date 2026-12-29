@@ -89,7 +89,7 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
       />
       <div className="sheet machines-edit">
         {trouble === 'certificate' || trouble === 'revoked' || isOld ? (
-          <div className={`machines-warning ${trouble === 'certificate' ? 'danger' : ''}`} role="alert">
+          <div className={`machines-notice ${trouble === 'certificate' ? 'danger' : ''}`} role="alert">
             {trouble === 'certificate' || trouble === 'revoked' ? (
               <>
                 <h2>
