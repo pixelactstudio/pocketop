@@ -61,6 +61,14 @@ export function nearest<T extends { time: number }>(points: readonly T[], time: 
   return best && Math.abs(best.time - time) <= step ? best : null;
 }
 
+const RANKS = { critical: 0, warning: 1, info: 2 };
+
+/** What is marked within a step of a time, the worst first and then the nearest. */
+export const marksAt = <T extends { time: number; severity: keyof typeof RANKS }>(marks: readonly T[], time: number, step: number): T[] =>
+  marks
+    .filter((mark) => Math.abs(mark.time - time) <= step)
+    .sort((a, b) => RANKS[a.severity] - RANKS[b.severity] || Math.abs(a.time - time) - Math.abs(b.time - time));
+
 /** The moment of the value nearest to a share of the axis: a whole step, or now. */
 export function snap(share: number, to: number, span: number, step: number): number {
   const time = to - span + Math.min(1, Math.max(0, share)) * span;

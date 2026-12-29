@@ -17,7 +17,7 @@ import {
   useState,
 } from 'react';
 
-import { axisOf, axisWords, broken, nearest, paths, timeWords } from '../graph.ts';
+import { axisOf, axisWords, broken, marksAt, nearest, paths, timeWords } from '../graph.ts';
 import { Icon } from '../parts.tsx';
 import { useWidth } from '../use.ts';
 
@@ -43,6 +43,9 @@ export type Limit = {
   /** By how much one press of a key moves it. A hundredth of the graph unless given. */
   step?: number;
 };
+
+/** More than this at one moment is only counted: what stands beside the pointer has to fit into the graph. */
+const MOST_SAID = 3;
 
 export type Mark = { time: number; severity: 'info' | 'warning' | 'critical'; text: string };
 
@@ -285,20 +288,26 @@ function Plot({
   const share = time === null ? null : (time - range.from) / span;
   const slot = (step / span) * 1000;
   const gapsShown = gaps.filter((gap) => ((Math.min(range.to, gap.to) - Math.max(range.from, gap.from)) / span) * width > 110);
-  const markAt = time === null ? [] : marks.filter((mark) => Math.abs(mark.time - time) <= step);
+  const markAt = time === null ? [] : marksAt(marks, time, step);
+  const tip = (
+    <>
+      {markAt.slice(0, MOST_SAID).map((mark, i) => (
+        <span key={i}>{clean(mark.text)}</span>
+      ))}
+      {markAt.length > MOST_SAID ? <span>and {markAt.length - MOST_SAID} more</span> : null}
+    </>
+  );
 
   return (
     <div className="recorded">
       {title ? (
         <div className="recorded-head">
           <h3>{title}</h3>
-          {time === null ? (
-            <span className="quiet">{about.join(' · ')}</span>
-          ) : (
-            <span>
-              {[...said, ...markAt.map((mark) => clean(mark.text))].join(' · ')}
-            </span>
-          )}
+          {/* The hidden words keep their room, so that no graph moves below the pointer. */}
+          <span className="recorded-says">
+            <span className={time === null ? 'quiet' : 'gone'}>{about.join(' · ')}</span>
+            {time === null ? null : <span>{said.join(' · ')}</span>}
+          </span>
         </div>
       ) : null}
       <div
@@ -397,14 +406,19 @@ function Plot({
                 )}
               </span>
             ) : null}
-            {title ? null : (
+            {title ? (
+              markAt.length > 0 ? (
+                <span className="tip">
+                  <b>{timeWords(time!, span)}</b>
+                  {tip}
+                </span>
+              ) : null
+            ) : (
               <span className="tip">
                 {said.map((word, i) => (
                   <b key={i}>{word}</b>
                 ))}
-                {markAt.map((mark, i) => (
-                  <span key={i}>{clean(mark.text)}</span>
-                ))}
+                {tip}
                 <span>{timeWords(time!, span)}</span>
               </span>
             )}

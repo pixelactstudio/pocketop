@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { axisOf, broken, nearest, paths, snap, ticks } from './graph.ts';
+import { axisOf, broken, marksAt, nearest, paths, snap, ticks } from './graph.ts';
 
 test('a line breaks where there is no value, and its area closes to the floor', () => {
   const { line, area } = paths([[0, 1], [10, 2], [20, null], [30, 3]], 100);
@@ -43,4 +43,15 @@ test('a longer axis has whole days, and a year has months', () => {
   for (const ticks of [days, months, minutes]) {
     assert.ok(ticks.slice(1).every((tick, i) => (tick.share - ticks[i]!.share) * 600 >= 56));
   }
+});
+
+test('of what happened at one moment, the worst comes first and then the nearest', () => {
+  const marks = [
+    { time: 100, severity: 'info' as const },
+    { time: 108, severity: 'warning' as const },
+    { time: 98, severity: 'warning' as const },
+    { time: 92, severity: 'critical' as const },
+    { time: 111, severity: 'critical' as const },
+  ];
+  assert.deepEqual(marksAt(marks, 100, 10).map(({ time }) => time), [92, 98, 108, 100]);
 });

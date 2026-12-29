@@ -599,6 +599,10 @@
   /* ---- Recorded graphs */
   .graphs { display: flex; flex-direction: column; gap: 16px; margin: 0 calc(-1 * var(--in-right, 0px)) 0 calc(-1 * var(--in-left, 0px)); }
   .recorded-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 16px; padding: 0 var(--in-right, 16px) 4px var(--in-left, 16px); }
+  .recorded-says { display: grid; justify-items: end; }
+  .recorded-says > * { grid-area: 1 / 1; }
+  .recorded-says .gone { visibility: hidden; }
+  .recorded-plot .tip span { max-width: min(420px, 40cqw); overflow: hidden; text-overflow: ellipsis; }
   .recorded-plot { position: relative; overflow: hidden; touch-action: pan-y; cursor: crosshair; }
   .recorded-plot:focus-visible { outline-offset: -2px; }
   .recorded-plot > svg { display: block; width: 100%; height: 100%; }
