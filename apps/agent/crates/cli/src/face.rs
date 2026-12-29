@@ -100,19 +100,14 @@ fn check_version(face: &Face) -> Result {
     Ok(())
 }
 
-/// Becomes the face. Only returns when that fails.
+/// Becomes the face. Returns when that fails, or when a window of its own had the face.
 fn start(name: &str) -> Result {
     let face = load(name)?;
     #[cfg(unix)]
     refuse_foreign_code(&face)?;
-    // The same as for root, but by the rights of the terminal: the folder is in the profile of the
-    // user.
+    #[cfg(windows)]
     if pocketop_ipc::is_raised() {
-        return Err(
-            "programs without the rights of an administrator can change a face, so a \
-                    terminal that was opened as administrator does not run one"
-                .into(),
-        );
+        return crate::unraised::open(name);
     }
 
     let (program, arguments) = face
