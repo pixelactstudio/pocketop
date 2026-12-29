@@ -60,7 +60,7 @@
   .running-log-start { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0; text-align: center; }
   .running-day { padding: 12px 0 4px; font-size: 13px; font-weight: 600; }
   /* In the room of the line's first row, so that it makes none higher. */
-  .running-line-more { width: 24px; height: 18px; border-radius: 6px; opacity: 0; }
+  .running-line-more { align-self: flex-start; width: 24px; height: 18px; border-radius: 6px; opacity: 0; }
   li:hover > .running-line > .running-line-more, .running-line-more:focus-visible, .running-line-more[aria-expanded='true'] { opacity: 1; }
   @media (hover: none) { .running-line-more { opacity: 1; } }
   .running-line-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
@@ -78,10 +78,30 @@
   .running-live > .chips { padding: 12px var(--in-right) 0 var(--in-left); }
   .running-gone { opacity: 0.5; }
   .running-records .section-head h2 { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+  .running-table tbody tr { --row: var(--ground); }
+  .running-table tbody tr:hover { --row: var(--pressed); }
+  .running-table tbody tr:has(a[aria-current]) { --row: var(--raised); }
   .running-table tbody tr:has(a[aria-current]) > * { background: var(--raised); }
   .running-table tbody tr:has(a[aria-current]) > :first-child { box-shadow: -10px 0 0 var(--raised); }
   .running-table tbody tr:has(a[aria-current]) > :last-child { box-shadow: 10px 0 0 var(--raised); }
   .running-table tbody tr:has(a[aria-current]) .mark { background: var(--track); }
+
+  /* Where columns are hidden at the end, the highlight reaches past the last one that shows. */
+  @container running (max-width: 899px) {
+    .running-table .c-memory:has(+ .running-c-count) { box-shadow: 10px 0 0 var(--row); border-radius: 0 12px 12px 0; }
+  }
+  @container running (min-width: 560px) and (max-width: 759px) {
+    .running-table .running-c-place { box-shadow: 10px 0 0 var(--row); border-radius: 0 12px 12px 0; }
+  }
+  @container running (max-width: 759px) {
+    .running-containers .c-memory { box-shadow: 10px 0 0 var(--row); border-radius: 0 12px 12px 0; }
+  }
+  @container running (min-width: 560px) and (max-width: 699px) {
+    .running-table .c-disk:has(+ .c-network) { box-shadow: 10px 0 0 var(--row); border-radius: 0 12px 12px 0; }
+  }
+  @container running (max-width: 559px) {
+    .running-table .c-memory:has(+ .c-disk), .running-table .running-c-ports { box-shadow: 10px 0 0 var(--row); border-radius: 0 12px 12px 0; }
+  }
 
   /* The five lists stay on one line on a phone. */
   @media (max-width: 599px) {
@@ -112,6 +132,8 @@
     .running-c-ports { width: 96px; }
     .running-c-status, .running-table .running-c-spare { display: none; }
     .running-member { padding-left: calc(22px + var(--depth) * 10px); }
+    /* A phone scrolls down to the log, which then has most of its height. */
+    .running-log { height: 70dvh; }
     /* Time and source above, the words over the whole width. */
     .running-log .running-line { flex-wrap: wrap; }
     .running-log .running-source { width: auto; }
