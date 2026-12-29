@@ -1,7 +1,7 @@
 // Pictures of the app, side by side, above a sheet whose words change with them: the first run, and
 // what is new. A picture is made of the parts of the app, with values of its own.
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -10,6 +10,7 @@ import { Button, IconButton } from './button.tsx';
 import { PageDots } from './first-run.tsx';
 import { useKept } from './kept.ts';
 import { useReducedMotion } from './motion.ts';
+import { useForm } from './panes.ts';
 import { Sheet } from './sheet.tsx';
 import { Text } from './text.tsx';
 import { space, useTheme } from './theme.ts';
@@ -59,12 +60,18 @@ export function Carousel({
   const theme = useTheme();
   const still = useReducedMotion();
   const { top, bottom } = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { form, from, to, width } = useForm();
+  // On two pages the pictures have one and the words the other, so that nothing lies across the fold.
+  const table = form === 'table';
+  const beside = form === 'open' || form === 'wide';
+  const slide = beside ? from : width;
   const pictures = useRef<Animated.ScrollView>(null);
   // Kept, so that another density shows the same slide.
   const [at, setAt] = useKept('slide', () => first);
-  // Only once: a later one would jump back to it when the width changes.
-  const [opened] = useState(() => ({ x: at * width, y: 0 }));
+  // Where the pictures start. Another width starts them anew at the slide that is on: a scroll view that
+  // is resized says it is somewhere else, and that would count as the slide.
+  const [opened, setOpened] = useState(() => ({ x: at * slide, y: 0, slide }));
+  if (opened.slide !== slide) setOpened({ x: at * slide, y: 0, slide });
   const last = slides.length - 1;
   /** Between two slides while a finger moves. */
   const page = useSharedValue(at);
@@ -78,23 +85,40 @@ export function Carousel({
     },
   );
   const { title, text } = slides[at]!;
+  const words = (
+    <View style={styles.words} accessibilityLiveRegion="polite">
+      <Text kind="welcome" accessibilityRole="header" style={styles.title}>
+        {title}
+      </Text>
+      <Text kind="paragraph" color="textQuiet" style={styles.say}>
+        {text}
+      </Text>
+      {slides.length > 1 ? <PageDots pages={slides.length} page={page} /> : null}
+      <View style={styles.action}>
+        {next && at < last ? (
+          <Button label={next} onPress={() => pictures.current?.scrollTo({ x: (at + 1) * slide, animated: !still })} />
+        ) : (
+          <Button {...action} />
+        )}
+      </View>
+    </View>
+  );
 
   return (
-    <View style={[styles.fill, { backgroundColor: theme.stage, paddingTop: top }]}>
+    <View style={[styles.fill, beside && styles.row, { backgroundColor: theme.stage, paddingTop: top }]}>
       <Animated.ScrollView
+        key={opened.slide}
         ref={pictures}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         contentOffset={opened}
-        // Another width moves the slides: the one that is on stands straight again.
-        onContentSizeChange={() => pictures.current?.scrollTo({ x: at * width, animated: false })}
         onScroll={scroll}
         scrollEventThrottle={16}
-        style={styles.fill}
+        style={beside ? { flexGrow: 0, width: from } : table ? { flexGrow: 0, height: from - top } : styles.fill}
       >
         {slides.map(({ picture, label }, index) => (
-          <View key={label} accessible accessibilityLabel={label} style={{ width }}>
+          <View key={label} accessible accessibilityLabel={label} style={{ width: slide }}>
             {/* Cut off at the sheet. Only to look at. */}
             <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.picture}>
               <Plays value={index === at}>{picture}</Plays>
@@ -102,28 +126,22 @@ export function Carousel({
           </View>
         ))}
       </Animated.ScrollView>
+      {/* Beside the pictures the sheet reaches up to it, and comes later. */}
       {onClose ? (
-        <View style={[styles.close, { top: top + 8 }]}>
+        <View style={[styles.close, { top: top + 8 }, beside && { zIndex: 1 }]}>
           <IconButton icon="close" label="Close" onPress={onClose} />
         </View>
       ) : null}
-      <Sheet style={[styles.sheet, { paddingBottom: bottom + 12 }]}>
-        <View style={styles.words} accessibilityLiveRegion="polite">
-          <Text kind="welcome" accessibilityRole="header" style={styles.title}>
-            {title}
-          </Text>
-          <Text kind="paragraph" color="textQuiet" style={styles.say}>
-            {text}
-          </Text>
-          {slides.length > 1 ? <PageDots pages={slides.length} page={page} /> : null}
-          <View style={styles.action}>
-            {next && at < last ? (
-              <Button label={next} onPress={() => pictures.current?.scrollTo({ x: (at + 1) * width, animated: !still })} />
-            ) : (
-              <Button {...action} />
-            )}
-          </View>
-        </View>
+      <Sheet
+        style={[
+          styles.sheet,
+          { paddingBottom: bottom + 12 },
+          beside && [styles.half, { marginLeft: to - from }],
+          table && [styles.half, { marginTop: to - from }],
+        ]}
+      >
+        {/* Large words can be higher than half a window. */}
+        {beside || table ? <ScrollView contentContainerStyle={styles.end}>{words}</ScrollView> : words}
       </Sheet>
     </View>
   );
@@ -131,6 +149,10 @@ export function Carousel({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  row: { flexDirection: 'row' },
+  // flexGrow by name, because the sheet's own 0 would win over `flex`.
+  half: { flexGrow: 1, flexBasis: 0 },
+  end: { flexGrow: 1, justifyContent: 'flex-end' },
   picture: { flex: 1, overflow: 'hidden', width: '100%', maxWidth: 600, alignSelf: 'center' },
   close: { position: 'absolute', right: 8 },
   sheet: { flexGrow: 0, gap: 0, paddingTop: 24 },
