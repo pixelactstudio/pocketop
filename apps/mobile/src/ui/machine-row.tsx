@@ -83,6 +83,22 @@ const spoken = (...parts: (string | false | null | undefined)[]) => parts.filter
 const dotWords = (alert?: { severity: 'warning' | 'critical'; seen?: boolean }) =>
   alert && `${alert.severity} alert${alert.seen ? '' : ', new'}`;
 
+/** One place up or down. */
+export type Move = (by: -1 | 1) => void;
+
+/** For a screen reader, which cannot drag. */
+const moveActions = (onMove?: Move) =>
+  onMove && {
+    accessibilityActions: [
+      { name: 'up', label: 'Move up' },
+      { name: 'down', label: 'Move down' },
+    ],
+    onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) => {
+      if (nativeEvent.actionName === 'up') onMove(-1);
+      if (nativeEvent.actionName === 'down') onMove(1);
+    },
+  };
+
 /** A machine on the start page, up to ten of them. */
 export function MachineRow({
   name,
@@ -100,6 +116,7 @@ export function MachineRow({
   graph,
   onPress,
   onLongPress,
+  onMove,
 }: {
   name: string;
   state?: MachineState;
@@ -124,6 +141,7 @@ export function MachineRow({
   graph?: ReactNode;
   onPress?: () => void;
   onLongPress?: () => void;
+  onMove?: Move;
 }) {
   const theme = useTheme();
   const away = state === 'offline' || state === 'refused';
@@ -145,6 +163,7 @@ export function MachineRow({
       )}
       onPress={onPress}
       onLongPress={onLongPress}
+      {...moveActions(onMove)}
       style={({ pressed }) => [styles.machine, todo && styles.aboveTodo, pressed && { backgroundColor: theme.pressed }]}
     >
       <View style={styles.circle}>
@@ -296,6 +315,7 @@ export function MachineRowSmall({
   graph,
   onPress,
   onLongPress,
+  onMove,
 }: {
   name: string;
   state?: MachineState;
@@ -310,6 +330,7 @@ export function MachineRowSmall({
   graph?: ReactNode;
   onPress?: () => void;
   onLongPress?: () => void;
+  onMove?: Move;
 }) {
   const theme = useTheme();
   const live = state === 'fine' || state === 'warning' || state === 'critical';
@@ -327,6 +348,7 @@ export function MachineRowSmall({
         )}
         onPress={onPress}
         onLongPress={onLongPress}
+        {...moveActions(onMove)}
         style={({ pressed }) => [
           styles.small,
           chosen && { backgroundColor: theme.raised },

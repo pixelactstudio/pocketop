@@ -5,7 +5,7 @@ import type { Event, Port } from '@pocketop/protocol';
 
 import { byProgram, isFresh, groupPorts, lastFirst, placeName, placeOf, wayTo, type OpenPort } from './addresses.ts';
 import { isLongterm, LONGTERM_CHECKED, shortKernel } from './kernels.ts';
-import { inOrder, matching, tagsOf, type Listed } from './order.ts';
+import { inOrder, matching, movedTo, slotAt, tagsOf, type Listed } from './order.ts';
 
 test('where an address leads', () => {
   for (const [place, addresses] of [
@@ -88,6 +88,22 @@ test('the order of the machines', () => {
   assert.equal(names(matching(all, ' HOM')), 'pico nova');
   assert.equal(matching(all, '').length, 5);
   assert.deepEqual(tagsOf(all), [{ tag: 'desk', machines: 1 }, { tag: 'home', machines: 2 }]);
+});
+
+test('the order of the user', () => {
+  const offline: Listed = { name: 'b', tags: [], status: 'offline', mark: null };
+  const online: Listed = { name: 'a', tags: [], status: 'online', mark: null };
+  assert.deepEqual(inOrder([offline, online], true), [offline, online]);
+  assert.deepEqual(movedTo(['a', 'b', 'c'], 'a', 'c'), ['b', 'c', 'a']);
+  assert.deepEqual(movedTo(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b']);
+  assert.deepEqual(movedTo(['a', 'b'], 'a', 'gone'), ['a', 'b']);
+  const heights = [100, 60, 100];
+  assert.equal(slotAt(heights, 0, 0), 0);
+  assert.equal(slotAt(heights, 0, 30), 0);
+  assert.equal(slotAt(heights, 0, 31), 1);
+  assert.equal(slotAt(heights, 0, 999), 2);
+  assert.equal(slotAt(heights, 2, -31), 1);
+  assert.equal(slotAt(heights, 2, -999), 0);
 });
 
 test('starts with the address that worked the last time', () => {

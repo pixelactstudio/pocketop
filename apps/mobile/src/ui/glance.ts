@@ -9,7 +9,7 @@ import { curve, fullest, hottest, percent } from '@/lib/live';
 import { inFrontOf, markOf } from '@/lib/notifications';
 import { inOrder, type Listed } from '@/lib/order';
 import type { Connection, Status } from '@/lib/connection';
-import { useMachineState, type Entry } from '@/machines';
+import { useArranged, useMachineState, type Entry } from '@/machines';
 import { useNotifications } from '@/notifications';
 import { askForRow, useReading } from '@/reading';
 import { useSettings } from '@/settings';
@@ -38,6 +38,7 @@ export function useListed(entries: Entry[]): (Listed & { entry: Entry })[] {
   ).split(' ') as Status[];
   const notifications = useNotifications();
   const now = useNow();
+  const arranged = useArranged();
   return inOrder(
     entries.map((entry, index) => ({
       entry,
@@ -46,6 +47,7 @@ export function useListed(entries: Entry[]): (Listed & { entry: Entry })[] {
       status: statuses[index]!,
       mark: markOf(notifications, entry.machine.fingerprint, now),
     })),
+    arranged,
   );
 }
 

@@ -131,6 +131,7 @@ export function widgetData(
   machines: WidgetSource[],
   notifications: Notifications,
   now: number,
+  arranged = false,
 ): WidgetData {
   const nobody = machines.every(({ away }) => away);
   const listed = machines.map((machine) => ({
@@ -158,7 +159,7 @@ export function widgetData(
       }));
   return {
     theme,
-    machines: inOrder(listed).map(({ machine }) => ({
+    machines: inOrder(listed, arranged).map(({ machine }) => ({
       id: machine.id,
       name: clean(machine.name),
       link: machineLink(machine.id),

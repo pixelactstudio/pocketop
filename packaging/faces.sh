@@ -34,7 +34,14 @@ cd "$work"
 for manifest in "$root"/apps/faces/*/face.toml; do
 	name=$(basename "$(dirname "$manifest")")
 	program=$programs/$name
-	if [ -f "$program.exe" ]; then program=$program.exe; fi
+	if [ -f "$program.exe" ]; then
+		program=$program.exe
+		# Windows comes without this library, so the program would not start.
+		if grep -qi vcruntime140 "$program"; then
+			echo "$name needs VCRUNTIME140.dll. See apps/faces/.cargo/config.toml" >&2
+			exit 1
+		fi
+	fi
 	mkdir "$name"
 	cp "$manifest" "$(dirname "$manifest")/README.md" "$root/LICENSE" "$program" "$name"
 	pack "pocketop-face-$name" "$name"

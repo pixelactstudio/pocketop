@@ -30,6 +30,8 @@ export type Machine = {
 export type Entry = { machine: Machine; connection: Connection };
 
 const INDEX = 'machines';
+/** Set once the user has put the machines in an order. The index keeps that order. */
+const ARRANGED = 'arranged';
 const entryName = (id: string) => `machine.${id}`;
 const keyName = (id: string) => `pocketop.${id}`;
 
@@ -39,6 +41,7 @@ export const STARTED = Date.now();
 const transport = createTransport(PocketopLink);
 const listeners = new Set<() => void>();
 let entries: Entry[] = load();
+let arranged = read<boolean>(ARRANGED, false);
 let open = false;
 let done: (what: Action['type'] | 'pair' | 'remove') => void = () => {};
 
@@ -101,6 +104,21 @@ function change(id: string, parts: Partial<Machine>): void {
   );
 }
 
+/** The order of the user, instead of the one by alerts and name. */
+export function arrange(ids: string[]): void {
+  const next = [...entries].sort((a, b) => ids.indexOf(a.machine.fingerprint) - ids.indexOf(b.machine.fingerprint));
+  saveIndex(next);
+  SecureStore.setItem(ARRANGED, 'true');
+  arranged = true;
+  publish(next);
+}
+
+export function sortAutomatically(): void {
+  SecureStore.setItem(ARRANGED, 'false');
+  arranged = false;
+  publish([...entries]);
+}
+
 export function rename(id: string, name: string, tags: string[]): void {
   change(id, { name: clean(name), tags: [...new Set(tags.map(clean).filter(Boolean))].slice(0, 10) });
 }
@@ -123,7 +141,8 @@ export async function add(link: PairingLink): Promise<void> {
   };
   SecureStore.setItem(entryName(id), JSON.stringify(machine));
   const added = entry(machine);
-  const next = [...entries.filter((entry) => entry !== old), added];
+  // Pairing again keeps the place.
+  const next = old ? entries.map((entry) => (entry === old ? added : entry)) : [...entries, added];
   saveIndex(next);
   publish(next);
   old?.connection.stop();
@@ -176,7 +195,12 @@ export function useMachines(): Entry[] {
   return useSyncExternalStore(subscribe, () => entries);
 }
 
+export function useArranged(): boolean {
+  return useSyncExternalStore(subscribe, () => arranged);
+}
+
 /** The same without a screen. */
+export const isArranged = (): boolean => arranged;
 export const getMachines = (): Entry[] => entries;
 export const subscribeToMachines = subscribe;
 
