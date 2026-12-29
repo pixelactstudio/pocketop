@@ -15,6 +15,13 @@
   .running-c-pid { width: 80px; }
   .running-c-user { width: 120px; overflow: hidden; text-overflow: ellipsis; }
   .running-table tbody td.running-c-user { padding-left: 12px; }
+  .running-bar .chips { padding: 0; }
+  .running-bad { color: var(--critical); font-weight: 600; }
+  .running-c-state { width: 96px; }
+  .running-c-since { width: 128px; }
+  .running-c-count { width: 80px; }
+  .running-c-status { width: 200px; overflow: hidden; text-overflow: ellipsis; }
+  .running-table tbody td.running-c-status { padding-left: 12px; }
   .running-gap:hover > * { background: var(--ground); box-shadow: none; }
   /* Two by two where the panel is narrow, and not three and one. */
   .running-figures .figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 24px; }
@@ -40,13 +47,19 @@
     .page .chips.running-nav a { flex: 1 0 auto; padding: 0 6px; }
   }
 
+  @container running (max-width: 899px) {
+    .running-c-count { display: none; }
+    .running-c-status { width: 160px; }
+  }
   @container running (max-width: 759px) {
-    .running-c-pid, .running-c-user { display: none; }
+    .running-c-pid, .running-c-user, .running-c-since { display: none; }
   }
   @container running (max-width: 559px) {
     .running-table .c-disk, .running-table .c-network { display: none; }
     .running-table .c-cpu { width: 88px; }
     .running-table .c-memory { width: 76px; }
+    .running-c-state { width: 72px; }
+    .running-c-status, .running-table .running-c-spare { display: none; }
     .running-member { padding-left: calc(22px + var(--depth) * 10px); }
   }
   @container running (max-width: 399px) {
