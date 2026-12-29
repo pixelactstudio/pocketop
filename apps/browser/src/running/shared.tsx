@@ -7,9 +7,9 @@ import { cores, coresParts, dates, plural, share, shareExactly, size, sizeParts,
 import { curve, percent, sum, type Live } from '@pocketop/client/live.ts';
 import { appName } from '@pocketop/client/measures.ts';
 import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@pocketop/client/past.ts';
-import { branchesOf, MEASURES, rowsOf, sumOf, type Measure } from '@pocketop/client/programs.ts';
+import { branchesOf, MEASURES, sumOf, type Measure } from '@pocketop/client/programs.ts';
 import { niceTop } from '@pocketop/client/series.ts';
-import { coresTop, eventWord, topName, usedAt } from '@pocketop/client/used.ts';
+import { coresTop, eventWord, topName, type TreeEntry, treeLines, treeRows, usedAt } from '@pocketop/client/used.ts';
 import type { Event, GroupBy, Process, TimeRange, UsagePoint } from '@pocketop/protocol';
 import { useNavigate } from '@tanstack/react-router';
 import { type CSSProperties, useState } from 'react';
@@ -63,6 +63,25 @@ const MEASURES_SHOWN: Measure[] = ['cpu', 'memory', 'disk', 'network'];
 const topOf = (measure: Measure, peak: number) =>
   measure === 'cpu' ? coresTop(peak) * 100 : niceTop(Math.max(measure === 'memory' ? 1024 ** 2 : 1024, peak), 1024);
 
+/** As many columns as the widest list has room for, `running.css` hides those that do not fit. */
+const COLUMNS = 8;
+
+/** The lines that say who started whom. Only to be seen: the rows say their level in words. */
+export function TreeLines({ row }: { row: TreeEntry }) {
+  return (
+    <span className="running-tree" aria-hidden="true">
+      {treeLines(row, COLUMNS).map(({ column, own, on }) => (
+        <i
+          key={column}
+          data-column={column}
+          className={own ? (on ? 'own on' : 'own') : 'on'}
+          style={{ '--column': column } as CSSProperties}
+        />
+      ))}
+    </span>
+  );
+}
+
 /**
  * Processes as a tree by who started whom, each a way to its details. `inList` when those stand
  * beside the list that is open, so that one takes the place of the other.
@@ -72,21 +91,27 @@ export function Tree({ processes, inList = false, first = 8 }: { processes: Proc
   const openDetail = useOpenDetail();
   const open = inList ? openDetail : {};
   // By when they started, so that nothing moves while the values change.
-  const rows = rowsOf(branchesOf([...processes].sort((a, b) => a.started - b.started || a.pid - b.pid)));
+  const rows = treeRows(branchesOf(processes), 'started');
   return (
     <Fold items={rows} keyOf={({ process }) => keyOfProcess(process)} first={first} label="Processes">
-      {({ process, depth }) => (
+      {(row) => (
         <LinkItem
           {...open}
-          {...links.process(process)}
+          {...links.process(row.process)}
           className="running-branch"
-          style={{ '--depth': Math.min(depth, 6) } as CSSProperties}
-          name={clean(process.name)}
-          second={`Process ${process.pid}`}
+          style={{ '--level': row.level } as CSSProperties}
+          mark={<TreeLines row={row} />}
+          name={clean(row.process.name)}
+          second={
+            <>
+              Process {row.process.pid}
+              <span className="sr">, level {row.level}</span>
+            </>
+          }
           value={
             <>
-              <b>{cores(process.cpu)}</b>
-              <span className="quiet">{size(process.memory)}</span>
+              <b>{cores(row.process.cpu)}</b>
+              <span className="quiet">{size(row.process.memory)}</span>
             </>
           }
         />

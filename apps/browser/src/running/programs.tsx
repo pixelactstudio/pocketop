@@ -1,8 +1,9 @@
 // What runs now: programs, families or single processes, in one table that sorts and filters.
 import { clean } from '@pocketop/client/check.ts';
 import { count, coresParts, plural, sizeParts } from '@pocketop/client/format.ts';
-import { branchesOf, finds, rowsOf, sumOf } from '@pocketop/client/programs.ts';
+import { branchesOf, finds, sumOf } from '@pocketop/client/programs.ts';
 import { rowsOfFamilies, rowsOfProcesses, sorted, type Row, type Sort, whereOf } from '@pocketop/client/running.ts';
+import { type TreeEntry, treeRows } from '@pocketop/client/used.ts';
 import type { Process } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
 import { type CSSProperties, useRef, useState } from 'react';
@@ -17,7 +18,7 @@ import { useWatch } from '../use.ts';
 import { keyOfProcess } from './end.ts';
 import { isUnder, LiveTable, useSteadyRows } from './live-table.tsx';
 import { RunningNav } from './nav.tsx';
-import { rateParts, useLinks, Value } from './shared.tsx';
+import { rateParts, TreeLines, useLinks, Value } from './shared.tsx';
 import './running.css';
 
 const MODES = { programs: 'Programs', families: 'Families', processes: 'Each process' };
@@ -61,18 +62,18 @@ function rowsIn(mode: Mode, processes: Process[], { by, isDown }: Sorting): Row[
 }
 
 /** A row of the table, or one of the processes of an open one. */
-type Line = { key: string; row: Row; process?: Process; depth: number };
+type Line = { key: string; row: Row; member?: TreeEntry };
 
 function linesOf(rows: Row[], mode: Mode, open: ReadonlySet<string>): Line[] {
   return rows.flatMap((row) => {
-    const head: Line = { key: row.key, row, depth: 0 };
+    const head: Line = { key: row.key, row };
     if (mode === 'processes' || !open.has(row.key) || row.processes.length < 2) return [head];
-    // By when they started, so that they stand still.
-    const oldest = [...row.processes].sort((a, b) => a.started - b.started || a.pid - b.pid);
-    const members = mode === 'families' ? rowsOf(branchesOf(oldest)) : oldest.map((process) => ({ process, depth: 0 }));
+    // Those of a program all stand on one level. By when they started, so that they stand still.
+    const branches =
+      mode === 'families' ? branchesOf(row.processes) : row.processes.map((process) => ({ process, children: [] }));
     return [
       head,
-      ...members.map(({ process, depth }) => ({ key: `${row.key} ${process.pid}`, row, process, depth: depth + 1 })),
+      ...treeRows(branches, 'started').map((member) => ({ key: `${row.key} ${member.process.pid}`, row, member })),
     ];
   });
 }
@@ -137,7 +138,7 @@ export default function Running() {
                   mode={mode}
                   isOpen={open.has(line.row.key)}
                   onToggle={toggle}
-                  isGone={(line.process ? [line.process] : line.row.processes).every((one) => !present.has(keyOfProcess(one)))}
+                  isGone={(line.member ? [line.member.process] : line.row.processes).every((one) => !present.has(keyOfProcess(one)))}
                   hasNetwork={hasNetwork}
                 />
               )}
@@ -151,7 +152,7 @@ export default function Running() {
 }
 
 function Entry({
-  line: { row, process, depth },
+  line: { row, member },
   index,
   mode,
   isOpen,
@@ -169,6 +170,7 @@ function Entry({
 }) {
   const links = useLinks();
   const openDetail = useOpenDetail();
+  const process = member?.process;
   const many = !process && row.processes.length > 1;
   // A family of processes is named by the one that started it, and its details show the tree.
   const isTree = !process && mode === 'families' && row.kind === 'process';
@@ -177,11 +179,17 @@ function Entry({
   const use = process ?? row.use;
   const name = clean(process ? process.name : row.name);
   const number = plural(row.processes.length, 'process', 'processes');
-  const second = process
-    ? `Process ${process.pid}`
-    : group
-      ? `${group === 'service' ? 'Service' : 'Container'}, ${number}`
-      : [clean(whereOf(first) ?? first.user), many && number].filter(Boolean).join(', ');
+  // The shorter word where a row deep in a tree has little room.
+  const second = process ? (
+    <>
+      <span className="running-wide">Process</span>
+      <span className="running-narrow">PID</span> {process.pid}
+    </>
+  ) : group ? (
+    `${group === 'service' ? 'Service' : 'Container'}, ${number}`
+  ) : (
+    [clean(whereOf(first) ?? first.user), many && number].filter(Boolean).join(', ')
+  );
   const to =
     group === 'service'
       ? links.service(first.service!)
@@ -194,11 +202,12 @@ function Entry({
   return (
     <tr aria-rowindex={index} className={isGone ? 'running-gone' : undefined}>
       <th scope="row">
+        {member ? <TreeLines row={member} /> : null}
         <div
-          className={depth ? 'running-cell running-member' : 'running-cell'}
-          style={depth ? ({ '--depth': Math.min(depth - 1, 6) } as CSSProperties) : undefined}
+          className={member ? 'running-cell running-member' : 'running-cell'}
+          style={member ? ({ '--level': member.level } as CSSProperties) : undefined}
         >
-          {mode === 'processes' || depth ? null : many ? (
+          {mode === 'processes' || member ? null : many ? (
             <button
               className="icon-button running-toggle"
               aria-expanded={isOpen}
@@ -212,13 +221,15 @@ function Entry({
           )}
           {/* A link to a page of services or containers is no detail of this list. */}
           <Link {...(group ? {} : openDetail)} {...to} className="program" title={name}>
-            {depth ? null : (
+            {member ? null : (
               // A container can have any name, what runs in it says more.
               <ProgramMark name={row.name} inside={group === 'container' ? first.name : (first.container ?? first.service)} />
             )}
             <span className="words">
               <span className="title">{name}</span>
               <span className="second">{isGone ? 'Ended' : second}</span>
+              {/* The lines are only to be seen. The row of the family is the first level. */}
+              {member ? <span className="sr">, level {member.level + 1}</span> : null}
             </span>
           </Link>
         </div>
