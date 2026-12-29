@@ -25,7 +25,7 @@ pub fn add(link: &Path, program: &Path) {
 }
 
 /// Only removes a link to this program.
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 pub fn remove(link: &Path) -> io::Result<()> {
     if is_link(link) {
         println!("remove {}", link.display());
