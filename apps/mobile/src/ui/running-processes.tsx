@@ -1,7 +1,7 @@
 // The processes that run now: one row for those of one name in one place, or whole families as a
 // tree. A row renders again only when one of its words changes, and the order stands still while a
 // finger is on the list.
-import { memo, useState, type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { clean } from '@pocketop/client/check.ts';
 import { count, plural } from '@pocketop/client/format.ts';
@@ -14,6 +14,7 @@ import { treeRows, type TreeEntry } from '@pocketop/client/used.ts';
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
 import { useFirstChosen, useMarked, type Chosen } from './choosing.ts';
+import { useKept } from './kept.ts';
 import { useEntry } from './machine.tsx';
 import { useOpenPage } from './program-rows.tsx';
 import { ProcessRow, TreeRow } from './rows.tsx';
@@ -48,7 +49,7 @@ export function ProcessList({
 }) {
   const { connection } = useEntry();
   const state = useMachineState(connection, NEEDS);
-  const [opened, setOpened] = useState<ReadonlySet<string> | null>(null);
+  const [opened, setOpened] = useKept<ReadonlySet<string> | null>('opened', () => null);
   const old = state.status !== 'online';
   const { processes } = state.live;
   const searching = search !== null;

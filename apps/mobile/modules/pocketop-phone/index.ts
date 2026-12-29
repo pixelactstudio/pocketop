@@ -107,6 +107,12 @@ declare class PocketopPhone extends NativeModule<Events> {
    */
   fold(): Fold | null;
 
+  /**
+   * True once after the activity was started anew, and not the app: for another density, as between
+   * the two screens of some foldables. JavaScript lived through it.
+   */
+  restarted(): boolean;
+
   /** The phone has a screen lock. Without one, there is nothing to ask for. */
   canLock(): boolean;
   /** Where the person can set one up. */

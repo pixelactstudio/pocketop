@@ -4,6 +4,7 @@ import {
   ErrorBoundary as Shown,
   Stack,
   ThemeProvider,
+  useNavigationContainerRef,
   type ErrorBoundaryProps,
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -20,6 +21,7 @@ import { feedWidgetsWhileOpen } from '@/phone';
 import { getSettings, useSettings } from '@/settings';
 import { reportCrash, startTelemetry } from '@/telemetry';
 import { Consent } from '@/ui/consent';
+import { useRestarted } from '@/ui/kept';
 import { useReducedMotion } from '@/ui/motion';
 import { ThemeSetting, useScheme, useTheme } from '@/ui/theme';
 import { touched } from '@/ui/touched';
@@ -49,16 +51,17 @@ export default function Layout() {
     const subscription = AppState.addEventListener('change', touched);
     return () => subscription.remove();
   }, []);
+  const restarted = useRestarted();
   return (
     <GestureHandlerRootView style={styles.fill} onTouchStart={touched}>
       <ThemeSetting value={useSettings().theme}>
-        <Pages />
+        <Pages restarted={restarted} />
       </ThemeSetting>
     </GestureHandlerRootView>
   );
 }
 
-function Pages() {
+function Pages({ restarted }: { restarted: boolean }) {
   const scheme = useScheme();
   const theme = useTheme();
   const still = useReducedMotion();
@@ -76,10 +79,36 @@ function Pages() {
             <Stack.Screen name="dev/parts" />
           </Stack.Protected>
         </Stack>
+        {/* After the pages, so that they are there to be put back. */}
+        <KeptPages back={restarted} />
         <Consent />
       </Lock>
     </ThemeProvider>
   );
+}
+
+/** Which pages are open, for the activity that comes after this one. */
+let pages: ReturnType<ReturnType<typeof useNavigationContainerRef>['getRootState']> | undefined;
+
+/**
+ * Another density starts the activity anew, and every page with it. The JavaScript lives on, so it
+ * puts the pages back. Below the lock, as they were: nothing here exists while the app starts locked.
+ */
+function KeptPages({ back }: { back: boolean }) {
+  const navigation = useNavigationContainerRef();
+  useEffect(() => {
+    const kept = back ? pages : undefined;
+    // After the effects of the navigator above, which cannot be told anything before them.
+    const later = kept && setTimeout(() => navigation.reset(kept));
+    const stop = navigation.addListener('state', () => {
+      pages = navigation.getRootState();
+    });
+    return () => {
+      clearTimeout(later);
+      stop();
+    };
+  }, [navigation, back]);
+  return null;
 }
 
 /** Links that arrived behind the lock can open now. */

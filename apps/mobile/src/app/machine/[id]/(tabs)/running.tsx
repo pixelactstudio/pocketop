@@ -1,6 +1,6 @@
 // What runs on a machine: processes, services and containers, each as a list that can be searched.
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SORTS, type Sort } from '@pocketop/client/running.ts';
@@ -12,6 +12,7 @@ import ProcessPage from '@/app/machine/[id]/process';
 import ServicePage from '@/app/machine/[id]/service';
 import { TopBar } from '@/ui/bars';
 import { Segments } from '@/ui/button';
+import { useKept } from '@/ui/kept';
 import { ListAndPage } from '@/ui/list-page';
 import { useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
@@ -41,10 +42,10 @@ export default function Running() {
   const { bottom } = useSafeAreaInsets();
   // The link of a widget can name the list and its order. It opens the page anew each time.
   const asked = useLocalSearchParams<{ part?: string; sort?: string }>();
-  const [part, setPart] = useState<Part>(() => PARTS.find((one) => one.toLowerCase() === asked.part) ?? 'Processes');
-  const [search, setSearch] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>(() => SORTS.find((one) => one.toLowerCase() === asked.sort) ?? 'CPU');
-  const [tree, setTree] = useState(false);
+  const [part, setPart] = useKept<Part>('part', () => PARTS.find((one) => one.toLowerCase() === asked.part) ?? 'Processes');
+  const [search, setSearch] = useKept<string | null>('search', () => null);
+  const [sort, setSort] = useKept<Sort>('sort', () => SORTS.find((one) => one.toLowerCase() === asked.sort) ?? 'CPU');
+  const [tree, setTree] = useKept('tree', () => false);
 
   const searching = search !== null;
   useEffect(() => {
@@ -55,7 +56,7 @@ export default function Running() {
       return true;
     });
     return () => back.remove();
-  }, [searching, focused]);
+  }, [searching, focused, setSearch]);
 
   const above = (
     <View style={styles.parts}>

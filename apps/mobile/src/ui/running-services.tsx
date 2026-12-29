@@ -1,5 +1,5 @@
 // The services of a machine: what failed first, then what runs, then what is stopped.
-import { memo, useState, type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { View } from 'react-native';
 import type { ServiceState } from '@pocketop/protocol';
 import { clean } from '@pocketop/client/check.ts';
@@ -10,6 +10,7 @@ import { shortService } from '@pocketop/client/running.ts';
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
 import { useFirstChosen, useMarked } from './choosing.ts';
+import { useKept } from './kept.ts';
 import { useEntry } from './machine.tsx';
 import { useNow } from './now.ts';
 import { useOpenPage } from './program-rows.tsx';
@@ -33,7 +34,7 @@ export function ServiceList({ above, search, onSearch }: { above: ReactNode; sea
   const { connection } = useEntry();
   const state = useMachineState(connection, NEEDS);
   const now = useNow();
-  const [filter, setFilter] = useState<Filter>('All');
+  const [filter, setFilter] = useKept<Filter>('filter', () => 'All');
   const settled = useSettled(state);
   const old = state.status !== 'online';
 

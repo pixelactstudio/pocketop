@@ -4,6 +4,7 @@ import { use, useCallback, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Beside, Choosing, type Chosen } from './choosing.ts';
+import { useKept } from './kept.ts';
 import { PaneWidth, Rail, useForm } from './panes.ts';
 import { useTheme } from './theme.ts';
 
@@ -26,8 +27,8 @@ export function ListAndPage({
   const rail = use(Rail);
   const theme = useTheme();
   const two = when && (form === 'open' || form === 'wide');
-  const [choices, setChoices] = useState<Record<string, { chosen: Chosen; round: number }>>({});
-  const [{ seen, drafts }] = useState(() => ({ seen: new Set<string>(), drafts: new Map<string, unknown>() }));
+  const [choices, setChoices] = useKept<Record<string, { chosen: Chosen; round: number }>>('choices', () => ({}));
+  const [{ seen, drafts }] = useKept('drafts', () => ({ seen: new Set<string>(), drafts: new Map<string, unknown>() }));
   const { chosen, round } = choices[list] ?? { chosen: null, round: 0 };
   const [held, setHeld] = useState(0);
   const hold = useCallback(() => {

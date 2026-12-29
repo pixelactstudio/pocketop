@@ -124,6 +124,8 @@ class PocketopPhoneModule : Module() {
 
     Function("fold") { Fold.now }
 
+    Function("restarted") { Restart.take() }
+
     Function("canLock") { Lock.isPossible() }
 
     Function("startLock") { on: Boolean, minutes: Int, hides: Boolean -> Lock.start(on, minutes * 60_000L, hides) }

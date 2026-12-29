@@ -28,6 +28,7 @@ import { Busiest, RanAt } from '@/ui/history-moment';
 import { EventsPart, UsedMost } from '@/ui/history-summary';
 import { Timeline } from '@/ui/history-timeline';
 import { Year } from '@/ui/history-year';
+import { useKept } from '@/ui/kept';
 import { LogText } from '@/ui/logs';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
@@ -81,7 +82,7 @@ function Body() {
   // Not while the app has just come back and connects again.
   const lost = frame.status === 'offline' || frame.status === 'refused';
   const { time } = useLocalSearchParams<{ time?: string }>();
-  const [view, setView] = useState(() => viewOf(numberOf(time) ?? 0, now));
+  const [view, setView] = useKept('view', () => viewOf(numberOf(time) ?? 0, now));
   // A link to another moment moves the page that is already there.
   const [applied, setApplied] = useState(time);
   if (applied !== time) {

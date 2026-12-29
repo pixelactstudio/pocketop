@@ -52,6 +52,7 @@ import { AlertLine } from '@/ui/alerts';
 import { TopBar } from '@/ui/bars';
 import { Chips, IconButton } from '@/ui/button';
 import { Stage } from '@/ui/fold';
+import { useKept } from '@/ui/kept';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry, useNightWatch } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
@@ -149,7 +150,7 @@ function Firing() {
 
 function Values() {
   const { connection } = useEntry();
-  const [chosen, setChosen] = useState<Chosen>('CPU');
+  const [chosen, setChosen] = useKept<Chosen>('chip', () => 'CPU');
   const network = usePick(connection, ({ live }) => live.networks.some(({ physical }) => physical));
   const disks = usePick(connection, ({ live }) => live.disks.length > 0);
   const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);

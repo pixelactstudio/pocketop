@@ -64,6 +64,14 @@ above it. `src/lib/form.ts` decides which of these it is, `Fold.kt` says where A
 and `src/ui/panes.ts` hands the two pages to the parts that pages are made of (`Page`, `Stage`,
 `Sheet`). Something that needs to know its own width asks `useRoom`, not the window.
 
+- A page where one thing is chosen from a list (processes, services, containers, alerts, rules,
+  settings) has the list on the left and the page of the chosen row on the right: `src/ui/list-page.tsx`.
+- A sheet, a question or a toast covers only the page it came from.
+- A page without a graph is one column in the middle.
+- Folding keeps the page, the chip, the chosen row and what was typed. Where the two screens have
+  different densities, Android starts the activity anew, and `KeptPages` in `src/app/_layout.tsx` puts
+  the pages back.
+
 ## Usage data and crash reports
 
 [collected.json](../../packages/telemetry/collected.json) lists all that may be sent. The question in
