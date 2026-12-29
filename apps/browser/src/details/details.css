@@ -29,6 +29,8 @@
   .details-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .details-keys i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
   .details-stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .details-keys b { color: var(--text); font-weight: 600; }
+  .headline .details-keys { padding-top: 6px; }
 
   /* Tables of rates and amounts: the numbers take what they need, the names the rest. */
   .details-rate { width: 104px; }

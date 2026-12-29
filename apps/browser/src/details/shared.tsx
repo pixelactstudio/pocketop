@@ -58,10 +58,15 @@ export const Missing = ({ title, says }: { title: string; says: string }) => (
 
 /** The programs that take the most of one thing now. */
 export function Using({
+  title = 'Using it now',
+  note,
   programs,
   value,
   processes,
 }: {
+  title?: string;
+  /** What has to be known to read it. */
+  note?: string;
   /** The largest first, and only those that take anything. */
   programs: readonly Program[];
   value: (program: Program) => ReactNode;
@@ -72,11 +77,12 @@ export function Using({
   if (programs.length === 0) return null;
   return (
     <Section
-      title="Using it now"
+      title={title}
       aside={
         <LinkItem to="/machines/$id/running" params={{ id: machine.id }} name={`All ${count(processes)} processes`} className="details-all" />
       }
     >
+      {note ? <p className="quiet">{note}</p> : null}
       <Fold items={programs} keyOf={(one) => JSON.stringify([one.name, one.user, one.service, one.container])} label="Programs">
         {(program) => (
           <LinkItem
@@ -154,7 +160,7 @@ export function figuresOf(points: readonly Point[], text: (value: number) => str
 }
 
 const HOUR = 3_600_000;
-const ALL: Range[] = ['1h', '24h', '7d', '30d', '1y'];
+export const ALL_RANGES: Range[] = ['1h', '24h', '7d', '30d', '1y'];
 
 /** What the machine recorded, over an hour to a year. */
 export function Recorded<A = undefined>({
@@ -187,7 +193,7 @@ export function Recorded<A = undefined>({
     void navigate({ to: '/machines/$id/history/at/$time', params: { id: machine.id, time: String(Math.round(time)) } });
 
   return (
-    <Section title="Recorded" aside={<Ranges ranges={ALL} value={range} onChange={setRange} />}>
+    <Section title="Recorded" aside={<Ranges ranges={ALL_RANGES} value={range} onChange={setRange} />}>
       <Answer of={recorded} height={264}>
         {(data) => {
           const { figures, above, graphs, main } = draw(data, range);
