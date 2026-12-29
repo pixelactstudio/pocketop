@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 pub const FILE: &str = "web.json";
 /// The port and the process of the server that starts with the login.
 pub const ALWAYS: &str = "web-always";
+/// Where Tailscale passes the page on with HTTPS.
+pub const ADDRESS: &str = "web-tailscale";
 pub const MAX_LOGINS: usize = 50;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -118,6 +120,18 @@ impl Store {
         let note = fs::read_to_string(self.dir.join(ALWAYS)).ok()?;
         let (port, process) = note.split_once(' ')?;
         Some((port.parse().ok()?, process.parse().ok()?))
+    }
+
+    pub fn note_address(&self, address: &str) -> Result<(), String> {
+        let file = self.dir.join(ADDRESS);
+        private::write(&file, address.as_bytes())
+            .map_err(|error| format!("cannot write {}: {error}", file.display()))
+    }
+
+    /// As [`Store::note_address`] wrote it. Only HTTPS, whatever is in the file.
+    pub fn noted_address(&self) -> Option<String> {
+        let address = fs::read_to_string(self.dir.join(ADDRESS)).ok()?;
+        address.starts_with("https://").then_some(address)
     }
 
     /// A new code, which works once. With `control`, its login may change things.

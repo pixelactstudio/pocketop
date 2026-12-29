@@ -1,8 +1,10 @@
 //! `pocketop web --tailscale`: Tailscale passes the page on to the other devices of the tailnet,
 //! the only way in from another computer. Tailscale keeps what it passes on, and it is only read
-//! from there, so nothing of it is written here.
+//! from there. The page is used with HTTPS. Plain HTTP is passed on too, for the short name of this
+//! computer, and the server only sends it on to HTTPS.
 
 use std::env;
+use std::fs;
 use std::io::{self, IsTerminal, Read};
 use std::iter;
 use std::path::{Path, PathBuf};
@@ -12,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::{Options, PORT, TIMES, always, hand_over, may, prepare, refuse_root, say};
+use crate::{Options, PORT, TIMES, always, hand_over, may, prepare, refuse_root, say, store};
 
 /// For `status`, which only asks the Tailscale of this computer.
 const QUICK: Duration = Duration::from_secs(10);
@@ -24,23 +26,32 @@ const NEEDED: &str = "this needs Tailscale, which is not installed here: \
 pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
     let store = prepare()?;
     let port = always::lasting_port(&store, options.port, "--tailscale").await?;
+    if port == u16::MAX {
+        return Err(
+            "`--tailscale on` also takes the port after that of the page, so not `--port 65535`"
+                .into(),
+        );
+    }
     // All that Tailscale can refuse, before anything is changed.
     let node = Node::find(find().ok_or(NEEDED)?)?;
-    let is_passed_on = node.check(port)?;
+    let missing = node.check(port)?;
     let runs = always::start(&store, port, true).await?;
-    if !is_passed_on {
-        node.add(port, io::stdin().is_terminal()).map_err(|error| {
+    let address = node.address(port);
+    // Before plain HTTP is passed on: the server sends it there.
+    store.note_address(&address)?;
+    node.add(&missing, io::stdin().is_terminal())
+        .map_err(|error| {
             format!(
-                "{error}\nThe page itself is on, for this computer only. Run `pocketop web \
-                 --tailscale on` again for a link."
+                "{error}\nThe page itself is on, for this computer. Run `pocketop web --tailscale \
+                 on` again for a link."
             )
         })?;
-    }
-    let address = node.address(port);
     say(&format!(
-        "Your devices in the tailnet reach the page at {address}\n\
+        "On your other devices, type this address: {}\n\
+         It opens {address}. Tailscale has to be on there.\n\
          The page starts with your login. `pocketop web --tailscale on` gives a new link at any \
-         time, and `pocketop web --tailscale off` turns this off."
+         time, and `pocketop web --tailscale off` turns this off.",
+        node.typed(port)
     ));
     if cfg!(target_os = "linux") {
         say("On a server, `loginctl enable-linger` keeps it running without a login.");
@@ -62,21 +73,22 @@ pub fn turn_off(port: Option<u16>) -> Result<(), String> {
     let node = Node::find(find().ok_or(NEEDED)?)?;
     let port = port.or_else(always::noted_port).unwrap_or(PORT);
     if node.remove(port, io::stdin().is_terminal())? {
+        forget_address();
         say(&format!(
-            "Tailscale no longer passes port {port} on. The page stays on for this computer. \
-             `pocketop web --always off` stops it."
+            "Tailscale no longer passes the page of port {port} on. It stays on for this \
+             computer. `pocketop web --always off` stops it."
         ));
     } else {
         say(&format!(
-            "Tailscale does not pass the page on at port {port}. Nothing was changed."
+            "Tailscale does not pass on the page of port {port}. Nothing was changed."
         ));
     }
     Ok(())
 }
 
-/// Takes back a port that the page leaves, for `--always off` and another `--port`: whatever takes
-/// it later must not be passed on to the tailnet. Silent without Tailscale, and when it does not
-/// pass the page on there. True when it did.
+/// Takes back the ports of a page that leaves them, for `--always off` and another `--port`:
+/// whatever takes them later must not be passed on to the tailnet. Silent without Tailscale, and
+/// when it does not pass the page on. True when it did.
 pub fn leave(port: u16, can_ask: bool) -> bool {
     let Some(program) = find() else {
         return false;
@@ -84,21 +96,40 @@ pub fn leave(port: u16, can_ask: bool) -> bool {
     let Ok(node) = Node::find(program.clone()) else {
         // Not connected, it changes nothing, but goes on with it later.
         let still = json(&program, &["serve", "status", "--json"])
-            .is_ok_and(|config| is_kept(&config, port));
-        if still {
+            .map_or_else(|_| Vec::new(), |config| kept(&config, port));
+        if !still.is_empty() {
+            let commands: Vec<String> = still
+                .iter()
+                .map(|pass| format!("`tailscale serve {}`", pass.off().join(" ")))
+                .collect();
             say(&format!(
-                "Tailscale is not connected, so it could not be told to stop passing port {port} \
-                 on. Once it is connected again, run `tailscale serve --https={port} off`."
+                "Tailscale is not connected, so it could not be told to stop passing the page of \
+                 port {port} on. Once it is connected again, run {}.",
+                commands.join(" and ")
             ));
         }
-        return still;
+        return !still.is_empty();
     };
     match node.remove(port, can_ask) {
         Ok(false) => return false,
-        Ok(true) => say(&format!("Tailscale no longer passes port {port} on.")),
-        Err(error) => say(&format!("Tailscale may still pass port {port} on. {error}")),
+        Ok(true) => {
+            forget_address();
+            say(&format!(
+                "Tailscale no longer passes the page of port {port} on."
+            ));
+        }
+        Err(error) => say(&format!(
+            "Tailscale may still pass the page of port {port} on. {error}"
+        )),
     }
     true
+}
+
+/// The server sends nobody on from plain HTTP any more.
+fn forget_address() {
+    if let Some(state) = crate::state_dir() {
+        let _ = fs::remove_file(state.join(store::ADDRESS));
+    }
 }
 
 /// The program of Tailscale, if it is installed.
@@ -186,7 +217,37 @@ fn target(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-/// What Tailscale does with a port of this computer in the tailnet.
+/// A port of this computer in the tailnet that Tailscale passes on to the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pass {
+    /// `https` or `http`.
+    scheme: &'static str,
+    /// The port in the tailnet.
+    at: u16,
+    /// The port of the page on this computer.
+    page: u16,
+}
+
+impl Pass {
+    /// The arguments of `tailscale serve` that pass it on.
+    fn on(self) -> Vec<String> {
+        let flag = format!("--{}={}", self.scheme, self.at);
+        vec!["--bg".into(), "--yes".into(), flag, target(self.page)]
+    }
+
+    fn off(self) -> Vec<String> {
+        vec![format!("--{}={}", self.scheme, self.at), "off".into()]
+    }
+}
+
+/// HTTPS on the next port, where the page is used, and plain HTTP on its own port, for the short
+/// name, which has no certificate. HTTPS first: only that can need the user to allow something.
+fn passes(page: u16) -> [Pass; 2] {
+    let pass = |scheme, at| Pass { scheme, at, page };
+    [pass("https", page.saturating_add(1)), pass("http", page)]
+}
+
+/// What Tailscale does with a port that the page wants.
 #[derive(Debug, PartialEq)]
 enum Entry {
     Free,
@@ -199,40 +260,52 @@ enum Entry {
 }
 
 /// From `tailscale serve status --json`, which is `{}` or `null` when nothing is passed on.
-fn entry(config: &Value, name: &str, port: u16) -> Entry {
+fn entry(config: &Value, name: &str, pass: Pass) -> Entry {
     // Also what a `tailscale serve` that runs in a terminal passes on.
     let sessions = config["Foreground"].as_object().into_iter().flatten();
     let mut all = iter::once(config).chain(sessions.map(|(_, session)| session));
-    let host = format!("{name}:{port}");
+    let host = format!("{name}:{}", pass.at);
     if all.clone().any(|one| one["AllowFunnel"][&host] == true) {
         Entry::Funnel
-    } else if is_ours(config, name, port) {
+    } else if is_ours(config, name, pass) {
         Entry::Ours
-    } else if all.any(|one| !one["TCP"][port.to_string()].is_null()) {
+    } else if all.any(|one| !one["TCP"][pass.at.to_string()].is_null()) {
         Entry::Taken
     } else {
         Entry::Free
     }
 }
 
-/// The page and nothing else: the one path `/`, to the same port of this computer.
-fn is_ours(config: &Value, name: &str, port: u16) -> bool {
-    let handlers = config["Web"][format!("{name}:{port}")]["Handlers"].as_object();
-    handlers.is_some_and(|handlers| {
-        handlers.len() == 1
-            && handlers
-                .get("/")
-                .is_some_and(|handler| handler["Proxy"] == target(port))
-    })
+/// The page and nothing else: the right scheme, and the one path `/` to the port of the page.
+fn is_ours(config: &Value, name: &str, pass: Pass) -> bool {
+    let scheme = pass.scheme.to_ascii_uppercase();
+    let handlers = config["Web"][format!("{name}:{}", pass.at)]["Handlers"].as_object();
+    config["TCP"][pass.at.to_string()][scheme] == true
+        && handlers.is_some_and(|handlers| {
+            handlers.len() == 1
+                && handlers
+                    .get("/")
+                    .is_some_and(|handler| handler["Proxy"] == target(pass.page))
+        })
 }
 
-/// Whether the page is what is passed on at the port, when Tailscale does not say the name of this
-/// computer.
-fn is_kept(config: &Value, port: u16) -> bool {
-    let hosts = config["Web"].as_object().into_iter().flatten();
-    hosts
-        .filter_map(|(host, _)| host.strip_suffix(&format!(":{port}")))
-        .any(|name| is_ours(config, name, port))
+/// What of the page is passed on, when Tailscale does not say the name of this computer.
+fn kept(config: &Value, page: u16) -> Vec<Pass> {
+    let is_kept = |pass: &Pass| {
+        let hosts = config["Web"].as_object().into_iter().flatten();
+        let end = format!(":{}", pass.at);
+        hosts
+            .filter_map(|(host, _)| host.strip_suffix(&end))
+            .any(|name| is_ours(config, name, *pass))
+    };
+    passes(page).into_iter().filter(is_kept).collect()
+}
+
+/// Why `tailscale serve` did not do it.
+struct Refused {
+    why: String,
+    /// By hand, it takes `sudo`.
+    sudo: bool,
 }
 
 /// This computer in its tailnet, through the `tailscale` program.
@@ -278,120 +351,202 @@ impl Node {
         })
     }
 
-    fn address(&self, port: u16) -> String {
-        format!("https://{}:{port}", self.name)
+    /// Where the page is used.
+    fn address(&self, page: u16) -> String {
+        let [https, _] = passes(page);
+        format!("https://{}:{}", self.name, https.at)
+    }
+
+    /// What people type on their other devices: the short name, which plain HTTP takes.
+    fn typed(&self, page: u16) -> String {
+        let name = self.name.split('.').next().unwrap_or_default();
+        format!("{name}:{page}")
     }
 
     fn config(&self) -> Result<Value, String> {
         json(&self.program, &["serve", "status", "--json"])
     }
 
-    /// Whether the page is passed on already. An error when the port cannot be had for it.
-    fn check(&self, port: u16) -> Result<bool, String> {
+    /// What is missing to pass the page on. An error when one of its ports cannot be had.
+    fn check(&self, page: u16) -> Result<Vec<Pass>, String> {
         let config = self
             .config()
             .map_err(|error| format!("{error} Nothing was changed."))?;
-        match entry(&config, &self.name, port) {
-            Entry::Free => Ok(false),
-            Entry::Ours => Ok(true),
-            Entry::Taken => Err(format!(
-                "Tailscale already passes port {port} on to something else, as `tailscale serve \
-                 status` shows. Pick another port with `--port`. Nothing was changed."
-            )),
-            Entry::Funnel => Err(format!(
-                "Tailscale Funnel opens port {port} to the whole internet, and the page must not \
-                 be there. `tailscale funnel --https={port} off` ends that. Nothing was changed."
-            )),
+        let [https, http] = passes(page);
+        let mut missing = Vec::new();
+        for pass in [https, http] {
+            let port = pass.at;
+            match entry(&config, &self.name, pass) {
+                Entry::Free => missing.push(pass),
+                Entry::Ours => {}
+                Entry::Taken => {
+                    return Err(format!(
+                        "Tailscale already passes port {port} on to something else, as \
+                         `tailscale serve status` shows. The page needs ports {} and {}. Pick \
+                         another one with `--port`. Nothing was changed.",
+                        http.at, https.at
+                    ));
+                }
+                Entry::Funnel => {
+                    return Err(format!(
+                        "Tailscale Funnel opens port {port} to the whole internet, and the page \
+                         must not be there. `tailscale funnel --https={port} off` ends that. \
+                         Nothing was changed."
+                    ));
+                }
+            }
         }
+        Ok(missing)
     }
 
-    fn add(&self, port: u16, can_ask: bool) -> Result<(), String> {
-        if !self.has_https {
-            say(
-                "Tailscale may now show an address to allow HTTPS for your tailnet. Open it, and \
-                 this goes on.",
-            );
-        }
-        let https = format!("--https={port}");
-        self.serve(&["--bg", "--yes", &https, &target(port)], can_ask)?;
-        // It can end well after it only showed where to allow HTTPS.
-        if !is_ours(&self.config()?, &self.name, port) {
-            return Err(
-                "Tailscale does not pass the page on yet. Allow HTTPS for your tailnet at the \
-                 address that Tailscale shows, or at https://login.tailscale.com/admin/dns, then \
-                 run this again."
-                    .into(),
-            );
+    /// Passes on what is missing, and says what works when not all of it could be.
+    fn add(&self, missing: &[Pass], can_ask: bool) -> Result<(), String> {
+        for (done, &pass) in missing.iter().enumerate() {
+            let is_https = pass.scheme == "https";
+            let works = if is_https {
+                "Other devices do not reach the page yet.".into()
+            } else {
+                format!(
+                    "The page is reached at {}, but typing {} does not work yet.",
+                    self.address(pass.page),
+                    self.typed(pass.page)
+                )
+            };
+            // Only HTTPS may have to be allowed first.
+            let shows = is_https && !self.has_https;
+            if shows {
+                say(
+                    "Tailscale may now show an address to allow HTTPS for your tailnet. Open it, \
+                     and this goes on.",
+                );
+            }
+            if let Err(refused) = self.serve(&pass.on(), shows, can_ask) {
+                // The others take the same.
+                let rest = missing[done..].iter().map(|pass| pass.on());
+                let commands = self.by_hand(rest, refused.sudo);
+                return Err(format!(
+                    "{} Run it yourself: {commands}\n{works}",
+                    refused.why
+                ));
+            }
+            // It can end well after it only showed where to allow HTTPS.
+            if !is_ours(&self.config()?, &self.name, pass) {
+                return Err(format!(
+                    "Tailscale does not pass port {} on yet. Allow HTTPS for your tailnet at the \
+                     address that Tailscale shows, or at https://login.tailscale.com/admin/dns, \
+                     then run this again.\n{works}",
+                    pass.at
+                ));
+            }
         }
         Ok(())
     }
 
-    /// Stops passing the port on, only when the page is what is passed on there. False when not.
-    fn remove(&self, port: u16, can_ask: bool) -> Result<bool, String> {
-        let https = format!("--https={port}");
+    /// Stops passing on what of the page is passed on. False when nothing is.
+    fn remove(&self, page: u16, can_ask: bool) -> Result<bool, String> {
         let config = self.config().map_err(|error| {
-            format!(
-                "{error} If `tailscale serve status` shows the page, remove it with `tailscale \
-                 serve {https} off`."
-            )
+            let commands = self.by_hand(passes(page).iter().map(|pass| pass.off()), false);
+            format!("{error} If `tailscale serve status` shows the page, remove it: {commands}")
         })?;
-        if !is_ours(&config, &self.name, port) {
-            return Ok(false);
+        let mut found = false;
+        let mut left = Vec::new();
+        let mut last = None;
+        for pass in passes(page) {
+            if !is_ours(&config, &self.name, pass) {
+                continue;
+            }
+            found = true;
+            // The other one is taken back also when this one cannot be.
+            if let Err(refused) = self.serve(&pass.off(), false, can_ask) {
+                left.push(pass.off());
+                last = Some(refused);
+            }
         }
-        self.serve(&[&https, "off"], can_ask)?;
-        Ok(true)
+        match last {
+            None => Ok(found),
+            Some(Refused { why, sudo }) => {
+                let commands = self.by_hand(left.into_iter(), sudo);
+                Err(format!("{why} Run it yourself: {commands}"))
+            }
+        }
     }
 
-    /// `tailscale serve`, as the user. On Linux, only root and the operator of Tailscale may, so
-    /// then `sudo` asks for the password, if `can_ask`.
-    fn serve(&self, arguments: &[&str], can_ask: bool) -> Result<(), String> {
-        // Without HTTPS in the tailnet, it prints where to allow that, and waits.
-        let shown = || {
-            if self.has_https {
-                Stdio::null()
-            } else {
-                Stdio::inherit()
-            }
-        };
+    /// The commands that run `tailscale serve` with each of `arguments`.
+    fn by_hand(&self, arguments: impl Iterator<Item = Vec<String>>, sudo: bool) -> String {
         // Windows has it in PATH, and in a folder with a space.
         let program = if cfg!(windows) {
             Path::new("tailscale")
         } else {
             &self.program
         };
-        let mut by_hand = format!("{} serve {}", program.display(), arguments.join(" "));
+        let sudo = if sudo { "sudo " } else { "" };
+        let commands: Vec<String> = arguments
+            .map(|arguments| {
+                format!(
+                    "`{sudo}{} serve {}`",
+                    program.display(),
+                    arguments.join(" ")
+                )
+            })
+            .collect();
+        commands.join(" and ")
+    }
+
+    /// `tailscale serve`, as the user. On Linux, only root and the operator of Tailscale may, so
+    /// then `sudo` asks for the password, if `can_ask`. With `shows`, it can print where to allow
+    /// HTTPS, and wait.
+    fn serve(&self, arguments: &[String], shows: bool, can_ask: bool) -> Result<(), Refused> {
+        let shown = || {
+            if shows {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            }
+        };
         let output = tailscale(&self.program)
             .arg("serve")
             .args(arguments)
             .stdout(shown())
             .stderr(Stdio::piped())
             .output()
-            .map_err(|error| format!("cannot run {}: {error}", self.program.display()))?;
+            .map_err(|error| Refused {
+                why: format!("cannot run {}: {error}.", self.program.display()),
+                sudo: false,
+            })?;
         if output.status.success() {
             return Ok(());
         }
         let error = String::from_utf8_lossy(&output.stderr).to_lowercase();
-        let why = if cfg!(unix) && error.contains("access denied") {
-            by_hand = format!("sudo {by_hand}");
-            if can_ask {
-                say("Tailscale needs an administrator for this, so `sudo` asks for your password.");
-                let status = Command::new("sudo")
-                    .arg(&self.program)
-                    .arg("serve")
-                    .args(arguments)
-                    .stdout(shown())
-                    .status();
-                if status.is_ok_and(|status| status.success()) {
-                    return Ok(());
-                }
-                "That did not work.".into()
-            } else {
-                "Tailscale needs an administrator for this.".into()
-            }
-        } else {
-            format!("`tailscale serve` did not work: {}.", short(&output.stderr))
-        };
-        Err(format!("{why} Run it yourself: `{by_hand}`"))
+        if !(cfg!(unix) && error.contains("access denied")) {
+            return Err(Refused {
+                why: format!("`tailscale serve` did not work: {}.", short(&output.stderr)),
+                sudo: false,
+            });
+        }
+        if !can_ask {
+            return Err(Refused {
+                why: "Tailscale needs an administrator for this.".into(),
+                sudo: true,
+            });
+        }
+        say(&format!(
+            "Tailscale needs an administrator for this, so `sudo` runs `tailscale serve {}`. It \
+             may ask for your password.",
+            arguments.join(" ")
+        ));
+        let status = Command::new("sudo")
+            .arg(&self.program)
+            .arg("serve")
+            .args(arguments)
+            .stdout(shown())
+            .status();
+        if status.is_ok_and(|status| status.success()) {
+            return Ok(());
+        }
+        Err(Refused {
+            why: "That did not work.".into(),
+            sudo: true,
+        })
     }
 }
 
@@ -403,45 +558,53 @@ mod tests {
 
     const NAME: &str = "atlas.tail1234.ts.net";
 
-    /// What Tailscale says when it passes `port` of the tailnet on to `proxy`.
-    fn passes(port: u16, proxy: &str) -> Value {
+    /// What Tailscale says when it passes a port of the tailnet on to `proxy`.
+    fn says(scheme: &str, port: u16, proxy: &str) -> Value {
         json!({
-            "TCP": { port.to_string(): { "HTTPS": true } },
+            "TCP": { port.to_string(): { scheme: true } },
             "Web": { format!("{NAME}:{port}"): { "Handlers": { "/": { "Proxy": proxy } } } },
         })
     }
 
     #[test]
     fn tells_what_tailscale_does_with_a_port() {
-        let ours = passes(9000, "http://127.0.0.1:9000");
-        for nothing in [json!(null), json!({}), passes(443, "http://127.0.0.1:9000")] {
-            assert_eq!(entry(&nothing, NAME, 9000), Entry::Free, "{nothing}");
+        let [https, http] = passes(9000);
+        assert_eq!((https.scheme, https.at, https.page), ("https", 9001, 9000));
+        assert_eq!((http.scheme, http.at, http.page), ("http", 9000, 9000));
+        let ours = says("HTTPS", 9001, "http://127.0.0.1:9000");
+        for nothing in [json!(null), json!({}), says("HTTPS", 443, &target(9000))] {
+            assert_eq!(entry(&nothing, NAME, https), Entry::Free, "{nothing}");
         }
-        assert_eq!(entry(&ours, NAME, 9000), Entry::Ours);
+        assert_eq!(entry(&ours, NAME, https), Entry::Ours);
+        assert_eq!(entry(&ours, NAME, http), Entry::Free);
+        let typed = says("HTTP", 9000, &target(9000));
+        assert_eq!(entry(&typed, NAME, http), Entry::Ours);
         // Also without the name of this computer.
-        assert!(is_kept(&ours, 9000));
-        assert!(!is_kept(&ours, 900) && !is_kept(&json!(null), 9000));
+        assert_eq!(kept(&ours, 9000), [https]);
+        assert_eq!(kept(&typed, 9000), [http]);
+        assert!(kept(&ours, 900).is_empty() && kept(&json!(null), 9000).is_empty());
 
         let mut more = ours.clone();
-        more["Web"][format!("{NAME}:9000")]["Handlers"]["/api"] = json!({ "Proxy": "x" });
+        more["Web"][format!("{NAME}:9001")]["Handlers"]["/api"] = json!({ "Proxy": "x" });
         for other in [
             more,
-            passes(9000, "http://127.0.0.1:3000"),
-            json!({ "TCP": { "9000": { "TCPForward": "127.0.0.1:22" } } }),
+            says("HTTPS", 9001, "http://127.0.0.1:3000"),
+            says("HTTP", 9001, &target(9000)),
+            json!({ "TCP": { "9001": { "TCPForward": "127.0.0.1:22" } } }),
             // A `tailscale serve` in a terminal.
             json!({ "Foreground": { "session": ours.clone() } }),
         ] {
-            assert_eq!(entry(&other, NAME, 9000), Entry::Taken, "{other}");
+            assert_eq!(entry(&other, NAME, https), Entry::Taken, "{other}");
         }
 
-        let funnel = json!({ format!("{NAME}:9000"): true });
+        let funnel = json!({ format!("{NAME}:9001"): true });
         let mut open = ours.clone();
         open["AllowFunnel"] = funnel.clone();
-        assert_eq!(entry(&open, NAME, 9000), Entry::Funnel);
+        assert_eq!(entry(&open, NAME, https), Entry::Funnel);
         // It is still the page, so it can be removed.
-        assert!(is_ours(&open, NAME, 9000));
+        assert!(is_ours(&open, NAME, https));
         let session = json!({ "Foreground": { "session": { "AllowFunnel": funnel } } });
-        assert_eq!(entry(&session, NAME, 9000), Entry::Funnel);
+        assert_eq!(entry(&session, NAME, https), Entry::Funnel);
     }
 
     #[test]
@@ -453,7 +616,8 @@ mod tests {
             "CertDomains": null,
         });
         let node = read(status.clone()).unwrap();
-        assert_eq!(node.address(9000), "https://atlas.tail1234.ts.net:9000");
+        assert_eq!(node.address(9000), "https://atlas.tail1234.ts.net:9001");
+        assert_eq!(node.typed(9000), "atlas:9000");
         assert!(!node.has_https);
         let mut secure = status.clone();
         secure["CertDomains"] = json!([NAME]);
@@ -470,8 +634,8 @@ mod tests {
         }
     }
 
-    /// A script in the place of `tailscale`. It keeps what it passes on in `serve.json`, and
-    /// writes each call into `calls`.
+    /// A script in the place of `tailscale`. It keeps each port that it passes on in a file
+    /// `on-<port>`, and writes each call into `calls`.
     #[cfg(unix)]
     struct Fake(crate::tests::Directory);
 
@@ -481,16 +645,30 @@ mod tests {
 cd "${0%/*}"
 echo "$*" >> calls
 case "$*" in
-    "status --json") cat status.json ;;
-    "serve status --json") cat serve.json 2>/dev/null || echo '{}' ;;
-    *)
-        if [ -f denied ]; then echo 'error: Access denied: serve config denied' >&2; exit 1; fi
-        if [ -f no-https ]; then exit 0; fi
-        case "$*" in
-            "serve --bg --yes --https=9000 http://127.0.0.1:9000") cp ours.json serve.json ;;
-            "serve --https=9000 off") rm serve.json ;;
-            *) exit 2 ;;
-        esac ;;
+    "status --json") exec cat status.json ;;
+    "serve status --json")
+        if [ -f serve.json ]; then exec cat serve.json; fi
+        tcp= web= sep=
+        for file in on-*; do
+            [ -f "$file" ] || continue
+            read -r scheme proxy < "$file"
+            tcp="$tcp$sep\"${file#on-}\":{\"$scheme\":true}"
+            web="$web$sep\"atlas.tail1234.ts.net:${file#on-}\":{\"Handlers\":{\"/\":{\"Proxy\":\"$proxy\"}}}"
+            sep=,
+        done
+        echo "{\"TCP\":{$tcp},\"Web\":{$web}}"
+        exit ;;
+esac
+if [ -f denied ] && echo "$*" | grep -qF -e "$(cat denied)"; then
+    echo 'error: Access denied: serve config denied' >&2
+    exit 1
+fi
+if [ -f no-https ]; then exit 0; fi
+case "$*" in
+    "serve --bg --yes --https="*) echo "HTTPS $5" > "on-${4#*=}" ;;
+    "serve --bg --yes --http="*) echo "HTTP $5" > "on-${4#*=}" ;;
+    "serve --http"*" off") rm "on-${2#*=}" ;;
+    *) exit 2 ;;
 esac
 "#;
 
@@ -505,15 +683,12 @@ esac
                 .arg(Self::SCRIPT)
                 .status();
             assert!(written.unwrap().success());
-            fake.put(
-                "status.json",
-                &json!({
-                    "BackendState": "Running",
-                    "Self": { "DNSName": format!("{NAME}.") },
-                    "CertDomains": [NAME],
-                }),
-            );
-            fake.put("ours.json", &passes(9000, "http://127.0.0.1:9000"));
+            let status = json!({
+                "BackendState": "Running",
+                "Self": { "DNSName": format!("{NAME}.") },
+                "CertDomains": [NAME],
+            });
+            fake.put("status.json", &status.to_string());
             fake
         }
 
@@ -521,17 +696,35 @@ esac
             self.0.0.join("tailscale")
         }
 
-        fn put(&self, file: &str, value: &Value) {
-            std::fs::write(self.0.0.join(file), value.to_string()).unwrap();
+        fn put(&self, file: &str, content: &str) {
+            std::fs::write(self.0.0.join(file), content).unwrap();
+        }
+
+        fn delete(&self, file: &str) {
+            std::fs::remove_file(self.0.0.join(file)).unwrap();
         }
 
         fn node(&self) -> Node {
             Node::find(self.program()).unwrap()
         }
 
-        /// The calls that would have changed something.
+        /// The ports that are passed on.
+        fn on(&self) -> Vec<String> {
+            let mut ports: Vec<String> = std::fs::read_dir(&self.0.0)
+                .unwrap()
+                .filter_map(|file| {
+                    let name = file.unwrap().file_name().into_string().unwrap();
+                    name.strip_prefix("on-").map(str::to_owned)
+                })
+                .collect();
+            ports.sort();
+            ports
+        }
+
+        /// The calls that would have changed something, since the last time.
         fn changes(&self) -> Vec<String> {
             let calls = std::fs::read_to_string(self.0.0.join("calls")).unwrap();
+            self.put("calls", "");
             calls
                 .lines()
                 .filter(|call| !call.contains("status"))
@@ -541,66 +734,112 @@ esac
     }
 
     #[cfg(unix)]
+    const HTTPS_ON: &str = "serve --bg --yes --https=9001 http://127.0.0.1:9000";
+    #[cfg(unix)]
+    const HTTP_ON: &str = "serve --bg --yes --http=9000 http://127.0.0.1:9000";
+
+    #[cfg(unix)]
     #[test]
     fn passes_the_page_on_and_takes_it_back() {
         let fake = Fake::new();
         let node = fake.node();
-        assert_eq!(node.check(9000), Ok(false));
-        node.add(9000, false).unwrap();
-        assert_eq!(node.check(9000), Ok(true));
+        let missing = node.check(9000).unwrap();
+        assert_eq!(missing, passes(9000));
+        node.add(&missing, false).unwrap();
+        assert_eq!(node.check(9000), Ok(Vec::new()));
+        assert_eq!(fake.changes(), [HTTPS_ON, HTTP_ON]);
         assert_eq!(node.remove(9000, false), Ok(true));
         assert_eq!(node.remove(9000, false), Ok(false));
         assert_eq!(
             fake.changes(),
-            [
-                "serve --bg --yes --https=9000 http://127.0.0.1:9000",
-                "serve --https=9000 off"
-            ]
+            ["serve --https=9001 off", "serve --http=9000 off"]
         );
+
+        // Only what is missing is added.
+        fake.put("on-9001", &format!("HTTPS {}", target(9000)));
+        let missing = node.check(9000).unwrap();
+        node.add(&missing, false).unwrap();
+        assert_eq!(fake.changes(), [HTTP_ON]);
     }
 
     #[cfg(unix)]
     #[test]
     fn leaves_what_is_not_the_page_alone() {
         let fake = Fake::new();
-        let mut open = passes(9000, "http://127.0.0.1:9000");
-        open["AllowFunnel"] = json!({ format!("{NAME}:9000"): true });
-        for (config, said) in [
-            (passes(9000, "http://127.0.0.1:3000"), "`--port`"),
-            (open, "Funnel"),
-        ] {
-            fake.put("serve.json", &config);
+        let other = format!("HTTPS {}", target(3000));
+        for port in ["on-9000", "on-9001"] {
+            fake.put(port, &other);
             let error = fake.node().check(9000).unwrap_err();
             assert!(
-                error.contains(said) && error.ends_with("Nothing was changed."),
+                error.contains("`--port`") && error.ends_with("Nothing was changed."),
                 "{error}"
             );
+            fake.delete(port);
         }
-        fake.put("serve.json", &passes(9000, "http://127.0.0.1:3000"));
-        assert_eq!(fake.node().remove(9000, false), Ok(false));
-        assert!(fake.changes().is_empty(), "{:?}", fake.changes());
+        let mut open = says("HTTPS", 9001, &target(9000));
+        open["AllowFunnel"] = json!({ format!("{NAME}:9001"): true });
+        fake.put("serve.json", &open.to_string());
+        let error = fake.node().check(9000).unwrap_err();
+        assert!(error.contains("Funnel"), "{error}");
+        fake.delete("serve.json");
+        assert!(fake.changes().is_empty());
+
+        // Of the two, only the page is taken back.
+        fake.put("on-9001", &other);
+        fake.put("on-9000", &format!("HTTP {}", target(9000)));
+        assert_eq!(fake.node().remove(9000, false), Ok(true));
+        assert_eq!(fake.changes(), ["serve --http=9000 off"]);
+        assert_eq!(fake.on(), ["9001"]);
     }
 
     #[cfg(unix)]
     #[test]
     fn says_what_to_run_when_it_cannot_do_it() {
         let fake = Fake::new();
-        std::fs::write(fake.0.0.join("denied"), "").unwrap();
+        let node = fake.node();
         let program = fake.program().display().to_string();
-        let error = fake.node().add(9000, false).unwrap_err();
-        let command =
-            format!("`sudo {program} serve --bg --yes --https=9000 http://127.0.0.1:9000`");
-        assert!(error.contains(&command), "{error}");
-        fake.put("serve.json", &passes(9000, "http://127.0.0.1:9000"));
-        let error = fake.node().remove(9000, false).unwrap_err();
-        let command = format!("`sudo {program} serve --https=9000 off`");
-        assert!(error.contains(&command), "{error}");
+        let by_hand = |command: &str| format!("`sudo {program} {command}`");
+        let both = passes(9000);
+
+        fake.put("denied", "serve");
+        let error = node.add(&both, false).unwrap_err();
+        let commands = format!("{} and {}", by_hand(HTTPS_ON), by_hand(HTTP_ON));
+        assert!(error.contains(&commands), "{error}");
+        assert!(error.ends_with("do not reach the page yet."), "{error}");
+        assert_eq!(fake.changes(), [HTTPS_ON]);
+
+        // Only the second one fails.
+        fake.put("denied", "--http=");
+        let error = node.add(&both, false).unwrap_err();
+        assert!(error.contains(&by_hand(HTTP_ON)), "{error}");
+        assert!(!error.contains(&by_hand(HTTPS_ON)), "{error}");
+        assert!(
+            error.contains("reached at https://atlas.tail1234.ts.net:9001")
+                && error.contains("typing atlas:9000 does not work"),
+            "{error}"
+        );
+        assert_eq!(fake.on(), ["9001"]);
+
+        // The second one is tried, even when the first cannot be taken back.
+        fake.put("on-9000", &format!("HTTP {}", target(9000)));
+        fake.put("denied", "serve");
+        fake.changes();
+        let error = node.remove(9000, false).unwrap_err();
+        let commands = format!(
+            "{} and {}",
+            by_hand("serve --https=9001 off"),
+            by_hand("serve --http=9000 off")
+        );
+        assert!(error.contains(&commands), "{error}");
+        assert_eq!(fake.changes().len(), 2);
 
         // It ends well, but only showed where to allow HTTPS.
-        std::fs::remove_file(fake.0.0.join("denied")).unwrap();
-        std::fs::remove_file(fake.0.0.join("serve.json")).unwrap();
-        std::fs::write(fake.0.0.join("no-https"), "").unwrap();
-        let error = fake.node().add(9000, false).unwrap_err();
+        fake.delete("denied");
+        fake.delete("on-9000");
+        fake.delete("on-9001");
+        fake.put("no-https", "");
+        let error = node.add(&both, false).unwrap_err();
         assert!(error.contains("Allow HTTPS"), "{error}");
+        assert_eq!(fake.changes(), [HTTPS_ON]);
     }
 }

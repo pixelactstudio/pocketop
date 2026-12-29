@@ -734,16 +734,16 @@ async fn only_the_page_from_here_gets_in() {
     assert_eq!(machine.try_login(&code).await.status, 200);
 }
 
-/// As `tailscale serve` does it: it passes the `Host` of the browser on, and the browser says
-/// `https` in `Origin`, without a port when it is 443.
+/// As `tailscale serve` does it with HTTPS: it passes the `Host` of the browser on, and says so.
+/// The browser says `https` in `Origin`, without a port when it is 443.
 #[tokio::test]
 async fn gets_in_behind_a_proxy_that_passes_the_host_on() {
     let machine = Machine::new().await;
     for (host, origin, status) in [
         ("atlas.example.ts.net", "https://atlas.example.ts.net", 200),
         (
-            "atlas.example.ts.net:8443",
-            "https://atlas.example.ts.net:8443",
+            "atlas.example.ts.net:7679",
+            "https://atlas.example.ts.net:7679",
             200,
         ),
         ("atlas.example.ts.net", "https://evil.example.ts.net", 403),
@@ -751,12 +751,95 @@ async fn gets_in_behind_a_proxy_that_passes_the_host_on() {
         let body = json!({ "code": machine.code() }).to_string();
         let request = format!(
             "POST /api/login HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\n\
+             X-Forwarded-Host: {host}\r\nX-Forwarded-Proto: https\r\n\
              Content-Length: {}\r\n\r\n{body}",
             body.len()
         );
         let answer = machine.send(request.as_bytes()).await;
         assert_eq!(answer.status, status, "{host} {origin}");
     }
+}
+
+/// What `tailscale serve` passes on from plain HTTP, as for who typed the short name.
+#[tokio::test]
+async fn plain_http_through_tailscale_only_learns_where_https_is() {
+    const HTTPS: &str = "https://atlas.tail1234.ts.net:7679";
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    let bearer = format!("Bearer {token}");
+    let origin = machine.origin();
+    let plain = [
+        ("X-Forwarded-Host", "atlas:7678"),
+        ("Origin", &origin),
+        ("Authorization", &bearer),
+    ];
+
+    let answer = machine.get("/", &plain).await;
+    assert_eq!(answer.status, 404);
+    assert!(answer.body.contains("--tailscale on"), "{}", answer.body);
+
+    machine.server.store.note_address(HTTPS).unwrap();
+    for (path, there) in [
+        ("/", "/"),
+        ("/?new=a", "/?new=a"),
+        ("/m/this?tab=history", "/m/this?tab=history"),
+        ("/assets/app-1.js", "/assets/app-1.js"),
+        ("/api", "/api"),
+        // None of these may lead to another computer.
+        ("//evil.example/a", "//evil.example/a"),
+        (r"/\evil.example", r"/\evil.example"),
+        ("http://evil.example/a", "/a"),
+    ] {
+        for method in ["GET", "HEAD"] {
+            let answer = machine.request(method, path, &plain, "").await;
+            assert_eq!(answer.status, 307, "{method} {path}");
+            let location = format!("{HTTPS}{there}");
+            assert_eq!(answer.header("location"), Some(&*location), "{path}");
+            assert_eq!(answer.header("cache-control"), Some("no-store"));
+            assert_eq!(answer.body, "");
+        }
+    }
+
+    // Nothing else, also not with a right login.
+    let code = machine.code();
+    let body = json!({ "code": code }).to_string();
+    for (method, path) in [
+        ("POST", "/api/login"),
+        ("POST", "/api/machines"),
+        ("GET", "/api/machines"),
+        ("HEAD", "/api/hello"),
+        ("POST", "/api/logout"),
+        ("POST", "/"),
+    ] {
+        let answer = machine.request(method, path, &plain, &body).await;
+        assert_eq!(answer.status, 403, "{method} {path}");
+        assert_eq!(answer.header("location"), None, "{method} {path}");
+    }
+    let url = format!("ws://{}/api/machines/this/live", machine.address);
+    for (scheme, is_let_in) in [(None, false), (Some("http"), false), (Some("https"), true)] {
+        let mut request = url.as_str().into_client_request().unwrap();
+        let headers = request.headers_mut();
+        headers.insert("origin", origin.parse().unwrap());
+        headers.insert("x-forwarded-host", "atlas:7678".parse().unwrap());
+        if let Some(scheme) = scheme {
+            headers.insert("x-forwarded-proto", scheme.parse().unwrap());
+        }
+        let stream = TcpStream::connect(machine.address).await.unwrap();
+        match client_async(request, stream).await {
+            Ok(_) => assert!(is_let_in, "{scheme:?}"),
+            Err(Error::Http(answer)) => {
+                assert!(!is_let_in && answer.status() == 403, "{scheme:?}");
+            }
+            Err(error) => panic!("{scheme:?}: {error}"),
+        }
+    }
+
+    // On this computer itself all is as before, and the code is not used up.
+    assert_eq!(
+        machine.get("/", &[("Accept-Encoding", "gzip")]).await.body,
+        "page"
+    );
+    assert_eq!(machine.try_login(&code).await.status, 200);
 }
 
 #[tokio::test]

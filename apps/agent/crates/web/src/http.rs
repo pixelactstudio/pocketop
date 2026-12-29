@@ -9,7 +9,7 @@ use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::upgrade::OnUpgrade;
-use hyper::{Method, Request, Response, StatusCode};
+use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -132,6 +132,10 @@ async fn route(
     upgrade: &Upgrade,
     mut request: Request<Incoming>,
 ) -> Response<Body> {
+    // Before all else, so that nothing of the page goes over plain HTTP through Tailscale.
+    if is_plain_through_proxy(request.headers()) {
+        return to_https(server, request.method(), request.uri());
+    }
     let path = request.uri().path().to_owned();
     let method = request.method().clone();
     // For HEAD, hyper leaves out the body itself.
@@ -247,6 +251,40 @@ async fn route(
         }
         Some(id) => remove(server, id),
     }
+}
+
+/// Whether a proxy passes the request on from plain HTTP, as for who typed the short name of this
+/// computer. Tailscale says where it passes each request on from, says `https` only after TLS, and
+/// drops what the browser said about both.
+fn is_plain_through_proxy(headers: &HeaderMap) -> bool {
+    headers.contains_key("x-forwarded-host")
+        && headers
+            .get("x-forwarded-proto")
+            .is_none_or(|scheme| scheme != "https")
+}
+
+/// The page is only given with HTTPS. Over plain HTTP, whoever answers for the short name while
+/// Tailscale is off would have the same address as the page, and could read the login or leave a
+/// script behind. So such a request only learns where HTTPS is. That never comes from the request.
+fn to_https(server: &Server, method: &Method, uri: &Uri) -> Response<Body> {
+    if !matches!(*method, Method::GET | Method::HEAD) || uri.path().starts_with("/api/") {
+        return error(StatusCode::FORBIDDEN, "https");
+    }
+    // After the address of this computer, so `//other` stays a path here.
+    let path = uri.path_and_query().map(|path| path.as_str());
+    let path = path.filter(|path| path.starts_with('/')).unwrap_or("/");
+    let location = server
+        .store
+        .noted_address()
+        .and_then(|address| HeaderValue::from_str(&format!("{address}{path}")).ok());
+    let Some(location) = location else {
+        let sentence = "Run `pocketop web --tailscale on` on the computer of this page.";
+        return text(StatusCode::NOT_FOUND, sentence);
+    };
+    let mut response = empty(StatusCode::TEMPORARY_REDIRECT);
+    response.headers_mut().insert(header::LOCATION, location);
+    set(&mut response, header::CACHE_CONTROL, "no-store");
+    response
 }
 
 async fn add(server: &Server, request: Request<Incoming>) -> Response<Body> {
@@ -425,13 +463,7 @@ fn file(files: Files, path: &str, headers: &HeaderMap) -> Response<Body> {
         });
     if !takes_gzip {
         let sentence = "The page is only here compressed with gzip, which every browser takes.";
-        let mut response = respond(StatusCode::NOT_ACCEPTABLE, sentence.into());
-        set(
-            &mut response,
-            header::CONTENT_TYPE,
-            "text/plain; charset=utf-8",
-        );
-        return response;
+        return text(StatusCode::NOT_ACCEPTABLE, sentence);
     }
     // Their names change with their content.
     let cache = if name.starts_with("/assets/") {
@@ -460,6 +492,17 @@ fn set(response: &mut Response<Body>, name: HeaderName, value: &'static str) {
 
 fn empty(status: StatusCode) -> Response<Body> {
     respond(status, Bytes::new())
+}
+
+/// One sentence for a person, where the page is not there to say it.
+fn text(status: StatusCode, sentence: &'static str) -> Response<Body> {
+    let mut response = respond(status, sentence.into());
+    set(
+        &mut response,
+        header::CONTENT_TYPE,
+        "text/plain; charset=utf-8",
+    );
+    response
 }
 
 fn json(status: StatusCode, value: &impl Serialize) -> Response<Body> {
