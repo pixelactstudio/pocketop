@@ -72,6 +72,10 @@ pub enum Helper {
     MapDelete = 3,
     CurrentProcessAndThread = 14,
     ReadKernel = 113,
+    /// Up to the first zero.
+    ReadKernelText = 115,
+    /// In nanoseconds, also those that it was asleep.
+    TimeSinceBoot = 125,
     /// Passes something on to whoever reads the list.
     Write = 127,
 }

@@ -291,6 +291,7 @@ fn counts(app: &App, buf: &mut Buffer, area: Rect) {
             "service" => "changes of services",
             "container" => "changes of containers",
             "port" => "changes of ports",
+            "crash" | "outOfMemory" => "crashes",
             _ => "other events",
         };
         match kinds.iter_mut().find(|one| one.0 == kind) {

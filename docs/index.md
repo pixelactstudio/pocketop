@@ -68,3 +68,4 @@ It also asks GitHub once a day whether there is [a newer version](install.md#upg
 | Open ports | yes | yes | no |
 | Logs | journal | event log | no |
 | Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | no |
+| Programs that crash or run out of memory | yes, Linux 5.11 or newer | no | no |

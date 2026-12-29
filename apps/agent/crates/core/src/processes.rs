@@ -10,6 +10,8 @@ use crate::Process;
 #[cfg(windows)]
 mod accounts;
 #[cfg(target_os = "linux")]
+mod ends;
+#[cfg(target_os = "linux")]
 mod kernel;
 #[cfg(target_os = "linux")]
 mod linux;

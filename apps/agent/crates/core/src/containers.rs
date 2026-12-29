@@ -129,6 +129,20 @@ impl Containers {
         }
     }
 
+    /// The same for crashes. Call it before [`Containers::name`], which forgets a container that has
+    /// ended with its program.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn name_crashes(&self, crashes: &mut [crate::ProgramCrash]) {
+        for id in crashes
+            .iter_mut()
+            .filter_map(|crash| crash.container.as_mut())
+        {
+            let known = self.names.get(&**id).cloned().flatten();
+            let name = known.or_else(|| name_from_files(id).map(Text::from));
+            *id = name.unwrap_or_else(|| short(id).into());
+        }
+    }
+
     /// Asks every engine that runs. Keeps the old answer when there is no new one in time.
     fn ask(&mut self, processes: &[Process]) {
         let (answer, patience) = match self.asked.take() {

@@ -4,8 +4,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 
 use pocketop_core::{
-    Container, Event, EventKind, Port, PortProtocol, Service, ServiceState, Severity,
+    Container, Event, EventKind, Port, PortProtocol, ProgramCrash, Service, ServiceState, Severity,
 };
+
+use crate::history::length;
 
 const HOUR: f64 = 3_600_000.0;
 
@@ -15,8 +17,19 @@ pub struct Changes {
     services: Option<HashMap<String, SeenService>>,
     containers: Option<BTreeMap<String, bool>>,
     ports: Option<Ports>,
+    /// Those that no event tells about yet, by the reason, and the program with where it ran.
+    crashes: HashMap<(Option<&'static str>, String), Crashes>,
     limits: Limits,
 }
+
+struct Crashes {
+    count: u64,
+    first: i64,
+    last: ProgramCrash,
+}
+
+/// Different programs whose crashes are counted at the same time.
+const MOST_CRASHES: usize = 200;
 
 #[derive(Clone, Copy)]
 struct SeenService {
@@ -53,7 +66,7 @@ impl Changes {
             pid: None,
             restarts: None,
         };
-        for service in services {
+        for service in services.iter().filter(|one| !one.passes_on_a_crash()) {
             let old = before
                 .as_ref()
                 .map(|before| before.get(&service.name).copied().unwrap_or(absent));
@@ -184,6 +197,105 @@ impl Changes {
             .filter_map(|event| self.limits.pass(event))
             .collect()
     }
+
+    /// The first ones of a program get an event each. When it goes on, there is one now and then, with a
+    /// count. Call it also when nothing has crashed, because an event may be due.
+    pub fn crashes(&mut self, now: i64, crashes: Vec<ProgramCrash>) -> Vec<Event> {
+        for crash in crashes {
+            let place = crash.container.as_ref().or(crash.service.as_ref());
+            let subject = format!("{} {}", crash.name, place.map_or("", |place| place));
+            let (count, first) = (crash.count, crash.time);
+            self.crashes
+                .entry((crash.reason, subject))
+                .and_modify(|known| {
+                    known.count += count;
+                    if crash.time >= known.last.time {
+                        known.last = crash.clone();
+                    }
+                })
+                .or_insert(Crashes {
+                    count,
+                    first,
+                    last: crash,
+                });
+        }
+        self.limits.forget(now);
+        // Whoever waits for the longest time comes first, so that nobody waits forever.
+        let mut waiting: Vec<_> = self.crashes.drain().collect();
+        waiting.sort_by_key(|(_, crashes)| crashes.first);
+        let events = waiting
+            .extract_if(.., |((_, subject), crashes)| {
+                let kind = crashes.kind();
+                let took = self.limits.take(now, kind, Severity::Warning, subject);
+                took.is_some()
+            })
+            .map(|(_, crashes)| crashes.event())
+            .collect();
+        // Names can be random. Whoever waits for the longest time is one of many alike.
+        let too_many = waiting.len().saturating_sub(MOST_CRASHES);
+        self.crashes.extend(waiting.into_iter().skip(too_many));
+        events
+    }
+
+    /// What was counted, but not told yet. For the end of the agent.
+    pub fn rest_of_crashes(&mut self) -> Vec<Event> {
+        let rest = self.crashes.drain();
+        rest.map(|(_, crashes)| crashes.event()).collect()
+    }
+}
+
+impl Crashes {
+    fn kind(&self) -> EventKind {
+        match self.last.reason {
+            Some(_) => EventKind::Crash,
+            None => EventKind::OutOfMemory,
+        }
+    }
+
+    fn event(self) -> Event {
+        let kind = self.kind();
+        let Self { count, first, last } = self;
+        let mut message = last.name.to_string();
+        match (&last.container, &last.service) {
+            (Some(container), _) => message += &format!(" in the container {container}"),
+            (None, Some(service)) if *service != last.name => message += &format!(" of {service}"),
+            _ => {}
+        }
+        let reason = match last.reason {
+            Some(reason) => {
+                message += " crashed";
+                format!(": {reason}")
+            }
+            None => {
+                message += " was killed";
+                " because memory ran out".into()
+            }
+        };
+        if count > 1 {
+            message += &format!(" {count} times");
+            if last.time - first >= 60_000 {
+                message += &format!(" in {}", length(last.time - first));
+            }
+        }
+        message += &reason;
+        let which = if count > 1 {
+            "The last one was process"
+        } else {
+            "It was process"
+        };
+        message += &format!(". {which} {}", last.pid);
+        let about = last.container.or(last.service);
+        Event {
+            about: about.map(Into::into),
+            ..event(
+                last.time,
+                kind,
+                Severity::Warning,
+                last.name.into(),
+                message,
+            )
+        }
+    }
 }
 
 /// Both are known and not the same.
@@ -262,7 +374,17 @@ impl Limits {
     const ALIKE: Rate = Rate(20.0, 2.0);
 
     pub fn pass(&mut self, mut event: Event) -> Option<Event> {
-        let now = event.time;
+        self.forget(event.time);
+        if self.take(event.time, event.kind, event.severity, &event.subject)? {
+            event
+                .message
+                .push_str(". This happens often, so not all of it is recorded");
+        }
+        Some(event)
+    }
+
+    /// Call it before [`Limits::take`].
+    fn forget(&mut self, now: i64) {
         for buckets in [&mut self.subjects, &mut self.groups] {
             for bucket in buckets.values_mut() {
                 // The clock was set back. Nothing would be passed until it is there again.
@@ -271,26 +393,41 @@ impl Limits {
             // Full again, so there is nothing to remember.
             buckets.retain(|_, bucket| bucket.left(now) < bucket.rate.0);
         }
-        let (group, rate) = if event.severity == Severity::Info {
+    }
+
+    /// Whether there may be an event now, and whether it is the last one for a while.
+    fn take(
+        &mut self,
+        now: i64,
+        kind: EventKind,
+        severity: Severity,
+        subject: &str,
+    ) -> Option<bool> {
+        let (group, rate) = if severity == Severity::Info {
             (String::new(), Self::INFO)
         } else {
-            (without_numbers(&event.subject), Self::ALIKE)
+            (without_numbers(subject), Self::ALIKE)
         };
-        let take = |group, buckets: &mut HashMap<_, Bucket>, rate: Rate| {
+        let key = (kind, group);
+        let alike = self.groups.get(&key);
+        // Without this, waiting for the others would cost the subject its own.
+        if alike.is_some_and(|bucket| bucket.left(now) < 1.0) {
+            return None;
+        }
+        let take = |key, buckets: &mut HashMap<_, Bucket>, rate: Rate| {
             let new = Bucket {
                 left: rate.0,
                 at: now,
                 rate,
             };
-            buckets.entry((event.kind, group)).or_insert(new).take(now)
+            buckets.entry(key).or_insert(new).take(now)
         };
-        let is_last = take(event.subject.clone(), &mut self.subjects, Self::SUBJECT)?;
-        if take(group, &mut self.groups, rate)? || is_last {
-            event
-                .message
-                .push_str(". This happens often, so not all of it is recorded");
-        }
-        Some(event)
+        let is_last = take(
+            (kind, subject.to_owned()),
+            &mut self.subjects,
+            Self::SUBJECT,
+        )?;
+        Some(take(key, &mut self.groups, rate)? || is_last)
     }
 }
 
@@ -440,6 +577,158 @@ mod tests {
         assert!(events.contains(&"b started".into()), "{events:?}");
     }
 
+    fn crash(name: &str, time: i64, count: u64) -> ProgramCrash {
+        ProgramCrash {
+            name: name.into(),
+            service: None,
+            container: None,
+            pid: 7,
+            time,
+            count,
+            reason: Some("it gave up after an error (SIGABRT)"),
+        }
+    }
+
+    #[test]
+    fn a_crash_says_what_where_and_why() {
+        let mut changes = Changes::default();
+        let mut one = crash("Xorg", 5, 1);
+        one.service = Some("sddm.service".into());
+        let mut killed = crash("java", 6, 3);
+        (killed.container, killed.reason) = (Some("web".into()), None);
+        killed.service = Some("docker.service".into());
+        let mut same = crash("firefox", 7, 1);
+        same.service = Some("firefox".into());
+        let mut events = changes.crashes(9, vec![one, killed, same]);
+        events.sort_by_key(|event| event.time);
+        let facts: Vec<_> = events
+            .iter()
+            .map(|event| {
+                (
+                    event.time,
+                    event.kind,
+                    &*event.subject,
+                    event.about.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                (5, EventKind::Crash, "Xorg", Some("sddm.service")),
+                (6, EventKind::OutOfMemory, "java", Some("web")),
+                (7, EventKind::Crash, "firefox", Some("firefox")),
+            ]
+        );
+        assert!(
+            events
+                .iter()
+                .all(|event| event.severity == Severity::Warning)
+        );
+        assert_eq!(
+            events
+                .into_iter()
+                .map(|event| event.message)
+                .collect::<Vec<_>>(),
+            [
+                "Xorg of sddm.service crashed: it gave up after an error (SIGABRT). It was process 7",
+                "java in the container web was killed 3 times because memory ran out. The last one \
+                 was process 7",
+                "firefox crashed: it gave up after an error (SIGABRT). It was process 7",
+            ]
+        );
+        assert!(changes.rest_of_crashes().is_empty());
+    }
+
+    #[test]
+    fn a_program_that_crashes_all_the_time_is_counted_and_hides_no_other() {
+        let mut changes = Changes::default();
+        let mut events = Vec::new();
+        let scans = 4 * 120;
+        for scan in 1..=scans {
+            let now = scan * SCAN;
+            let mut crashes = vec![crash("host", now - 5, 1 + scan as u64 % 2)];
+            if scan == 300 {
+                crashes.push(crash("Xorg", now - 9, 1));
+            }
+            events.extend(changes.crashes(now, crashes));
+        }
+        events.extend(changes.rest_of_crashes());
+        let (xorg, host): (Vec<_>, Vec<_>) = events
+            .into_iter()
+            .partition(|event| event.subject == "Xorg");
+        assert_eq!(xorg.len(), 1);
+        assert_eq!(xorg[0].time, 300 * SCAN - 9);
+        assert!((8..=11).contains(&host.len()), "{host:#?}");
+        assert!(host[6].message.contains(" times in 59 min: "), "{host:#?}");
+        // None is lost.
+        let count = |event: &Event| {
+            let before = event.message.split_once(" times")?.0;
+            before.rsplit(' ').next()?.parse::<i64>().ok()
+        };
+        assert_eq!(
+            host.iter()
+                .map(|event| count(event).unwrap_or(1))
+                .sum::<i64>(),
+            scans * 3 / 2
+        );
+    }
+
+    #[test]
+    fn several_that_crash_all_the_time_hide_no_other_with_a_similar_name() {
+        // It must not matter when that happens.
+        for start in (200..320).step_by(3) {
+            let mut changes = Changes::default();
+            let told = (1..).find(|scan| {
+                let now = scan * SCAN;
+                let mut crashes: Vec<_> = ["node18", "php8", "python3", "ruby3"]
+                    .map(|name| crash(name, now - 5, 1))
+                    .into();
+                if *scan == start {
+                    crashes.push(crash("ffmpeg4", now - 9, 1));
+                }
+                let events = changes.crashes(now, crashes);
+                events.iter().any(|event| event.subject == "ffmpeg4") || *scan > start + 1000
+            });
+            let waited = told.unwrap() - start;
+            assert!(waited <= 3 * 120, "{waited} after {start}");
+        }
+    }
+
+    #[test]
+    fn each_reason_counts_alone() {
+        let mut changes = Changes::default();
+        for _ in 0..5 {
+            changes.crashes(1, vec![crash("host", 1, 1)]);
+        }
+        let mut other = crash("host", 3, 1);
+        other.reason = Some("it used memory that is not its own (SIGSEGV)");
+        changes.crashes(3, vec![crash("host", 2, 30), other]);
+        let mut events = changes.rest_of_crashes();
+        events.sort_by_key(|event| event.time);
+        let [abort, segv] = &events[..] else {
+            panic!("{events:?}")
+        };
+        assert!(abort.message.contains("30 times: it gave up"), "{abort:?}");
+        assert!(segv.message.contains("crashed: it used"), "{segv:?}");
+    }
+
+    #[test]
+    fn random_names_that_crash_do_not_fill_the_memory() {
+        let mut changes = Changes::default();
+        let mut count = 0;
+        for scan in 0..2_880 {
+            let name = format!("test-{scan}");
+            count += changes
+                .crashes(scan * SCAN, vec![crash(&name, scan, 1)])
+                .len();
+        }
+        assert!((20..100).contains(&count), "{count} a day");
+        assert!(changes.crashes.len() <= MOST_CRASHES);
+        let events = changes.crashes(2_880 * SCAN, vec![crash("Xorg", 0, 1)]);
+        assert!(events.iter().any(|event| event.subject == "Xorg"));
+    }
+
     #[test]
     fn a_clock_that_was_wrong_does_not_hide_events() {
         let mut limits = Limits::default();
@@ -494,6 +783,19 @@ mod tests {
         let services = [service("nginx", ServiceState::Failed, 0)];
         let events = messages(changes.services(2_880 * SCAN, &services));
         assert_eq!(events, ["nginx failed"]);
+    }
+
+    #[test]
+    fn what_passes_on_a_crash_makes_no_events() {
+        let mut changes = Changes::default();
+        changes.services(0, &[]);
+        let crash = "drkonqi-coredump-processor@410-37161-385616_363610-0.service";
+        let services = [
+            service(crash, ServiceState::Failed, 0),
+            service("systemd-coredumpd.service", ServiceState::Failed, 0),
+        ];
+        let events = messages(changes.services(SCAN, &services));
+        assert_eq!(events, ["systemd-coredumpd.service failed"]);
     }
 
     #[test]

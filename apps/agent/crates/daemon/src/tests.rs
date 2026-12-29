@@ -17,6 +17,7 @@ use tokio::sync::Semaphore;
 
 use super::*;
 use crate::collecting::Live;
+use crate::last_run::Since;
 
 struct Fixture {
     agent: Arc<Agent>,
@@ -45,7 +46,13 @@ fn fixture(name: &str) -> Fixture {
     let shown_commands = watch::channel(Commands::Redacted);
     let recording = watch::channel(recording::Changes::open(&directory).recording(&config));
     let agent = Agent {
-        history: History::start(directory.join("history.db"), &config, 0, problems.clone()),
+        history: History::start(
+            directory.join("history.db"),
+            &config,
+            0,
+            Since::Unknown,
+            problems.clone(),
+        ),
         notifier: Arc::new(Notifier::start(&config, "test", &directory)),
         problems,
         own: Arc::new(Mutex::new(Own::new())),
@@ -684,6 +691,7 @@ async fn names_are_only_for_what_a_client_has_seen() {
                 down_bytes: 1 << 20,
                 up_bytes: 0,
             }],
+            ended: Vec::new(),
         }),
     };
     agent.history.record(traffic);

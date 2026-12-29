@@ -23,6 +23,39 @@ pub struct Scan {
     /// Network traffic by process and remote address, for processes that still run and for
     /// those that ended since the last scan.
     pub remotes: Vec<RemoteUsage>,
+    /// Of processes that an earlier scan had, as far as the system says when they ended.
+    pub ended: Vec<ProcessEnd>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProcessEnd {
+    pub pid: u32,
+    /// As in [`Process`].
+    pub started: u64,
+    pub time: i64,
+}
+
+/// How processes ended since the reading before.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Ended {
+    pub processes: Vec<ProcessEnd>,
+    pub crashes: Vec<ProgramCrash>,
+}
+
+/// A program that crashed, or that the system killed because memory ran out. The same again and again in
+/// a short time is one of these.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProgramCrash {
+    pub name: Text,
+    pub service: Option<Text>,
+    pub container: Option<Text>,
+    /// The last one.
+    pub pid: u32,
+    pub time: i64,
+    pub count: u64,
+    /// What the program did, such as `it used memory that is not its own (SIGSEGV)`. Nothing when
+    /// memory ran out.
+    pub reason: Option<&'static str>,
 }
 
 wire! {
@@ -190,6 +223,9 @@ wire! {
         pub started: i64,
         /// Nothing while it still runs.
         pub ended: Option<i64>,
+        /// Whether it ended right then. Otherwise it was seen for the last time then, and ended later.
+        #[serde(default)]
+        pub exact: bool,
         pub cpu_ms: u64,
         pub memory_peak: u64,
     }
@@ -199,11 +235,12 @@ wire! {
         pub time: i64,
         pub kind: EventKind,
         pub severity: Severity,
-        /// The service, container, port, rule or device it is about.
+        /// The service, container, port, rule, device or program it is about.
         pub subject: String,
         pub message: String,
         /// For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
-        /// for alerts that were recorded before this was kept.
+        /// for alerts that were recorded before this was kept. For a program that crashed or was
+        /// killed: its container, or else its service, if it has one.
         pub about: Option<String>,
     }
 
@@ -220,6 +257,10 @@ wire! {
         Device,
         /// A device killed a process or restarted a service, or was not allowed to.
         Action,
+        /// A program ended because of a mistake that it made.
+        Crash,
+        /// The system killed a program because memory ran out.
+        OutOfMemory,
     }
 
     #[derive(Copy, Default, Eq, PartialOrd, Ord, Hash)]

@@ -2,7 +2,8 @@
 [Unit]
 Description=Pocketop agent: records what this machine does
 Requires=pocketop.socket
-After=pocketop.socket network.target
+# D-Bus: at a shutdown the agent stops first, and can still ask systemd whether that is the reason.
+After=pocketop.socket network.target dbus.service
 
 [Service]
 Type=exec

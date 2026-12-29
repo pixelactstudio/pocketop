@@ -146,12 +146,13 @@ export type Event = {
   time: number;
   kind: EventKind;
   severity: Severity;
-  /** The service, container, port, rule or device it is about. */
+  /** The service, container, port, rule, device or program it is about. */
   subject: string;
   message: string;
   /**
    * For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
-   * for alerts that were recorded before this was kept.
+   * for alerts that were recorded before this was kept. For a program that crashed or was
+   * killed: its container, or else its service, if it has one.
    */
   about: string | null;
 };
@@ -164,7 +165,9 @@ export type EventKind =
   | "alertFiring"
   | "alertResolved"
   | "device"
-  | "action";
+  | "action"
+  | "crash"
+  | "outOfMemory";
 
 export type Fan = {
   label: string;
@@ -716,6 +719,8 @@ export type Run = {
   started: number;
   /** Nothing while it still runs. */
   ended: number | null;
+  /** Whether it ended right then. Otherwise it was seen for the last time then, and ended later. */
+  exact: boolean;
   cpuMs: number;
   memoryPeak: number;
 };

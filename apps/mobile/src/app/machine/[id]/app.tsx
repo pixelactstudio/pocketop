@@ -245,7 +245,7 @@ export default function App() {
 }
 
 /** `Wed 02:00 to 03:40`, `Wed 08:02 to now`. */
-function ranFor({ started, ended }: Run, now: number): string {
+function ranFor({ started, ended }: Pick<Run, 'started' | 'ended'>, now: number): string {
   const at = (time: number) => `${now - time < 6 * 86_400_000 ? weekday(time) : date(time)} ${clock(time)}`;
   if (ended === null) return `${at(started)} to now`;
   return `${at(started)} to ${ended - started < 86_400_000 ? clock(ended) : at(ended)}`;

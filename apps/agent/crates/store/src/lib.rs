@@ -25,7 +25,11 @@ use rusqlite::{Connection, ErrorCode, ffi};
 pub type Error = rusqlite::Error;
 
 /// Each entry brings the file to the next version. Never change one that was released.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("event-about.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    include_str!("event-about.sql"),
+    include_str!("session-exact.sql"),
+];
 
 /// Metrics and processes are recorded at different intervals, so each has its own tables.
 const KINDS: [&str; 2] = ["metrics", "scan"];
@@ -437,10 +441,12 @@ fn kind_code(kind: EventKind) -> u8 {
         EventKind::AlertResolved => 5,
         EventKind::Device => 6,
         EventKind::Action => 7,
+        EventKind::Crash => 8,
+        EventKind::OutOfMemory => 9,
     }
 }
 
-const EVENT_KINDS: [EventKind; 8] = [
+const EVENT_KINDS: [EventKind; 10] = [
     EventKind::Agent,
     EventKind::Service,
     EventKind::Container,
@@ -449,6 +455,8 @@ const EVENT_KINDS: [EventKind; 8] = [
     EventKind::AlertResolved,
     EventKind::Device,
     EventKind::Action,
+    EventKind::Crash,
+    EventKind::OutOfMemory,
 ];
 
 fn severity_code(severity: Severity) -> u8 {

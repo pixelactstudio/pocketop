@@ -337,7 +337,7 @@ there. On macOS, use files too.
 |---|---|
 | `CAP_DAC_READ_SEARCH`, `CAP_SYS_PTRACE` | Disk use and open sockets of processes that belong to others. The kernel asks for both |
 | `CAP_DAC_READ_SEARCH` | The journal, and the power that the processor draws |
-| `CAP_BPF`, `CAP_PERFMON` | Network use per process |
+| `CAP_BPF`, `CAP_PERFMON` | Network use per process, and how programs ended |
 
 With these, the agent can read every file and process, but it cannot change them: the system
 calls for that are blocked, and it sees the file system read-only, except for its own directory.

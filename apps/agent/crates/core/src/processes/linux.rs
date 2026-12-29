@@ -10,16 +10,23 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use super::ends::{End, Ends};
 use super::kernel::{Task, Tasks};
 use super::{command, elapsed, rate};
 use crate::cgroup::ContainerGroup;
 use crate::procfs::Stat;
-use crate::{ByNumber, Process, Text, procfs};
+use crate::{ByNumber, Ended, Process, ProcessEnd, ProgramCrash, Text, procfs};
+use pocketop_bpf::btf::Btf;
 
 pub(crate) struct Processes {
     /// By PID. Only processes that existed at the last reading.
     known: ByNumber<u32, Box<Known>>,
     source: Source,
+    /// Nothing without the rights for it.
+    ends: Option<Ends>,
+    /// Processes that ended while the last reading still found them. The next one says so.
+    early: Vec<(u32, End)>,
+    ended: Ended,
     debts: Vec<Debt>,
     users: Users,
     /// Unix seconds of the start of the system.
@@ -41,13 +48,16 @@ enum Source {
     Kernel(Tasks, Vec<Task>),
 }
 
-impl Default for Source {
-    fn default() -> Self {
-        match Tasks::start() {
-            Some(tasks) => Self::Kernel(tasks, Vec::new()),
-            None => Self::Files(procfs::Pids::default()),
-        }
+/// What the kernel does for this process: list all of them, and say how they end.
+fn ask_kernel() -> Option<(Tasks, Option<Ends>)> {
+    if !pocketop_bpf::is_allowed() {
+        return None;
     }
+    let description = std::fs::read("/sys/kernel/btf/vmlinux").ok()?;
+    let btf = Btf::parse(&description)?;
+    // It has checked that the kernel and the files use the same numbers.
+    let tasks = Tasks::start(&btf)?;
+    Some((tasks, Ends::start(&btf)))
 }
 
 impl Source {
@@ -190,9 +200,16 @@ impl Processes {
                 libc::sysconf(libc::_SC_NPROCESSORS_CONF),
             )
         };
+        let (source, ends) = match ask_kernel() {
+            Some((tasks, ends)) => (Source::Kernel(tasks, Vec::new()), ends),
+            None => (Source::Files(procfs::Pids::default()), None),
+        };
         Self {
             known: ByNumber::default(),
-            source: Source::default(),
+            source,
+            ends,
+            early: Vec::new(),
+            ended: Ended::default(),
             debts: Vec::new(),
             users: Users::default(),
             boot_time: procfs::boot_time(),
@@ -235,6 +252,7 @@ impl Processes {
         }
         self.had_work = with_work;
         self.settle(&ended);
+        self.read_ends(&ended);
 
         // Children that nobody saw have run since the last reading, on the cores that there are.
         // More can only come from a process that is hidden from this user.
@@ -445,6 +463,56 @@ impl Processes {
                 next = parent.process.parent;
             }
         }
+    }
+
+    /// `gone` are the processes that the reading before had, and this one has not.
+    fn read_ends(&mut self, gone: &ByNumber<u32, Box<Known>>) {
+        let Some(ends) = &mut self.ends else { return };
+        let (new, crashes) = ends.read();
+        let (now, up) = (crate::now(), super::ends::time_since_boot());
+        let time = |end: &End| now - (up.saturating_sub(end.ended) / 1_000_000) as i64;
+        let is_one = |known: &Known, end: &End| known.started == end.started / 1_000_000_000;
+        let mut processes = Vec::new();
+        for (pid, end) in std::mem::take(&mut self.early).into_iter().chain(new) {
+            if let Some(known) = gone.get(&pid).filter(|known| is_one(known, &end)) {
+                processes.push(ProcessEnd {
+                    pid,
+                    started: known.process.started,
+                    time: time(&end),
+                });
+            } else if self
+                .known
+                .get(&pid)
+                .is_some_and(|known| is_one(known, &end))
+            {
+                self.early.push((pid, end));
+            }
+        }
+        let crashes = crashes.into_iter().map(|crash| {
+            let known = gone.get(&crash.pid).or_else(|| self.known.get(&crash.pid));
+            // It can have started another program since.
+            let known =
+                known.filter(|known| is_one(known, &crash.end) && crash.is_called(&known.comm));
+            let group = crate::cgroup::parse(&format!("0::{}", crash.group));
+            ProgramCrash {
+                name: known.map_or(crash.name.into(), |known| known.process.name.clone()),
+                service: group.service.map(Text::from),
+                container: group.container.map(|(id, _)| id.into()),
+                pid: crash.pid,
+                time: time(&crash.end),
+                count: crash.count,
+                reason: super::ends::reason(crash.signal),
+            }
+        });
+        self.ended = Ended {
+            crashes: crashes.collect(),
+            processes,
+        };
+    }
+
+    /// How processes ended before the last reading. `container` is the full ID here.
+    pub(crate) fn take_ended(&mut self) -> Ended {
+        std::mem::take(&mut self.ended)
     }
 
     /// Full ID and cgroup of every container with a process in it.
