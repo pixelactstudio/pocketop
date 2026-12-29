@@ -270,13 +270,16 @@ fn started(store: &Store, time: i64, uptime: u64) -> Vec<Event> {
 }
 
 pub fn gap(millis: i64, why: &str) -> String {
+    format!("Nothing was recorded for {}: {why}", length(millis))
+}
+
+pub fn length(millis: i64) -> String {
     let minutes = millis / 60_000;
-    let length = match (minutes / 1_440, minutes / 60 % 24, minutes % 60) {
+    match (minutes / 1_440, minutes / 60 % 24, minutes % 60) {
         (0, 0, minutes) => format!("{minutes} min"),
         (0, hours, minutes) => format!("{hours} h {minutes} min"),
         (days, hours, _) => format!("{days} d {hours} h"),
-    };
-    format!("Nothing was recorded for {length}: {why}")
+    }
 }
 
 #[cfg(test)]

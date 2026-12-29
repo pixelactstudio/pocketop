@@ -25,7 +25,7 @@ echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 | [`usage`](#usage) | Who used what in a time: by app, user, service, container or remote address | yes |
 | [`usageOver`](#usageover) | The same for a few names in steps, ready for a graph | yes |
 | [`runs`](#runs) | Every start and end of a program | yes |
-| [`events`](#events) | What happened: services, containers, ports, alerts, devices | yes |
+| [`events`](#events) | What happened: services, containers, ports, crashes, alerts, devices | yes |
 | [`processDetails`](#processdetails) | Path, folder, files, ports, connections and control group of one process | no |
 | [`logs`](#logs) | The journal or the event log | no |
 | [`logActivity`](#logactivity) | How many lines the log has in each minute, and how many are warnings and errors | no |
@@ -385,8 +385,8 @@ backup run, and how long did it take?":
 ```json
 { "id": 16, "request": { "type": "runs", "range": { "from": 1767139200000, "to": 1767225600000 }, "app": "backup", "limit": 10 } }
 { "type": "reply", "id": 16, "reply": { "type": "runs", "value": [
-  { "pid": 127423, "started": 1767182406000, "ended": 1767182410676, "cpuMs": 306, "memoryPeak": 5783552 },
-  { "pid": 127380, "started": 1767182402000, "ended": 1767182404677, "cpuMs": 92, "memoryPeak": 5783552 }
+  { "pid": 127423, "started": 1767182406000, "ended": 1767182410676, "exact": true, "cpuMs": 306, "memoryPeak": 5783552 },
+  { "pid": 127380, "started": 1767182402000, "ended": 1767182404677, "exact": false, "cpuMs": 92, "memoryPeak": 5783552 }
 ] } }
 ```
 
@@ -395,8 +395,12 @@ backup run, and how long did it take?":
 | `app` | The program, as `usage` calls it |
 | `limit` | At most this many, up to 200 |
 
-`ended` is `null` while it still runs. Unlike in the list of processes, `started` is in milliseconds here. The
-last minute can be missing, because it is not written yet.
+`ended` is `null` while it still runs. When `exact` is `true`, the process ended right then. Otherwise nobody
+saw the end: `ended` is when the process was last seen, and it went on for up to one `everyProcesses` after that,
+or for longer if the agent itself stopped. Only Linux 5.11 or newer [tells the end](how-it-works.md#how-programs-end).
+
+Unlike in the list of processes, `started` is in milliseconds here. The last minute can be missing, because it is
+not written yet.
 
 ### events
 
@@ -415,10 +419,22 @@ What happened, newest first:
 
 | Field | |
 |---|---|
-| `kinds` | `agent`, `service`, `container`, `port`, `alertFiring`, `alertResolved`, `device` and `action`. Empty means all |
+| `kinds` | `agent`, `service`, `container`, `port`, `alertFiring`, `alertResolved`, `device`, `action`, `crash` and `outOfMemory`. Empty means all. More can come, so show a kind that you do not know by its `message` |
 | `limit` | At most this many, up to 1000. For more, ask again with `to` set to the oldest `time` you have |
 
 For an alert, `subject` is the name of the rule, and `about` which disk, sensor, process or service it was.
+
+A `crash` is a program that ended by its own error, and `outOfMemory` one that the kernel ended because memory ran
+out. Both come only from Linux 5.11 or newer, with the severity `warning`. `subject` is the program, and `about` its
+container, or else its service, or `null`. `time` is the exact end. When a program does this again and again, one event
+stands for many: the `message` has the number, and `time` is the last one.
+
+```json
+{ "type": "reply", "id": 6, "reply": { "type": "events", "value": [{
+  "time": 1767201000000, "kind": "crash", "severity": "warning", "subject": "Xorg", "about": "sddm.service",
+  "message": "Xorg of sddm.service crashed: it used memory that is not its own (SIGSEGV). It was process 1234"
+}] } }
+```
 
 ### status
 
@@ -950,12 +966,13 @@ export type Event = {
   time: number;
   kind: EventKind;
   severity: Severity;
-  /** The service, container, port, rule or device it is about. */
+  /** The service, container, port, rule, device or program it is about. */
   subject: string;
   message: string;
   /**
    * For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
-   * for alerts that were recorded before this was kept.
+   * for alerts that were recorded before this was kept. For a program that crashed or was
+   * killed: its container, or else its service, if it has one.
    */
   about: string | null;
 };
@@ -968,7 +985,9 @@ export type EventKind =
   | "alertFiring"
   | "alertResolved"
   | "device"
-  | "action";
+  | "action"
+  | "crash"
+  | "outOfMemory";
 
 export type Fan = {
   label: string;
@@ -1520,6 +1539,8 @@ export type Run = {
   started: number;
   /** Nothing while it still runs. */
   ended: number | null;
+  /** Whether it ended right then. Otherwise it was seen for the last time then, and ended later. */
+  exact: boolean;
   cpuMs: number;
   memoryPeak: number;
 };

@@ -341,10 +341,12 @@ const isUsagePoint = object<UsagePoint>({
 
 export const isUsageSeries = object<UsageSeries>({ name: string, points: array(isUsagePoint, 10_000) });
 
-export const isRun = object<Run>({
+/** An older agent does not send `exact`. */
+export const isRun = object<Omit<Run, 'exact'> & { exact: boolean | null }>({
   pid: number,
   started: number,
   ended: optional(number),
+  exact: optional(boolean),
   cpuMs: number,
   memoryPeak: number,
 });

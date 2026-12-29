@@ -21,7 +21,7 @@ import { useTheme } from '@/ui/theme';
 import { useFrame } from '@/ui/use-live';
 import { Says, Waiting } from '@/ui/waiting';
 
-const FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Phones', 'Pocketop'] as const;
+const FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Crashes', 'Phones', 'Pocketop'] as const;
 type Filter = (typeof FILTERS)[number];
 
 const KINDS: Partial<Record<Filter, EventKind[]>> = {
@@ -29,6 +29,7 @@ const KINDS: Partial<Record<Filter, EventKind[]>> = {
   Services: ['service'],
   Containers: ['container'],
   Ports: ['port'],
+  Crashes: ['crash', 'outOfMemory'],
   Phones: ['device', 'action'],
   Pocketop: ['agent'],
 };

@@ -58,7 +58,9 @@ impl Event {
     /// What a person would call trouble. A service that somebody stopped is none.
     pub fn trouble(&self) -> Trouble {
         match Trouble::of(&self.severity) {
-            Trouble::Warning if self.kind == "alertFiring" => Trouble::Warning,
+            Trouble::Warning if matches!(&*self.kind, "alertFiring" | "crash" | "outOfMemory") => {
+                Trouble::Warning
+            }
             Trouble::Warning if self.kind == "service" && self.message.contains("fail") => {
                 Trouble::Warning
             }
@@ -451,6 +453,7 @@ impl Past {
             time: event.time,
             source: match event.kind.as_str() {
                 "alertFiring" | "alertResolved" => "alert".into(),
+                "outOfMemory" => "memory".into(),
                 kind => kind.into(),
             },
             text: event.sentence(),

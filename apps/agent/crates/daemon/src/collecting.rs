@@ -157,6 +157,9 @@ pub struct Worker {
     meter_tried: Instant,
     /// What the last screen with it got, and when it was read.
     busiest: Option<(Instant, Busiest)>,
+    /// Whether the last reading of the processes was one to record. What ended before that is of no
+    /// interest.
+    records_ends: bool,
     outputs: Outputs,
 }
 
@@ -179,6 +182,7 @@ impl Worker {
             meter: None,
             meter_tried: Instant::now(),
             busiest: None,
+            records_ends: false,
             in_file,
             changes,
             config,
@@ -324,6 +328,14 @@ impl Worker {
             false => Needs::default(),
         };
         let mut snapshot = collector.collect(needs);
+        let ended = collector.take_ended();
+        if !self.config.collectors.processes {
+            self.records_ends = false;
+        } else if needs.processes && std::mem::replace(&mut self.records_ends, true) {
+            for event in self.recorder.add_ended(snapshot.time, ended) {
+                self.outputs.history.event(event);
+            }
+        }
         let traffic = match &mut self.meter {
             Some(meter) if needs.processes => Some(meter.read()),
             _ => None,
@@ -537,6 +549,9 @@ impl Worker {
             live: false,
         };
         self.read(all, collector);
+        for event in self.recorder.changes.rest_of_crashes() {
+            self.outputs.history.event(event);
+        }
         self.outputs.history.event(event(
             now(),
             EventKind::Agent,

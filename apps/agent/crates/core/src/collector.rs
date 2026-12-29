@@ -15,7 +15,9 @@ use crate::kept::Kept;
 use crate::ports::Ports;
 use crate::processes::{Processes, elapsed, rate};
 use crate::services::Services;
-use crate::{Battery, Cpu, Fan, Memory, Needs, Network, Snapshot, Temperature, battery, gpu};
+use crate::{
+    Battery, Cpu, Ended, Fan, Memory, Needs, Network, Snapshot, Temperature, battery, gpu,
+};
 
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
@@ -49,6 +51,7 @@ pub struct Collector {
     #[cfg(target_os = "linux")]
     power: crate::power::Power,
     processes: Processes,
+    ended: Ended,
     services: Services,
     containers: Containers,
     ports: Ports,
@@ -90,6 +93,7 @@ impl Collector {
             processes: Processes::new(),
             #[cfg(not(target_os = "linux"))]
             processes: Processes::new()?,
+            ended: Ended::default(),
             services: Services::default(),
             containers: Containers::default(),
             ports: Ports::default(),
@@ -108,6 +112,11 @@ impl Collector {
             #[cfg(not(target_os = "linux"))]
             self.processes.read()
         });
+        #[cfg(target_os = "linux")]
+        {
+            self.ended = self.processes.take_ended();
+            self.containers.name_crashes(&mut self.ended.crashes);
+        }
         #[cfg(target_os = "linux")]
         let groups = self.processes.containers();
         #[cfg(not(target_os = "linux"))]
@@ -167,6 +176,12 @@ impl Collector {
     /// Why the last reading does not have all containers.
     pub fn containers_missing(&self) -> Option<&str> {
         self.containers.missing()
+    }
+
+    /// How processes ended between the last two readings of them. Only on Linux, and only with the
+    /// rights for it.
+    pub fn take_ended(&mut self) -> Ended {
+        std::mem::take(&mut self.ended)
     }
 
     fn cpu(&mut self) -> Cpu {

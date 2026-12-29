@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 
 use pocketop_config::Collectors;
 use pocketop_core::{
-    Event, EventKind, Metric, Needs, Process, Reading, Sample, Scan, Severity, Snapshot,
+    Ended, Event, EventKind, Metric, Needs, Process, ProcessEnd, Reading, Sample, Scan, Severity,
+    Snapshot,
 };
 use pocketop_traffic::Traffic;
 
@@ -20,6 +21,8 @@ const BREAK: Duration = Duration::from_secs(60);
 pub struct Recorder {
     totals: Totals,
     pub changes: Changes,
+    /// Since the last recording.
+    ended: Vec<ProcessEnd>,
     system: Clock,
     scans: Clock,
     /// Seconds the machine was up at the last recording.
@@ -66,6 +69,12 @@ impl Recorder {
             self.totals
                 .add_processes(&mut snapshot.processes, traffic, at);
         }
+    }
+
+    /// Takes in how processes ended, and says what is worth an event.
+    pub fn add_ended(&mut self, now: i64, ended: Ended) -> Vec<Event> {
+        self.ended.extend(ended.processes);
+        self.changes.crashes(now, ended.crashes)
     }
 
     /// Whether the rates of the processes cover less than the time since the last recording.
@@ -120,6 +129,7 @@ impl Recorder {
         if due.processes {
             if needs.processes {
                 let (processes, remotes) = self.totals.take_processes();
+                let ended = std::mem::take(&mut self.ended);
                 if let Some((start, end)) = self.scans.take(now, at)
                     && collectors.processes
                 {
@@ -133,6 +143,7 @@ impl Recorder {
                         end,
                         processes,
                         remotes,
+                        ended,
                     });
                 }
             }
