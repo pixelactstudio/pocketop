@@ -24,6 +24,8 @@ test('knows its own links only', () => {
   assert.equal(pageOf(LIST_LINK), '/');
   assert.equal(pageOf(machineLink('a/b')), '/machine/a%2Fb');
   assert.equal(pageOf('pocketop:///widget?id=7'), '/widget?id=7');
+  assert.equal(pageOf('pocketop:///settings/update'), '/settings/update');
+  assert.equal(pageOf('pocketop:///settings/usage'), null);
   assert.equal(pageOf('pocketop://pair?v=1'), null);
   assert.equal(pageOf('https://example.com/machine/a'), null);
 });

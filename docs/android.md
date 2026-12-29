@@ -29,8 +29,12 @@ never updates by itself:
 2. Tap **Update to** with the new version. The first time, Android asks you to allow Pocketop to install
    apps. Allow it, and go back. Before Android 8, this is **Unknown sources** in the security settings.
    On Android 7.0, the page of the release opens instead, and you install the file yourself.
-3. Android asks whether to install the update. Confirm it. Your machines stay. The app closes while it
-   is installed.
+3. The page and the first screen show how far the download is. You can leave the app meanwhile. If
+   notifications are allowed, one shows the progress and says when the update is ready.
+4. Android asks whether to install the update. Confirm it. Your machines stay. The app closes while it
+   is installed. Open it again after that: the first screen says that it was updated.
+
+If an update does not work, the page says why, also after the app was closed, and you can try again.
 
 The app downloads the file from the [releases on GitHub](https://github.com/pixelactstudio/pocketop/releases)
 and compares it with the checksum of the release. Android only installs it when it is signed with the
@@ -118,7 +122,8 @@ thing already, it opens that one. This needs the right to change alert rules.
   pin again and it shows the first card that is awake. A sign marks the card that is on the overview.
 - **Hold a live graph** and it stops. Move the finger to read a value. It goes on when you let go.
 - **Keep the screen on** in the settings holds the screen on while you watch live values.
-- **What is new** in the settings lists what has changed. It opens once by itself after an update.
+- **What is new** opens once by itself after an update that has something to show, with moving pictures.
+  Later it is in the settings, as a list.
 - **Report a problem** in the settings opens a new issue on GitHub in your browser. The versions of the
   app, of Android and of Pocketop on your machines are filled in. Names of machines, addresses and
   programs are not. Anyone can read the issue.

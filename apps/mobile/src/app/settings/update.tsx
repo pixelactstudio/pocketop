@@ -1,8 +1,9 @@
+import { partOf } from '@pocketop/client/format.ts';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
-import { pageOf, PROBLEMS } from '@/lib/update';
+import { pageOf, percentOf, PROBLEMS } from '@/lib/update';
 import { changeSettings, useSettings } from '@/settings';
 import { TopBar } from '@/ui/bars';
 import { Button } from '@/ui/button';
@@ -11,17 +12,20 @@ import { FactRow, ListRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
-import { useBack } from '@/ui/use-back';
-import { check, INSTALLED, useNewer } from '@/update';
+import { BarRow } from '@/ui/values';
+import { check, INSTALLED, startUpdate, useNewer, useRefused, useUpdating } from '@/update';
 
-import phone from '../../../modules/pocketop-phone';
+import phone, { type Updating } from '../../../modules/pocketop-phone';
 
 const API = Number(Platform.Version);
 
 export default function Updates() {
   const router = useRouter();
   const { updates } = useSettings();
-  const { version } = useNewer();
+  const newer = useNewer();
+  const updating = useUpdating();
+  // Also when the check was switched off meanwhile.
+  const version = updating.step === 'idle' ? newer : updating.version;
 
   return (
     <Page top={<TopBar title="Updates" onBack={() => router.back()} />}>
@@ -40,7 +44,7 @@ export default function Updates() {
         />
         <View>
           <FactRow name="Installed" value={INSTALLED} />
-          {version ? <Newer version={version} /> : updates ? <CheckNow /> : null}
+          {version ? <Newer version={version} updating={updating} /> : updates ? <CheckNow /> : null}
         </View>
         <Text kind="secondLine" color="textQuiet" style={styles.note}>
           The check asks github.com for the number of the latest version. It sends nothing about you, this phone or your
@@ -69,64 +73,52 @@ function CheckNow() {
   );
 }
 
-/** The update itself goes on in Kotlin when this page is left. */
-function Newer({ version }: { version: string }) {
-  const [updating, setUpdating] = useState(() => phone.updating());
-  /** The settings of Android were opened, to allow the installation. */
-  const [allowing, setAllowing] = useState(false);
-  const [refused, setRefused] = useState(false);
-
-  useEffect(() => {
-    const look = () => setUpdating(phone.updating());
-    const subscription = phone.addListener('onUpdate', look);
-    look();
-    return () => subscription.remove();
-  }, []);
-  useBack(() => {
-    setUpdating(phone.updating());
-    if (!allowing) return;
-    setAllowing(false);
-    if (phone.canInstall()) phone.update(version);
-    else setRefused(true);
-  });
-
+function Newer({ version, updating }: { version: string; updating: Updating }) {
+  const refused = useRefused();
+  const { step, version: tried, done, total } = updating;
+  const problem = tried === version ? updating.problem : null;
+  const percent = percentOf(updating);
+  const says =
+    step === 'downloading'
+      ? 'You can leave the app meanwhile.'
+      : step === 'installing'
+        ? 'Android will ask in a moment.'
+        : step === 'confirm'
+          ? 'Android asks before it installs the update. The app closes for that. Open it again after a moment.'
+          : refused
+            ? API < 26
+              ? 'To update, allow unknown sources in the security settings.'
+              : 'To update, allow Pocketop to install apps.'
+            : problem
+              ? PROBLEMS[problem]
+              : null;
   const start = () => {
     // Android 7.0 does not know who signed the certificate of the server with the files. A browser does.
-    if (API < 25) return void Linking.openURL(pageOf(version)).catch(console.warn);
-    setRefused(false);
-    if (phone.canInstall()) return phone.update(version);
-    setAllowing(true);
-    phone.openInstallSettings();
+    if (API < 25) Linking.openURL(pageOf(version)).catch(console.warn);
+    else startUpdate(version);
   };
-  const { step, percent, problem } = updating;
-  const says = refused
-    ? API < 26
-      ? 'To update, allow unknown sources in the security settings.'
-      : 'To update, allow Pocketop to install apps.'
-    : step === 'confirm'
-      ? 'Android asks before it installs it. Tap Install if you do not see its question.'
-      : problem
-        ? PROBLEMS[problem]
-        : null;
-
   return (
     <View>
       <FactRow name="New version" value={version} />
       <FactRow name="What is new" value="GitHub" onPress={() => Linking.openURL(pageOf(version))} />
+      {step === 'downloading' ? (
+        <BarRow
+          title={percent === null ? 'Connecting to GitHub' : 'Downloading'}
+          value={percent === null ? '' : `${percent}%`}
+          share={(percent ?? 0) / 100}
+          note={percent === null ? undefined : partOf(done, total)}
+        />
+      ) : null}
       <View style={styles.action}>
-        {step === 'confirm' ? (
-          <Button label="Install" onPress={() => void phone.confirmUpdate().catch(console.warn)} />
-        ) : (
-          <Button
-            label={
-              step === 'downloading' ? `Downloading, ${percent}%` : step === 'installing' ? 'Installing' : `Update to ${version}`
-            }
-            working={step !== 'idle'}
-            onPress={start}
-          />
-        )}
+        {step === 'installing' ? <Button label="Preparing the installation" working onPress={start} /> : null}
+        {step === 'confirm' ? <Button label="Install" onPress={() => void phone.confirmUpdate().catch(console.warn)} /> : null}
+        {step === 'idle' ? <Button label={problem ? 'Try again' : `Update to ${version}`} onPress={start} /> : null}
         {says ? (
-          <Text kind="secondLine" color="textQuiet" accessibilityLiveRegion="polite">
+          <Text
+            kind="secondLine"
+            color={step === 'idle' && problem && problem !== 'cancelled' ? 'critical' : 'textQuiet'}
+            accessibilityLiveRegion="polite"
+          >
             {says}
           </Text>
         ) : null}

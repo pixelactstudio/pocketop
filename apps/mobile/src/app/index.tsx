@@ -9,6 +9,7 @@ import { matching, movedTo } from '@pocketop/client/order.ts';
 import { hasNew } from '@/lib/notifications';
 import { sheetFor } from '@/lib/telemetry';
 import { arrange, useMachines, type Entry } from '@/machines';
+import { newsPage } from '@/lib/news';
 import { takeNews } from '@/news';
 import { useNotifications } from '@/notifications';
 import { askForRow } from '@/reading';
@@ -47,7 +48,7 @@ export default function Machines() {
   const waits = asks && entries.length > 0;
   useFocusEffect(
     useCallback(() => {
-      if (!waits && takeNews()) router.push('/settings/news');
+      if (!waits && takeNews()) router.push(newsPage());
     }, [waits, router]),
   );
   if (entries.length === 0 && !welcomed) return <Redirect href="/welcome" />;
