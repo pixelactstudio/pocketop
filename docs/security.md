@@ -59,17 +59,42 @@ can only be changed in the config file.
 ## The page in the browser
 
 `pocketop web` runs with your rights, only while you run it, and does not run as root. It listens on
-`127.0.0.1`, so other machines cannot reach it. The page can only look: the server passes on no request
-that changes something.
+`127.0.0.1`, so other machines cannot reach it. The page shows this computer and the machines that you
+pair with it.
+
+What a browser may do depends on when it signed in:
+
+| Login | May |
+|---|---|
+| Made before this `pocketop web` started | Look, without logs |
+| Made while it runs | Also read logs, and add, rename and remove machines |
+| Made with a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers and what is recorded |
+
+The last two end when `pocketop web` stops. Your own rights stay the limit: on this computer the page
+can change nothing that you cannot change with `pocketop` yourself. Pairing other devices, their
+rights and the usage reports cannot be changed from the page.
 
 - Each browser signs in once, with a link that works once and for five minutes. The computer keeps only
   hashes of these codes and of the logins, in a file that only you can read. **Sign out** in the page
-  ends a login.
-- Other websites cannot use the page, because the server refuses a login or a live connection from any
-  other address.
-- On a computer that you share with other users, sign out when you are done. While `pocketop web` is
-  not running, another user can take its port, and would get the login of your browser if you open the
-  address then. Such a login can look at this computer, and nothing more.
+  ends a login and its open connections.
+- Other websites cannot use the page, because the server refuses a login, a change or a live connection
+  from any other address.
+- When `pocketop web` opens the browser itself, other users of this computer can read the link in the
+  list of running programs, and whoever uses it first gets the login. `pocketop web` then says
+  `Signed in: …`, and your browser cannot use the link. On a computer that you share, use `--no-open`
+  and copy the link yourself.
+- On a computer that you share, also sign out when you are done. While `pocketop web` is not running,
+  another user can take its port, and would get the login of your browser if you open the address then.
+  Such a login can look at this computer and your paired machines, without logs, and nothing more.
+
+To another machine, `pocketop web` is a paired device, like a phone. It accepts only the certificate
+from the pairing link. The machine decides what it may do there: only look, until an administrator
+allows more. It never gets more than the login of the browser may do.
+
+`pocketop web` keeps a key for each of these machines, in a file that only you can read. Whoever gets
+that file can connect to them with the rights of this device. Removing a machine in the page only
+forgets it on this computer. So that the machine refuses the key too, run `pocketop devices revoke`
+there.
 
 ## The Android app
 

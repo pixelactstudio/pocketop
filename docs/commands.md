@@ -39,9 +39,14 @@ explains a command, and `pocketop --version` prints the version.
 
 | Command | Does |
 |---|---|
-| `pocketop web` | Shows this computer on a page in the browser, live. The page can only look. It prints a link that works once, opens it and runs until Ctrl-C. Only this computer can reach it. When it already runs, this gives a new link |
+| `pocketop web` | Shows this computer and your paired machines on a page in the browser, live. It prints a link that works once, opens it and runs until Ctrl-C. Only this computer can reach the page. A browser that signs in with the link can also read logs, and add and remove machines. When it already runs, this gives a new link |
+| `pocketop web --control` | The same, and the link also lets the browser end processes, restart services, and change alert rules, receivers and what is recorded, until `pocketop web` stops |
 | `pocketop web --port <port>` | Uses another port than 7678 |
 | `pocketop web --no-open` | Only prints the link |
+
+To show another machine on the page, run `pocketop pair` there and give the link to the page. That
+machine sees it as a paired device: it may only look, until an administrator there allows more. See
+[what the page may do](security.md#the-page-in-the-browser).
 
 ## What is going on
 
