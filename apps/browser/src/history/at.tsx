@@ -16,7 +16,7 @@ import {
 } from '@pocketop/client/format.ts';
 import { appName, gapSentence } from '@pocketop/client/measures.ts';
 import { asProcesses, curvesOf, HISTORY_METRICS } from '@pocketop/client/past.ts';
-import { keyOf, type Row, rowsOfProcesses, shortService } from '@pocketop/client/running.ts';
+import { keyOf, type Row, rowsOfProcesses, whereOf } from '@pocketop/client/running.ts';
 import { usualStep } from '@pocketop/client/series.ts';
 import type { Point, ProcessesAt } from '@pocketop/protocol';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
@@ -193,8 +193,8 @@ function Ran({ at }: { at: ReturnType<typeof useAsk<ProcessesAt>> }) {
   const total = at.data ? (exact ? at.data.processes.length : rows.length) : 0;
   const wanted = filter.trim().toLowerCase();
   const ofWhom = (row: Row) => {
-    const { container, service, user } = row.processes[0]!;
-    return clean(container ?? (service === null ? user : shortService(service)));
+    const first = row.processes[0]!;
+    return clean(whereOf(first) ?? first.user);
   };
   const shows = (row: Row) => `${row.name} ${ofWhom(row)}`.toLowerCase().includes(wanted);
   const hasNetwork = rows.some((row) => network(row) > 0);

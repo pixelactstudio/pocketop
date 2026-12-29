@@ -1,6 +1,7 @@
 // The programs of the overview: what each of them takes now.
 import { clean } from '@pocketop/client/check.ts';
 import { coresParts, count, sizeParts, speedParts, type Amount } from '@pocketop/client/format.ts';
+import { whereOf } from '@pocketop/client/running.ts';
 import type { Program } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
 import { Fragment, memo, useState } from 'react';
@@ -14,7 +15,7 @@ import { type Column, Table } from './parts/table.tsx';
 const LEAST_RATE = 1024;
 
 const keyOf = ({ name, user, service, container }: Program) => JSON.stringify([name, user, service, container]);
-const ofWhom = ({ container, service, user }: Program) => clean(container ?? service ?? user);
+const ofWhom = (program: Program) => clean(whereOf(program) ?? program.user);
 const network = ({ downRate, upRate }: Program) => (downRate === null && upRate === null ? null : (downRate ?? 0) + (upRate ?? 0));
 
 const disk = (program: Program) => program.readRate + program.writeRate;

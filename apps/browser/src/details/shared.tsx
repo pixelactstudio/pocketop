@@ -4,6 +4,7 @@ import { clean } from '@pocketop/client/check.ts';
 import { count, speed } from '@pocketop/client/format.ts';
 import { topApps, topTotals, type By } from '@pocketop/client/measures.ts';
 import { summary } from '@pocketop/client/range.ts';
+import { whereOf } from '@pocketop/client/running.ts';
 import type { Metric, Point, Program } from '@pocketop/protocol';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
@@ -83,7 +84,7 @@ export function Using({
             params={{ id: machine.id, name: program.name }}
             mark={<ProgramMark name={program.name} inside={program.container ?? program.service} />}
             name={clean(program.name)}
-            second={clean(program.container ?? program.service ?? program.user)}
+            second={clean(whereOf(program) ?? program.user)}
             value={value(program)}
           />
         )}
@@ -125,7 +126,7 @@ export function UsingRates({ label, rows, columns }: { label: string; rows: Rate
                 <ProgramMark name={name} inside={isContainer ? (program?.name ?? null) : (program?.container ?? program?.service ?? null)} />
                 <span className="words">
                   <span className="title">{clean(name)}</span>
-                  {program ? <span className="second">{isContainer ? 'container' : clean(program.container ?? program.service ?? program.user)}</span> : null}
+                  {program ? <span className="second">{isContainer ? 'container' : clean(whereOf(program) ?? program.user)}</span> : null}
                 </span>
               </Link>
             </th>

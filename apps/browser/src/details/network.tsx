@@ -5,6 +5,7 @@ import { size, speed, speedParts } from '@pocketop/client/format.ts';
 import { sum } from '@pocketop/client/live.ts';
 import { busiestPrograms, containerOrName, slices } from '@pocketop/client/programs.ts';
 import { summary } from '@pocketop/client/range.ts';
+import { whereOf } from '@pocketop/client/running.ts';
 import { combine } from '@pocketop/client/series.ts';
 import type { Network, Program, UsageTotal } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
@@ -226,7 +227,7 @@ function DataUsed({ programs }: { programs: Program[] }) {
                           <span className="words">
                             <span className="title">{clean(app.name)}</span>
                             {running ? (
-                              <span className="second">{clean(running.container ? 'container' : (running.service ?? running.user))}</span>
+                              <span className="second">{clean(running.container ? 'container' : (whereOf(running) ?? running.user))}</span>
                             ) : null}
                           </span>
                         </Link>

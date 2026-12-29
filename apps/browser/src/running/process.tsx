@@ -5,7 +5,7 @@ import { clock, coresParts, count, plural, size, when } from '@pocketop/client/f
 import { appName } from '@pocketop/client/measures.ts';
 import { familyOf, rowsOf, sumOf } from '@pocketop/client/programs.ts';
 import { readable } from '@pocketop/client/rules.ts';
-import { shortService } from '@pocketop/client/running.ts';
+import { shortService, whereOf } from '@pocketop/client/running.ts';
 import { portsText, splitPath } from '@pocketop/client/used.ts';
 import type { Process, ProcessDetails } from '@pocketop/protocol';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
@@ -80,7 +80,7 @@ function Running({ process }: { process: Process }) {
 
   const { cpu, memory, processes } = state.live;
   const name = clean(process.name);
-  const where = process.container ?? (process.service === null ? null : shortService(process.service));
+  const where = whereOf(process);
   const ports = portsText(found?.ports ?? state.live.ports.filter((port) => port.pid === pid), clean(machine.name));
   const family = familyOf(process, processes);
   const members = rowsOf(family.branches).map((row) => row.process);

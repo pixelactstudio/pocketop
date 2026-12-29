@@ -2,7 +2,7 @@
 import { clean } from '@pocketop/client/check.ts';
 import { count, coresParts, plural, sizeParts } from '@pocketop/client/format.ts';
 import { branchesOf, finds, rowsOf, sumOf } from '@pocketop/client/programs.ts';
-import { rowsOfFamilies, rowsOfProcesses, shortService, sorted, type Row, type Sort } from '@pocketop/client/running.ts';
+import { rowsOfFamilies, rowsOfProcesses, sorted, type Row, type Sort, whereOf } from '@pocketop/client/running.ts';
 import type { Process } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
 import { type CSSProperties, useRef, useState } from 'react';
@@ -31,7 +31,6 @@ const SORT_OF: Record<string, Sort> = { cpu: 'CPU', memory: 'Memory', disk: 'Dis
 const down = (process: Pick<Process, 'downRate' | 'upRate'>) =>
   process.downRate === null && process.upRate === null ? null : (process.downRate ?? 0) + (process.upRate ?? 0);
 
-const whereOf = ({ container, service }: Process) => container ?? (service === null ? null : shortService(service));
 
 const COLUMNS: (Column<Row> & { only?: Mode })[] = [
   { id: 'name', name: 'Name', by: (row) => row.name, className: 'c-name' },

@@ -30,6 +30,10 @@ export type Row = {
 /** `nginx` for `nginx.service`. Windows names have no ending. */
 export const shortService = (name: string): string => name.replace(/\.service$/, '');
 
+/** What a process runs in: its container, else its service under the short name, else nothing. */
+export const whereOf = ({ container, service }: { container: string | null; service: string | null }): string | null =>
+  container ?? (service === null ? null : shortService(service));
+
 export const keyOf = ({ name, service, container }: Process): string => JSON.stringify([name, service, container]);
 
 /** The values as far as a row shows them. Rows that look the same then keep their places. */
