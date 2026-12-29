@@ -11,8 +11,7 @@ const FILE = 'apps/mobile/src/lib/news.ts';
 export function missing({ title, body, files, after, version }) {
   const changesApp = files.some((file) => /^apps\/mobile\/(src|modules)\//.test(file) && !/\.test\.ts$|\/test\//.test(file));
   if (!/^feat(\([^)]*\))?!?:/.test(title) || !changesApp) return null;
-  // The template explains it in a comment, which is no reason.
-  if (/^No news: *\S/m.test(body.replace(/<!--[\s\S]*?-->/g, ''))) return null;
+  if (/^No news: *\S/m.test(body)) return null;
   if (!files.includes(FILE)) {
     return `This changes the app, but not ${FILE}. Add what people can do now, or write "No news: " and the reason into the text of the pull request.`;
   }

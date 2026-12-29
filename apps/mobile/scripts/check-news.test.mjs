@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { missing } from './check-news.mjs';
@@ -23,5 +24,7 @@ test('everything else does not', () => {
 test('a reason is enough, but only a real one', () => {
   assert.equal(says({ body: 'Text\r\n\r\nNo news: only for developers\r\n' }), null);
   assert.ok(says({ body: 'No news:' }));
-  assert.ok(says({ body: '<!-- or write\nNo news: and why -->' }));
+  const template = readFileSync(new URL('../../../.github/pull_request_template.md', import.meta.url), 'utf8');
+  assert.match(template, /No news: /);
+  assert.ok(says({ body: template }), 'the template only explains it');
 });
