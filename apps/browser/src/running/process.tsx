@@ -1,8 +1,7 @@
 // One process: what it uses now, what it is, what started it, its family, and ending it.
 import { aboutProgram } from '@pocketop/client/alert-me.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
-import { clock, coresParts, count, plural, share, size, sizeParts, speedParts, when } from '@pocketop/client/format.ts';
-import { percent } from '@pocketop/client/live.ts';
+import { clock, coresParts, count, plural, size, when } from '@pocketop/client/format.ts';
 import { appName } from '@pocketop/client/measures.ts';
 import { familyOf, rowsOf, sumOf } from '@pocketop/client/programs.ts';
 import { readable } from '@pocketop/client/rules.ts';
@@ -17,11 +16,10 @@ import { ProgramMark } from '../parts.tsx';
 import { DetailHead, useOpenDetail } from '../parts/detail.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts, Fold, Item, LinkItem } from '../parts/rows.tsx';
-import { Figures } from '../parts/stage.tsx';
 import { Answer, Command, Failed, NotAllowed, Nothing, useMay, Waiting } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { same } from './end.ts';
-import { AlertMe, LastMinute, SpanChoice, Tree, useEnd, useLinks, UseGraphs, usePast, useUse } from './shared.tsx';
+import { AlertMe, LastMinute, NowFigures, SpanChoice, Tree, useEnd, useLinks, UseGraphs, usePast, useUse } from './shared.tsx';
 import './running.css';
 
 /** More is not read by anyone, and each is a row. */
@@ -81,23 +79,12 @@ function Running({ process }: { process: Process }) {
   const found = details.data;
 
   const { cpu, memory, processes } = state.live;
-  const threads = cpu?.cores.length ?? 0;
   const name = clean(process.name);
   const where = process.container ?? (process.service === null ? null : shortService(process.service));
   const ports = portsText(found?.ports ?? state.live.ports.filter((port) => port.pid === pid), clean(machine.name));
   const family = familyOf(process, processes);
   const members = rowsOf(family.branches).map((row) => row.process);
   const total = sumOf(members);
-  const usedCpu = coresParts(process.cpu);
-  const usedMemory = sizeParts(process.memory);
-  const rate = (value: number | null) => {
-    if (value === null) return { value: '–' };
-    const { number, unit } = speedParts(value);
-    return { value: number, unit };
-  };
-  const network =
-    process.downRate === null && process.upRate === null ? null : (process.downRate ?? 0) + (process.upRate ?? 0);
-
   return (
     <>
       <DetailHead
@@ -112,21 +99,7 @@ function Running({ process }: { process: Process }) {
           ) : undefined
         }
       />
-      <div className="running-figures">
-        <Figures
-          figures={[
-            { name: 'CPU', value: usedCpu.number, unit: usedCpu.unit },
-            { name: 'Memory', value: usedMemory.number, unit: usedMemory.unit },
-            { name: 'Disk', ...rate(process.readRate + process.writeRate) },
-            { name: 'Network', ...rate(network) },
-          ]}
-        />
-      </div>
-      {threads > 0 && memory ? (
-        <p className="quiet">
-          {share(process.cpu / threads)} of the CPU, {share(percent(process.memory, memory.total))} of the memory
-        </p>
-      ) : null}
+      <NowFigures of={[process]} />
       <LastMinute name={name} of={(live) => live.processes.filter((one) => same(one, process))} />
 
       <Section title="This process">

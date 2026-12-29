@@ -3,11 +3,11 @@
 import { partsOf, ruleFor, type Wish } from '@pocketop/client/alert-me.ts';
 import { clean } from '@pocketop/client/check.ts';
 import { gaps, ran, type RunState } from '@pocketop/client/events.ts';
-import { cores, dates, plural, shareExactly, size, span as spanWords, speed, speedParts, when, type Amount } from '@pocketop/client/format.ts';
-import { curve, sum, type Live } from '@pocketop/client/live.ts';
+import { cores, coresParts, dates, plural, share, shareExactly, size, sizeParts, span as spanWords, speed, speedParts, when, type Amount } from '@pocketop/client/format.ts';
+import { curve, percent, sum, type Live } from '@pocketop/client/live.ts';
 import { appName } from '@pocketop/client/measures.ts';
 import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@pocketop/client/past.ts';
-import { branchesOf, MEASURES, rowsOf, type Measure } from '@pocketop/client/programs.ts';
+import { branchesOf, MEASURES, rowsOf, sumOf, type Measure } from '@pocketop/client/programs.ts';
 import { niceTop } from '@pocketop/client/series.ts';
 import { coresTop, eventWord, topName, usedAt } from '@pocketop/client/used.ts';
 import type { Event, GroupBy, Process, TimeRange, UsagePoint } from '@pocketop/protocol';
@@ -23,6 +23,7 @@ import { askFirst } from '../parts/dialog.tsx';
 import { Band, GraphGroup, RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts, Fold, Item, LinkItem } from '../parts/rows.tsx';
+import { Figures } from '../parts/stage.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
 import { useAsk } from '../use.ts';
 import { endsWith, endThem, keyOfProcess, notEnded, same, type Which } from './end.ts';
@@ -91,6 +92,39 @@ export function Tree({ processes, inList = false, first = 8 }: { processes: Proc
         />
       )}
     </Fold>
+  );
+}
+
+/**
+ * What these processes use now, together: the same four numbers in the same order on every detail,
+ * and their share of the machine. `cpu` and `memory` are for what knows these better itself.
+ */
+export function NowFigures({ of: processes, cpu, memory }: { of: Process[]; cpu?: number | null; memory?: number | null }) {
+  const { state } = useScreen();
+  const use = sumOf(processes);
+  const used = cpu ?? use.cpu;
+  const held = memory ?? use.memory;
+  const threads = state.live.cpu?.cores.length ?? 0;
+  const total = state.live.memory?.total ?? 0;
+  const figure = (name: string, amount: Amount | null) =>
+    amount ? { name, value: amount.number, unit: amount.unit } : { name, value: '–' };
+  const measured = use.downRate !== null || use.upRate !== null;
+  return (
+    <>
+      <Figures
+        figures={[
+          figure('CPU', coresParts(used)),
+          figure('Memory', sizeParts(held)),
+          figure('Disk', processes.length ? speedParts(use.readRate + use.writeRate) : null),
+          figure('Network', measured ? speedParts((use.downRate ?? 0) + (use.upRate ?? 0)) : null),
+        ]}
+      />
+      {threads > 0 && total > 0 ? (
+        <p className="quiet">
+          {share(used / threads)} of the CPU, {share(percent(held, total))} of the memory
+        </p>
+      ) : null}
+    </>
   );
 }
 

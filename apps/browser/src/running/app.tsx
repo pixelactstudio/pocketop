@@ -2,10 +2,9 @@
 import { placeName } from '@pocketop/client/addresses.ts';
 import { aboutProgram } from '@pocketop/client/alert-me.ts';
 import { clean } from '@pocketop/client/check.ts';
-import { clock, coresParts, cpuHours, date, plural, share, size, sizeParts, speedParts, weekday } from '@pocketop/client/format.ts';
+import { clock, cpuHours, date, plural, share, size, weekday } from '@pocketop/client/format.ts';
 import { sum } from '@pocketop/client/live.ts';
 import { appName } from '@pocketop/client/measures.ts';
-import { sumOf } from '@pocketop/client/programs.ts';
 import { shortService } from '@pocketop/client/running.ts';
 import type { Run, UsageTotal } from '@pocketop/protocol';
 import { Link, useParams } from '@tanstack/react-router';
@@ -15,10 +14,9 @@ import { ProgramMark } from '../parts.tsx';
 import { DetailHead, useOpenDetail } from '../parts/detail.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts, Fold, Item, LinkItem } from '../parts/rows.tsx';
-import { Figures } from '../parts/stage.tsx';
 import { Answer, NotAllowed, useMay } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { AlertMe, SpanChoice, Tree, useEnd, useLinks, UseGraphs, usePast, useUse } from './shared.tsx';
+import { AlertMe, NowFigures, SpanChoice, Tree, useEnd, UseGraphs, useLinks, usePast, useUse } from './shared.tsx';
 import './running.css';
 
 const ADDRESSES = 5;
@@ -75,8 +73,6 @@ function Program({ name }: { name: string }) {
     busiest ? connection.processesAt(Math.round(busiest.time + busiest.lasting / 2)) : null,
   );
   const known = processes[0] ?? then.data?.processes.find((one) => appName(one.name) === name);
-  const total = sumOf(processes);
-  const measured = total.downRate !== null || total.upRate !== null;
   const title = clean(name);
 
   return (
@@ -97,16 +93,7 @@ function Program({ name }: { name: string }) {
       />
       {isRunning ? (
         <>
-          <div className="running-figures">
-            <Figures
-              figures={[
-                { name: 'CPU', value: coresParts(total.cpu).number, unit: coresParts(total.cpu).unit },
-                { name: 'Memory', value: sizeParts(total.memory).number, unit: sizeParts(total.memory).unit },
-                { name: 'Disk', ...asFigure(total.readRate + total.writeRate) },
-                { name: 'Network', ...asFigure(measured ? (total.downRate ?? 0) + (total.upRate ?? 0) : null) },
-              ]}
-            />
-          </div>
+          <NowFigures of={processes} />
           <Section title="Processes now">
             <Tree processes={processes} inList />
           </Section>
@@ -183,12 +170,6 @@ function Program({ name }: { name: string }) {
     </>
   );
 }
-
-const asFigure = (rate: number | null) => {
-  if (rate === null) return { value: '–' };
-  const { number, unit } = speedParts(rate);
-  return { value: number, unit };
-};
 
 /** `Wed 02:00 to 03:40`, `Wed 08:02 to now`. */
 function ranFor({ started, ended }: Run, now: number): string {

@@ -1,8 +1,7 @@
 // One container: what it uses, its processes, what was recorded, and when it started and stopped.
 import { clean, cleanText } from '@pocketop/client/check.ts';
-import { coresParts, plural, share, sizeParts, speedParts, type Amount } from '@pocketop/client/format.ts';
-import { percent } from '@pocketop/client/live.ts';
-import { sumOf, type Measure } from '@pocketop/client/programs.ts';
+import { plural } from '@pocketop/client/format.ts';
+import type { Measure } from '@pocketop/client/programs.ts';
 import { isInFile } from '@pocketop/client/recording.ts';
 import { portsText } from '@pocketop/client/used.ts';
 import type { Container, Process } from '@pocketop/protocol';
@@ -14,10 +13,9 @@ import { DetailHead } from '../parts/detail.tsx';
 import { askFirst } from '../parts/dialog.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
-import { Figures } from '../parts/stage.tsx';
 import { Answer, Command, Nothing, NotYet, useCame, useMay } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { Last30Days, LastMinute, SpanChoice, Tree, UseGraphs, usePast, useUse } from './shared.tsx';
+import { Last30Days, LastMinute, NowFigures, SpanChoice, Tree, UseGraphs, usePast, useUse } from './shared.tsx';
 import './running.css';
 
 const LINE = 'containers = true';
@@ -49,20 +47,12 @@ function Known({ container }: { container: Container }) {
   const { machine, state } = useScreen();
   const { name, id, running } = container;
   const members = state.live.processes.filter(belongs(name, id));
-  const use = sumOf(members);
-  // The engine says how much CPU and memory it has, the rest comes from its processes.
-  const cpu = container.cpu ?? use.cpu;
-  const memory = container.memory ?? use.memory;
-  const threads = state.live.cpu?.cores.length ?? 0;
-  const total = state.live.memory?.total ?? 0;
   const pids = new Set(members.map(({ pid }) => pid));
   const ports = portsText(
     state.live.ports.filter((port) => port.pid !== null && pids.has(port.pid)),
     clean(machine.name),
   );
   const title = clean(name);
-  const figure = (word: string, { number, unit }: Amount) => ({ name: word, value: number, unit });
-  const measured = use.downRate !== null || use.upRate !== null;
 
   return (
     <>
@@ -79,23 +69,8 @@ function Known({ container }: { container: Container }) {
       </p>
       {running ? (
         <>
-          <div className="running-figures">
-            <Figures
-              figures={[
-                figure('CPU', coresParts(cpu)),
-                figure('Memory', sizeParts(memory)),
-                members.length ? figure('Disk', speedParts(use.readRate + use.writeRate)) : { name: 'Disk', value: '–' },
-                measured
-                  ? figure('Network', speedParts((use.downRate ?? 0) + (use.upRate ?? 0)))
-                  : { name: 'Network', value: '–' },
-              ]}
-            />
-          </div>
-          {threads > 0 && total > 0 ? (
-            <p className="quiet">
-              {share(cpu / threads)} of the CPU, {share(percent(memory, total))} of the memory
-            </p>
-          ) : null}
+          {/* The engine says how much CPU and memory it has, the rest comes from its processes. */}
+          <NowFigures of={members} cpu={container.cpu} memory={container.memory} />
           <LastMinute
             name={title}
             of={(live) => live.processes.filter(belongs(name, id))}

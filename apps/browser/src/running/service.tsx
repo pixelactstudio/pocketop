@@ -2,9 +2,8 @@
 import { aboutService } from '@pocketop/client/alert-me.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { MachineSaid } from '@pocketop/client/connection.ts';
-import { coresParts, plural, since, sizeParts } from '@pocketop/client/format.ts';
+import { plural, since } from '@pocketop/client/format.ts';
 import { asked } from '@pocketop/client/log.ts';
-import { sumOf } from '@pocketop/client/programs.ts';
 import { readable } from '@pocketop/client/rules.ts';
 import { shortService } from '@pocketop/client/running.ts';
 import { portsText } from '@pocketop/client/used.ts';
@@ -17,13 +16,12 @@ import { DetailHead } from '../parts/detail.tsx';
 import { askFirst } from '../parts/dialog.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts, LinkItem } from '../parts/rows.tsx';
-import { Figures } from '../parts/stage.tsx';
 import { Answer, NotAllowed, Nothing, NotYet, useCame, useMay } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { notRestarted } from './end.ts';
 import { LogRow } from './log-row.tsx';
 import { STATE_WORDS } from './services.tsx';
-import { AlertMe, Last30Days, LastMinute, Tree, useLinks } from './shared.tsx';
+import { AlertMe, Last30Days, LastMinute, NowFigures, Tree, useLinks } from './shared.tsx';
 import './running.css';
 
 /** How many lines of the log stand here. */
@@ -39,7 +37,7 @@ export default function ServicePage() {
 
 function One({ name }: { name: string }) {
   const { state } = useScreen();
-  useWatch({ services: true, processes: true, ports: true });
+  useWatch({ services: true, processes: true, ports: true, cpu: true, memory: true });
   const came = useCame('services');
   const service = state.live.services.find((one) => one.name === name);
   if (service) return <Known service={service} />;
@@ -64,9 +62,6 @@ function Known({ service }: { service: Service }) {
   const failed = service.state === 'failed';
   const runs = service.state === 'running' || service.state === 'changing';
   const members = state.live.processes.filter(belongs(name));
-  const use = sumOf(members);
-  const cpu = coresParts(use.cpu);
-  const memory = sizeParts(service.memory ?? use.memory);
   const pids = new Set(members.map(({ pid }) => pid));
   const ports = portsText(
     state.live.ports.filter((port) => port.pid !== null && pids.has(port.pid)),
@@ -112,14 +107,7 @@ function Known({ service }: { service: Service }) {
       </p>
       {runs ? (
         <>
-          <div className="running-figures">
-            <Figures
-              figures={[
-                { name: 'CPU', value: cpu.number, unit: cpu.unit },
-                { name: 'Memory', value: memory.number, unit: memory.unit },
-              ]}
-            />
-          </div>
+          <NowFigures of={members} memory={service.memory} />
           <LastMinute name={short} of={(live) => live.processes.filter(belongs(name))} />
           {members.length ? (
             <Section title="Processes" aside={<span className="quiet">{plural(members.length, 'process', 'processes')}</span>}>

@@ -618,6 +618,8 @@
 
   /* ---- Numbers beside each other */
   .figures { display: flex; flex-wrap: wrap; gap: 12px 40px; }
+  /* Four numbers stand two by two in a detail beside a list, and not three and one. */
+  @container pane (max-width: 479px) { .figures:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; } }
   .figures dt { color: var(--text-quiet); }
   .figures dd { display: flex; align-items: baseline; gap: 4px; color: var(--text-quiet); }
   .figures dd b { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.03em; color: var(--text); }

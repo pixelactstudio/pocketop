@@ -29,8 +29,6 @@
   .running-table tbody td.running-c-place, .running-table tbody td.running-c-address { padding-left: 12px; }
   .running-narrow { display: none; }
   .running-gap:hover { --row: var(--ground); }
-  /* Two by two where the panel is narrow, and not three and one. */
-  .running-figures .figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 24px; }
   .running-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 17px; line-height: 24px; font-weight: 600; }
   .running-state > .quiet { font-weight: 400; }
   .running-state > .running-bad + .quiet { font-size: 15px; }
