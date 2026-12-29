@@ -39,7 +39,6 @@ import { SettingsNav } from '../settings/nav.tsx';
 import '../settings/settings.css';
 import { useAsk } from '../use.ts';
 import './details.css';
-import { LINK_COMMAND } from '../words.ts';
 
 const ANOTHER = 'another';
 const CONFLICT =
@@ -280,11 +279,6 @@ function Form({ found, there, reload }: { found: Recording; there: Status | null
             What this computer records takes an administrator, and this page runs with your own rights. Fill in what you want below:
             it shows the lines for the config file that do the same.
           </p>
-          {permissions.settings || isRefused ? null : (
-            <p className="quiet">
-              This sign-in only looks. A link from <code>{LINK_COMMAND} --control</code> may change things, such as alerts and quiet hours.
-            </p>
-          )}
         </div>
       ) : (
         <>

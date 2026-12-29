@@ -19,7 +19,7 @@ test('a link is checked in words for a browser', () => {
 });
 
 test('each error of the server has its own words', () => {
-  const errors = ['old', 'link', 'offline', 'code', 'certificate', 'limit', 'version', 'state', 'network', 'failed'];
+  const errors = ['link', 'offline', 'code', 'certificate', 'limit', 'version', 'state', 'network', 'failed'];
   const said = errors.map((error) => addProblem(error, 'box', '192.0.2.1:7677'));
   assert.equal(new Set(said.map(({ title }) => title)).size, errors.length);
   assert.deepEqual(

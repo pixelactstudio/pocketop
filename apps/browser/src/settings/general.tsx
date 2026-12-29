@@ -18,11 +18,11 @@ import { askFirst } from '../parts/dialog.tsx';
 import { SwitchField, TextField } from '../parts/form.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
-import { Answer, Command, Nothing, NotAllowed, useMay } from '../parts/states.tsx';
+import { Answer, Command, Nothing, useMay } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import type { Machine } from '../session.ts';
 import { useAsk, useStatus } from '../use.ts';
-import { LINK_COMMAND, type Trouble, troubleOf } from '../words.ts';
+import { type Trouble, troubleOf } from '../words.ts';
 import '../machines/machines.css';
 import { SettingsNav } from './nav.tsx';
 
@@ -40,7 +40,7 @@ const BOTH = [
 
 export default function General() {
   const { machine, connection, state, online } = useScreen();
-  const { machines, fresh } = useApp();
+  const { machines } = useApp();
   const status = useStatus(connection, online);
   const trouble = troubleOf(state);
   const isThis = machine.id === 'this';
@@ -70,13 +70,7 @@ export default function General() {
       ) : null}
       <div className="machines-edit">
         <div className="machines-column">
-          {isThis ? null : fresh ? (
-            <Rename key={machine.name} machine={machine} />
-          ) : (
-            <Section title="Name">
-              <NotAllowed right="machines" />
-            </Section>
-          )}
+          {isThis ? null : <Rename key={machine.name} machine={machine} />}
           {/* How it is doing is said by the head of the frame. */}
           {isThis ? null : (
             <Section title="Connection">
@@ -102,16 +96,14 @@ export default function General() {
 
         <div className="machines-column">
           <Section title="What this browser may do">
-            {online ? (
-              <Rights permissions={state.permissions} name={isThis ? null : name} />
+            {isThis ? (
+              <p className="quiet">This page acts with your own rights, never with more than you have in a terminal.</p>
+            ) : online ? (
+              <Rights permissions={state.permissions} />
             ) : (
               <Nothing>{(trouble && NO_RIGHTS[trouble]) ?? 'Shows when the machine answers.'}</Nothing>
             )}
-            {isThis ? (
-              <p className="quiet">
-                <Words text={`It changes this computer with your own rights, never with more than you have in a terminal. To change things here, this browser needs a link from \`${LINK_COMMAND} --control\`.`} />
-              </p>
-            ) : trouble === 'revoked' || trouble === 'certificate' ? null : (
+            {isThis || trouble === 'revoked' || trouble === 'certificate' ? null : (
               <>
                 <p className="quiet">
                   {system.startsWith('Windows')
@@ -255,7 +247,7 @@ function Remove({
   /** The machine refuses the key already, so nothing is left to do there. */
   isRevoked: boolean;
 }) {
-  const { fresh, reload } = useApp();
+  const { reload } = useApp();
   const onRemoved = useContext(RemovedContext);
   const name = clean(machine.name);
   const command = `pocketop devices revoke ${who}`;
@@ -290,32 +282,30 @@ function Remove({
           </p>
         </>
       )}
-      {fresh ? (
-        <div className="actions">
-          <button
-            className="button danger"
-            onClick={() =>
-              askFirst({
-                title: `Remove ${name}?`,
-                text: isRevoked ? (
-                  `This page forgets ${name} and the key for it.`
-                ) : (
-                  <>
-                    This page forgets {name} and the key for it. {name} is not changed and still lets this key in, until you run{' '}
-                    <code>{command}</code> there.
-                  </>
-                ),
-                action: 'Remove',
-                working: 'Removing…',
-                danger: true,
-                run: remove,
-              })
-            }
-          >
-            Remove this machine
-          </button>
-        </div>
-      ) : null}
+      <div className="actions">
+        <button
+          className="button danger"
+          onClick={() =>
+            askFirst({
+              title: `Remove ${name}?`,
+              text: isRevoked ? (
+                `This page forgets ${name} and the key for it.`
+              ) : (
+                <>
+                  This page forgets {name} and the key for it. {name} is not changed and still lets this key in, until you run{' '}
+                  <code>{command}</code> there.
+                </>
+              ),
+              action: 'Remove',
+              working: 'Removing…',
+              danger: true,
+              run: remove,
+            })
+          }
+        >
+          Remove this machine
+        </button>
+      </div>
     </Section>
   );
 }

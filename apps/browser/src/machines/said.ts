@@ -2,7 +2,7 @@
 import { UPDATE } from '@pocketop/client/admin.ts';
 import { parsePairingLink } from '@pocketop/client/link.ts';
 import type { Permissions } from '@pocketop/protocol';
-import { LINK_COMMAND } from '../words.ts';
+import { WEB_COMMAND } from '../words.ts';
 
 /** What a machine can allow a device on top of looking, in the words of `pocketop pair`. */
 export const RIGHTS = [
@@ -44,12 +44,6 @@ export type Problem = {
 /** Why a machine was not added, from the `error` of the server. `name` and `hosts` are the link's. */
 export function addProblem(error: string, name: string, hosts: string): Problem {
   switch (error) {
-    case 'old':
-      return {
-        title: 'This browser may not add machines any more',
-        help: `Run \`${LINK_COMMAND}\` on the computer that serves this page and open the new link. Then make a new pairing link.`,
-        commands: [LINK_COMMAND],
-      };
     case 'link':
       return { title: 'This link cannot be used', help: 'Run `pocketop pair` on the machine and paste all of the link that it shows.' };
     case 'offline':
@@ -80,7 +74,7 @@ export function addProblem(error: string, name: string, hosts: string): Problem 
     case 'state':
       return { title: 'Pocketop web cannot use its files', help: 'The terminal where `pocketop web` runs says which file and why.' };
     case 'network':
-      return { title: 'Pocketop web does not answer', help: `Run \`${LINK_COMMAND}\` on the computer again. Then try again.` };
+      return { title: 'Pocketop web does not answer', help: `Run \`${WEB_COMMAND}\` on the computer again. Then try again.` };
     default:
       return {
         title: 'Pairing did not work',

@@ -17,7 +17,7 @@ The agent puts `dist` into its program when it is compiled, so build the page be
 Run the server, then the dev server:
 
 ```sh
-pocketop web --no-open    # prints a link that ends in #login=…
+pocketop web --no-open --link    # prints a link that ends in #login=…
 pnpm dev                  # http://localhost:5173
 ```
 

@@ -11,7 +11,6 @@ import { Icon, Words } from '../parts.tsx';
 import { type Asked, useStatus } from '../use.ts';
 import { Facts } from './rows.tsx';
 import { say } from './toast.tsx';
-import { LINK_COMMAND } from '../words.ts';
 
 /** What has not come yet, as high as what comes, so that nothing jumps. */
 export const Waiting = ({ rows = 5, height }: { rows?: number; height?: number }) => (
@@ -81,7 +80,10 @@ export function Answer<T>({
 /** A command to run on a computer, with a button that copies it. */
 export const Command = ({ text, what = 'the command' }: { text: string; what?: string }) => (
   <div className="command">
-    <code>{text}</code>
+    <code>
+      {/* A flag stays in one piece: the line would otherwise break after its `--`. */}
+      {text.split(/(--[\w-]+)/).map((part, i) => (i % 2 ? <span key={i} className="whitespace-nowrap">{part}</span> : part))}
+    </code>
     <button
       className="icon-button"
       aria-label={`Copy ${what}`}
@@ -114,52 +116,31 @@ export function TooOld({ says }: { says: string }) {
   );
 }
 
-/** What a page wants to do: a permission of the machine, or to add, rename and remove machines. */
-export type Right = keyof Permissions | 'machines';
-
-const MAY_NOT: Record<Right, string> = {
+const MAY_NOT: Record<keyof Permissions, string> = {
   kill: 'This browser may not end processes',
   services: 'This browser may not restart services',
   alerts: 'This browser may not change alerts',
   logs: 'This browser may not read logs',
   settings: 'This browser may not change what is recorded',
-  machines: 'This browser may not add or change machines',
 };
 
 /** Whether this browser may. Buttons for what it may not are left out, with `NotAllowed` instead. */
-export function useMay(right: Right): boolean {
-  const { fresh } = useApp();
-  const screen = useContext(ScreenContext);
-  return right === 'machines' ? fresh : !!screen?.permissions[right];
+export function useMay(right: keyof Permissions): boolean {
+  return !!useContext(ScreenContext)?.permissions[right];
 }
 
 /** Why this browser may not, and what to do about it. Stands where the buttons would. */
-export function NotAllowed({ right }: { right: Right }) {
-  const { fresh, control, machines } = useApp();
-  const screen = useContext(ScreenContext);
-  const status = useStatus(screen?.connection ?? null, !!screen?.online);
-  // Reading logs and managing machines need no more than a new link.
-  const isChange = right !== 'logs' && right !== 'machines';
-  const login = !fresh ? (isChange ? '--control' : '') : isChange && !control ? '--control' : null;
-  let why: ReactNode;
-  if (login !== null) {
-    why = <Words text={`Run \`${LINK_COMMAND}${login && ` ${login}`}\` on the computer that serves this page and open the new link.`} />;
-  } else {
-    if (!screen || right === 'machines') return null;
-    const device = deviceWord(screen.state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
-    const { where, command } = asAdministrator(allowCommand(device, screen.permissions, right), status?.system ?? '');
-    return (
-      <div className="note">
-        <h3>{MAY_NOT[right]}</h3>
-        <p className="quiet">Only an administrator can permit it. {where}</p>
-        <Command text={command} />
-      </div>
-    );
-  }
+export function NotAllowed({ right }: { right: keyof Permissions }) {
+  const { machines } = useApp();
+  const { connection, state, online, permissions } = useScreen();
+  const status = useStatus(connection, online);
+  const device = deviceWord(state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
+  const { where, command } = asAdministrator(allowCommand(device, permissions, right), status?.system ?? '');
   return (
     <div className="note">
       <h3>{MAY_NOT[right]}</h3>
-      <p className="quiet">{why}</p>
+      <p className="quiet">Only an administrator can permit it. {where}</p>
+      <Command text={command} />
     </div>
   );
 }

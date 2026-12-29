@@ -1,6 +1,7 @@
 // Adding another machine: the command to run there, and the link that it shows.
 import { clean } from '@pocketop/client/check.ts';
 import { parsePairingLink, splitHost } from '@pocketop/client/link.ts';
+import type { Permissions } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
 
@@ -10,10 +11,10 @@ import { Segmented } from '../parts/controls.tsx';
 import { SwitchField, TextField } from '../parts/form.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
-import { Command, NotAllowed } from '../parts/states.tsx';
+import { Command } from '../parts/states.tsx';
 import type { Machine } from '../session.ts';
 import { connectionOf, useMachine, useStatus } from '../use.ts';
-import { LINK_COMMAND, troubleOf, troubleSaid } from '../words.ts';
+import { troubleOf, troubleSaid } from '../words.ts';
 import { Head } from './head.tsx';
 import './machines.css';
 import { send } from './requests.ts';
@@ -24,12 +25,11 @@ import { addProblem, INSTALL, linkProblem, pairCommand, type Problem, RIGHTS, ty
 type Added = { machine: Machine; again: boolean };
 
 export default function Add() {
-  const { fresh, control } = useApp();
   const [system, setSystem] = useState<System>('Linux');
-  const [rights, setRights] = useState<Partial<Record<(typeof RIGHTS)[number]['key'], boolean>>>({});
+  // All of them at first: it is one's own machine, and each can be switched off.
+  const [rights, setRights] = useState<Partial<Permissions>>(() => Object.fromEntries(RIGHTS.map(({ key }) => [key, true])));
   const command = pairCommand(rights, system);
   const hasRights = command !== 'pocketop pair';
-  const needsControl = hasRights && !control && RIGHTS.some(({ key }) => key !== 'logs' && rights[key]);
 
   return (
     <div className="machines-wrap">
@@ -66,18 +66,12 @@ export default function Add() {
               ) : (
                 <Words text="Only an administrator can give rights, so the command starts with `sudo`." />
               )}
-              {needsControl ? (
-                <>
-                  {' '}
-                  <Words text={`This sign-in may not change anything. To use these rights in this page, open a link from \`${LINK_COMMAND} --control\`.`} />
-                </>
-              ) : null}
             </p>
           ) : null}
         </Section>
 
         <Section title="Paste the link" className="machines-paste">
-          {fresh ? <Paste /> : <NotAllowed right="machines" />}
+          <Paste />
         </Section>
 
         <Section title="Not installed yet?" className="machines-install">
@@ -124,8 +118,6 @@ function Paste() {
     } else {
       // With the port, which a firewall is told about.
       setProblem(addProblem(error, link.name, link.hosts.join(', ')));
-      // The server started again, and this sign-in may only look now.
-      if (error === 'old') await reload();
     }
     setBusy(false);
   }
@@ -203,7 +195,7 @@ function Arrived({ machine, again, onMore }: Added & { onMore: () => void }) {
       {online ? (
         <>
           <h3 className="machines-may">What this browser may do there</h3>
-          <Rights permissions={state.permissions} name={name} />
+          <Rights permissions={state.permissions} />
         </>
       ) : (
         <p className="quiet">

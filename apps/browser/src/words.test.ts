@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { linkCommand, TROUBLE, troubleOf, troubleSaid, type Trouble } from './words.ts';
+import { linkCommand, signInHelp, TROUBLE, troubleOf, troubleSaid, type Trouble, webCommand } from './words.ts';
 
 const tried = (reason: string) => [{ host: 'here', reason }];
 
@@ -34,7 +34,13 @@ test('why another machine is not reached has its words, with its name', () => {
   for (const trouble of Object.keys(TROUBLE) as Trouble[]) assert.doesNotMatch(troubleSaid(trouble, 'a').title, /[{}]/);
 });
 
-test('the command for a new link fits the device', () => {
-  for (const here of ['127.0.0.1', 'localhost', 'pocketop.localhost']) assert.equal(linkCommand(here), 'pocketop web');
-  assert.equal(linkCommand('atlas.tail1234.ts.net'), 'pocketop web --tailscale on');
+test('the commands and the words fit the device', () => {
+  for (const here of ['127.0.0.1', 'localhost', 'pocketop.localhost']) {
+    assert.equal(webCommand(here), 'pocketop web');
+    assert.equal(linkCommand(here), 'pocketop web --link');
+    assert.doesNotMatch(signInHelp(here), /Tailscale/);
+  }
+  assert.equal(webCommand('atlas.tail1234.ts.net'), 'pocketop web --tailscale on');
+  assert.equal(linkCommand('atlas.tail1234.ts.net'), 'pocketop web --tailscale on --link');
+  assert.match(signInHelp('atlas.tail1234.ts.net'), /^Sign this device in to Tailscale.+`pocketop web --tailscale on --link`/);
 });

@@ -34,6 +34,9 @@ test('the code leaves the address at once', () => {
   assert.deepEqual(replaced, ['/', '/', '/logs?level=error']);
   assert.equal(takeCode({ hash: '', pathname: '/machines/this', search: '' }, history), null);
   assert.equal(replaced.length, 3);
+  // The owner's address has no code.
+  assert.equal(takeCode({ hash: '', pathname: '/', search: '?new=x-_1' }, history), null);
+  assert.deepEqual(replaced.slice(3), ['/']);
 });
 
 test('a good code gives a token that stays', async () => {
@@ -69,7 +72,7 @@ function owners(status = 200) {
   const logins: string[] = [];
   const fetch = (async (url: string, init?: RequestInit) => {
     if (url === '/api/login') return Response.json({ token: `token ${logins.push(String(init?.body))}` });
-    return Response.json({ fresh: true, control: false, owner: true, machines: [] }, { status });
+    return Response.json({ owner: true, machines: [] }, { status });
   }) as typeof globalThis.fetch;
   return { fetch, logins };
 }
@@ -87,7 +90,7 @@ test('a device of the owner gets in by itself', async () => {
   assert.deepEqual(session.get(), { is: 'in', token: 'token 1' });
   assert.deepEqual(logins, ['{}']);
   await session.machines('token 1');
-  assert.equal(session.rights().owner, true);
+  assert.equal(session.owner(), true);
   // With a token, there is nothing to ask.
   await session.start();
   assert.equal(logins.length, 1);
@@ -146,9 +149,9 @@ test('a login without a code does not take the place of one from a link', async 
   const store = storage();
   const session = createSession({ storage: store, ...owners() });
   const started = session.start();
-  store.setItem(KEY, 'control');
+  store.setItem(KEY, 'theirs');
   await started;
-  assert.deepEqual(session.get(), { is: 'in', token: 'control', oldLink: false });
+  assert.deepEqual(session.get(), { is: 'in', token: 'theirs', oldLink: false });
 });
 
 test('401 forgets the token, 500 and no answer keep it', async () => {

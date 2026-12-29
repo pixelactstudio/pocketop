@@ -2,14 +2,27 @@
 // the phone.
 import type { State } from '@pocketop/client/connection.ts';
 
-/**
- * What gives a new link for a page at `host`. On another device that is Tailscale's way: a link from
- * plain `pocketop web` only opens on the computer itself.
- */
-export const linkCommand = (host = '127.0.0.1'): string =>
-  host === '127.0.0.1' || host === 'localhost' || host.endsWith('.localhost') ? 'pocketop web' : 'pocketop web --tailscale on';
+const isHere = (host: string) => host === '127.0.0.1' || host === 'localhost' || host.endsWith('.localhost');
 
-export const LINK_COMMAND = linkCommand(globalThis.location?.hostname);
+/**
+ * What starts `pocketop web` for a page at `host`. On another device that is Tailscale's way: the
+ * plain one only answers on the computer itself.
+ */
+export const webCommand = (host = '127.0.0.1'): string => (isHere(host) ? 'pocketop web' : 'pocketop web --tailscale on');
+
+/** What gives a link, for a browser that Pocketop does not recognise by itself. */
+export const linkCommand = (host?: string): string => `${webCommand(host)} --link`;
+
+/** What to do in a browser at `host` that is not signed in. */
+export const signInHelp = (host = '127.0.0.1'): string =>
+  isHere(host)
+    ? `Run \`${linkCommand(host)}\` on the computer and open the new link.`
+    : `Sign this device in to Tailscale with the same account as the computer, then reload. If that does not work, run \`${linkCommand(host)}\` on the computer and open the link.`;
+
+const host = globalThis.location?.hostname;
+export const WEB_COMMAND = webCommand(host);
+export const LINK_COMMAND = linkCommand(host);
+export const SIGN_IN_HELP = signInHelp(host);
 
 export type Trouble =
   | 'connecting'
@@ -42,7 +55,7 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
   stopped: {
     short: 'Offline',
     title: 'Pocketop web does not answer',
-    help: `Run \`${LINK_COMMAND}\` on the computer again. This page comes back by itself.`,
+    help: `Run \`${WEB_COMMAND}\` on the computer again. This page comes back by itself.`,
   },
   failed: {
     short: 'No answer',
@@ -55,7 +68,7 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
     help: 'Close other Pocketop tabs. This page tries again in a minute.',
   },
   unknown: { short: 'Unknown', title: 'There is no machine with this name', help: '' },
-  login: { short: 'Signed out', title: 'You are signed out', help: `Run \`${LINK_COMMAND}\` on the computer and open the new link.` },
+  login: { short: 'Signed out', title: 'You are signed out', help: SIGN_IN_HELP },
   offline: {
     short: 'Offline',
     title: '{name} does not answer',

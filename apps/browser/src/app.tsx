@@ -8,14 +8,14 @@ import { Bare, Message, Welcome } from './pages.tsx';
 import { preload, router } from './routes.tsx';
 import type { Machine } from './session.ts';
 import { ShellContext } from './shell.tsx';
-import { connectionOf, useSession } from './use.ts';
+import { useSession } from './use.ts';
 import { TROUBLE } from './words.ts';
 
 function SignedIn({ isOldLink }: { isOldLink: boolean }) {
   const [machines, setMachines] = useState<Machine[] | null>(null);
   const [isGone, setGone] = useState(false);
 
-  /** Also brings what this login may do, see `session.rights`. */
+  /** Also brings whether this is the owner's device, see `session.owner`. */
   const reload = useCallback(async () => {
     const found = await session.machines(tokenNow());
     if (found) setMachines(found);
@@ -37,17 +37,6 @@ function SignedIn({ isOldLink }: { isOldLink: boolean }) {
     };
   }, [reload]);
 
-  // After a restart of `pocketop web`, this login may do less than before.
-  useEffect(() => {
-    const connection = connectionOf('this');
-    let was = connection.getState().status;
-    return connection.subscribe(() => {
-      const { status } = connection.getState();
-      if (status === 'online' && was !== 'online') void reload();
-      was = status;
-    });
-  }, [reload]);
-
   const isReady = machines !== null;
   useEffect(() => {
     if (!isReady) return;
@@ -59,7 +48,7 @@ function SignedIn({ isOldLink }: { isOldLink: boolean }) {
     return <Bare>{isGone ? <Message title={TROUBLE.stopped.title} text={TROUBLE.stopped.help} /> : null}</Bare>;
   }
   return (
-    <AppContext value={{ machines, ...session.rights(), reload: async () => void (await reload()) }}>
+    <AppContext value={{ machines, owner: session.owner(), reload: async () => void (await reload()) }}>
       <ShellContext value={{ search: '', isListOpen: false, openList: () => {}, isOldLink }}>
         <RouterProvider router={router} />
       </ShellContext>

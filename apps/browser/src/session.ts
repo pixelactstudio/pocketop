@@ -10,14 +10,6 @@ export type Session =
 /** `hosts` is missing for this computer. */
 export type Machine = { id: string; name: string; hosts?: string[] };
 
-/** What this login may do on top of looking. See docs/security.md. */
-export type Rights = {
-  fresh: boolean;
-  control: boolean;
-  /** The server knows this device as the owner's, which needs no link. */
-  owner: boolean;
-};
-
 type Deps = {
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   fetch: typeof fetch;
@@ -26,15 +18,16 @@ type Deps = {
 export const KEY = 'pocketop-token';
 
 /**
- * Takes the code of a login link out of the address, so that it stays in no history or bookmark. The
- * link also has `?new=…`, which only makes its address a new one.
+ * Takes the code of a login link out of the address, so that it stays in no history or bookmark. An
+ * address that was printed or opened also has `?new=…`, which only makes it a new one.
  */
 export function takeCode(
   location: Pick<Location, 'hash' | 'pathname' | 'search'>,
   history: Pick<History, 'replaceState'>,
 ): string | null {
   const code = new URLSearchParams(location.hash.slice(1)).get('login');
-  if (code !== null) history.replaceState(null, '', location.pathname + location.search.replace(/^\?new=[\w-]*$/, ''));
+  const search = location.search.replace(/^\?new=[\w-]*$/, '');
+  if (code !== null || search !== location.search) history.replaceState(null, '', location.pathname + search);
   return code;
 }
 
@@ -42,7 +35,7 @@ export function createSession({ storage, fetch }: Deps) {
   const stored = storage.getItem(KEY);
   let session: Session = stored ? { is: 'in', token: stored } : { is: 'out', why: 'none' };
   const listeners = new Set<() => void>();
-  let rights: Rights = { fresh: false, control: false, owner: false };
+  let owner = false;
   /** False after a try without a code, until a token has worked: a server that refuses what it gave must not be asked for ever. */
   let mayTry = true;
   const set = (next: Session) => {
@@ -82,7 +75,7 @@ export function createSession({ storage, fetch }: Deps) {
       // No answer, or none that is JSON.
     }
     const before = storage.getItem(KEY);
-    // Without a code, a login that came meanwhile stays: it can be one that may change things.
+    // Without a code, a login that came meanwhile stays: taking its place would start every tab over.
     if (typeof token === 'string' && (code !== undefined || !before)) {
       storage.setItem(KEY, token);
       set({ is: 'in', token });
@@ -101,8 +94,8 @@ export function createSession({ storage, fetch }: Deps) {
       return () => listeners.delete(listener);
     },
     ended,
-    /** As the server said with the latest list of machines. */
-    rights: () => rights,
+    /** The server knows this device as the owner's, which needs no link. It says so with the list of machines. */
+    owner: () => owner,
 
     login: (code: string): Promise<void> => trade(code, 'link'),
 
@@ -133,8 +126,8 @@ export function createSession({ storage, fetch }: Deps) {
         const response = await fetch('/api/machines', { headers: { authorization: `Bearer ${token}` } });
         if (response.status === 401) ended(token);
         if (!response.ok) return null;
-        const body = (await response.json()) as Rights & { machines: Machine[] };
-        rights = { fresh: body.fresh, control: body.control, owner: body.owner === true };
+        const body = (await response.json()) as { owner: boolean; machines: Machine[] };
+        owner = body.owner === true;
         mayTry = true;
         return body.machines;
       } catch {
