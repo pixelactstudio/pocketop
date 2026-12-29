@@ -995,6 +995,7 @@ impl App {
             | Reply::Names(_)
             | Reply::Recording(_)
             | Reply::Why(_)
+            | Reply::WhyAt(_)
             | Reply::TelemetryReport(_) => {}
         }
         self.update_rows();

@@ -41,6 +41,8 @@ export type Busiest = {
 /** Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID. */
 export type Call = { id: number; request: Request };
 
+export type Change = "started" | "ended" | "lastSeen" | "booted";
+
 export type Connection = {
   protocol: PortProtocol;
   local: string;
@@ -221,6 +223,15 @@ export type HistoryQuery = {
 /** The name that belongs to an address, as the machine finds it. */
 export type HostName = { address: string; name: string | null };
 
+export type LeftOut = {
+  starts: number;
+  ends: number;
+  /** Of the programs that often run, those that started most, at most five. */
+  often: Array<Often>;
+  /** Events that did not fit in `events`: the least severe, furthest from the moment. */
+  events: number;
+};
+
 export type LogLine = {
   /** Unix milliseconds. */
   time: number;
@@ -353,6 +364,8 @@ export type Network = {
   /** IP addresses, IPv4 first, without the link-local ones of IPv6. */
   addresses?: Array<string> | null;
 };
+
+export type Often = { name: string; starts: number };
 
 export type Pairing = {
   /** Works once. The QR code shows the same text. */
@@ -508,6 +521,35 @@ export type Program = {
   upRate: number | null;
 };
 
+/**
+ * Programs that started or ended together: those of one container or service, or else
+ * processes of one program.
+ */
+export type ProgramChange = {
+  /** Of the first one. For starts and exact ends it is known to the second. */
+  time: number;
+  change: Change;
+  /**
+   * The ones that run rarely first, then by start. At most three, or eight for a new
+   * container.
+   */
+  names: Array<string>;
+  /** Processes, including those that are not named. */
+  count: number;
+  service: string | null;
+  container: string | null;
+  /**
+   * Nothing of this container ran in the week before. Only said with a day or more of
+   * single processes before the range.
+   */
+  newContainer: boolean;
+  /**
+   * For a start: when one like it, of the same program, service and container, ended or
+   * was last seen, at most a minute before.
+   */
+  before: number | null;
+};
+
 export type Reading = {
   metric: Metric;
   /** Which disk, interface, sensor or core. Empty when there is only one. */
@@ -615,6 +657,7 @@ export type Reply =
   | { type: "names"; value: Array<HostName> }
   | { type: "recording"; value: Recording }
   | { type: "why"; value: Why }
+  | { type: "whyAt"; value: WhyAt }
   | { type: "telemetry"; value: Telemetry }
   | { type: "telemetryReport"; value: string }
   | { type: "pairingOptions"; value: PairingOptions }
@@ -652,6 +695,7 @@ export type Request =
   | { type: "receivers" }
   | { type: "recording" }
   | { type: "why" }
+  | { type: "whyAt"; time: number }
   | {
       type: "setRecording";
       /** All values as the client got them. */
@@ -897,4 +941,32 @@ export type Why = {
   unusual: Array<Finding>;
   /** How the processor and the memory did, as far as that is not unusual. */
   ordinary: Array<Finding>;
+};
+
+/**
+ * What happened around a moment in the past: five minutes before it and five after. It
+ * holds facts that are close in time, and does not say that one caused another. Lines of
+ * the log are not part of it, see `logs`.
+ */
+export type WhyAt = {
+  range: TimeRange;
+  /**
+   * From when on single processes are kept, or nothing without any before the end of
+   * `range`. `programs` says nothing about an earlier time. With less than a day of them
+   * before `range`, it is not known well which programs rarely run.
+   */
+  processesSince: number | null;
+  /** Times in the range in which nothing was recorded, such as while the machine was off. */
+  gaps: Array<TimeRange>;
+  /**
+   * Oldest first, without ports and paired devices. When the range ends in a gap, the
+   * events of the agent that say how the gap ended are last, although they are later.
+   */
+  events: Array<Event>;
+  /** Starts and ends of programs that rarely run, oldest first. */
+  programs: Array<ProgramChange>;
+  /** The starts and ends that are not in `programs`. Threads of the kernel do not count. */
+  leftOut: LeftOut;
+  /** The load in the range compared with the week before it, as in `why`. */
+  why: Why;
 };

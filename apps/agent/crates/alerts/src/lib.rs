@@ -24,7 +24,7 @@ pub use keep::write;
 pub use notifier::Notifier;
 pub use receivers::http;
 use time::QuietHours;
-pub use time::utc_offset;
+pub use time::{clock, utc_offset};
 
 /// The rules that come with Pocketop.
 pub fn presets() -> Vec<Rule> {

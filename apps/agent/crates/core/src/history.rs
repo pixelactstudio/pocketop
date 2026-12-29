@@ -164,6 +164,74 @@ wire! {
         pub ordinary: Vec<Finding>,
     }
 
+    /// What happened around a moment in the past: five minutes before it and five after. It
+    /// holds facts that are close in time, and does not say that one caused another. Lines of
+    /// the log are not part of it, see `logs`.
+    pub struct WhyAt {
+        pub range: TimeRange,
+        /// From when on single processes are kept, or nothing without any before the end of
+        /// `range`. `programs` says nothing about an earlier time. With less than a day of them
+        /// before `range`, it is not known well which programs rarely run.
+        pub processes_since: Option<i64>,
+        /// Times in the range in which nothing was recorded, such as while the machine was off.
+        pub gaps: Vec<TimeRange>,
+        /// Oldest first, without ports and paired devices. When the range ends in a gap, the
+        /// events of the agent that say how the gap ended are last, although they are later.
+        pub events: Vec<Event>,
+        /// Starts and ends of programs that rarely run, oldest first.
+        pub programs: Vec<ProgramChange>,
+        /// The starts and ends that are not in `programs`. Threads of the kernel do not count.
+        pub left_out: LeftOut,
+        /// The load in the range compared with the week before it, as in `why`.
+        pub why: Why,
+    }
+
+    /// Programs that started or ended together: those of one container or service, or else
+    /// processes of one program.
+    pub struct ProgramChange {
+        /// Of the first one. For starts and exact ends it is known to the second.
+        pub time: i64,
+        pub change: Change,
+        /// The ones that run rarely first, then by start. At most three, or eight for a new
+        /// container.
+        pub names: Vec<String>,
+        /// Processes, including those that are not named.
+        pub count: u32,
+        pub service: Option<String>,
+        pub container: Option<String>,
+        /// Nothing of this container ran in the week before. Only said with a day or more of
+        /// single processes before the range.
+        pub new_container: bool,
+        /// For a start: when one like it, of the same program, service and container, ended or
+        /// was last seen, at most a minute before.
+        pub before: Option<i64>,
+    }
+
+    #[derive(Copy, Eq)]
+    pub enum Change {
+        Started,
+        Ended,
+        /// Seen for the last time then. It ended later, but before the next look at the processes.
+        LastSeen,
+        /// The machine came up, and `count` programs started with it. There are no names.
+        Booted,
+    }
+
+    #[derive(Default)]
+    pub struct LeftOut {
+        pub starts: u32,
+        pub ends: u32,
+        /// Of the programs that often run, those that started most, at most five.
+        pub often: Vec<Often>,
+        /// Events that did not fit in `events`: the least severe, furthest from the moment.
+        pub events: u32,
+    }
+
+    pub struct Often {
+        pub name: String,
+        pub starts: u32,
+    }
+
     /// One reading, compared with what is usual on this machine.
     pub struct Finding {
         pub metric: Metric,

@@ -40,6 +40,7 @@ explains a command, and `pocketop --version` prints the version.
 | Command | Does |
 |---|---|
 | `pocketop why` | Says what is out of the ordinary in the last 10 minutes, and which programs cause it |
+| `pocketop why --at <time>` | Says [what happened around a moment](#what-happened-back-then) in the past |
 
 ```console
 $ pocketop why
@@ -54,6 +55,45 @@ told that it is busy, and a quiet one is told early. The programs are those that
 their own average of these days, at most three. Alerts that are firing come first, then the warnings
 of the last hour, such as a service that failed or a machine that
 [went down](history.md#after-a-restart). It needs the agent and at least an hour of its history.
+
+### What happened back then
+
+`--at` looks at the five minutes before a moment and the five after it. The time can be `15:37` (the last
+time it was 15:37), `15:37:12`, or with a date: `"2026-12-29 15:37"`. It is the time of the machine.
+
+```console
+$ pocketop why --at 15:37
+Around 15:37, from 15:32:00 to 15:42:00. Each line is a fact of its own, not a cause of the next.
+
+15:37:08  last seen backup-sync (backup.service)
+15:37:10  started   in new container web: init, devd and 14 more
+15:37:12  crash     xserver of display.service crashed: it stopped itself after it found a mistake (SIGABRT). It was process 4242
+15:37:12  started   xserver (display.service); the one before was last seen 15:37:08
+15:37:13  error     greeter: could not read the number of the display
+Not listed: 512 starts and 600 ends of processes, most often 266 rustc, 23 node.
+
+Load from 15:32:00 to 15:42:00, compared with the week before:
+The processor was 75% busy. Usually it stays below 19%.
+    rustc: 300% of one core, on average 2% of one core
+```
+
+It tells, in the order of time:
+
+- What happened: [crashes and programs killed for memory](how-it-works.md#how-programs-end), services that
+  failed or were restarted, [restarts of the machine](history.md#after-a-restart), alerts, and containers
+  if the agent [follows them](configuration.md#sampling).
+- What started and ended, of programs that rarely run: fewer than 20 processes in the week before. What
+  started together in one container or service is one line. The rest is only counted, and threads of the
+  kernel are left out. `last seen` means that the process ended later, before the next look at the processes
+  (about 30 seconds). Of the processes that started between two looks, only the 10 that used the most are
+  recorded, so a short command can be missing, such as during a build.
+- Errors in the log, each kind once with a count. You see those that you may read yourself.
+- Times with nothing recorded, such as when the machine was off.
+- What was out of the ordinary with the load, compared with the week before that time.
+
+Facts stand next to each other in time. Pocketop does not say that one caused another. Single processes are
+kept for [14 days](configuration.md#history), and then there are only sums by app. It says so when it cannot
+tell something, such as for such an old time, or when you may only read your own lines of the log.
 
 ## Metrics
 
@@ -71,6 +111,8 @@ before it guesses:
 Pocketop records load, processes, services, alerts and restarts, and on Linux crashes and programs
 killed for memory. Ask it before you guess why something was slow, broke or restarted:
 - `pocketop why`: alerts, warnings of the last hour, and what is unusual now.
+- `pocketop why --at 15:37` (or `--at "2026-12-29 15:37"`): what happened around that moment: crashes,
+  starts and ends, errors in the log, load. Facts close in time, not causes. Start here when something broke.
 - `echo '{"id":1,"request":{"type":"events","range":{"from":0,"to":9999999999999},"kinds":[],"limit":50}}' | pocketop api`
   lists the newest events. Times are Unix milliseconds.
 - `pocketop api --help`: history, the processes of a past moment, usage and logs.
