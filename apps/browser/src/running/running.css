@@ -98,8 +98,12 @@
     /* The status takes much room, so the names of containers need that of the two rates. */
     .running-containers .c-disk, .running-containers .c-network { display: none; }
   }
+  /* Beside the details, the name needs the room of the last rate. */
+  @container running (max-width: 699px) {
+    .running-table .c-network { display: none; }
+  }
   @container running (max-width: 559px) {
-    .running-table .c-disk, .running-table .c-network { display: none; }
+    .running-table .c-disk { display: none; }
     .running-table .c-cpu { width: 88px; }
     .running-table .c-memory { width: 76px; }
     .running-c-state { width: 72px; }
