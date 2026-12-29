@@ -18,6 +18,7 @@ import { useScreen } from './context.ts';
 import { LiveGraph } from './live-graph.tsx';
 import { Icon } from './parts.tsx';
 import { Headline, Sign } from './parts/heads.tsx';
+import { LinkItem } from './parts/rows.tsx';
 import { CHIPS, type Chip, fullestFirst, gpuOf, graphOf, physicalOf, programsOf, speeds } from './parts/live-data.ts';
 import { Programs } from './programs.tsx';
 import { useAnswer, useWatch } from './use.ts';
@@ -47,6 +48,9 @@ const PAGES = {
   power: '/machines/$id/power',
   battery: '/machines/$id/battery',
 } as const;
+
+/** The page of what the stage shows, whose row is left out. */
+const SHOWN_PAGE: Record<Chip, keyof typeof PAGES> = { cpu: 'cpu', memory: 'memory', network: 'network', disks: 'disks', gpu: 'graphics' };
 
 type Measure = { page: keyof typeof PAGES; chip?: Chip; icon: IconName; title: string; second?: string; value: ReactNode };
 
@@ -275,6 +279,11 @@ export default function Overview() {
         <section className="measures">
           <div className="section-head">
             <h2>Measurements</h2>
+            <div className="aside">
+              <Link to={PAGES[SHOWN_PAGE[chip]]} params={{ id: machine.id }} className="quiet">
+                {CHIPS[chip]} in detail
+              </Link>
+            </div>
           </div>
           <Measures
             rows={rows.filter((row) => row.chip !== chip)}
@@ -284,6 +293,11 @@ export default function Overview() {
               headline.current?.scrollIntoView({ block: 'nearest' });
             }}
           />
+          <ul className="items">
+            <li>
+              <LinkItem to="/machines/$id/recording" params={{ id: machine.id }} icon="history" name="What it records" />
+            </li>
+          </ul>
         </section>
         {table('Programs')}
       </div>
