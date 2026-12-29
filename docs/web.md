@@ -56,7 +56,7 @@ With more than one machine, **Compare** shows them in a table that sorts by any 
 | **Overview** | A live graph of the processor, memory, network, disks or graphics card, the other measurements and the busiest programs. Each measurement has a page of its own, with heat, power, battery and each disk |
 | **History** | Graphs of up to a year, events, records, and who used what by app, user, service, container or address. Click a moment in a graph to see what ran then |
 | **Running** | Processes, as programs, as families or one by one, services, containers, open ports and the log |
-| **Alerts** | What is firing and why, past alerts, rules, receivers and quiet hours |
+| **Alerts** | What is firing and why, past alerts, rules, and receivers with the quiet hours |
 
 - **Live**, at the top, opens the night watch: a black screen with the processor use and what happened
   since you opened it. It keeps the screen on, if the browser can.
@@ -66,8 +66,14 @@ With more than one machine, **Compare** shows them in a table that sorts by any 
 - The three dots open the name, the connection, what this browser may do there, and removing.
 - **Alert me**, on the page of a disk, a program or a service, opens a rule that is already filled in.
 
+**Alerts** has four lists: **Now**, **Past**, **Rules** and **Receivers**, where the quiet hours are
+too. **Now** has what is firing, and the value and limit of the rules. Click an alert to see how long it
+has fired, its graph or log lines, what ran then and who gets a message. A wide window shows the first
+alert right away.
+
 You can ignore an alert that is firing: until it changes, for a day or always. That is only for this
-browser. The rule still fires, and receivers still get their messages.
+browser. The rule still fires, and receivers still get their messages. The alert stays in **Now**, marked
+**Ignored**. To bring it back, open it, or look in **Past**.
 
 The page shows alerts only while it is open, and sends no notifications. To get a message when you are
 away, add a [receiver](alerts.md#receivers).
