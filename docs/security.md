@@ -12,6 +12,8 @@ flowchart TB
   agent -->|if permitted| helper[Helper<br/>full rights]
   helper -->|ends, restarts| os[Processes and services]
   tui -->|ends, restarts| os
+  web[Page in the browser<br/>your rights, after a login] -->|looks| agent
+  web -->|ends, restarts, if the login may| os
 ```
 
 - The **agent** has its own account, without the rights of an administrator. It can read a lot, so
@@ -23,7 +25,7 @@ flowchart TB
 
 ## Paired devices
 
-No port is open until you pair a device. Then the agent listens in the network that you chose for it,
+The agent opens no port until you pair a device. Then it listens in the network that you chose for it,
 never on all interfaces, and never on a public address. When no device needs a network any more, it stops
 listening there. `enabled = false` under [`[remote]`](configuration.md#remote) turns all of this off, and only an
 administrator can change that. While it is on, any program that you run can pair a device that may look.
@@ -58,56 +60,92 @@ can only be changed in the config file.
 
 ## The page in the browser
 
-`pocketop web` runs with your rights, and does not run as root. It runs only while you run it, or from
-your login on after [`pocketop web --always on`](commands.md#always-on). It listens on `127.0.0.1`, so
-other machines cannot reach it. The page shows this computer and the machines that you pair with it.
+[`pocketop web`](web.md) shows this computer and the machines that you pair with it on a page in the
+browser. It runs with your rights, and only while you run it, or from your login on after
+[`pocketop web --always on`](web.md#keep-it-on). It listens on `127.0.0.1`, so other machines cannot
+reach it. The page loads nothing from other servers.
 
-What a browser may do depends on when it signed in:
+On Linux and macOS, it refuses to run as root. On Windows it does not: started in a PowerShell that runs
+as administrator, the page has the rights of an administrator on this computer. So do not start it there.
 
-| Login | May |
+### Who can log in
+
+Whoever opens a link of `pocketop web` first. A link works once and for five minutes, and the browser gets
+a login for it. To make a link, `pocketop web` writes into a file that only you can read, so another user
+of the computer cannot make one.
+
+| Login | May | Until |
+|---|---|---|
+| Every login | Look at this computer and your paired machines, without logs | **Sign out** |
+| Made while this `pocketop web` runs | Also read logs, and add, rename and remove machines | `pocketop web` stops |
+| Made with a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers, quiet hours and what is recorded | 12 hours after the sign-in, or when `pocketop web` stops |
+
+A login does not expire by itself. It ends with **Sign out** in the page, which also closes its open
+connections, or when its file is deleted. The file keeps 50 logins, and a new one pushes out the one that
+was not used for the longest time. A login that is older than the
+running `pocketop web` can only look. With `--always on`, `pocketop web` runs for a long time: until the
+computer restarts, Pocketop is updated or you log out, and on Linux with linger also after that. So reading
+logs and adding machines can last for weeks. Sign out when you are done.
+
+Your own rights stay the limit: on this computer the page can change nothing that you cannot change with
+`pocketop` yourself. Of what is recorded, it can only change the quiet hours there, because the rest takes
+an administrator. Whatever the login, the page cannot force a process to end, pair devices with a machine
+or change their rights, or turn usage data and crash reports on or off.
+
+Other websites cannot use the page, because the server refuses a login, a change or a live connection from
+any other address.
+
+### On a computer that you share
+
+- When `pocketop web` opens the browser itself, the link is in the arguments of the program that opens it.
+  Other users of the computer can read them in the list of running programs, and whoever uses the link
+  first gets the login. `pocketop web` then says `Signed in: …`, and your browser cannot use the link. Use
+  `--no-open` and copy the link yourself.
+- Sign out when you are done. While `pocketop web` is not running, another user can take its port, and
+  would get the login of your browser if you open the address then. Such a login can look at this computer
+  and your paired machines, without logs, and nothing more.
+
+### End all logins
+
+Stop `pocketop web`, delete `web.json` from [the folder below](#what-is-kept-where) and start it again.
+With `--always on`, run `pocketop web --always off` first, and `on` again after it. Every browser then
+needs a new link. Do this when somebody else used one of your links.
+
+### What is kept where
+
+| Where | What |
 |---|---|
-| Made before this `pocketop web` started | Look, without logs |
-| Made while it runs | Also read logs, and add, rename and remove machines |
-| Made with a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers and what is recorded |
+| `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, and a random key by which a second `pocketop web` knows the first one |
+| `web-machines.json` | For each paired machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it |
+| `web-always` | The port and process of the page that starts with your login |
+| The browser | Its login, the alerts that you ignore, and your price of electricity |
 
-The last two end when `pocketop web` stops, and the right to change things already 12 hours after the
-sign-in: open a new link from `--control` then. With `--always on`, it stops only when the computer
-restarts, Pocketop is updated, or you log out (on Linux with linger, not even then), so reading logs and
-adding machines can last for weeks. Sign out in the page when you are done. Your own rights stay the limit: on this computer the page
-can change nothing that you cannot change with `pocketop` yourself. Pairing other devices, their
-rights and the usage reports cannot be changed from the page.
+The files are in `~/.local/state/pocketop` on Linux, or in `$XDG_STATE_HOME/pocketop`, in
+`~/Library/Application Support/pocketop` on macOS, and in `%LOCALAPPDATA%\pocketop` on Windows.
+`POCKETOP_STATE` moves them. Only you can read `web.json` and `web-machines.json`, and on Windows also
+administrators and the system. `pocketop uninstall` leaves these files.
 
-- Each browser signs in once, with a link that works once and for five minutes. The computer keeps only
-  hashes of these codes and of the logins, in a file that only you can read. **Sign out** in the page
-  ends a login and its open connections.
-- Other websites cannot use the page, because the server refuses a login, a change or a live connection
-  from any other address.
-- When `pocketop web` opens the browser itself, other users of this computer can read the link in the
-  list of running programs, and whoever uses it first gets the login. `pocketop web` then says
-  `Signed in: …`, and your browser cannot use the link. On a computer that you share, use `--no-open`
-  and copy the link yourself.
-- On a computer that you share, also sign out when you are done. While `pocketop web` is not running,
-  another user can take its port, and would get the login of your browser if you open the address then.
-  Such a login can look at this computer and your paired machines, without logs, and nothing more.
+`--always on` also makes a systemd user unit, a LaunchAgent or an entry for your Windows login: your own,
+run as you, and never as root or in the agent. `--always off` removes it. So does `pocketop uninstall`, for
+the user who runs it through `sudo`, or on Windows for the account that runs it. It does not touch what is
+in your folders as root, but lets a program that runs as you do it. Other users remove theirs themselves.
 
-`--always on` makes a systemd user unit, a LaunchAgent or an entry for your Windows login: your own, run
-as you, and never as root or in the agent. `--always off` removes it. So does `pocketop uninstall`, for the
-user who runs it through `sudo`, or on Windows for the account that runs it. It does not touch what is in
-your folders as root, but lets a program that runs as you do it. Other users remove theirs themselves.
+### Paired machines
 
-A proxy in front, such as [`tailscale serve`](commands.md#from-another-device), changes who can reach the
+To another machine, `pocketop web` is a paired device, like a phone. It accepts only the certificate from
+the pairing link. The machine decides what it may do there: only look, until an administrator allows more.
+It never gets more than the login of the browser may do.
+
+Whoever gets `web-machines.json` can connect to these machines with the rights of this device. Removing a
+machine in the page only forgets it on this computer. So that the machine refuses the key too, run
+`pocketop devices revoke` there.
+
+### A proxy in front
+
+A proxy, such as [`tailscale serve`](web.md#from-a-phone-or-another-computer), changes who can reach the
 page: `pocketop web` still listens on `127.0.0.1` only, and the proxy passes it on. Whoever reaches the
 proxy can load the page and see the version of Pocketop, but cannot sign in without a link. A login has the
 same rights on every way. `tailscale funnel` would open the page to the whole internet, so do not use it.
-
-To another machine, `pocketop web` is a paired device, like a phone. It accepts only the certificate
-from the pairing link. The machine decides what it may do there: only look, until an administrator
-allows more. It never gets more than the login of the browser may do.
-
-`pocketop web` keeps a key for each of these machines, in a file that only you can read. Whoever gets
-that file can connect to them with the rights of this device. Removing a machine in the page only
-forgets it on this computer. So that the machine refuses the key too, run `pocketop devices revoke`
-there.
 
 ## The Android app
 
@@ -154,8 +192,9 @@ On Linux it cannot reach the network, and starts only when it is asked.
 
 ## What leaves the machine
 
-Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device. Then only
-messages go to that receiver, requests to that address, and data to that device. A phone also asks for data
+Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device, or put
+[a proxy in front of the page in the browser](#a-proxy-in-front). Then only messages go to that receiver,
+requests to that address, and data to that device or through that proxy. A phone also asks for data
 [while its app is closed](#the-android-app).
 
 Two things go to the makers of Pocketop, or come from them, and both can be turned off:
@@ -174,5 +213,6 @@ publish a release of Pocketop can run programs on your machine, so it is off unl
 
 One thing can go further: when somebody opens a list of remote addresses on a device, the agent asks
 the resolver of the machine for the names of these addresses. It does so only for addresses that this
-machine has talked to, so a device cannot explore your private network with it. The resolver may pass that on to the
+machine has talked to, so a device cannot explore your private network with it. For its own computer, the
+page in the browser asks for such names with your rights, as the terminal interface does. The resolver may pass that on to the
 DNS server of your network, as with every name that a program on the machine looks up.

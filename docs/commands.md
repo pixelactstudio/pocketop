@@ -37,55 +37,20 @@ explains a command, and `pocketop --version` prints the version.
 
 ## In the browser
 
+[In the browser](web.md) explains the page.
+
 | Command | Does |
 |---|---|
 | `pocketop web` | Shows this computer and your paired machines on a page in the browser, live. It prints a link that works once, opens it and runs until Ctrl-C. Only this computer can reach the page. A browser that signs in with the link can also read logs, and add and remove machines. When it already runs, this gives a new link |
-| `pocketop web --control` | The same, and the link also lets the browser end processes, restart services, and change alert rules, receivers and what is recorded. That right ends after 12 hours, or when `pocketop web` stops |
-| `pocketop web --port <port>` | Uses another port than 7678. Without it, the port of the page that [starts with your login](#always-on), if that one runs |
+| `pocketop web --control` | The same, and the link also lets the browser end processes, restart services, and change alert rules, receivers and what is recorded, as far as [the computer or machine allows](web.md#what-the-page-may-do). That right ends after 12 hours, or when `pocketop web` stops |
+| `pocketop web --port <port>` | Uses another port than 7678. Without it, the port of the page that [starts with your login](web.md#keep-it-on), if that one runs |
 | `pocketop web --no-open` | Only prints the link |
-| `pocketop web --always on` | Starts the page [with your login](#always-on), and now. `off` stops it and removes that |
+| `pocketop web --always on` | Starts the page [with your login](web.md#keep-it-on), and now. `off` stops it and removes that |
 | `pocketop web --url <address>` | Gives the link this address in place of `http://127.0.0.1:<port>`, for a proxy in front, and opens no browser. `http://` or `https://`, a host and perhaps a port |
 
-To show another machine on the page, run `pocketop pair` there and give the link to the page. That
-machine sees it as a paired device: it may only look, until an administrator there allows more. See
-[what the page may do](security.md#the-page-in-the-browser).
-
-### Always on
-
-`pocketop web --always on` keeps the page running from your login on. It runs as you, never as root or
-as part of the agent, and prints a link as `pocketop web` does. Run it again with `--port` to change the
-port.
-
-| | What it makes | Where it says `Signed in: …` and errors |
-|---|---|---|
-| Linux | The systemd user unit `pocketop-web.service`. Without systemd, it changes nothing | `journalctl --user -u pocketop-web` |
-| macOS | The LaunchAgent `dev.pocketop.web` | `~/Library/Logs/pocketop-web.log` |
-| Windows | An entry `Pocketop web` in the programs that start with your login. No window, no administrator | Nowhere |
-
-On Linux, it runs while you are logged in. On a server, `loginctl enable-linger` keeps it running without
-a login.
-
-For a new link, run `pocketop web` or `pocketop web --control`. They find it on its port.
-After an update, the page goes on with the new program within a minute. Browsers stay signed in, but need
-a new link to [read logs, add machines or change things](security.md#the-page-in-the-browser) again.
-
-### From another device
-
-The page listens on this computer only. [Tailscale](https://tailscale.com) can pass it on to your other
-devices:
-
-```sh
-pocketop web --always on                          # or keep `pocketop web` running
-tailscale serve --bg 7678
-pocketop web --url https://atlas.example.ts.net   # a link for the other device
-```
-
-Use the address that `tailscale serve` prints, and `tailscale serve status` shows again. On Linux,
-`tailscale serve` needs `sudo`, unless you are the operator of Tailscale. `tailscale serve --https=443 off`
-ends it.
-
-The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only a link signs in, so
-give it to nobody. Do not use `tailscale funnel` for this: it puts the page into the internet.
+To show another machine on the page, run `pocketop pair` there and give the link to the page. See
+[Add a machine](web.md#add-a-machine), and [From a phone or another computer](web.md#from-a-phone-or-another-computer)
+to reach the page from elsewhere.
 
 ## What is going on
 
@@ -134,7 +99,8 @@ the last hour, come first. It needs the agent and at least an hour of its histor
 
 ## Paired devices
 
-[Android app](android.md) shows it step by step. A device can be named by its name or its ID.
+[Android app](android.md) shows it step by step. A [page in the browser](web.md#add-a-machine) on another
+computer pairs the same way, and is a device too. A device can be named by its name or its ID.
 
 | Command | Does |
 |---|---|
@@ -163,7 +129,7 @@ The packages install them.
 | Variable | Meaning |
 |---|---|
 | `POCKETOP_CONFIG` | Another config file. The interface then ignores your own one |
-| `POCKETOP_STATE` | Another directory for the history, the certificate and the paired devices, and for the saved views of the interface |
+| `POCKETOP_STATE` | Another directory for the history, the certificate and the paired devices, for the saved views of the interface, and for the [files of the page in the browser](security.md#what-is-kept-where) |
 | `POCKETOP_SOCKET` | Another socket or named pipe between the agent and the interface. Set it for both |
 | `POCKETOP_INGEST` | Another address for usage data and crash reports. When it is empty, nothing is sent |
 | `NO_COLOR` | Turns off all colors of the interface |
