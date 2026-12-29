@@ -18,6 +18,21 @@ use crate::app::Source;
 use crate::lookup::Ask;
 use crate::{Event, source};
 
+/// What `pocketop api --help` says after the usage. A test keeps the requests complete.
+pub const HELP: &str = r#"One JSON text per line. Every request gets one reply with the same `id`:
+  echo '{"id":1,"request":{"type":"status"}}' | pocketop api
+  echo '{"id":2,"request":{"type":"events","range":{"from":0,"to":9999999999999},"kinds":[],"limit":20}}' | pocketop api
+
+Requests:
+  watch status history processesAt usage usageOver runs events why alerts
+  processDetails logs logActivity names kill forceKill restartService
+  alertRules setRule switchRule removeRule
+  receivers setReceiver removeReceiver testReceiver
+  recording setRecording telemetry setTelemetry telemetryReport used crashed
+  pairingOptions pair devices setPermissions revoke
+
+Their fields and replies: https://pocketop.damnlabs.com/docs/api"#;
+
 /// As many names at once as the agent looks up, and it takes as long.
 const MOST_NAMES: usize = 50;
 const NAMES_PATIENCE: Duration = Duration::from_secs(2);
@@ -366,6 +381,34 @@ mod tests {
         fans: false,
         busiest: false,
     };
+
+    #[test]
+    fn the_help_has_every_request_and_examples_that_work() {
+        // serde names all of them when it does not know one.
+        let unknown = serde_json::from_str::<Request>(r#"{"type":"?"}"#).unwrap_err();
+        let unknown = unknown.to_string();
+        let mut requests: Vec<_> = unknown.split('`').skip(3).step_by(2).collect();
+        let list = HELP.split("Requests:\n").nth(1).unwrap();
+        let mut listed: Vec<_> = list
+            .split("\n\n")
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        requests.sort_unstable();
+        listed.sort_unstable();
+        assert!(requests.contains(&"status"), "{unknown}");
+        assert_eq!(listed, requests);
+
+        let examples: Vec<_> = HELP
+            .lines()
+            .filter_map(|line| line.split('\'').nth(1))
+            .collect();
+        assert_eq!(examples.len(), 2);
+        for example in examples {
+            serde_json::from_str::<Call>(example).expect(example);
+        }
+    }
 
     fn snapshot(pids: &[u32]) -> Event {
         let processes = pids.iter().map(|&pid| Process {

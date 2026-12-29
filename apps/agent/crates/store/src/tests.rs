@@ -462,6 +462,8 @@ fn rows_expire_by_age_and_nothing_stays_behind() {
     assert_eq!(quarters, count(&store, "metrics_quarter"));
     let raw = count(&store, "metrics_raw");
     assert!((360..=540).contains(&raw), "an hour: {raw}");
+    let newest = store.newest().unwrap().unwrap();
+    assert!((end - HOUR..=end).contains(&newest));
     let oldest = store.oldest().unwrap().unwrap();
     assert!((end - 49 * HOUR..=end - 47 * HOUR).contains(&oldest));
     // Processes go with the minutes.

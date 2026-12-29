@@ -61,6 +61,41 @@ pub fn host_name() -> String {
     sysinfo::System::host_name().unwrap_or_else(|_| "this machine".into())
 }
 
+/// Changes with every start of the machine, also when the clock is wrong. Nothing when the system
+/// does not tell, and on macOS.
+pub fn boot_id() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Registry::{
+            HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW,
+        };
+        use windows::core::w;
+
+        let mut count = 0_u32;
+        let mut size = size_of_val(&count) as u32;
+        // SAFETY: the number is valid for the whole call and has this size.
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                w!(
+                    r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters"
+                ),
+                w!("BootId"),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut count).cast()),
+                Some(&mut size),
+            )
+        };
+        result.is_ok().then(|| count.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        Some(id.trim().to_owned()).filter(|id| !id.is_empty())
+    }
+}
+
 /// Version of the kernel, or of Windows, such as `25H2`.
 pub fn kernel() -> Option<String> {
     #[cfg(windows)]

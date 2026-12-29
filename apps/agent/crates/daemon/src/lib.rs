@@ -9,6 +9,7 @@ mod changes;
 mod clients;
 mod collecting;
 mod history;
+mod last_run;
 mod names;
 mod outside;
 mod own;
@@ -24,6 +25,7 @@ mod totals;
 pub mod updates;
 pub mod why;
 
+pub use last_run::shutting_down;
 pub use own::system_name;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -41,6 +43,7 @@ use agent::Agent;
 use clients::Watched;
 use collecting::{Command, Outputs, Settings, Worker};
 use history::History;
+use last_run::LastRun;
 use own::Own;
 use pocketop_core::log;
 use problems::Problems;
@@ -81,10 +84,12 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     let with_edits = edits.apply(&config);
 
     let host_name = pocketop_core::host_name();
+    let (last_run, since) = LastRun::open(&state, own::uptime());
     let history = History::start(
         state.join("history.db"),
         &config,
         own::uptime(),
+        since,
         problems.clone(),
     );
     let telemetry = Telemetry::open(&state, &with_edits, has_mistake, &host_name, own::uptime());
@@ -172,6 +177,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         () = stop => {}
         () = clients::welcome(&agent, &mut arrivals) => {}
     }
+    last_run.stopped();
 
     servers.shutdown().await;
     agent.set_remote(None);

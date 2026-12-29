@@ -33,7 +33,7 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop face use <name>` | Opens this one from now on. `default` is the built-in one |
 | `pocketop face remove <name>` | Deletes one |
 | `pocketop face new <name>` | Makes your own: a small one that works, to start from |
-| `pocketop api` | All [data and actions](api.md) for your own programs, as JSON on stdin and stdout |
+| `pocketop api` | All [data and actions](api.md) for your own programs, as JSON on stdin and stdout. With `--help`, the requests and examples |
 
 ## In the browser
 
@@ -68,14 +68,30 @@ eth0 received 8.6 MB/s. Usually it stays below 0.4 MB/s.
 
 Usual is what this machine did in the seven days before, for 95% of the time. So a busy server is not
 told that it is busy, and a quiet one is told early. The programs are those that use the most more than
-their own average of these days, at most three. Alerts that are firing, and services that failed in
-the last hour, come first. It needs the agent and at least an hour of its history.
+their own average of these days, at most three. Alerts that are firing come first, then the warnings
+of the last hour, such as a service that failed or a machine that
+[went down](history.md#after-a-restart). It needs the agent and at least an hour of its history.
 
 ## Metrics
 
 | Command | Does |
 |---|---|
 | `pocketop metrics` | Prints the current readings once, in the text format of Prometheus, and ends. It opens no port. [Examples](examples.md#prometheus) shows how to collect them |
+
+## For AI agents
+
+Paste this into the `AGENTS.md` or `CLAUDE.md` of a machine that runs Pocketop, so that an AI agent asks it
+before it guesses:
+
+```markdown
+## What happened on this machine
+Pocketop records load, processes, services, alerts and restarts, and on Linux crashes and programs
+killed for memory. Ask it before you guess why something was slow, broke or restarted:
+- `pocketop why`: alerts, warnings of the last hour, and what is unusual now.
+- `echo '{"id":1,"request":{"type":"events","range":{"from":0,"to":9999999999999},"kinds":[],"limit":50}}' | pocketop api`
+  lists the newest events. Times are Unix milliseconds.
+- `pocketop api --help`: history, the processes of a past moment, usage and logs.
+```
 
 ## Config and alerts
 

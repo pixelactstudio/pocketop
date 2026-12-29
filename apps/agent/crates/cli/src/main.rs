@@ -112,6 +112,7 @@ enum Command {
     #[command(subcommand)]
     Face(Faces),
     /// All data and actions for your own programs: one JSON text per line, on stdin and stdout
+    #[command(after_help = pocketop_tui::api::HELP)]
     Api,
     /// Open Pocketop in the browser: a page on this computer only, which shows it and your paired
     /// machines live. Runs until Ctrl-C, or with `--always on` from your login on
