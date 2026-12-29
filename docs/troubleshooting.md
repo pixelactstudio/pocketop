@@ -54,6 +54,7 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 | There is no face with this name | The folder needs a `face.toml` directly inside, not one folder deeper. The archive of the ready-made ones belongs into `faces` itself |
 | Cannot start the program | It is not installed, not in the search path, or may not be run. On Linux and macOS, `chmod +x` allows it |
 | Someone else than root can change it | With `sudo`, only faces that nobody but root can change are opened. Use `sudo pocketop --face default` |
+| It opens in a window of its own on Windows | The terminal was opened as administrator, and a face does not get these rights. In any other terminal, it opens right there |
 | Made for another version of the data | Update Pocketop or the face, as the message says |
 | The terminal is broken afterwards | Type `reset` and Enter, also when you do not see it. It is a mistake in the face |
 | History and alerts are missing in it | They need the agent. See above |

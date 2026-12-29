@@ -108,8 +108,11 @@ thing already, it opens that one. This needs the right to change alert rules.
 
 ## Good to know
 
-- **Machines with an alert** stand at the top of the list.
-- **Hold a machine** in the list to rename it, change its tags, connect again or remove it.
+- **Machines with an alert** stand at the top of the list, until you put the machines in your own order.
+- **Hold a machine** in the list and move it to put your machines in any order. Widgets follow that
+  order. New machines go to the end.
+- **Hold a machine** and let go to rename it, change its tags, connect again or remove it. Once you have
+  your own order, **Sort by alerts and name** there brings the automatic one back.
 - **Hold a live graph** and it stops. Move the finger to read a value. It goes on when you let go.
 - **Keep the screen on** in the settings holds the screen on while you watch live values.
 - **What is new** in the settings lists what has changed. It opens once by itself after an update.

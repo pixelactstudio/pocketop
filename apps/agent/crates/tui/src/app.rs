@@ -185,9 +185,6 @@ pub enum Action {
         usage: Option<bool>,
         crashes: Option<bool>,
     },
-    /// Whoever has read that it is on has not decided anything, and gets the question in a country
-    /// that wants one.
-    SeenTelemetry,
     Close,
     Theme(usize),
     SaveView,
@@ -239,7 +236,7 @@ pub fn telemetry_choices(state: &Telemetry) -> Vec<(&'static str, &'static str, 
         Telemetry { chosen: true, .. } => (("Turn on", set(true)), "Turn off"),
         Telemetry {
             asks: Some(false), ..
-        } => (("OK", Action::SeenTelemetry), "Turn off"),
+        } => (("OK", Action::Close), "Turn off"),
         _ => (("Allow", set(true)), "No thanks"),
     };
     let mut choices = Vec::new();
@@ -1205,8 +1202,8 @@ impl App {
                     && self.overlay.is_none() =>
             {
                 self.has_asked = true;
-                let has_seen = || self.telemetry_seen().is_some_and(|file| file.exists());
-                if state.asks == Some(true) || !has_seen() {
+                let seen = self.telemetry_seen(state);
+                if !seen.is_some_and(|file| file.exists()) {
                     let confirm = Confirm::Telemetry(state.clone());
                     self.overlay = Some(Overlay::Confirm(confirm));
                     self.asked_at = Some(Instant::now());
@@ -1220,10 +1217,33 @@ impl App {
         }
     }
 
-    /// There once somebody has read that usage data is sent.
-    fn telemetry_seen(&self) -> Option<PathBuf> {
+    /// There once somebody has closed the notice that usage data is sent, or the question whether
+    /// it may be. Two files, because after the question nothing is sent, and the notice still has
+    /// to come when that changes.
+    fn telemetry_seen(&self, state: &Telemetry) -> Option<PathBuf> {
         let views = self.views_file.as_ref()?;
-        Some(views.with_file_name("usage-data-seen"))
+        Some(views.with_file_name(if state.asks == Some(false) {
+            "usage-data-seen"
+        } else {
+            "usage-data-asked"
+        }))
+    }
+
+    /// However it is closed, also with the whole program: it comes only once. That is no decision, so
+    /// `pocketop telemetry` still says that there is none.
+    fn remember_telemetry(&self) {
+        // Nobody can have read it yet.
+        if self.asked_at.is_some_and(|at| at.elapsed() < TIME_TO_SEE) {
+            return;
+        }
+        let Some(Overlay::Confirm(Confirm::Telemetry(state))) = &self.overlay else {
+            return;
+        };
+        if let Some(file) = self.telemetry_seen(state).filter(|_| !state.chosen) {
+            // Without it, it only comes again.
+            let _ = fs::create_dir_all(file.parent().unwrap_or(&file));
+            let _ = fs::write(file, "");
+        }
     }
 
     // ---- Input ----
@@ -1455,7 +1475,10 @@ impl App {
         };
         self.used.extend(used.map(String::from));
         match action {
-            Action::Quit => self.quit = true,
+            Action::Quit => {
+                self.remember_telemetry();
+                self.quit = true;
+            }
             Action::Show(screen) => self.show(screen),
             Action::NextTab(by) => {
                 let tabs = Screen::TABS.len() as isize;
@@ -1692,20 +1715,15 @@ impl App {
                 self.change(request, done.into(), failed);
                 self.telemetry.refresh();
             }
-            Action::SeenTelemetry => {
-                self.overlay = None;
-                if let Some(file) = self.telemetry_seen() {
-                    // Without it, the notice only comes again.
-                    let _ = fs::create_dir_all(file.parent().unwrap_or(&file));
-                    let _ = fs::write(file, "");
-                }
-            }
             Action::Close => match &mut self.overlay {
                 // Asks first, or goes back to the form after that.
                 Some(Overlay::Form(form)) if form.leaving || form.is_changed() => {
                     form.leaving = !form.leaving;
                 }
-                _ => self.overlay = self.later.take(),
+                _ => {
+                    self.remember_telemetry();
+                    self.overlay = self.later.take();
+                }
             },
             Action::Theme(theme) => self.set_theme(theme),
             Action::SaveView => self.overlay = Some(Overlay::Name(String::new())),
@@ -3416,6 +3434,52 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_question_about_usage_data_is_enough() {
+        let directory = std::env::temp_dir().join(format!("pocketop-asked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        let state = |asks: bool| Telemetry {
+            usage: !asks,
+            crashes: !asks,
+            chosen: false,
+            asks: Some(asks),
+            in_file: Vec::new(),
+            last_sent: None,
+        };
+        let open = |asks| {
+            let mut app = app(&[1]);
+            app.views_file = Some(directory.join("views.json"));
+            app.on_source(Source::Agent { silent: false });
+            let Reply::Status(mut status) = demo::answer(&Request::Status, 0) else {
+                unreachable!();
+            };
+            status.version = env!("CARGO_PKG_VERSION").into();
+            app.status.answer = Some(*status);
+            app.telemetry.answer = Some(state(asks));
+            app.ask();
+            app
+        };
+        let is_open = |app: &App| app.overlay.is_some();
+        let control_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        for (asks, key) in [(true, KeyEvent::from(KeyCode::Esc)), (false, control_c)] {
+            let mut app = open(asks);
+            assert!(is_open(&app), "the other one says nothing about this one");
+            app.on_input(Event::Key(key));
+            let mut app = open(asks);
+            assert!(is_open(&app), "nobody can have read it yet");
+            app.asked_at = None;
+            app.on_input(Event::Key(key));
+            assert!(
+                app.outbox
+                    .asks
+                    .iter()
+                    .all(|ask| { !matches!(ask, Ask::Call(_, Request::SetTelemetry { .. })) })
+            );
+            assert!(!is_open(&open(asks)), "only once");
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn a_notice_is_no_choice_and_the_config_file_leaves_fewer() {
         let mut state = Telemetry {
             usage: true,
@@ -3427,7 +3491,7 @@ mod tests {
         };
         let choices = telemetry_choices(&state);
         assert_eq!(choices.len(), 3);
-        assert_eq!(choices[0].2, Action::SeenTelemetry);
+        assert_eq!(choices[0].2, Action::Close);
 
         state.asks = Some(true);
         state.in_file = vec!["crashes".into()];

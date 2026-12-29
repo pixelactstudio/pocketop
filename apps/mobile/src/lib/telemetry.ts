@@ -14,6 +14,8 @@ export type Consent = Switches & {
   checked: number | null;
   /** The notice was seen. */
   told: boolean;
+  /** The question was closed without an answer. That is no consent, but it does not come back. */
+  asked: boolean;
 };
 
 const OFF: Switches = { usage: false, crashes: false };
@@ -29,6 +31,7 @@ export function checkConsent(value: unknown): Consent {
     country: typeof saved.country === 'string' ? saved.country : null,
     checked: typeof saved.checked === 'number' ? saved.checked : null,
     told: saved.told === true,
+    asked: saved.asked === true,
   };
 }
 
@@ -56,9 +59,10 @@ export function regionFrom(value: unknown): Pick<Consent, 'asks' | 'country'> | 
 }
 
 /** The sheet that the app shows by itself: the question, the notice, or none. */
-export function sheetFor({ chosen, asks, told }: Consent): 'question' | 'notice' | null {
+export function sheetFor({ chosen, asks, told, asked }: Consent): 'question' | 'notice' | null {
   if (chosen || asks === null) return null;
-  return asks ? 'question' : told ? null : 'notice';
+  if (asks) return asked ? null : 'question';
+  return told ? null : 'notice';
 }
 
 /** After somebody has turned a switch. The other one stays as it was. */

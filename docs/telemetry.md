@@ -42,7 +42,8 @@ is sent either, because the mistake can be in the line that forbids it.
 ## When something is sent
 
 - **In the EU, the EEA, the UK, Switzerland and India**, and when the country is unknown, nothing is sent
-  before somebody has agreed. The interface asks once.
+  before somebody has agreed. The interface asks once. Closing the question without an answer is no
+  consent, so nothing is sent then either.
 - **Elsewhere** it is on by default, and the interface says so. Nothing is sent in the first hour, so there is
   time to turn it off.
 

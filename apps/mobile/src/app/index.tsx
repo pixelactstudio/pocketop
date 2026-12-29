@@ -4,11 +4,11 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import { FlatList, GestureDetector, RefreshControl } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { plural, since } from '@pocketop/client/format.ts';
-import { matching } from '@pocketop/client/order.ts';
+import { matching, movedTo } from '@pocketop/client/order.ts';
 
 import { hasNew } from '@/lib/notifications';
 import { sheetFor } from '@/lib/telemetry';
-import { useMachines, type Entry } from '@/machines';
+import { arrange, useMachines, type Entry } from '@/machines';
 import { takeNews } from '@/news';
 import { useNotifications } from '@/notifications';
 import { askForRow } from '@/reading';
@@ -21,9 +21,10 @@ import { LARGE_ROW_NEEDS, useGlance, useListed } from '@/ui/glance';
 import { Spark } from '@/ui/graphs/spark';
 import { OfMachine, useAnswer } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
-import { AddMachineRow, LineAboveList, MachineRow, MachineRowEmpty } from '@/ui/machine-row';
+import { AddMachineRow, LineAboveList, MachineRow, MachineRowEmpty, type Move } from '@/ui/machine-row';
 import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
+import { DragCell, Draggable, useReorder } from '@/ui/reorder';
 import { Sheet } from '@/ui/sheet';
 import { StillRunning, useFarPull } from '@/ui/still-running';
 import { SmallRow, TagChips } from '@/ui/switch-machine';
@@ -96,12 +97,25 @@ export function MachineList() {
   const [held, setHeld] = useState<Entry | null>(null);
   const [menu, setMenu] = useState(false);
   const holdMachine = (entry: Entry) => {
-    phone.tick().catch(console.warn);
     setHeld(entry);
     setMenu(true);
   };
   useAwake(connected > 0);
   const { gesture, scrolledTo, wasFar } = useFarPull();
+  const idOf = ({ entry }: (typeof machines)[number]) => entry.machine.fingerprint;
+  const shown = visible.map(idOf);
+  /** Also among the machines of a tag: the others keep their places around them. */
+  const move = (id: string, target: string) => arrange(movedTo(machines.map(idOf), id, target));
+  const { list, frame, ...reorder } = useReorder({
+    ids: shown,
+    onLift: () => phone.tick().catch(console.warn),
+    onMove: move,
+    onHold: (id) => holdMachine(machines.find((one) => idOf(one) === id)!.entry),
+  });
+  const mover = (id: string): Move => (by) => {
+    const target = shown[shown.indexOf(id) + by];
+    if (target) move(id, target);
+  };
   /** Pulled much further than needed, which gets an answer in words. */
   const [asked, setAsked] = useState(false);
   const refresh = () => {
@@ -177,18 +191,34 @@ export function MachineList() {
       ) : null}
       <Sheet style={styles.sheet}>
         <GestureDetector gesture={gesture}>
-          <View style={styles.fill} collapsable={false}>
+          <View ref={frame} style={styles.fill} collapsable={false}>
             <FlatList
+              ref={list}
               simultaneousWith={gesture}
+              CellRendererComponent={DragCell}
+              // A row that is clipped or gone cannot be dragged, and the list scrolls below a held one.
+              removeClippedSubviews={false}
+              onContentSizeChange={reorder.sized}
               data={visible}
               keyExtractor={({ entry }) => entry.machine.fingerprint}
-              renderItem={({ item }) =>
-                many ? (
-                  <SmallRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
-                ) : (
-                  <LargeRow entry={item.entry} onPress={() => openMachine(item.entry)} onLongPress={() => holdMachine(item.entry)} />
-                )
-              }
+              renderItem={({ item, index }) => {
+                const Row = many ? SmallRow : LargeRow;
+                const id = idOf(item);
+                // In a search there is nothing to arrange: holding only opens the menu.
+                return (
+                  <Draggable reorder={reorder} id={id} index={index} enabled={!searching}>
+                    <Row
+                      entry={item.entry}
+                      onPress={() => openMachine(item.entry)}
+                      onLongPress={() => {
+                        phone.tick().catch(console.warn);
+                        holdMachine(item.entry);
+                      }}
+                      onMove={searching ? undefined : mover(id)}
+                    />
+                  </Draggable>
+                );
+              }}
               refreshControl={
                 <RefreshControl
                   simultaneousWith={gesture}
@@ -198,10 +228,14 @@ export function MachineList() {
                   progressBackgroundColor={theme.sheet}
                 />
               }
-              onScroll={({ nativeEvent }) => scrolledTo(nativeEvent.contentOffset.y)}
+              onScroll={({ nativeEvent }) => {
+                scrolledTo(nativeEvent.contentOffset.y);
+                reorder.scrolled(nativeEvent.contentOffset.y);
+              }}
+              onLayout={reorder.laidOut}
               keyboardShouldPersistTaps="handled"
               // Each row watches its machine, so no more are kept than one screen above and below.
-              windowSize={3}
+              windowSize={reorder.lifted ? 21 : 3}
               contentContainerStyle={[styles.list, { paddingBottom: Math.max(space.stage, bottom) }]}
               ListFooterComponent={searching ? undefined : <AddMachineRow small={many} onPress={() => router.push('/add')} />}
             />
@@ -217,7 +251,17 @@ export function MachineList() {
   );
 }
 
-function LargeRow({ entry, onPress, onLongPress }: { entry: Entry; onPress: () => void; onLongPress: () => void }) {
+function LargeRow({
+  entry,
+  onPress,
+  onLongPress,
+  onMove,
+}: {
+  entry: Entry;
+  onPress: () => void;
+  onLongPress: () => void;
+  onMove?: Move;
+}) {
   const router = useRouter();
   const at = useGlance(entry, LARGE_ROW_NEEDS);
   const now = useNow();
@@ -249,6 +293,7 @@ function LargeRow({ entry, onPress, onLongPress }: { entry: Entry; onPress: () =
       graph={<Spark points={at.points} range={at.range} />}
       onPress={onPress}
       onLongPress={onLongPress}
+      onMove={onMove}
     />
   );
 }

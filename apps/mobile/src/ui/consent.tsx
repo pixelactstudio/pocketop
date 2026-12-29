@@ -19,7 +19,6 @@ export function Consent() {
   const name = screenName(useSegments());
   const consent = useConsent();
   const machines = useMachines();
-  const [later, setLater] = useState(false);
   useEffect(() => screenShown(name), [pathname, name]);
 
   const sheet = sheetFor(consent);
@@ -29,18 +28,14 @@ export function Consent() {
   // On the list of machines, where it is in nobody's way. The question has time until there is one, but
   // the notice has not, because something is sent already.
   const isTime = sheet === 'notice' || machines.length > 0;
-  const visible = !__DEV__ && sheet !== null && !later && isTime && pathname === '/';
+  const visible = !__DEV__ && sheet !== null && isTime && pathname === '/';
   const isQuestion = last === 'question';
 
   const turn = (on: boolean) => changeConsent((before) => choose(before, { usage: on, crashes: on }));
-  const seen = () => changeConsent((before) => ({ ...before, told: true }));
+  const seen = () => changeConsent((before) => ({ ...before, [isQuestion ? 'asked' : 'told']: true }));
 
   return (
-    <SheetOverPage
-      visible={visible}
-      title="Usage data and crash reports"
-      onClose={isQuestion ? () => setLater(true) : seen}
-    >
+    <SheetOverPage visible={visible} title="Usage data and crash reports" onClose={seen}>
       <View style={styles.all}>
         <Text kind="rowName">{isQuestion ? collected.question : collected.notice}</Text>
         <Text kind="paragraph" color="textQuiet">

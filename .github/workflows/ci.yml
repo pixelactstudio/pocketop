@@ -73,9 +73,10 @@ jobs:
         if: runner.os != 'macOS'
         run: node ../../packaging/e2e.mjs target/debug/pocketop${{ runner.os == 'Windows' && '.exe' || '' }}
 
-  # Best effort, so `passed` does not wait for it: there are few machines, and the queue is long.
+  # On Intel, because GitHub cancels a job when it finds no free Mac with an Apple chip for 15 minutes.
+  # Best effort, so `passed` does not wait for it.
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     continue-on-error: true
     timeout-minutes: 30
     defaults:

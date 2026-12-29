@@ -6,7 +6,7 @@ import { Alert } from 'react-native';
 import { clean } from '@pocketop/client/check.ts';
 import { uptime } from '@pocketop/client/format.ts';
 
-import { remove } from '@/machines';
+import { remove, sortAutomatically, useArranged } from '@/machines';
 import { forgetReading, useReading } from '@/reading';
 import { useStatus } from './glance.ts';
 import { useAnswer, useEntry } from './machine.tsx';
@@ -19,6 +19,7 @@ export function MachineMenu({ visible, onClose }: { visible: boolean; onClose: (
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   const reading = useReading(machine.fingerprint);
+  const arranged = useArranged();
   const online = useStatus(connection) === 'online';
   const { data: status } = useAnswer(visible ? 'status' : null, online, () => connection.status());
   const system = status?.system ?? reading?.system;
@@ -73,6 +74,17 @@ export function MachineMenu({ visible, onClose }: { visible: boolean; onClose: (
             }}
           />
           <ListRow icon="info" title="About this machine" onPress={() => open('/machine/[id]/about')} />
+          {arranged ? (
+            <ListRow
+              icon="drag"
+              title="Sort by alerts and name"
+              arrow={false}
+              onPress={() => {
+                close();
+                sortAutomatically();
+              }}
+            />
+          ) : null}
           <ListRow icon="remove" title="Remove" danger arrow={false} onPress={() => setAsking(true)} />
         </>
       )}

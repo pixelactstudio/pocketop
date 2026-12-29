@@ -3,7 +3,7 @@
 [workspace]
 resolver = "3"
 members = ["*"]
-exclude = ["target"]
+exclude = [".cargo", "target"]
 
 [workspace.package]
 # They have no versions of their own. They belong to the release of Pocketop that they come with.
