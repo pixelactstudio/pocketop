@@ -8,6 +8,7 @@ import { textLeft, treeBoxes } from '../lib/tree.ts';
 import { Switch } from './controls.tsx';
 import { Arrow, Icon, type IconName } from './icon.tsx';
 import { Circle, Mark, SystemMark } from './mark.tsx';
+import { useForm } from './panes.ts';
 import { Text } from './text.tsx';
 import { space, useTheme, type Color } from './theme.ts';
 
@@ -79,6 +80,7 @@ export function Words({
   lines = 1,
   secondLines = 1,
   beside,
+  keeps,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -90,6 +92,8 @@ export function Words({
   secondLines?: number;
   /** After the title, such as a sign or a tag. */
   beside?: ReactNode;
+  /** Never narrower than a good part of the row, so that the value gives way first. */
+  keeps?: boolean;
 }>) {
   // With large system text both lines may take one more, not a cut end.
   const large = useWindowDimensions().fontScale > 1.15;
@@ -101,7 +105,7 @@ export function Words({
     </Text>
   );
   return (
-    <View style={styles.words}>
+    <View style={[styles.words, keeps && styles.keeps]}>
       {beside ? (
         <View style={styles.nameLine}>
           {name}
@@ -194,10 +198,20 @@ export function ListRow({
   onPress?: () => void;
 }) {
   const color: Color = old ? 'textQuiet' : danger ? 'critical' : 'text';
+  // A pane can be narrower than a phone. With large text, a long value then wraps and not the title
+  // in the middle of a word.
+  const large = useForm().form !== 'phone';
   const words = (
     <>
       <Circle icon={icon} color={old ? 'textQuiet' : danger ? 'critical' : (iconColor ?? 'text')} />
-      <Words title={title} lines={lines} second={second} color={color} secondColor={old ? 'textFaint' : 'textQuiet'} />
+      <Words
+        title={title}
+        lines={lines}
+        second={second}
+        color={color}
+        secondColor={old ? 'textFaint' : 'textQuiet'}
+        keeps={large && value !== undefined}
+      />
     </>
   );
   if (toggle && onPress) {
@@ -222,10 +236,10 @@ export function ListRow({
       onPress={toggle ? () => toggle.onChange(!toggle.on) : onPress}
     >
       {words}
-      <View style={styles.right}>
+      <View style={[styles.right, large && styles.shrink]}>
         {sign ? <Icon name={SIGNS[sign].icon} size={16} color={SIGNS[sign].color} /> : null}
         {value === undefined ? null : (
-          <Text kind="rowValue" color={old ? 'textQuiet' : 'text'}>
+          <Text kind="rowValue" color={old ? 'textQuiet' : 'text'} style={large && styles.wraps}>
             {value}
             {unit ? (
               <Text kind="rowValue" color="textQuiet">
@@ -717,6 +731,8 @@ const styles = StyleSheet.create({
   words: { flex: 1, gap: 1 },
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   shrink: { flexShrink: 1 },
+  keeps: { minWidth: '40%' },
+  wraps: { flexShrink: 1, textAlign: 'right' },
   grow: { flex: 1 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   values: { alignItems: 'flex-end', gap: 1 },
