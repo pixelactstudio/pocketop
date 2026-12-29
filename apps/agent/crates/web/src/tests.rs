@@ -25,7 +25,7 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 #[cfg(unix)]
 use crate::MAX_LIVE;
 use crate::store::{self, MAX_LOGINS, Store};
-use crate::{Files, MAX_CONNECTIONS, Server, Times, hand_over, serve};
+use crate::{Files, MAX_CONNECTIONS, Server, Times, address, hand_over, serve};
 
 /// A directory that is gone after the test.
 pub struct Directory(pub PathBuf);
@@ -567,7 +567,7 @@ fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
 async fn a_second_command_hands_a_code_to_the_server() {
     let machine = Machine::new().await;
     let port = machine.address.port();
-    let link = hand_over(&machine.dir.store(), port, LONG, false)
+    let link = hand_over(&machine.dir.store(), port, LONG, false, None)
         .await
         .unwrap();
     let (start, code) = link.split_once("#login=").unwrap();
@@ -578,7 +578,7 @@ async fn a_second_command_hands_a_code_to_the_server() {
     assert_eq!(hello, json!({ "pocketop": env!("CARGO_PKG_VERSION") }));
 
     let other = Directory::new();
-    let error = hand_over(&other.store(), port, LONG, false)
+    let error = hand_over(&other.store(), port, LONG, false, None)
         .await
         .unwrap_err();
     assert!(
@@ -592,7 +592,7 @@ async fn a_second_command_hands_a_code_to_the_server() {
         let (mut stream, _) = listener.accept().await.unwrap();
         let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nhello").await;
     });
-    let error = hand_over(&other.store(), port, LONG, false)
+    let error = hand_over(&other.store(), port, LONG, false, None)
         .await
         .unwrap_err();
     assert!(error.contains("another program"), "{error}");
@@ -679,6 +679,68 @@ async fn only_the_page_from_here_gets_in() {
     assert_eq!(machine.try_login(&code).await.status, 200);
 }
 
+/// As `tailscale serve` does it: it passes the `Host` of the browser on, and the browser says
+/// `https` in `Origin`, without a port when it is 443.
+#[tokio::test]
+async fn gets_in_behind_a_proxy_that_passes_the_host_on() {
+    let machine = Machine::new().await;
+    for (host, origin, status) in [
+        ("atlas.example.ts.net", "https://atlas.example.ts.net", 200),
+        (
+            "atlas.example.ts.net:8443",
+            "https://atlas.example.ts.net:8443",
+            200,
+        ),
+        ("atlas.example.ts.net", "https://evil.example.ts.net", 403),
+    ] {
+        let body = json!({ "code": machine.code() }).to_string();
+        let request = format!(
+            "POST /api/login HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let answer = machine.send(request.as_bytes()).await;
+        assert_eq!(answer.status, status, "{host} {origin}");
+    }
+}
+
+#[test]
+fn takes_only_the_address_of_a_proxy() {
+    for (given, taken) in [
+        (
+            "https://atlas.example.ts.net",
+            "https://atlas.example.ts.net",
+        ),
+        (
+            "https://atlas.example.ts.net/",
+            "https://atlas.example.ts.net",
+        ),
+        ("HTTPS://atlas:8443", "HTTPS://atlas:8443"),
+        ("http://192.168.1.2:80", "http://192.168.1.2:80"),
+        ("http://[fd7a::1]", "http://[fd7a::1]"),
+    ] {
+        assert_eq!(address(given).as_deref(), Ok(taken), "{given}");
+    }
+    for given in [
+        "",
+        "atlas.example.ts.net",
+        "ftp://atlas",
+        "https://",
+        "https://atlas/page",
+        "https://atlas//",
+        "https://atlas?a=1",
+        "https://atlas#login=x",
+        "https://me@atlas",
+        "https://atlas:0",
+        "https://atlas:99999",
+        "https://atl as",
+        "https://atlas\n",
+        "https://\u{e4}tlas",
+    ] {
+        assert!(address(given).is_err(), "{given:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_socket_needs_a_token_and_a_machine() {
     let machine = Machine::new().await;
@@ -741,7 +803,7 @@ async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
     let old = machine.login().await;
     assert_eq!(machine.rights(&old).await, (true, false));
     // Also when the code comes from a second command.
-    let link = hand_over(&machine.dir.store(), port, LONG, true)
+    let link = hand_over(&machine.dir.store(), port, LONG, true, None)
         .await
         .unwrap();
     let (_, code) = link.split_once("#login=").unwrap();

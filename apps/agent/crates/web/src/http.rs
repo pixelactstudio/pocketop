@@ -53,6 +53,9 @@ pub struct Hello {
     /// Only when asked with a nonce. See [`crate::store::Store::proof`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<String>,
+    /// Also only with a nonce: this server starts with the login.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always: bool,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +180,7 @@ async fn route(
             let hello = Hello {
                 pocketop: env!("CARGO_PKG_VERSION").into(),
                 proof: nonce.and_then(|nonce| server.store.proof(server.port, nonce).ok()),
+                always: nonce.is_some() && server.always,
             };
             return json(StatusCode::OK, &hello);
         }

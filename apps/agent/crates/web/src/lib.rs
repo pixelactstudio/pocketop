@@ -3,6 +3,7 @@
 //! `pocketop api` or a machine. It listens on this computer only. What a login may do is in
 //! docs/security.md.
 
+mod always;
 mod dial;
 mod http;
 mod link;
@@ -33,6 +34,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
+pub use always::{turn_off, turn_on};
 use store::Store;
 
 /// The page, as `build.rs` found it: path, content type and gzip bytes of every file.
@@ -45,6 +47,8 @@ const MAX_CONNECTIONS: usize = 64;
 const MAX_LIVE: usize = 16;
 /// Those of them to one other machine. It would push out the oldest one itself at one more.
 const MAX_PER_MACHINE: usize = 4;
+/// Between two tries of the server that starts with the login, when its port is taken.
+const TAKEN: Duration = Duration::from_secs(30);
 
 pub struct Options {
     pub port: u16,
@@ -53,6 +57,12 @@ pub struct Options {
     /// The link may change things: end processes, restart services, alert rules and what is
     /// recorded.
     pub control: bool,
+    /// The address of a proxy in front, as [`address`] takes it. The link has it in place of
+    /// 127.0.0.1, and no browser is opened.
+    pub url: Option<String>,
+    /// The system started it, as `--always on` set it up: it gives no link, waits for its port,
+    /// and goes on with a new program after an update.
+    pub service: bool,
 }
 
 /// What a login may do on top of looking.
@@ -112,6 +122,8 @@ struct Server {
     api: (PathBuf, Vec<String>),
     /// The one that is listened on.
     port: u16,
+    /// Whether this is the server that starts with the login.
+    always: bool,
     times: Times,
     /// Places for WebSockets that are logged in.
     live: Semaphore,
@@ -139,6 +151,7 @@ impl Server {
             host_name: pocketop_core::host_name(),
             api,
             port,
+            always: false,
             times,
             live: Semaphore::new(MAX_LIVE),
             per_machine: Mutex::default(),
@@ -160,62 +173,135 @@ impl Server {
     }
 }
 
-/// Serves the page until Ctrl-C. When a `pocketop web` of this user already has the port, it only
-/// gets a new link for that one.
-pub async fn run(options: Options) -> Result<(), String> {
-    // Before the first thread.
-    pocketop_lean::keep_heap_small();
+/// `http://` or `https://`, a host and perhaps a port, and nothing else: the address of a proxy
+/// in front of the page, such as `tailscale serve`.
+pub fn address(text: &str) -> Result<String, String> {
+    let address = text.strip_suffix('/').unwrap_or(text);
+    let host = ["http://", "https://"].iter().find_map(|scheme| {
+        let start = address.get(..scheme.len())?;
+        start
+            .eq_ignore_ascii_case(scheme)
+            .then(|| &address[scheme.len()..])
+    });
+    host.filter(|host| link::is_host(host) || link::is_host(&format!("{host}:1")))
+        .map(|_| address.to_owned())
+        .ok_or_else(|| {
+            "it takes `http://` or `https://`, a host and perhaps a port, and nothing else, such \
+             as https://atlas.example.ts.net"
+                .into()
+        })
+}
+
+fn refuse_root() -> Result<(), String> {
     #[cfg(unix)]
     // SAFETY: geteuid cannot fail and touches no memory.
     if unsafe { libc::geteuid() } == 0 {
         return Err("the page does not run as root. Run `pocketop web` without sudo.".into());
     }
+    Ok(())
+}
+
+/// What a server needs before it starts.
+fn prepare() -> Result<Store, String> {
+    refuse_root()?;
     if !FILES.iter().any(|(path, ..)| *path == "/index.html") {
         return Err(
             "this program was built without the page, so `pocketop web` cannot show it".into(),
         );
     }
-    let store = Store::open(state_dir().ok_or("cannot tell where your home folder is")?)?;
-    let program = env::current_exe().map_err(|error| format!("cannot find itself: {error}"))?;
+    Store::open(state_dir().ok_or("cannot tell where your home folder is")?)
+}
+
+/// Serves the page until Ctrl-C. When a `pocketop web` of this user already has the port, it only
+/// gets a new link for that one.
+pub async fn run(options: Options) -> Result<(), String> {
+    // Before the first thread.
+    pocketop_lean::keep_heap_small();
+    let store = prepare()?;
+    let mut program = env::current_exe().map_err(|error| format!("cannot find itself: {error}"))?;
+    if options.service {
+        program = always::stable(program);
+        #[cfg(windows)]
+        always::note_process(&state_dir().ok_or("cannot tell where your home folder is")?);
+    }
+    // Looked at first, so that an update while this starts is not missed.
+    let own = always::mark(&program);
+    let url = options.url.as_deref();
 
     let port = options.port;
-    let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
-        Ok(listener) => listener,
-        // Windows says the second one when the other program keeps the port to itself.
-        Err(error)
-            if error.kind() == ErrorKind::AddrInUse
-                || cfg!(windows) && error.kind() == ErrorKind::PermissionDenied =>
-        {
-            let link = hand_over(&store, port, TIMES.code, options.control).await?;
-            say(&format!(
-                "`pocketop web` already runs. Open this link in your browser. It works once, for \
-                 5 minutes:\n\n    {link}\n\n{}\n",
-                may(options.control)
-            ));
-            if options.open {
-                open_browser(&link);
+    let mut has_waited = false;
+    let listener = loop {
+        match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+            Ok(listener) => break listener,
+            // Windows says the second one when the other program keeps the port to itself.
+            Err(error)
+                if error.kind() == ErrorKind::AddrInUse
+                    || cfg!(windows) && error.kind() == ErrorKind::PermissionDenied =>
+            {
+                // Such as a `pocketop web` in a terminal. It takes over when that one ends.
+                if options.service {
+                    if !has_waited {
+                        say(&format!("Port {port} is taken. Waiting until it is free."));
+                        has_waited = true;
+                    }
+                    sleep(TAKEN).await;
+                    continue;
+                }
+                let link = hand_over(&store, port, TIMES.code, options.control, url).await?;
+                say(&format!(
+                    "`pocketop web` already runs. Open this link in your browser. It works once, \
+                     for 5 minutes:\n\n    {link}\n\n{}\n",
+                    may(options.control)
+                ));
+                if options.open && url.is_none() {
+                    open_browser(&link);
+                }
+                return Ok(());
             }
-            return Ok(());
+            Err(error) => return Err(format!("cannot listen on 127.0.0.1:{port}: {error}")),
         }
-        Err(error) => return Err(format!("cannot listen on 127.0.0.1:{port}: {error}")),
     };
     let port = listener
         .local_addr()
         .map_err(|error| format!("cannot listen: {error}"))?
         .port();
     let stop = stop_signal().map_err(|error| format!("cannot wait for Ctrl-C: {error}"))?;
-    let link = link(port, &store.add_code(TIMES.code, options.control)?);
-    let api = (program, vec!["api".to_owned()]);
-    let server = Arc::new(Server::new(FILES, store, api, port, TIMES));
-    say(&format!(
-        "Open this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n\
-         {}\nPress Ctrl-C to stop.",
-        may(options.control)
-    ));
-    if options.open {
-        open_browser(&link);
+    let api = (program.clone(), vec!["api".to_owned()]);
+    let mut server = Server::new(FILES, store, api, port, TIMES);
+    server.always = options.service;
+    let server = Arc::new(server);
+    if options.service {
+        // Nobody reads this but the log, so there is no link to sign in with.
+        say(&format!(
+            "Serving on http://127.0.0.1:{port}. `pocketop web` gives a link to sign in."
+        ));
+    } else {
+        let code = server.store.add_code(TIMES.code, options.control)?;
+        let link = link(url, port, &code);
+        say(&format!(
+            "Open this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n\
+             {}\nPress Ctrl-C to stop.",
+            may(options.control)
+        ));
+        if options.open && url.is_none() {
+            open_browser(&link);
+        }
     }
-    serve(server, listener, stop).await;
+    let mut is_updated = false;
+    serve(server, listener, async {
+        tokio::select! {
+            () = stop => {}
+            () = always::replaced(&program, own, always::LOOK), if options.service => {
+                is_updated = true;
+            }
+        }
+    })
+    .await;
+    if is_updated {
+        say("The program was updated. Going on with the new one.");
+        always::restart(&program)
+            .map_err(|error| format!("cannot start the new program: {error}"))?;
+    }
     Ok(())
 }
 
@@ -258,8 +344,12 @@ fn may(control: bool) -> &'static str {
     }
 }
 
-fn link(port: u16, code: &str) -> String {
-    format!("http://127.0.0.1:{port}/#login={code}")
+fn link(url: Option<&str>, port: u16, code: &str) -> String {
+    let local = || format!("http://127.0.0.1:{port}");
+    format!(
+        "{}/#login={code}",
+        url.map_or_else(local, ToOwned::to_owned)
+    )
 }
 
 /// A new link for the server that has the port, if that is one that reads the same logins.
@@ -268,7 +358,15 @@ async fn hand_over(
     port: u16,
     lifetime: Duration,
     control: bool,
+    url: Option<&str>,
 ) -> Result<String, String> {
+    ours(store, port).await?;
+    Ok(link(url, port, &store.add_code(lifetime, control)?))
+}
+
+/// Says why when the port is not held by a `pocketop web` of this user. Otherwise whether that is
+/// the one that starts with the login.
+async fn ours(store: &Store, port: u16) -> Result<bool, String> {
     let nonce = store::random::<16>();
     let answer = timeout(Duration::from_secs(3), ask(port, &nonce)).await;
     let Ok(Some(hello)) = answer else {
@@ -282,7 +380,7 @@ async fn hand_over(
              user. Pick another one with `--port`."
         ));
     }
-    Ok(link(port, &store.add_code(lifetime, control)?))
+    Ok(hello.always)
 }
 
 /// Asks who is on the port. Nothing if it is no `pocketop web`.

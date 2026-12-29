@@ -112,7 +112,7 @@ enum Command {
     /// All data and actions for your own programs: one JSON text per line, on stdin and stdout
     Api,
     /// Open Pocketop in the browser: a page on this computer only, which shows it and your paired
-    /// machines live. Runs until Ctrl-C
+    /// machines live. Runs until Ctrl-C, or with `--always on` from your login on
     Web {
         /// Listen on this port of 127.0.0.1
         #[arg(long, default_value_t = 7678)]
@@ -121,9 +121,23 @@ enum Command {
         #[arg(long)]
         no_open: bool,
         /// Let the link change things: end processes, restart services, alert rules and what is
-        /// recorded. Until this `pocketop web` stops
+        /// recorded. Until this `pocketop web` stops, which with `--always on` can be weeks
         #[arg(long)]
         control: bool,
+        /// Give the link this address in place of 127.0.0.1, for a proxy in front such as
+        /// `tailscale serve`, and open no browser
+        #[arg(long, value_name = "ADDRESS", value_parser = pocketop_web::address)]
+        url: Option<String>,
+        /// Let the page start with your login and start it now (on), or stop it and remove that
+        /// (off)
+        #[arg(long, value_name = "ON OR OFF")]
+        always: Option<Switch>,
+        /// What the system starts after `--always on`
+        #[arg(long, hide = true, conflicts_with = "always")]
+        service: bool,
+        /// For `uninstall`: `--always off` says nothing when there was nothing to remove
+        #[arg(long, hide = true)]
+        quiet: bool,
     },
     /// Print the current readings once, in the text format of Prometheus
     Metrics,
@@ -369,13 +383,24 @@ fn run(cli: Cli) -> Result {
             port,
             no_open,
             control,
+            url,
+            always,
+            service,
+            quiet,
         } => client::run(async move {
             let options = pocketop_web::Options {
                 port,
                 open: !no_open,
                 control,
+                url,
+                service,
             };
-            Ok(pocketop_web::run(options).await?)
+            match always {
+                None => pocketop_web::run(options).await?,
+                Some(Switch::On) => pocketop_web::turn_on(options).await?,
+                Some(Switch::Off) => pocketop_web::turn_off(quiet)?,
+            }
+            Ok(())
         }),
         Command::Metrics => metrics::print(),
         Command::Config(Config::Check) => check_config(),
@@ -444,5 +469,10 @@ mod tests {
     fn arguments_are_consistent() {
         Cli::command().debug_assert();
         assert!(Cli::try_parse_from(["pocketop", "pair", "--lan", "--tailscale"]).is_err());
+        let web = |more: &[&str]| Cli::try_parse_from([&["pocketop", "web"], more].concat());
+        assert!(web(&["--always", "on", "--port", "9000", "--control"]).is_ok());
+        assert!(web(&["--url", "https://atlas.example.ts.net"]).is_ok());
+        assert!(web(&["--url", "https://atlas.example.ts.net/page"]).is_err());
+        assert!(web(&["--always", "on", "--service"]).is_err());
     }
 }

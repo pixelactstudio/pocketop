@@ -74,7 +74,7 @@ pub fn parse(text: &str) -> Result<PairingLink, Reason> {
 }
 
 /// A name or an IP address, the latter of IPv6 in brackets, and a port.
-fn is_host(text: &str) -> bool {
+pub fn is_host(text: &str) -> bool {
     let Some((host, port)) = text.rsplit_once(':') else {
         return false;
     };
