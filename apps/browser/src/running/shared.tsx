@@ -373,7 +373,11 @@ export function useEnd() {
       danger: true,
       done: `${name} was ended`,
       run: async () => {
-        const runs = (which: Which) => connection.getState().live.processes.some((other) => same(other, which));
+        // Null while there is no list to look in: empty after a reconnect, old while it is lost.
+        const runs = (which: Which) => {
+          const { status, live } = connection.getState();
+          return status === 'online' && live.processes.length ? live.processes.some((other) => same(other, which)) : null;
+        };
         const ended = await endThem(
           targets,
           ({ pid, started }) => connection.act({ type: 'kill', pid, started }),

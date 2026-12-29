@@ -74,7 +74,15 @@ test('asks the older first, takes a gone one as ended, and waits', async () => {
 test('one that does not close is told, with how to force it', async () => {
   const found = await endThem([process(7)], async () => {}, () => true, async () => {}, 500);
   assert.match(notEnded(found, 1, 'atlas')!, /^p7 \(7\) still runs\..*press x and then f\.$/);
-  assert.equal(notEnded({ failed: [], left: [] }, 1, 'atlas'), null);
+  assert.equal(notEnded({ failed: [], left: [], unseen: [] }, 1, 'atlas'), null);
+});
+
+test('without a list of processes, all are asked and none counts as ended', async () => {
+  const asked: number[] = [];
+  const found = await endThem([process(7)], async ({ pid }) => void asked.push(pid), () => null, async () => {}, 500);
+  assert.deepEqual(asked, [7]);
+  assert.deepEqual([found.left, found.unseen.map(({ pid }) => pid)], [[], [7]]);
+  assert.match(notEnded(found, 1, 'atlas')!, /^p7 \(7\) was asked to close\. .*cannot be seen/);
 });
 
 test('a refused restart says how to do it here', () => {
