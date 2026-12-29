@@ -321,7 +321,7 @@ function Before({ alert, same: all }: { alert: PastAlert; same: readonly PastAle
   return (
     <Section title="Before" aside={<span className="quiet">{`${count} in ${year}`}</span>}>
       <Marks range={range} marks={before} label={`It fired ${count} before in ${year}`} />
-      <Fold items={before} keyOf={(one) => one.from}>
+      <Fold items={before} keyOf={(one) => `${one.subject} ${one.from}`}>
         {(one) => (
           <LinkItem
             to="/machines/$id/alerts"
