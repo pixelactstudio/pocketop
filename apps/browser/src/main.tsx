@@ -32,6 +32,10 @@ createRoot(document.getElementById('root')!).render(
             <stop offset="1" className="to" />
           </linearGradient>
         ))}
+        <linearGradient id="fade-charging" x1="0" y1="0" x2="0" y2="200" gradientUnits="userSpaceOnUse">
+          <stop offset="0" className="from charging" />
+          <stop offset="1" className="to charging" />
+        </linearGradient>
       </defs>
     </svg>
     <Caught>

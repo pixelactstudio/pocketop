@@ -48,6 +48,8 @@
   --on-badge-warning: #171614;
   --badge-critical: #fb756b;
   --charging: #46c97f;
+  /* What is read stays this narrow. Graphs and the sheet go on to the edges of the window. */
+  --wide: 1600px;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -92,6 +94,10 @@
   }
 }
 
+/* A length and not only its text: `cqw` in it is then of `main`, also for what stands in a narrower
+   container further in. */
+@property --pad { syntax: '<length>'; inherits: true; initial-value: 0px; }
+
 @layer base {
   * { box-sizing: border-box; margin: 0; padding: 0; }
   [hidden] { display: none !important; }
@@ -123,6 +129,9 @@
   code { display: inline-block; max-width: 100%; font-family: ui-monospace, monospace; font-size: 0.92em; padding: 1px 6px; border-radius: 6px; background: var(--raised); color: var(--text); overflow-wrap: anywhere; }
   .defs .from { stop-color: var(--fade-from); }
   .defs .to { stop-color: var(--fade-to); }
+  .defs .charging { stop-color: var(--charging); }
+  .defs .from.charging { stop-opacity: 0.3; }
+  .defs .to.charging { stop-opacity: 0; }
   .icon { flex: none; }
 }
 
@@ -235,7 +244,7 @@
   .plot.old .line { stroke: var(--old); }
 
   /* ==== Screen 1 */
-  .list { --pad: max(16px, calc((100cqw - 1760px) / 2)); }
+  .list { --pad: max(16px, calc((100cqw - var(--wide)) / 2)); }
   .list-head { display: flex; align-items: center; gap: 16px; padding: 20px calc(var(--pad) + 16px) 18px; }
   .list-head h1 { margin-right: auto; }
   .caption { display: none; }
@@ -353,7 +362,7 @@
   }
 
   /* ==== Screen 2 */
-  .machine { --side-pad: 32px; --pad: max(var(--side-pad), calc((100cqw - 1360px) / 2)); }
+  .machine { --side-pad: 32px; --pad: max(var(--side-pad), calc((100cqw - var(--wide)) / 2)); }
   .m-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; row-gap: 4px; padding: 14px var(--pad) 6px; }
   .m-head .sys { font-size: 14px; line-height: 20px; }
   .m-head .uptime { white-space: nowrap; }
@@ -381,6 +390,7 @@
   .alert-line.critical { color: var(--critical); }
   .alert-line .since { font-weight: 400; font-size: 14px; white-space: nowrap; }
   a.alert-line { width: fit-content; max-width: calc(100% - 2 * var(--pad)); border-radius: 8px; }
+  .split-detail a.alert-line { margin: 0; max-width: 100%; }
   a.alert-line:hover .said { text-decoration: underline; text-underline-offset: 3px; }
   a.alert-line > .icon:last-child { color: var(--text-faint); }
 
@@ -554,10 +564,10 @@
   .detail-close { display: none; }
   @media (min-width: 1200px) {
     /* The line between the two is the list's, which is as tall as the sheet. */
-    .split.open { grid-template-columns: minmax(0, 1fr) clamp(360px, 38%, 540px); align-content: stretch; }
+    .split.open { grid-template-columns: minmax(0, 1fr) calc(clamp(360px, 38%, 540px) + var(--pad) - var(--side-pad)); align-content: stretch; }
     .split.open > .split-list { display: block; container: list / inline-size; border-right: 1px solid var(--line); }
-    .split.open > .split-list > .page { --in-left: 32px; --in-right: 24px; }
-    .split.open > .split-detail { --in-left: 24px; --in-right: 32px; position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; }
+    .split.open > .split-list > .page { --in-left: var(--pad); --in-right: 24px; }
+    .split.open > .split-detail { --in-left: 24px; --in-right: var(--pad); position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; }
     .detail-back { display: none; }
     .detail-close { display: grid; margin-right: -8px; }
   }
@@ -641,6 +651,7 @@
   .recorded-plot path.line.second { stroke: var(--accent-second); }
   .recorded-plot path.line.charging { stroke: var(--charging); }
   .recorded-plot path.area { fill: url(#fade260); }
+  .recorded-plot path.area.charging { fill: url(#fade-charging); }
   .recorded-plot path.between { stroke: var(--ground, var(--stage)); stroke-width: 1.5; }
   .recorded-plot .bar { fill: var(--accent); }
   .recorded-plot .bar.second { fill: var(--accent-second); }

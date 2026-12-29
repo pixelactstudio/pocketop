@@ -1,7 +1,7 @@
 /* Styles of the pages about the machines. Shared ones and the colors are in `style.css`.
    These all end up in one page, so the names of classes here begin with `machines-`. */
 @layer components {
-  .machines-wrap { --pad: max(16px, calc((100cqw - 1360px) / 2)); --in: calc(var(--pad) + 16px); }
+  .machines-wrap { --pad: max(16px, calc((100cqw - var(--wide)) / 2)); --in: calc(var(--pad) + 16px); }
   .machines-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px var(--in) 18px; }
   .machines-head > .icon-button { margin-left: -8px; }
   .machines-head > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }

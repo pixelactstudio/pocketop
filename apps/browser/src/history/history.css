@@ -6,7 +6,8 @@
   .history > .history-main { --ground: var(--stage); min-width: 0; }
   .history > .history-side { gap: 32px; min-width: 0; margin-top: 0; }
   @container main (min-width: 1000px) {
-    .history { grid-template-columns: minmax(0, 1fr) clamp(340px, 30%, 420px); grid-template-rows: 1fr; }
+    /* The side goes on to the edge of a wide window, so its margin comes on top of its width. */
+    .history { grid-template-columns: minmax(0, 1fr) calc(clamp(340px, 30%, 440px) + var(--pad) - var(--side-pad)); grid-template-rows: 1fr; }
     .history > .history-main { --in-right: 24px; }
     .history > .history-side { --in-left: 24px; margin-top: 16px; border-radius: 28px 0 0; }
   }
