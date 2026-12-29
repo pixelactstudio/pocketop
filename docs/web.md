@@ -14,16 +14,17 @@ no account and no server of ours in between, and the page loads nothing from the
 pocketop web
 ```
 
-It prints a link, opens it in your browser and runs until you press Ctrl-C. Run it as yourself, not
-with `sudo`.
+On Linux, it prints the address `http://127.0.0.1:7678`, opens it in your browser and runs until you
+press Ctrl-C. On macOS and Windows, it prints and opens [a link](#who-needs-a-link) instead. Run it as
+yourself, not with `sudo`.
 
 | Command | Does |
 |---|---|
-| `pocketop web --no-open` | Only prints the link, and opens no browser |
-| `pocketop web --control` | Gives a link that may also [change things](#what-the-page-may-do) |
+| `pocketop web --no-open` | Only prints the address or the link, and opens no browser |
+| `pocketop web --link` | Also gives [a link](#who-needs-a-link), for a browser that Pocketop cannot recognise as yours |
 | `pocketop web --port <port>` | Uses another port than 7678 |
 
-No browser opens where there is no screen for it, such as over SSH. Copy the link then.
+No browser opens where there is no screen for it, such as over SSH. Copy the address or the link then.
 
 Without the agent, the page shows this computer live, but no history, no alerts and no network use per
 process.
@@ -37,15 +38,21 @@ Your own devices need no sign-in. Open the address, and that is all:
 | This computer, on Linux | `http://127.0.0.1:7678` | The browser runs as the same user as `pocketop web` |
 | Your other devices, after [`--tailscale on`](#from-a-phone-or-another-computer) | Such as `atlas:7678` | The device is signed in to Tailscale with the same account as this computer |
 
-You need a link:
+Every other browser needs a link:
 
-- to [change things](#what-the-page-may-do),
-- for a device of somebody else,
-- on this computer, when it runs macOS or Windows,
+- a device of somebody else,
+- a browser of another user of this computer,
+- on this computer, when it runs macOS or Windows, because Pocketop cannot see there who connects,
 - on your other devices, when this computer or that device has a tag in Tailscale. Servers often have one.
 
-A link signs one browser in. It works once, for five minutes, and the browser stays signed in. For a new
-link, run `pocketop web` again. While one already runs, this only gives a link for it.
+`pocketop web --link` gives a link for this computer, and `pocketop web --tailscale on --link` one for
+the Tailscale address, also as a QR code. On macOS and Windows, `pocketop web` gives one without
+`--link`. So does `--tailscale on` on a computer with a tag.
+
+A link signs one browser in. It works once, for five minutes, and the browser stays signed in until
+**Sign out**. Whoever opens it can do [everything the page can](#what-the-page-may-do), so give it only to
+people whom you would let use your computer. While `pocketop web` already runs, the command only gives a
+link for it.
 
 [Security](security.md#without-a-link) says how Pocketop knows that a device is yours, and what that
 does not protect.
@@ -118,41 +125,37 @@ The button at the top right opens them. All but the sign-in stays in this browse
 The other machine needs Pocketop with its agent, and this computer has to reach it: in the same local
 network, or over [Tailscale](https://tailscale.com).
 
-1. In the page, click **Add a machine**. Under the command, choose what this browser may do there. The
-   page puts the options into the command. To only look, choose nothing.
-2. Run the command on the other machine: `pocketop pair`. It asks how this computer reaches it, if
-   there is a choice. Then it shows a QR code and a link.
+1. In the page, click **Add a machine**. Under the command, you choose what this computer may do there.
+   All is switched on. Switch off what you do not want. With none, that machine only lets itself be looked
+   at.
+2. Run the command on the other machine. With all rights it is
+   `sudo pocketop pair --allow-kill --allow-services --allow-alerts --allow-logs --allow-settings`. It
+   asks how this computer reaches the machine, if there is a choice. Then it shows a QR code and a link.
 3. Copy the link, paste it under **Paste the link**, and click **Add the machine**.
 
 The link works once, for five minutes. To that machine, this browser is a
 [paired device](install.md#paired-devices), like a phone. `pocketop devices` there lists it with the name
 of this computer, followed by `, browser`.
 
-The page connects to a machine only while the page is open and in view.
+To end processes and restart services there, that machine also needs the helper:
+`sudo pocketop install --helper`. The page connects to a machine only while the page is open and in view.
 
 ## What the page may do
 
-Two things limit it: how you signed in, and the machine.
-
-| Signed in | The page can |
-|---|---|
-| Without a link, or with a link from `pocketop web` | Look, read logs, and add, rename and remove machines |
-| With a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers, quiet hours, what is recorded and whether usage data is sent. It can send a test message to a receiver |
-
-The right to change things ends 12 hours after the sign-in, or when `pocketop web` stops. Open a new link
-to get it back. After a stop, a browser that needed a link stays signed in, but can only look, without
-logs. Where you need no link, you keep reading logs and adding machines.
+Whoever is signed in may do everything that the page can do: look, read logs, end processes, restart
+services, change alert rules, receivers, quiet hours, what is recorded and usage data, send a test
+message, and add, rename and remove machines. The machine sets the limits.
 
 ### This computer
 
-The page acts with your rights, never with more:
+The page acts with the rights of the user who runs it, never with more:
 
-- It can end your own processes, not those of other users.
+- It can end that user's processes, not those of other users.
 - Restarting a system service usually takes an administrator, so it fails. The page then shows the
   command for a terminal.
 - Of what is recorded, it can only change the quiet hours, under **Alerts**. The rest takes an
   administrator, [in the config file](#change-the-recording-in-the-config-file).
-- It reads the log as you, so on Linux you may see only a part of it.
+- It reads the log as that user, so on Linux you may see only a part of it.
 
 ### Change the recording in the config file
 
@@ -172,12 +175,8 @@ that value [counts as not set](configuration.md#from-the-app).
 
 ### Another machine
 
-That machine decides what the browser may do there. At first it may only look, until an administrator
-there allows more. The page can use a right only when both the machine and the sign-in allow it. So
-after you allow something there, you also need a link from `--control`. Reading the log does not need
-it.
-
-Run these on the other machine:
+That machine decides what this computer may do there: the rights that it got when you
+[added the machine](#add-a-machine). To change them, run these on the other machine:
 
 ```sh
 sudo pocketop install --helper   # once, for processes and services
@@ -209,9 +208,9 @@ pocketop web --always on     # starts the page with your login, and now
 pocketop web --always off    # stops it and removes that
 ```
 
-It runs as you, never as root or as part of the agent. `on` also prints a link, as `pocketop web` does.
-For a new link later, run `pocketop web` or `pocketop web --control`. To change the port, run
-`--always on` again with `--port`.
+It runs as you, never as root or as part of the agent. `on` also prints the address or a link, as
+`pocketop web` does. For a link later, run `pocketop web --link`. To change the port, run `--always on`
+again with `--port`.
 
 If Tailscale [passes the page on](#from-a-phone-or-another-computer), `off` ends that too. A new `--port`
 ends it for the old port.
@@ -228,9 +227,7 @@ ends it for the old port.
   `pocketop web --no-open`.
 - On macOS, if you are not logged in at the desktop, such as over SSH, it starts with your next login
   there.
-- After an update, the page goes on with the new program within a minute. Browsers stay signed in. To
-  change things, they need a new link. Browsers of other people also need one to read logs or add
-  machines.
+- After an update, the page goes on with the new program within a minute. Browsers stay signed in.
 
 The page then runs for a long time. In a browser that is not yours, sign out when you are done.
 
@@ -251,12 +248,9 @@ short address, such as `atlas:7678`: the name of the computer in Tailscale, and 
 2. Type `atlas:7678` there. There is no DNS to set up, because a tailnet has MagicDNS on from the start.
    If the browser searches for it instead, type `http://atlas:7678`.
 
-On a device that is signed in to Tailscale with the same account as this computer, that is all. `on` also
-prints a link for a device of somebody else. It works once, for five minutes, and whoever uses it first
-gets in. When this computer has a tag, your devices need that link too, and it is also shown as a QR code.
-
-To [change things](#what-the-page-may-do), run `pocketop web --tailscale on --control`, and scan the code
-or open the link on your device.
+On a device that is signed in to Tailscale with the same account as this computer, that is all. For
+[another device](#who-needs-a-link), run `pocketop web --tailscale on --link`, and scan the code or open
+the link there.
 
 Run `on` again after you update from an older Pocketop, or when this computer changes its Tailscale
 account. It notes who you are.
@@ -276,9 +270,9 @@ there, with HTTPS, and [never over plain HTTP](security.md#a-proxy-in-front).
   the next. If Tailscale already passes one of them on to something else, pick another one.
 
 The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only your devices get
-in without a link. Whoever uses a device that is signed in to Tailscale as you gets in, also another user
-of a computer that you share. So do not use `--tailscale on` on a computer that you share. Do not use
-`tailscale funnel`: it puts the page into the internet.
+in without a link. Whoever uses a device that is signed in to Tailscale as you gets in and can change
+things, also another user of a computer or phone account that you share. So do not use `--tailscale on`
+if you share such an account. Do not use `tailscale funnel`: it puts the page into the internet.
 
 The [Android app](android.md) needs none of this. It connects to your machines itself.
 
@@ -287,9 +281,10 @@ The [Android app](android.md) needs none of this. It connects to your machines i
 - The page listens on `127.0.0.1` only. Other devices reach it only after
   [`--tailscale on`](#from-a-phone-or-another-computer).
 - [Your own devices need no link](#who-needs-a-link). Everybody else signs in with a link, which works
-  once. This computer keeps only hashes of links and logins. **Sign out** ends a login.
-- On a computer that you share, use `--no-open` and copy the link yourself. Otherwise others can read it
-  in the list of running programs.
+  once, and can then do everything that the page can. This computer keeps only hashes of links and logins.
+  **Sign out** ends a login.
+- On a computer that you share, add `--no-open` when you get a link, and copy it yourself. Otherwise
+  others can read it in the list of running programs.
 - This computer keeps a key for each paired machine, in a file that only you can read.
 - Removing a machine in the page does not revoke it there.
 
@@ -337,10 +332,10 @@ then, the machine still lets the key in.
 | The page says | Do this |
 |---|---|
 | Run `pocketop web --tailscale on` on the computer of this page | The short address reached it, but it has no HTTPS address for you. Run that command there |
-| Open Pocketop with a link | Run `pocketop web` and open the new link. A login counts for one address: to a browser, `localhost` and `127.0.0.1` are two, and so are two ports. If you expected to get in [without a link](#who-needs-a-link), check there, and run `pocketop web --tailscale on` again |
-| This link was already used or is too old | Run `pocketop web` again. If you did not use it, and the terminal says `Signed in: …`, somebody else did: [end all logins](security.md#end-all-logins) |
+| Open Pocketop with a link | Run `pocketop web --link` and open the new link. A login counts for one address: to a browser, `localhost` and `127.0.0.1` are two, and so are two ports. If you expected to get in [without a link](#who-needs-a-link), check there, and run `pocketop web --tailscale on` again |
+| This link was already used or is too old | Run `pocketop web --link` again. If you did not use it, and the terminal says `Signed in: …`, somebody else did: [end all logins](security.md#end-all-logins) |
 | Pocketop web does not answer | Run `pocketop web` on the computer again. The page comes back by itself |
-| This browser may not … | Do what the note says: open a new link, often from `--control`, or allow it on the machine |
+| This browser may not … | [Allow it on that machine](#another-machine). The note shows the command |
 | Only an administrator may change this | [Change it in the config file](#change-the-recording-in-the-config-file). The page shows the lines |
 | A machine does not answer | Check that it is on, that `pocketop status` finds the agent there, and that this computer reaches it. A [firewall](install.md#paired-devices) may block TCP port 7677 |
 | A machine does not know this browser any more | Somebody revoked it, or the agent was removed with its data. Add it again |

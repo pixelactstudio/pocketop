@@ -41,12 +41,12 @@ explains a command, and `pocketop --version` prints the version.
 
 | Command | Does |
 |---|---|
-| `pocketop web` | Shows this computer and your paired machines on a page in the browser, live. It prints a link that works once, opens it and runs until Ctrl-C. Only this computer can reach the page. On Linux, your own browser there [needs no link](web.md#who-needs-a-link). A signed-in browser can also read logs, and add and remove machines. When it already runs, this gives a new link |
-| `pocketop web --control` | The same, and the link also lets the browser end processes, restart services, and change alert rules, receivers and what is recorded, as far as [the computer or machine allows](web.md#what-the-page-may-do). That right ends after 12 hours, or when `pocketop web` stops |
+| `pocketop web` | Shows this computer and your paired machines on a page in the browser, live, and runs until Ctrl-C. Only this computer can reach the page. On Linux, it opens `http://127.0.0.1:7678`, where your own browser [needs no link](web.md#who-needs-a-link). On macOS and Windows, it opens a link that signs in once. Whoever is signed in can do [everything the page can](web.md#what-the-page-may-do) |
+| `pocketop web --link` | Also gives a link that signs one browser in, once, within five minutes, for a browser that Pocketop [cannot recognise as yours](web.md#who-needs-a-link). With `--tailscale on`, the link is for the Tailscale address, and also comes as a QR code |
 | `pocketop web --port <port>` | Uses another port than 7678. Without it, the port of the page that [starts with your login](web.md#keep-it-on), if that one runs |
-| `pocketop web --no-open` | Only prints the link |
+| `pocketop web --no-open` | Only prints the address or the link |
 | `pocketop web --always on` | Starts the page [with your login](web.md#keep-it-on), and now. `off` stops it and removes that, also from Tailscale |
-| `pocketop web --tailscale on` | The same as `--always on`, and Tailscale [passes the page on](web.md#from-a-phone-or-another-computer) to your other devices. Prints a short address to type there, such as `atlas:7678`. Devices that are signed in to Tailscale as you [need no link](web.md#who-needs-a-link). It also prints a link that signs in once, for somebody else. With `--control`, or on a computer with a tag, that link also comes as a QR code. Tailscale takes the port of the page and the one after it. `off` stops passing it on, and the page stays on for this computer |
+| `pocketop web --tailscale on` | The same as `--always on`, and Tailscale [passes the page on](web.md#from-a-phone-or-another-computer) to your other devices. Prints a short address to type there, such as `atlas:7678`. Devices that are signed in to Tailscale as you [need no link](web.md#who-needs-a-link). For other devices, add `--link`. A computer with a tag gets that link without it. Tailscale takes the port of the page and the one after it. `off` stops passing it on, and the page stays on for this computer |
 
 To show another machine on the page, run `pocketop pair` there and give the link to the page. See
 [Add a machine](web.md#add-a-machine), and [From a phone or another computer](web.md#from-a-phone-or-another-computer)

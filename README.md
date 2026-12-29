@@ -88,8 +88,8 @@ type = "ntfy"
 url = "https://ntfy.sh/a-name-that-nobody-guesses"
 ```
 
-Then try it with `pocketop alerts test phone`. The same tab makes and changes rules, and so do the
-page in the browser and the app, if you permit it. [docs/alerts.md](docs/alerts.md) explains rules and
+Then try it with `pocketop alerts test phone`. The same tab makes and changes rules, and so does the
+page in the browser, and the app if you permit it. [docs/alerts.md](docs/alerts.md) explains rules and
 all receivers. [docs/tui.md](docs/tui.md) is about the interface.
 
 **Another interface.** Any program can take the place of the built-in one, with all of its data. That
@@ -100,9 +100,9 @@ change as you like: see [docs/faces.md](docs/faces.md).
 your computer, and only that computer can reach it, until you let your other devices in:
 
 ```sh
-pocketop web              # prints a link that works once, and opens it
-pocketop web --control    # the link may also end processes, restart services and change alerts
+pocketop web                  # opens the page on this computer
 pocketop web --tailscale on   # your phone and other computers reach it, over Tailscale
+pocketop web --link           # a link for a browser that Pocketop cannot recognise as yours
 ```
 
 To add another machine, run `pocketop pair` there and paste its link into the page.
@@ -174,7 +174,8 @@ pocketop telemetry off
 - What you do in the interface, such as ending a process, happens with your own rights. So does what you
   do on the page in the browser with this computer.
 - `pocketop web` listens on this computer only, and other devices reach it only through Tailscale, if
-  you say so. Your own devices need no sign-in. Everybody else needs a link that works once.
+  you say so. Your own devices need no sign-in, except this computer when it runs macOS or Windows.
+  Everybody else needs a link that works once. Whoever is signed in can also change things.
 - The agent opens no port until you pair a device. Then the agent listens only in the network you chose
   for it, with TLS and its own certificate. The QR code carries the fingerprint of
   that certificate, works once and expires after five minutes.
