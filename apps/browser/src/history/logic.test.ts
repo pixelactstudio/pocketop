@@ -51,8 +51,8 @@ test('every hour has its count, also one without events', () => {
   assert.equal(new Date(points[0]!.time).getHours(), 10);
 });
 
-test('an alert leads to its rule and a service to its page', () => {
-  assert.deepEqual(leadsTo(event(0, 'alertFiring', 'm', 'disk full')), { page: 'rule', name: 'disk full' });
+test('an alert leads to itself and a service to its page', () => {
+  assert.deepEqual(leadsTo(event(5, 'alertFiring', 'm', 'disk full', '/')), { page: 'alert', name: 'disk full', subject: '/', since: 5 });
   assert.deepEqual(leadsTo(event(0, 'service', 'm')), { page: 'service', name: 'nginx.service' });
   assert.equal(leadsTo(event(0, 'agent', 'm')), null);
 });

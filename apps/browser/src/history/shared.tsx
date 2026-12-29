@@ -104,7 +104,8 @@ export function EventRow({ event, time }: { event: Event; time: string }) {
   const { id } = machine;
   const thing = leadsTo(event);
   const name = thing ? clean(thing.name) : '';
-  const onward = { className: 'icon-button onward', title: `Open ${name}`, 'aria-label': `Open ${name}` };
+  const label = thing?.page === 'alert' ? 'Open the alert' : `Open ${name}`;
+  const onward = { className: 'icon-button onward', title: label, 'aria-label': label };
   return (
     <div className="history-event">
       <LinkItem
@@ -114,8 +115,8 @@ export function EventRow({ event, time }: { event: Event; time: string }) {
         name={cleanText(event.message, 300)}
         value={<span className="quiet">{time}</span>}
       />
-      {thing?.page === 'rule' ? (
-        <Link to="/machines/$id/alerts/rules/$name" params={{ id, name: thing.name }} {...onward}>
+      {thing?.page === 'alert' ? (
+        <Link to="/machines/$id/alerts" params={{ id }} search={{ rule: thing.name, subject: thing.subject || undefined, since: thing.since }} {...onward}>
           <Icon name="next" size={16} />
         </Link>
       ) : thing?.page === 'service' ? (

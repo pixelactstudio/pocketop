@@ -73,10 +73,13 @@ export function perStep(events: readonly Event[], range: TimeRange, step: number
 }
 
 /** The page that an event is about, apart from its moment. */
-export type Thing = { page: 'rule' | 'service' | 'container' | 'ports'; name: string };
+export type Thing =
+  /** `name` is the rule, and `since` the time by which the alert's page finds it, firing or over. */
+  | { page: 'alert'; name: string; subject: string; since: number }
+  | { page: 'service' | 'container' | 'ports'; name: string };
 
-export function leadsTo({ kind, subject }: Event): Thing | null {
-  if (kind === 'alertFiring' || kind === 'alertResolved') return { page: 'rule', name: subject };
+export function leadsTo({ kind, subject, about, time }: Event): Thing | null {
+  if (kind === 'alertFiring' || kind === 'alertResolved') return { page: 'alert', name: subject, subject: about ?? '', since: time };
   if (kind === 'service' || kind === 'container') return { page: kind, name: subject };
   return kind === 'port' ? { page: 'ports', name: subject } : null;
 }
