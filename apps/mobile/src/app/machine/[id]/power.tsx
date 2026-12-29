@@ -2,12 +2,22 @@
 // and this month of all machines. Only what a machine measures.
 import { StyleSheet, View } from 'react-native';
 import { clean } from '@pocketop/client/check.ts';
-import { allPower, averagePerDay, ENERGY_STEP, hourOf, kwh, kwhByPart, kwhPer, monthOf, POWER } from '@pocketop/client/energy.ts';
+import {
+  allPower,
+  averagePerDay,
+  ENERGY_STEP,
+  energyBars,
+  kwh,
+  kwhByPart,
+  kwhPer,
+  monthOf,
+  POWER,
+  wattsByPart,
+} from '@pocketop/client/energy.ts';
 import { inSteps } from '@pocketop/client/fired.ts';
 import { energyParts, midnight, money, moneyParts, power, share } from '@pocketop/client/format.ts';
-import { sum, watts, type Live } from '@pocketop/client/live.ts';
+import { sum, watts } from '@pocketop/client/live.ts';
 import { samplesOf } from '@pocketop/client/measures.ts';
-import { YEAR_STEP } from '@pocketop/client/range.ts';
 import { niceTop } from '@pocketop/client/series.ts';
 
 import { costOf } from '@/lib/settings';
@@ -18,7 +28,7 @@ import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage } from '@/ui/page';
-import { RecordedSection, type Span } from '@/ui/recorded-section';
+import { RecordedSection } from '@/ui/recorded-section';
 import { SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline } from '@/ui/stage';
@@ -30,7 +40,6 @@ import { Says, Waiting } from '@/ui/waiting';
 
 const NEEDS = { cpu: true, gpus: true };
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 
 export default function Power() {
   const { connection } = useEntry();
@@ -50,20 +59,14 @@ export default function Power() {
   );
 }
 
-/** Watts of the processor and of the graphics cards, null for what is not measured. */
-function partsOf({ cpu, gpus }: Live): [number | null, number | null] {
-  const cards = gpus.flatMap((gpu) => (typeof gpu.watts === 'number' ? [gpu.watts] : []));
-  return [cpu?.watts ?? null, cards.length ? sum(cards, (card) => card) : null];
-}
-
 function Now() {
   const { connection } = useEntry();
   const state = useMachineState(connection);
-  const [processor, graphics] = partsOf(state.live);
+  const [processor, graphics] = wattsByPart(state.live);
   const total = (processor ?? 0) + (graphics ?? 0);
   // The empty third part keeps the colours of the first two.
   const samples = samplesOf(state.recent, 'cpu', (live) => {
-    const [processor, graphics] = partsOf(live);
+    const [processor, graphics] = wattsByPart(live);
     return processor === null && graphics === null ? null : [processor ?? 0, graphics ?? 0, 0];
   });
   const top = niceTop(Math.max(1, ...samples.map(({ values }) => values[0]! + values[1]!)), 10);
@@ -111,31 +114,6 @@ function Now() {
   );
 }
 
-/** How long one bar is, from when the bars go and how close the values are asked for. */
-function planOf(name: Span['name'], now: number) {
-  switch (name) {
-    case 'Hour':
-      return { from: now - HOUR, step: 60_000, lasting: 5 * 60_000, start: (time: number) => Math.floor(time / 300_000) * 300_000, end: now };
-    case 'Day':
-      return { from: hourOf(now - 23 * HOUR), step: ENERGY_STEP, lasting: HOUR, start: hourOf, end: hourOf(now) + HOUR };
-    case 'Week':
-    case 'Month':
-      return {
-        from: midnight(now, name === 'Week' ? -6 : -29),
-        step: ENERGY_STEP,
-        lasting: DAY,
-        start: (time: number) => midnight(time),
-        end: midnight(now, 1),
-      };
-    case 'Year': {
-      const date = new Date(monthOf(now));
-      const from = new Date(date.getFullYear(), date.getMonth() - 11, 1).getTime();
-      const end = new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime();
-      return { from, step: YEAR_STEP, lasting: 30 * DAY, start: monthOf, end };
-    }
-  }
-}
-
 const TOTALS = { Hour: 'Last hour', Day: 'Today', Week: '7 days', Month: '30 days', Year: '12 months' };
 
 function Recorded() {
@@ -148,7 +126,7 @@ function Recorded() {
       label="Energy over time"
       load={async ({ name }) => {
         const now = Date.now();
-        const plan = planOf(name, now);
+        const plan = energyBars(name, now);
         // Today also stands beside yesterday.
         const from = name === 'Day' ? Math.min(plan.from, midnight(now, -1)) : plan.from;
         const series = await inSteps((query) => connection.history(query), POWER, { from, to: now }, plan.step);
