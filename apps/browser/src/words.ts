@@ -60,7 +60,7 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
   certificate: {
     short: 'Other certificate',
     title: 'Something else answers for {name}',
-    help: 'The certificate is not the one from pairing. If Pocketop was installed there again, remove the machine here and add it again.',
+    help: 'Its certificate is not the one from pairing, so nothing was sent to it and nothing from it is shown. This happens when Pocketop was installed on the machine again. It also happens when another computer answers at that address, by mistake or to pass for it. If you did not install it again, find out why before you go on. If you did, remove the machine here and add it again.',
   },
   version: {
     short: 'Update needed',
