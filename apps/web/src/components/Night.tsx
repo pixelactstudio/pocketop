@@ -5,15 +5,24 @@ const STARS = Array.from({ length: 90 }, (_, index) => {
   // None behind the title and its text, where they look like full stops, and none in front of the moon.
 }).filter(({ x, y }) => !(x < 66 && y > 10 && y < 39));
 
+/** Where a star falls, and how many seconds after the page came. Above the text, or right of it. */
+const SHOOTING = [
+  { left: "92%", top: "7%", delay: 2 },
+  { left: "58%", top: "3%", delay: 6.5 },
+  { left: "104%", top: "16%", delay: 10 },
+];
+
 /** The sky behind the page while it shows the nightly builds. */
 export function Night() {
   return (
     <div aria-hidden="true" className="night-sky">
+      <div className="glow" />
+      <div className="glow" />
       {STARS.map(({ x, y, size }, index) => (
         <span
           key={index}
           // On small screens, the text and the moon take the whole width.
-          className={`${index % 4 === 0 ? "twinkle" : ""} ${y > 10 && y < 50 ? "max-sm:hidden" : ""}`}
+          className={`star ${index % 2 ? "" : "twinkle"} ${y > 10 && y < 50 ? "max-sm:hidden" : ""}`}
           style={{
             left: `${x}%`,
             top: `${y}%`,
@@ -21,18 +30,19 @@ export function Night() {
             height: size,
             opacity: 0.25 + size * 0.2,
             animationDelay: `${-index * 0.7}s`,
+            animationDuration: `${3 + (index % 5)}s`,
           }}
         />
       ))}
-      <Moon className="absolute top-20 right-[6%] w-20 text-[#ddd6ff] drop-shadow-[0_0_2.5rem_#8b7bff] md:top-24 md:right-[36%] md:w-28" />
+      {SHOOTING.map(({ left, top, delay }) => (
+        <span key={left} className="shooting" style={{ left, top, animationDelay: `${delay}s` }} />
+      ))}
+      <div className="moon top-20 right-[6%] w-20 md:top-24 md:right-[36%] md:w-28">
+        <div className="halo" />
+        <svg viewBox="0 0 24 24" fill="#ddd6ff">
+          <path d="M20.6 14.9A9 9 0 0 1 9.1 3.4a9 9 0 1 0 11.5 11.5Z" />
+        </svg>
+      </div>
     </div>
-  );
-}
-
-export function Moon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
-      <path d="M20.6 14.9A9 9 0 0 1 9.100 3.400a9 9 0 1 0 11.500 11.500Z" />
-    </svg>
   );
 }
