@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useScreen } from '../context.ts';
 import { TimeField } from '../parts/form.tsx';
 import { Item } from '../parts/rows.tsx';
-import { Command, Failed, NotAllowed, useMay } from '../parts/states.tsx';
+import { Command, Failed, NotAllowed, Nothing, useMay, Waiting } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import { useStatus } from '../use.ts';
 import { said, useRecording } from './data.ts';
@@ -28,11 +28,14 @@ export function QuietHours() {
   const [draft, setDraft] = useState(PROPOSED);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // Nothing for an agent from before the quiet hours.
   if (!recording.data) {
     return recording.failed ? (
       <Failed text={`Quiet hours could not be read: ${said(recording.failed)}`} onRetry={recording.reload} />
-    ) : null;
+    ) : online ? (
+      <Waiting />
+    ) : (
+      <Nothing>Shows when the machine is back.</Nothing>
+    );
   }
   const { values } = recording.data;
   const set = values.quietHours;
