@@ -33,7 +33,7 @@ under `[history]` with `enabled` and `max_size`, and `system` and `processes` un
 `quiet_hours` it needs `--alerts` instead. Nothing else is within its reach. To allow it:
 
 ```sh
-sudo pocketop devices allow <id> --settings
+pocketop devices allow <device> --settings
 ```
 
 The agent cannot write the config file. It keeps these changes in its state directory, in
@@ -123,9 +123,12 @@ Access for [paired devices](install.md#paired-devices).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | `false` | Nothing listens on the network until this is `true` |
-| `interface` | `"tailscale"` | `tailscale`, `lan` or the name of an interface. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
+| `enabled` | `true` | `false` keeps all devices out |
+| `interface` | `"auto"` | `auto` listens only in the networks that you choose when pairing, and on nothing until you pair a device. `tailscale`, `lan` or the name of an interface listens there all the time, and nowhere else. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
 | `port` | `7677` | TCP port |
+
+Up to version 0.2, `enabled` was `false` and `interface` was `"tailscale"`, and the config file that came with
+it says so. An update does not change your file. `pocketop pair` asks whether to turn access on there.
 
 ## `[telemetry]`
 

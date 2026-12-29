@@ -23,8 +23,10 @@ flowchart TB
 
 ## Paired devices
 
-Access is off until you turn it on. Then the agent listens on the one interface you chose, never on
-all of them, and never on a public address.
+No port is open until you pair a device. Then the agent listens in the network that you chose for it,
+never on all interfaces, and never on a public address. When no device needs a network any more, it stops
+listening there. `enabled = false` under [`[remote]`](configuration.md#remote) turns all of this off, and only an
+administrator can change that. While it is on, any program that you run can pair a device that may look.
 
 1. `pocketop pair` shows a QR code with the fingerprint of the certificate and a code that works once
    and expires after five minutes.

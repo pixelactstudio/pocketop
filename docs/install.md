@@ -179,16 +179,18 @@ cannot end processes there.
 
 [Android app](android.md) explains the same from the side of the phone.
 
-Turn on access in the config, as administrator. `pocketop config path` prints where the file is:
-
-```toml
-[remote]
-enabled = true
-interface = "tailscale"  # or "lan" for the local network
+```sh
+pocketop pair
 ```
 
-The agent notices the change within seconds. Then run `pocketop pair` and scan the code with the
-app.
+It asks two things, and then shows the code to scan with the app:
+
+1. **How does the device connect?** Through [Tailscale](https://tailscale.com), from anywhere, or in the
+   local network. It only asks when this machine is in both.
+2. **What may the device do?** Look, and whatever you choose here.
+
+The agent opens its port only in the network you chose. To keep all devices out, set `enabled = false` under
+[`[remote]`](configuration.md#remote) in the config.
 
 If the device cannot connect, a firewall may block TCP port 7677. Open it only for the network you
 chose. Here that is Tailscale on Ubuntu, and the zone `home` on Fedora:
@@ -206,31 +208,39 @@ sudo firewall-cmd --reload
 New-NetFirewallRule -DisplayName Pocketop -Direction Inbound -Protocol TCP -LocalPort 7677 -Profile Private -Action Allow
 ```
 
-A device may only look. To let it end processes or restart services, install the helper and
-permit it. Both take an administrator, because otherwise any program you run could give itself
-these rights:
+To see your devices and change what one may do later:
+
+```sh
+pocketop devices
+```
+
+Pick a device with the arrow keys, then change what it may do or remove it. For scripts, there are commands that
+ask nothing:
+
+```sh
+pocketop devices list
+pocketop devices allow "Pixel 9" --alerts
+pocketop devices deny "Pixel 9" --alerts
+pocketop devices revoke "Pixel 9"             # it cannot connect any more
+```
+
+| Right | Lets the device |
+|---|---|
+| `--kill` | End processes. Needs the helper |
+| `--services` | Restart services. Needs the helper |
+| `--alerts` | Change [alert rules, receivers](alerts.md) and quiet hours |
+| `--logs` | Read the log of the system, which can hold passwords |
+| `--settings` | Change [what is recorded](configuration.md#from-the-app) |
+
+Giving rights takes an administrator, because otherwise any program you run could give itself these
+rights. On Linux and macOS, the commands start `sudo` for that. On Windows, use a PowerShell that runs as
+administrator. To let a device only look again, or to revoke it, needs none.
+
+Ending processes and restarting services also needs the helper. Install it once:
 
 ```sh
 sudo pocketop install --helper
-sudo pocketop devices allow <id> --kill --services
 ```
-
-```powershell
-# In PowerShell as administrator
-pocketop install --helper
-pocketop devices allow <id> --kill --services
-```
-
-`pocketop devices list` shows the IDs. `sudo pocketop pair --allow-kill --allow-services` gives
-the rights right away when pairing. Taking rights away and revoking a device need no
-administrator.
-
-To let a device change [alert rules, receivers](alerts.md) and quiet hours, add `--alerts`, or
-`--allow-alerts` when pairing. That takes an administrator too, but no helper. `devices allow` sets
-all rights at once, so name those that it should keep.
-
-Two more rights work without the helper: `--logs` lets a device read the log of the system, which can
-hold passwords, and `--settings` lets it change [what is recorded](configuration.md#from-the-app).
 
 The [helper](security.md#the-helper) is a second service with full rights that only listens to the
 agent. It refuses to touch what the system needs to run.

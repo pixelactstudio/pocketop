@@ -248,7 +248,7 @@ pub fn choose(name: &str) -> Result {
 
 /// In one step, so that a full disk leaves the old file. A link stays, because it can lead to a
 /// folder with the settings of all programs.
-fn write(file: &Path, text: &str) -> io::Result<()> {
+pub fn write(file: &Path, text: &str) -> io::Result<()> {
     let file = match file.canonicalize() {
         Err(error) if error.kind() == ErrorKind::NotFound => file.to_owned(),
         file => file?,

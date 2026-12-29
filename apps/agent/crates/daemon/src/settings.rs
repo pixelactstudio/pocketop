@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use pocketop_config::{Config, History, Period, Size};
+use pocketop_config::{Config, History, Period, Remote, Size};
 use pocketop_core::log;
 
 /// When a file was changed, and how long it is. Nothing without a file.
@@ -114,7 +114,7 @@ impl File {
 }
 
 /// Defaults that remove nothing. Those for the history are limits that nobody chose, and what is
-/// removed because of them would be gone for good.
+/// removed because of them would be gone for good. The file may also say that no device gets in.
 fn without_limits() -> Config {
     let forever = Period::days(100 * 365);
     Config {
@@ -126,6 +126,10 @@ fn without_limits() -> Config {
             alerts: forever,
             max_size: Size(u64::MAX),
             ..History::default()
+        },
+        remote: Remote {
+            enabled: false,
+            ..Remote::default()
         },
         ..Config::default()
     }
@@ -261,6 +265,7 @@ mod tests {
         assert!(problem.unwrap().contains("line 2"));
         assert!(config.history.quarter_hour > History::default().quarter_hour);
         assert!(config.history.max_size > History::default().max_size);
+        assert!(!config.remote.enabled, "the file may forbid it");
 
         let good = "[history]\nquarter_hour = \"5y\"\n[receivers.a]\ntype = \"ntfy\"\n\
                     url = \"https://ntfy.sh/a\"";

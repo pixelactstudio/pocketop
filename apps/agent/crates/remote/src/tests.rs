@@ -117,7 +117,9 @@ impl Machine {
     }
 
     async fn dial(&self) -> TcpStream {
-        TcpStream::connect(self.remote.address()).await.unwrap()
+        TcpStream::connect(self.remote.address().unwrap())
+            .await
+            .unwrap()
     }
 
     async fn connect(&self) -> Line {
@@ -452,7 +454,7 @@ async fn a_code_works_once_and_not_for_long() {
 fn only_one_device_wins_a_race_for_a_code() {
     let dir = Directory::new();
     let gate = Arc::new(Gate::open(&dir.0).unwrap());
-    let (code, _) = gate.open_pairing(VIEW);
+    let (code, _) = gate.open_pairing(Route::Lan, VIEW);
     let barrier = Barrier::new(8);
     let results: Vec<_> = std::thread::scope(|scope| {
         let threads: Vec<_> = (0..8)
@@ -856,7 +858,7 @@ async fn a_device_that_cannot_be_saved_is_not_paired() {
 #[tokio::test]
 async fn the_link_fits_the_route() {
     let machine = Machine::new();
-    let address = machine.remote.address();
+    let address = machine.remote.address().unwrap();
     assert!(address.starts_with("127.0.0.1:"), "{address}");
     let pairing = machine.remote.pair(Some(Route::Lan), VIEW).unwrap();
     let code = pairing.link.split_once("&c=").unwrap().1;
@@ -872,31 +874,95 @@ async fn the_link_fits_the_route() {
     let minutes = (pairing.expires - pocketop_core::now()) as f64 / 60_000.0;
     assert!((4.0..=5.0).contains(&minutes), "{minutes}");
     let error = machine.remote.pair(Some(Route::Tailscale), VIEW);
-    assert!(error.unwrap_err().contains("interface = \"tailscale\""));
+    assert!(error.unwrap_err().contains("interface = \"auto\""));
+    let networks = machine.remote.networks().unwrap();
+    assert_eq!(networks.len(), 1);
+    assert_eq!(networks[0].route, Route::Lan);
+    assert_eq!(networks[0].address, "127.0.0.1");
 }
 
 #[tokio::test]
 async fn follows_the_interface() {
     let machine = Machine::new();
     let shared = &machine.remote.shared;
-    let mut listeners = Vec::new();
-    let gone = pocketop_config::Remote {
-        interface: "gone0".into(),
-        ..config()
-    };
-    crate::follow(shared, &gone, &mut listeners);
-    let error = machine.remote.pair(None, VIEW).unwrap_err();
-    assert!(error.contains("gone0"), "{error}");
+    let address = machine.remote.address().unwrap();
+    let wanted = |name: &str| shared.networks.lock().unwrap()[0].wanted = name.into();
+    let look = || shared.networks.lock().unwrap()[0].look(0);
 
-    crate::follow(shared, &config(), &mut listeners);
-    let address = machine.remote.address();
+    wanted("gone0");
+    look();
+    let problems = machine.remote.problems();
+    assert!(problems[0].contains("gone0"), "{problems:?}");
+    TcpStream::connect(&address).await.unwrap_err();
+
+    wanted(&config().interface);
+    look();
+    assert!(machine.remote.problems().is_empty());
+    let address = machine.remote.address().unwrap();
     let link = machine.remote.pair(None, VIEW).unwrap().link;
     assert!(link.contains(&format!("h={address}&")), "{link}");
-    assert_eq!(listeners[0].local_addr().unwrap().to_string(), address);
 
     // Nothing has changed, and a new listener would get another port.
-    crate::follow(shared, &config(), &mut listeners);
-    assert_eq!(machine.remote.address(), address);
+    look();
+    assert_eq!(machine.remote.address().unwrap(), address);
+}
+
+#[tokio::test]
+async fn only_listens_where_a_device_needs_it() {
+    let dir = Directory::new();
+    let auto = pocketop_config::Remote {
+        port: 0,
+        ..pocketop_config::Remote::default()
+    };
+    let open = |dir: &Directory| {
+        let (sender, sessions) = mpsc::channel(16);
+        let remote = Remote::open(&auto, HOST_NAME, &dir.0, sender, PATIENT).unwrap();
+        (remote, sessions)
+    };
+    let (remote, _sessions) = open(&dir);
+    assert_eq!(remote.address(), None, "nobody is paired");
+    assert!(remote.problems().is_empty());
+    let Ok(networks) = remote.networks() else {
+        return println!("not tried, because this machine is in no network");
+    };
+    let route = networks[0].route;
+
+    // Until the code is used or too old.
+    remote.pair(Some(route), VIEW).unwrap();
+    let address = remote.address().unwrap();
+    TcpStream::connect(&address).await.unwrap();
+    remote.shared.follow();
+    assert_eq!(remote.address(), Some(address));
+    remote.shared.gate.expire_pairing();
+    remote.shared.follow();
+    assert_eq!(remote.address(), None);
+
+    // A device keeps it open, also after a restart.
+    let link = remote.pair(None, VIEW).unwrap().link;
+    let code = link.split_once("&c=").unwrap().1.split_once('&').unwrap().0;
+    let stream = TcpStream::connect(remote.address().unwrap()).await.unwrap();
+    let fingerprint = remote.shared.identity.fingerprint;
+    let stream = secure(stream, fingerprint, rustls::ALL_VERSIONS).await;
+    let (mut socket, _) = client_async("wss://agent/v1", stream).await.unwrap();
+    let challenge = read(&mut socket).await.unwrap();
+    let nonce = decode(challenge["nonce"].as_str().unwrap());
+    let mut line = Line {
+        socket,
+        nonce: nonce.try_into().unwrap(),
+        fingerprint,
+    };
+    let welcome = line.pair(&Phone::new(), code).await.unwrap();
+    assert_eq!(welcome["type"], "welcome", "{welcome}");
+    remote.shared.follow();
+    assert!(remote.address().is_some());
+    drop(remote);
+    let (remote, _sessions) = open(&dir);
+    assert!(remote.address().is_some());
+
+    let id = remote.devices()[0].id.clone();
+    remote.revoke(&id).unwrap();
+    remote.shared.follow();
+    assert_eq!(remote.address(), None);
 }
 
 /// The app checks itself against the same file. It was made with OpenSSL.

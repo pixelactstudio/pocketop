@@ -358,6 +358,19 @@ export type Pairing = {
   expires: number;
 };
 
+export type PairingNetwork = {
+  route: Route;
+  /** Of this machine, without a port. */
+  address: string;
+};
+
+export type PairingOptions = {
+  /** False when the config file turns access for devices off. */
+  enabled: boolean;
+  /** The networks a device can use right now, the best one first. */
+  networks: Array<PairingNetwork>;
+};
+
 export type Permissions = {
   /** End processes. */
   kill: boolean;
@@ -601,6 +614,7 @@ export type Reply =
   | { type: "why"; value: Why }
   | { type: "telemetry"; value: Telemetry }
   | { type: "telemetryReport"; value: string }
+  | { type: "pairingOptions"; value: PairingOptions }
   | { type: "pairing"; value: Pairing }
   | { type: "devices"; value: Array<Device> }
   | { type: "processDetails"; value: ProcessDetails }
@@ -667,6 +681,7 @@ export type Request =
   | { type: "used"; what: Array<string> }
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
+  | { type: "pairingOptions" }
   | { type: "pair"; route: Route | null; permissions: Permissions }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }

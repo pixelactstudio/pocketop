@@ -38,7 +38,7 @@ echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 | [`receivers`, `setReceiver`, `removeReceiver`, `testReceiver`](#receivers) | Lists and changes where alerts go | yes |
 | [`recording`, `setRecording`](#what-is-recorded) | Shows and changes what is recorded, and for how long | yes |
 | [`telemetry`, `setTelemetry`, `telemetryReport`](#usage-data-and-crash-reports) | Shows and changes what is sent to the makers of Pocketop | yes |
-| [`pair`, `devices`, `setPermissions`, `revoke`](#paired-devices) | Phones that may connect | yes |
+| [`pairingOptions`, `pair`, `devices`, `setPermissions`, `revoke`](#paired-devices) | Phones that may connect | yes |
 
 | Message | Tells you |
 |---|---|
@@ -86,7 +86,7 @@ special:
 | Reply | Means |
 |---|---|
 | `done` | It worked, and there is nothing to tell. For `watch` and everything that changes something |
-| `pairing` | The answer to `pair` |
+| `pairingOptions`, `pairing` | The answers to `pairingOptions` and `pair` |
 | `failed` | It did not work. `value` is a sentence for the user, so show it |
 | `denied` | This needs an administrator. Only requests about paired devices and `setRecording` get it |
 
@@ -765,11 +765,15 @@ The terminal interface sends two more. `used` counts what is used of it, by name
 
 ## Paired devices
 
-The same as the [commands](commands.md#paired-devices) of these names. They need the agent and
-`[remote]` in the config. Otherwise they fail and say so. Giving a right needs an administrator. Without
-one, the reply is `denied`.
+The same as the [commands](commands.md#paired-devices) of these names. They need the agent. When
+[`[remote]`](configuration.md#remote) is off in the config, they fail and say so, except `pairingOptions`, where
+`enabled` is `false` then. Giving a right needs an administrator. Without one, the reply is `denied`.
 
 ```json
+{ "id": 29, "request": { "type": "pairingOptions" } }
+{ "type": "reply", "id": 29, "reply": { "type": "pairingOptions", "value": { "enabled": true, "networks": [
+  { "route": "tailscale", "address": "100.64.0.7" }, { "route": "lan", "address": "192.168.1.5" }
+] } } }
 { "id": 30, "request": { "type": "pair", "route": "tailscale", "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "type": "reply", "id": 30, "reply": { "type": "pairing", "value": { "link": "pocketop://pair?v=1&h=100.64.0.7:7677&f=…&c=…&n=workstation", "expires": 1767225900000 } } }
 { "id": 31, "request": { "type": "devices" } }
@@ -780,6 +784,9 @@ one, the reply is `denied`.
 { "id": 32, "request": { "type": "setPermissions", "device": "63f2f2255d2f", "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "id": 33, "request": { "type": "revoke", "device": "63f2f2255d2f" } }
 ```
+
+`networks` are those that a device can use now. `pair` takes one of them as `route`, or the first one for `null`, and
+`setPermissions` sets all rights at once.
 
 Show the `link` as a QR code. It works once and is as good as a password, so do not store it. `logs` lets a phone
 read the log, and `settings` lets it change what is recorded.
@@ -1155,6 +1162,19 @@ export type Pairing = {
   expires: number;
 };
 
+export type PairingNetwork = {
+  route: Route;
+  /** Of this machine, without a port. */
+  address: string;
+};
+
+export type PairingOptions = {
+  /** False when the config file turns access for devices off. */
+  enabled: boolean;
+  /** The networks a device can use right now, the best one first. */
+  networks: Array<PairingNetwork>;
+};
+
 export type Permissions = {
   /** End processes. */
   kill: boolean;
@@ -1398,6 +1418,7 @@ export type Reply =
   | { type: "why"; value: Why }
   | { type: "telemetry"; value: Telemetry }
   | { type: "telemetryReport"; value: string }
+  | { type: "pairingOptions"; value: PairingOptions }
   | { type: "pairing"; value: Pairing }
   | { type: "devices"; value: Array<Device> }
   | { type: "processDetails"; value: ProcessDetails }
@@ -1464,6 +1485,7 @@ export type Request =
   | { type: "used"; what: Array<string> }
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
+  | { type: "pairingOptions" }
   | { type: "pair"; route: Route | null; permissions: Permissions }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }

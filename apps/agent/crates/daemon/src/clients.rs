@@ -376,11 +376,10 @@ pub async fn keep_remote(
             let (host, sessions) = (&agent.host_name, sessions.clone());
             match pocketop_remote::Remote::start(&wanted, host, &state, sessions).await {
                 Ok(remote) => {
-                    log(&format!("Devices can connect to {}", remote.address()));
                     agent.problems.clear("remote");
                     agent.set_remote(Some(remote));
                 }
-                // Such as a VPN that starts later than the agent.
+                // Such as a full disk.
                 Err(error) => {
                     let text = format!("Devices cannot connect: {error}");
                     agent.problems.set("remote", text);

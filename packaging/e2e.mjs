@@ -487,7 +487,9 @@ async function devices() {
     await until("the agent is back", async () => (await ask({ type: "status" })).address);
   }
   const device = await (foreground ? pair() : pair("--lan", "--allow-kill", "--allow-services"));
-  check("it is in the list", succeeds(pocketop("devices", "list")).includes(device.id));
+  check("it is in the list", succeeds(pocketop("devices")).includes(device.id));
+  const unnamed = pocketop("devices", "allow");
+  check("without a terminal, it asks nothing", unnamed.status === 1 && unnamed.text.includes("--kill"), unnamed.text);
   const status = await device.call({ type: "status" });
   check("it sees the status", status.type === "status", JSON.stringify(status));
   const forbidden = await device.call({ type: "devices" });
@@ -498,6 +500,11 @@ async function devices() {
   await closeLook(device);
   if (!foreground) {
     await actions(device);
+    succeeds(pocketopAsRoot("devices", "allow", device.id, "--alerts"));
+    succeeds(pocketopAsRoot("devices", "deny", device.id, "--kill"));
+    const [{ permissions }] = await ask({ type: "devices" });
+    const isRight = permissions.alerts && permissions.services && !permissions.kill;
+    check("rights are given and taken one by one", isRight, JSON.stringify(permissions));
     await allow(device, "--alerts");
     const changed = await device.call(change);
     check("it changes alerts once it may", changed.type === "done", JSON.stringify(changed));
@@ -649,7 +656,7 @@ async function allow(device, ...permissions) {
   // To take rights away needs none.
   const as = permissions.length > 0 ? pocketopAsRoot : pocketop;
   const { closed } = device;
-  succeeds(as("devices", "allow", device.id, ...permissions));
+  succeeds(as("devices", "allow", device.id, "--only", ...permissions));
   const devices = await ask({ type: "devices" });
   // Nothing happens when they are the same as before.
   if (devices.find(({ id }) => id === device.id).online) return;
