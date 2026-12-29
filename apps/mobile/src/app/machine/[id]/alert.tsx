@@ -3,7 +3,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule, Event, ReceiverInfo } from '@pocketop/protocol';
-import { byOf, toldAt, toldText, waited as hasWaited } from '@pocketop/client/alerting.ts';
+import { byOf, findAlert, toldAt, toldText, waited as hasWaited } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { testsOf } from '@pocketop/client/condition.ts';
 import type { State } from '@pocketop/client/connection.ts';
@@ -13,7 +13,7 @@ import { topApps, type By } from '@pocketop/client/measures.ts';
 import { kindLabel } from '@pocketop/client/receivers.ts';
 import { minutesAhead } from '@pocketop/client/recording.ts';
 import { shortService } from '@pocketop/client/running.ts';
-import { capital, thingKey } from '@pocketop/client/said.ts';
+import { capital } from '@pocketop/client/said.ts';
 import { ruleShort } from '@pocketop/client/sentence.ts';
 import { thingLabel } from '@pocketop/client/watching.ts';
 
@@ -61,16 +61,7 @@ export default function AlertPage() {
     return connection.events({ from: Math.min(newYear, (at || to) - DAY), to }, MOST_EVENTS, ALERT_EVENTS);
   });
 
-  // A rule on memory has no subject, but its events name the thing of its message.
-  const same = pastAlerts(events.data ?? [], alerts).filter(
-    (one) => one.rule === name && (subject === '' || thingKey(one) === thingKey({ subject, message: '' })),
-  );
-  // A link can carry the time since the condition held, and the rule fires only later, after as long
-  // as it waits. So it is the first one that was not over then.
-  const own = same.filter((one) => subject === '' || one.subject === subject);
-  const alert = at
-    ? [...own].reverse().find(({ from, to }) => (to ?? Infinity) >= at && from - at < DAY)
-    : own.find(({ to }) => to === null);
+  const { alert, same } = findAlert(pastAlerts(events.data ?? [], alerts), name, subject, at);
   const rule = rules.data?.find(({ settings }) => settings.name === name) ?? null;
 
   return (

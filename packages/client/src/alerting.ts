@@ -11,7 +11,7 @@ import type { Live } from './live.ts';
 import type { By } from './measures.ts';
 import { isQuiet, quietHoursOf } from './recording.ts';
 import type { RuleForm } from './rules.ts';
-import { saidOf, severalText } from './said.ts';
+import { saidOf, severalText, thingKey } from './said.ts';
 import { metricOf } from './watching.ts';
 
 const HOUR = 3_600_000;
@@ -33,6 +33,23 @@ export function together(groups: readonly (readonly PastAlert[])[], worst: PastA
   );
   const word = alike.length > 1 ? severalText(worst.message, alike.length) : null;
   return word ? { word, since: Math.min(...alike.flat().map(({ from }) => from)) } : null;
+}
+
+/**
+ * The alert of a link among all alerts of its rule. `same` are all times of this rule and thing. A
+ * link can carry the time since the condition held, and the rule fires only later, after as long as it
+ * waits. So it is the first one that was not over then. Without a time, the one that fires.
+ */
+export function findAlert(past: readonly PastAlert[], rule: string, subject: string, at: number): { alert: PastAlert | undefined; same: PastAlert[] } {
+  // A rule on memory has no subject, but its events name the thing of its message.
+  const same = past.filter(
+    (one) => one.rule === rule && (subject === '' || thingKey(one) === thingKey({ subject, message: '' })),
+  );
+  const own = same.filter((one) => subject === '' || one.subject === subject);
+  const alert = at
+    ? [...own].reverse().find(({ from, to }) => (to ?? Infinity) >= at && from - at < DAY)
+    : own.find(({ to }) => to === null);
+  return { alert, same };
 }
 
 /** Every rule that is on and about something that the machine has, one for each thing, the nearest first. */
