@@ -168,7 +168,7 @@ export function MachineList() {
 
   if (machines.length === 0) {
     return (
-      <Page top={top}>
+      <Page whole top={top}>
         <NoMachines onAdd={() => router.push('/add')} />
       </Page>
     );
@@ -178,7 +178,7 @@ export function MachineList() {
     ? `${visible.length} of ${machines.length}, by name or tag`
     : `${plural(machines.length, 'machine')}${connecting ? `, ${connected} connected` : ''}`;
   return (
-    <Page top={top} scrolls={false}>
+    <Page whole top={top} scrolls={false}>
       <LineAboveList text={text} note="CPU, last 24 hours" beside={beside} />
       {many && !searching ? <TagChips machines={machines} tag={tagged} onChange={setTag} top={0} bottom={12} /> : null}
       {asked ? (
