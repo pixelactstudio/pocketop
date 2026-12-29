@@ -2,7 +2,7 @@
 // that, at the same address. Escape closes, and the focus goes in and comes back.
 import { clean } from '@pocketop/client/check.ts';
 import { type LinkProps, Outlet, useChildMatches, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
-import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef } from 'react';
+import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useScreen } from '../context.ts';
 import { Icon } from '../parts.tsx';
@@ -18,6 +18,15 @@ declare module '@tanstack/react-router' {
 
 const CloseContext = createContext<() => void>(() => {});
 
+const wide = () => matchMedia('(min-width: 1200px)');
+const watchWide = (changed: () => void) => {
+  const media = wide();
+  media.addEventListener('change', changed);
+  return () => media.removeEventListener('change', changed);
+};
+/** Whether details stand beside their list. */
+export const useIsWide = (): boolean => useSyncExternalStore(watchWide, () => wide().matches);
+
 /**
  * The props of a link in a list that opens a detail: `<Link {...open} to=…>`. A detail after
  * another one takes its place in the history of the browser.
@@ -30,14 +39,19 @@ export function useOpenDetail() {
 
 export function ListDetail({
   back,
+  first,
   children,
 }: {
   /** The address of the list, for a detail that was opened by its own address. */
   back: LinkProps;
+  /** What stands beside the list while nothing is chosen, where there is room for both. */
+  first?: ReactNode;
   /** The list. */
   children: ReactNode;
 }) {
   const isOpen = useChildMatches({ select: (matches) => matches.some((match) => match.staticData.detail) });
+  const isWide = useIsWide();
+  const beside = !isOpen && isWide ? first : null;
   const href = useLocation({ select: (location) => location.pathname + location.searchStr });
   const router = useRouter();
   const navigate = useNavigate();
@@ -57,7 +71,7 @@ export function ListDetail({
     if (isOpen) {
       wasOpen.current = true;
       // Where the detail takes the place of the list, it begins at the top.
-      if (!matchMedia('(min-width: 1200px)').matches) scrollTo(0, 0);
+      if (!wide().matches) scrollTo(0, 0);
       panel.current?.focus({ preventScroll: true });
     } else if (wasOpen.current) {
       wasOpen.current = false;
@@ -78,7 +92,7 @@ export function ListDetail({
   });
 
   return (
-    <div className={isOpen ? 'sheet split open' : 'sheet split'}>
+    <div className={isOpen || beside ? 'sheet split open' : 'sheet split'}>
       <div
         className="split-list"
         ref={list}
@@ -89,12 +103,10 @@ export function ListDetail({
       >
         {children}
       </div>
-      {isOpen ? (
+      {isOpen || beside ? (
         <aside className="split-detail" aria-label="Details" tabIndex={-1} ref={panel}>
           <CloseContext value={close}>
-            <Suspense fallback={null}>
-              <Outlet />
-            </Suspense>
+            <Suspense fallback={null}>{isOpen ? <Outlet /> : beside}</Suspense>
           </CloseContext>
         </aside>
       ) : null}
