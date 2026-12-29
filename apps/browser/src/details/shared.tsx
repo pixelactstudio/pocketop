@@ -17,7 +17,7 @@ import { type Also, type Recorded as Data, useRecorded } from '../parts/history.
 import { PageHead, Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Answer, Nothing } from '../parts/states.tsx';
+import { Answer } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useAsk } from '../use.ts';
 import './details.css';
@@ -48,13 +48,6 @@ export function Detail({
     </>
   );
 }
-
-/** A page about something that the machine does not have or cannot tell. */
-export const Missing = ({ title, says }: { title: string; says: string }) => (
-  <Detail title={title}>
-    <Nothing>{says}</Nothing>
-  </Detail>
-);
 
 /** The programs that take the most of one thing now. */
 export function Using({
