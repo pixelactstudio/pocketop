@@ -526,6 +526,8 @@
   .page-head, .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .page-head > .icon-button, .detail-head > .detail-back { margin-left: -8px; }
   .page-head .words, .detail-head .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* Buttons beside a title go below it before the words under it take three lines. */
+  .page-head .words:has(p) { min-width: 200px; }
   .page-head .actions, .detail-head .actions { justify-content: flex-end; }
   .page .chips, .split-detail .chips { padding: 0; }
   .section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

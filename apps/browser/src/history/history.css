@@ -17,8 +17,6 @@
   @media (max-width: 599px) {
     .history-bar .segment, .history-filters .segment { width: 100%; }
     .history-bar .segment button, .history-filters .segment button { flex: 1 0 auto; padding: 0 2px; font-size: 13px; }
-    /* Buttons beside the title go below it before the words under it take three lines. */
-    .history-wrap .page-head .words { min-width: 200px; }
   }
   .history-step { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .history-step > span { text-align: center; }
