@@ -1385,6 +1385,9 @@ fn ansi(buffer: &Buffer) -> String {
 #[test]
 #[ignore = "writes the pictures for the documentation to POCKETOP_PICTURES"]
 fn pictures() {
+    // A large window, in the shape of the pictures of the faces.
+    const WIDTH: u16 = 173;
+    const HEIGHT: u16 = 50;
     let directory = std::path::PathBuf::from(std::env::var_os("POCKETOP_PICTURES").unwrap());
     let save = |name: &str, app: &mut App, width, height| {
         let text = ansi(&paint(app, width, height));
@@ -1396,10 +1399,10 @@ fn pictures() {
         processes.iter().any(|process| process.name == "rustc")
     };
     let calm = NOW + 4 * 3_600_000 - 1_800_000;
-    let now = (calm..).step_by(1000).find(builds).unwrap() + 25_000;
+    let now = (calm..).step_by(1000).find(builds).unwrap() + 90_000;
     // Some time passes, so the live graphs show something.
     let wait = |app: &mut App| {
-        for second in -100..=0 {
+        for second in -200..=0 {
             app.on_snapshot(app.needs(), demo::snapshot(now + second * 1000));
         }
     };
@@ -1408,18 +1411,18 @@ fn pictures() {
         app.on_source(Source::Agent { silent: false });
         app.act(Action::Show(tab));
         wait(&mut app);
-        settle(&mut app, 120, 34);
+        settle(&mut app, WIDTH, HEIGHT);
         app
     };
     for tab in Screen::TABS {
         let mut app = at(tab);
         if tab == Screen::History {
             app.act(Action::Span(4));
-            settle(&mut app, 120, 34);
+            settle(&mut app, WIDTH, HEIGHT);
             press(&mut app, KeyCode::Char('p'));
-            settle(&mut app, 120, 34);
+            settle(&mut app, WIDTH, HEIGHT);
         }
-        save(&tab.title().to_lowercase(), &mut app, 120, 34);
+        save(&tab.title().to_lowercase(), &mut app, WIDTH, HEIGHT);
         settle(&mut app, 80, 24);
         save(
             &format!("{}-80x24", tab.title().to_lowercase()),
@@ -1432,20 +1435,20 @@ fn pictures() {
     app.act(Action::Span(6));
     app.act(Action::Pane(1));
     app.act(Action::Chart(2));
-    settle(&mut app, 120, 34);
-    save("totals", &mut app, 120, 34);
+    settle(&mut app, WIDTH, HEIGHT);
+    save("totals", &mut app, WIDTH, HEIGHT);
     let mut app = at(Screen::Processes);
     type_in(&mut app, "/var/lib/postgres");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    settle(&mut app, 120, 34);
-    save("details", &mut app, 120, 34);
+    settle(&mut app, WIDTH, HEIGHT);
+    save("details", &mut app, WIDTH, HEIGHT);
     let mut app = at(Screen::Processes);
     press(&mut app, KeyCode::Char(':'));
-    settle(&mut app, 120, 34);
+    settle(&mut app, WIDTH, HEIGHT);
     type_in(&mut app, "jelly");
-    save("palette", &mut app, 120, 34);
+    save("palette", &mut app, WIDTH, HEIGHT);
     for name in Ui::THEMES {
         let ui = Config::parse(&format!("[ui]\ntheme = \"{name}\""))
             .unwrap()
@@ -1454,10 +1457,10 @@ fn pictures() {
         app.on_source(Source::Agent { silent: false });
         app.act(Action::Show(Screen::History));
         wait(&mut app);
-        settle(&mut app, 120, 34);
+        settle(&mut app, WIDTH, HEIGHT);
         app.act(Action::Span(4));
-        settle(&mut app, 120, 34);
-        save(&format!("theme-{name}"), &mut app, 120, 34);
+        settle(&mut app, WIDTH, HEIGHT);
+        save(&format!("theme-{name}"), &mut app, WIDTH, HEIGHT);
     }
 }
 

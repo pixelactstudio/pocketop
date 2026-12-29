@@ -66,12 +66,14 @@ fn load(time: i64) -> Load {
 fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
     let load = load(time);
     let jitter = wave(time, 45_000, 5);
+    // No work is even, so the live graphs move.
+    let pulse = wave(time, 6_000, 9);
     let one = |value: f64| vec![("", value)];
     match metric {
         Metric::CpuUsed => one((5.0
             + 14.0 * load.people
-            + 62.0 * load.build
-            + 71.0 * load.video
+            + 70.0 * load.build * (0.35 + 0.75 * pulse)
+            + 75.0 * load.video * (0.7 + 0.35 * pulse)
             + 22.0 * load.backup
             + 9.0 * jitter)
             .min(99.0)),
@@ -79,14 +81,16 @@ fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
             + 12.0 * load.people
             + 14.0 * load.build
             + 6.0 * load.video
+            + 4.0 * load.build * wave(time, 20_000, 10)
             + 3.0 * wave(time, 3 * HOUR, 6)),
         Metric::NetworkDown => vec![(
             "enp5s0",
-            (0.2 + 9.0 * load.people * jitter + 42.0 * load.video * jitter) * MB as f64,
+            (0.2 + (9.0 * load.people + 42.0 * load.video) * jitter * (0.4 + 0.9 * pulse))
+                * MB as f64,
         )],
         Metric::NetworkUp => vec![(
             "enp5s0",
-            (0.05 + 1.4 * load.people * jitter + 28.0 * load.backup) * MB as f64,
+            (0.05 + 1.4 * load.people * wave(time, 11_000, 12) + 28.0 * load.backup) * MB as f64,
         )],
         Metric::DiskRead => vec![(
             "/",
@@ -101,7 +105,10 @@ fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
             "/backup",
             (94.5 - 1.45 * (now() - time) as f64 / DAY as f64).clamp(81.0, 94.5),
         )],
-        Metric::GpuUsed => vec![("Radeon RX 7800 XT", 4.0 + 74.0 * load.video + 5.0 * jitter)],
+        Metric::GpuUsed => vec![(
+            "Radeon RX 7800 XT",
+            4.0 + 74.0 * load.video + 30.0 * load.people * pulse,
+        )],
         Metric::Temperature => vec![
             (
                 "k10temp Tctl",
@@ -123,7 +130,7 @@ type Program = (
     u64,
 );
 
-const PROGRAMS: [Program; 30] = [
+const PROGRAMS: [Program; 43] = [
     (
         "systemd",
         "/usr/lib/systemd/systemd --switched-root --system",
@@ -322,11 +329,87 @@ const PROGRAMS: [Program; 30] = [
         None,
         16,
     ),
+    (
+        "grafana",
+        "/usr/share/grafana/bin/grafana server",
+        "grafana",
+        Some("grafana.service"),
+        None,
+        212,
+    ),
+    (
+        "prometheus",
+        "/usr/bin/prometheus --storage.tsdb.path=/var/lib/prometheus",
+        "prometheus",
+        Some("prometheus.service"),
+        None,
+        318,
+    ),
+    (
+        "caddy",
+        "caddy run --config /etc/caddy/Caddyfile",
+        "root",
+        None,
+        Some("proxy"),
+        44,
+    ),
+    (
+        "mosquitto",
+        "/usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf",
+        "root",
+        None,
+        Some("mqtt"),
+        8,
+    ),
+    (
+        "vaultwarden",
+        "/vaultwarden",
+        "root",
+        None,
+        Some("passwords"),
+        62,
+    ),
+    (
+        "gitea",
+        "/usr/bin/gitea web --config /etc/gitea/app.ini",
+        "gitea",
+        Some("gitea.service"),
+        None,
+        186,
+    ),
+    ("pipewire", "/usr/bin/pipewire", "ana", None, None, 24),
+    ("wireplumber", "/usr/bin/wireplumber", "ana", None, None, 28),
+    ("waybar", "waybar", "ana", None, None, 71),
+    (
+        "signal-desktop",
+        "/usr/lib/signal-desktop/signal-desktop",
+        "ana",
+        None,
+        None,
+        388,
+    ),
+    ("tmux", "tmux new-session -s work", "ana", None, None, 7),
+    (
+        "polkitd",
+        "/usr/lib/polkit-1/polkitd --no-debug",
+        "polkitd",
+        Some("polkit.service"),
+        None,
+        11,
+    ),
+    (
+        "bluetoothd",
+        "/usr/lib/bluetooth/bluetoothd",
+        "root",
+        Some("bluetooth.service"),
+        None,
+        6,
+    ),
 ];
 
-const PARENTS: [usize; 30] = [
+const PARENTS: [usize; 43] = [
     0, 0, 0, 0, 0, 0, 5, 0, 7, 7, 0, 10, 2, 2, 2, 0, 0, 0, 17, 18, 19, 20, 19, 22, 22, 17, 25, 0,
-    0, 0,
+    0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 17, 17, 18, 0, 0,
 ];
 
 fn pid(index: usize) -> u32 {
@@ -357,6 +440,8 @@ fn processes(time: i64) -> Vec<Process> {
     for (index, program) in PROGRAMS.iter().enumerate() {
         let &(name, command, user, service, container, megabytes) = program;
         let jitter = wave(time, 9_000, 100 + index as i64);
+        // As in `metric`, so that the programs add up to about the whole.
+        let pulse = wave(time, 6_000, 9);
         // Percent of a core, then megabytes per second: read, written, down and up.
         let (cpu, read, written, down, up) = match index {
             11 if load.video == 0.0 => continue,
@@ -365,8 +450,8 @@ fn processes(time: i64) -> Vec<Process> {
             11 => (920.0 + 90.0 * jitter, 11.0, 38.0, 39.0 * jitter, 0.1),
             15 => (240.0 + 60.0 * jitter, 140.0, 0.6, 0.1, 28.0),
             22 => (22.0 * jitter, 2.0, 1.0, 0.0, 0.0),
-            23 => (560.0 + 40.0 * jitter, 41.0, 32.0 * jitter, 0.0, 0.0),
-            24 => (380.0 + 40.0 * jitter, 30.0, 21.0 * jitter, 0.0, 0.0),
+            23 => (660.0 * (0.35 + 0.75 * pulse), 41.0, 32.0 * jitter, 0.0, 0.0),
+            24 => (450.0 * (0.35 + 0.75 * pulse), 30.0, 21.0 * jitter, 0.0, 0.0),
             25 => (
                 34.0 * load.people * jitter,
                 0.0,

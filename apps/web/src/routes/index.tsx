@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
-import { AnimatePresence, motion, MotionConfig, useScroll, useTransform } from "motion/react";
+import { motion, MotionConfig, useScroll, useTransform } from "motion/react";
 import { useRef, useState } from "react";
 import history from "../../../../docs/images/history.png";
 import overview from "../../../../docs/images/overview.png";
@@ -13,6 +13,7 @@ import { Faces } from "#/components/Faces";
 import { Footer } from "#/components/Footer";
 import { Count, EASE, Reveal } from "#/components/motion";
 import { Phone } from "#/components/Phone";
+import { Screen } from "#/components/Screen";
 import { Start } from "#/components/Start";
 import { Totals } from "#/components/Totals";
 import phoneAlert from "#/images/phone-alert.png";
@@ -207,24 +208,7 @@ function Terminal() {
           />
           <p className="px-2 text-quiet max-md:min-h-18 md:text-right">{tab.text}</p>
         </div>
-        {/* Small screens scroll sideways, because the text would be too small to read. */}
-        <div className="overflow-x-auto rounded-2xl bg-[#121212]">
-          <AnimatePresence initial={false} mode="popLayout">
-            <motion.img
-              key={tab.name}
-              initial={{ opacity: 0, scale: 1.015 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.45, ease: EASE }}
-              src={tab.src}
-              alt={tab.alt}
-              width={1084}
-              height={646}
-              loading="lazy"
-              className="w-full min-w-[42rem]"
-            />
-          </AnimatePresence>
-        </div>
+        <Screen src={tab.src} alt={tab.alt} />
       </Reveal>
       <dl className="mt-14 grid grid-cols-2 gap-x-10 gap-y-8 md:grid-cols-3 lg:grid-cols-6">
         {ALSO.map(([name, text], index) => (
