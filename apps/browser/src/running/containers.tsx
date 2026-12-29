@@ -1,4 +1,5 @@
 // The containers of a machine, those that run first, and how to give access when none show.
+import { DOCKER_ACCESS } from '@pocketop/client/admin.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { coresParts, count, sizeParts } from '@pocketop/client/format.ts';
 import { containersWithUse, type ContainerUse } from '@pocketop/client/programs.ts';
@@ -16,8 +17,6 @@ import { useStatus, useTitle, useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
 import { rateParts, useLinks, useSettled, Value } from './shared.tsx';
 import './running.css';
-
-const ACCESS = 'sudo usermod -aG docker pocketop && sudo systemctl restart pocketop';
 
 const disk = ({ use }: ContainerUse) => use.readRate + use.writeRate;
 const network = ({ use }: ContainerUse) =>
@@ -45,7 +44,7 @@ export default function Containers() {
   const access = (
     <div className="note">
       <p className="quiet">If there should be some, Pocketop may not open the socket of Docker or Podman. For Docker, run this on the machine:</p>
-      <Command text={ACCESS} />
+      <Command text={DOCKER_ACCESS} />
       <p className="quiet">This gives Pocketop full control of the machine.</p>
     </div>
   );
