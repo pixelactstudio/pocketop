@@ -201,7 +201,9 @@ async fn pairs_with_a_real_machine_and_passes_messages() {
     // The page never gets the key.
     assert_eq!(machine.machines(&token).await[1], added);
     let devices = far.remote.devices();
-    let name = format!("{}, browser", pocketop_core::host_name());
+    // The computers of CI can have a long name.
+    let host_name: String = pocketop_core::host_name().chars().take(55).collect();
+    let name = format!("{host_name}, browser");
     assert_eq!((devices.len(), &devices[0].name), (1, &name));
     let saved = machine.file()["machines"][0].clone();
     assert_eq!(saved["last"], host.as_str());
