@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { curvesOf } from '@pocketop/client/past.ts';
 import type { Event, EventKind } from '@pocketop/protocol';
 
-import { again, leadsTo, peaksOf, perStep, stepped } from './logic.ts';
+import { again, leadsTo, peaksOf, perStep, runningNow, stepped } from './logic.ts';
 
 const HOUR = 3_600_000;
 
@@ -68,4 +68,15 @@ test('peaks leave out what was never above zero', () => {
     peaks.map((peak) => [peak.name, peak.value, peak.time]),
     [['CPU', '92%', 1]],
   );
+});
+
+test('what runs now comes only from a reading made with the processes watched', () => {
+  const state = (time: number, processes: boolean) =>
+    ({
+      live: { time, processes: [{ pid: 7, started: 3 }] },
+      recent: [{ watched: { processes } }],
+    }) as unknown as Parameters<typeof runningNow>[0];
+  assert.equal(runningNow(state(100, true), 100), null);
+  assert.equal(runningNow(state(101, false), 100), null);
+  assert.deepEqual(runningNow(state(101, true), 100), new Set(['7 3']));
 });

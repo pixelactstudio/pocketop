@@ -35,6 +35,7 @@ import { type Column, Table } from '../parts/table.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { EventRow, lastLook } from './shared.tsx';
 import './history.css';
+import { runningNow } from './logic.ts';
 
 const MINUTE = 60_000;
 /** On each side of the moment, for the graphs and the events. */
@@ -183,10 +184,10 @@ function Ran({ at }: { at: ReturnType<typeof useAsk<ProcessesAt>> }) {
   const [filter, setFilter] = useState('');
   // Read once: the list says which of them ended since, and does not follow them.
   useWatch({ processes: true });
+  const [opened] = useState(state.live.time);
   const [running, setRunning] = useState<ReadonlySet<string> | null>(null);
-  if (running === null && state.live.processes.length > 0) {
-    setRunning(new Set(state.live.processes.map((one) => `${one.pid} ${one.started}`)));
-  }
+  const found = running === null ? runningNow(state, opened) : null;
+  if (found) setRunning(found);
   const rows = at.data ? rowsOfProcesses(asProcesses(at.data), 'CPU') : [];
   const exact = at.data?.exact ?? true;
   const total = at.data ? (exact ? at.data.processes.length : rows.length) : 0;

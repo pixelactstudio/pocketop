@@ -1,4 +1,5 @@
 // What the pages of the history add up and put into words.
+import type { State } from '@pocketop/client/connection.ts';
 import { hourOf } from '@pocketop/client/energy.ts';
 import { heat, midnight, power, share, speed } from '@pocketop/client/format.ts';
 import type { IconName } from '@pocketop/client/icons.ts';
@@ -9,6 +10,15 @@ import { thingKey } from '@pocketop/client/said.ts';
 import type { Event, Point, TimeRange } from '@pocketop/protocol';
 
 const DAY = 86_400_000;
+
+/**
+ * What runs now, from a reading that came after `opened` with the processes watched. Null until
+ * then: the list from before the watch is old.
+ */
+export function runningNow({ live, recent }: Pick<State, 'live' | 'recent'>, opened: number): ReadonlySet<string> | null {
+  if (!recent.at(-1)?.watched.processes || live.time <= opened || live.processes.length === 0) return null;
+  return new Set(live.processes.map((one) => `${one.pid} ${one.started}`));
+}
 
 /** The end after one stretch earlier (-1) or later (1). Null when that reaches now. */
 export function stepped(end: number | null, by: 1 | -1, span: number, now: number): number | null {
