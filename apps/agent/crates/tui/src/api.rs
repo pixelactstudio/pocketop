@@ -22,6 +22,8 @@ use crate::{Event, source};
 pub const HELP: &str = r#"One JSON text per line. Every request gets one reply with the same `id`:
   echo '{"id":1,"request":{"type":"status"}}' | pocketop api
   echo '{"id":2,"request":{"type":"events","range":{"from":0,"to":9999999999999},"kinds":[],"limit":20}}' | pocketop api
+  echo '{"id":3,"request":{"type":"logs","query":{"after":0,"before":9999999999999,"severity":"critical","limit":20}}}' | pocketop api
+  echo '{"id":4,"request":{"type":"history","query":{"range":{"from":1798570800000,"to":1798574400000},"points":60,"metrics":["cpu.used_percent"]}}}' | pocketop api
 
 Requests:
   watch status history processesAt usage usageOver runs events why whyAt alerts
@@ -412,7 +414,7 @@ mod tests {
             .lines()
             .filter_map(|line| line.split('\'').nth(1))
             .collect();
-        assert_eq!(examples.len(), 2);
+        assert_eq!(examples.len(), 4);
         for example in examples {
             serde_json::from_str::<Call>(example).expect(example);
         }
