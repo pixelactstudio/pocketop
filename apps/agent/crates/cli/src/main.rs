@@ -121,7 +121,7 @@ enum Command {
         #[arg(long)]
         no_open: bool,
         /// Let the link change things: end processes, restart services, alert rules and what is
-        /// recorded. Until this `pocketop web` stops, which with `--always on` can be weeks
+        /// recorded. For 12 hours after the sign-in, and only while this `pocketop web` runs
         #[arg(long)]
         control: bool,
         /// Give the link this address in place of 127.0.0.1, for a proxy in front such as

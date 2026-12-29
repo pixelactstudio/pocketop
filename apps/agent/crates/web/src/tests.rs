@@ -67,6 +67,7 @@ pub const PATIENT: Times = Times {
     silence: LONG,
     send: LONG,
     code: LONG,
+    control: LONG,
     dial: LONG,
 };
 /// Says who it is, then returns every line, and ends at a request for `why`.
@@ -853,6 +854,38 @@ async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
         assert_eq!(machine.rights(token).await, (false, false));
         assert_eq!(machine.welcome(token, "this").await.1["permissions"], none);
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_right_to_change_things_ends_after_its_time() {
+    // Long enough to sign in and look before it is over, also on a busy machine.
+    let times = Times {
+        control: Duration::from_secs(3),
+        ..PATIENT
+    };
+    let machine = Machine::with(times, ECHO).await;
+    let port = machine.address.port();
+    let link = hand_over(&machine.dir.store(), port, LONG, true, None)
+        .await
+        .unwrap();
+    let (_, code) = link.split_once("#login=").unwrap();
+    let token = machine.try_login(code).await.json()["token"].clone();
+    let token = token.as_str().unwrap();
+    assert_eq!(machine.rights(token).await, (true, true));
+    let (mut socket, welcome) = machine.welcome(token, "this").await;
+    assert_eq!(welcome["permissions"]["kill"], true);
+
+    // The server ends the connection when the time is up.
+    while read(&mut socket).await.is_some() {}
+    assert_eq!(machine.rights(token).await, (true, false));
+    let (_socket, welcome) = machine.welcome(token, "this").await;
+    assert_eq!(
+        welcome["permissions"],
+        json!({
+            "kill": false, "services": false, "alerts": false, "logs": true, "settings": false
+        })
+    );
 }
 
 #[cfg(unix)]

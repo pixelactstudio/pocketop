@@ -71,18 +71,46 @@ struct Rights {
     /// Made while this server runs. A token from before can have been read by another user of the
     /// computer who took the port while the server was off.
     fresh: bool,
-    control: bool,
+    /// Until when it may change things, as [`since_boot`] counts.
+    control: Option<Duration>,
 }
 
 impl Rights {
     fn permissions(self) -> Permissions {
+        let control = self.control.is_some();
         Permissions {
-            kill: self.control,
-            services: self.control,
-            alerts: self.control,
+            kill: control,
+            services: control,
+            alerts: control,
             logs: self.fresh,
-            settings: self.control,
+            settings: control,
         }
+    }
+}
+
+/// The time since the computer started, sleep included. No change of the system time moves it.
+fn since_boot() -> Duration {
+    #[cfg(unix)]
+    {
+        // The names of the clock that counts sleep differ.
+        #[cfg(target_os = "linux")]
+        const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+        #[cfg(not(target_os = "linux"))]
+        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: the time is a local value, and every supported system has the clock, so this
+        // cannot fail.
+        unsafe { libc::clock_gettime(CLOCK, &mut time) };
+        Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: cannot fail and touches no memory.
+        let time = unsafe { ::windows::Win32::System::SystemInformation::GetTickCount64() };
+        Duration::from_millis(time)
     }
 }
 
@@ -99,6 +127,9 @@ struct Times {
     send: Duration,
     /// How long a login code works.
     code: Duration,
+    /// How long after a login from a `--control` link it may change things. The server that
+    /// starts with the login runs for weeks.
+    control: Duration,
     /// To get to `welcome` of another machine, with all its addresses. Less than `request`, so
     /// that pairing still gets its answer.
     dial: Duration,
@@ -111,6 +142,7 @@ const TIMES: Times = Times {
     silence: Duration::from_secs(60),
     send: Duration::from_secs(30),
     code: Duration::from_secs(5 * 60),
+    control: Duration::from_secs(12 * 60 * 60),
     dial: Duration::from_secs(8),
 };
 
@@ -129,9 +161,9 @@ struct Server {
     live: Semaphore,
     /// Places for those to each other machine, by its ID.
     per_machine: Mutex<HashMap<String, Arc<Semaphore>>>,
-    /// The logins that were made while this server runs, by the hash of the token, and whether
+    /// The logins that were made while this server runs, by the hash of the token, and until when
     /// each may change things. Never written anywhere, so a restart takes these rights away.
-    fresh: Mutex<HashMap<String, bool>>,
+    fresh: Mutex<HashMap<String, Option<Duration>>>,
     /// True once the server stops. It also counts as changed after a logout or a removed machine,
     /// so that connections look again whether they may stay.
     changed: watch::Sender<bool>,
@@ -161,10 +193,10 @@ impl Server {
     }
 
     fn rights(&self, token: &str) -> Rights {
-        let control = self.fresh.lock().unwrap().get(&store::hash(token)).copied();
+        let found = self.fresh.lock().unwrap().get(&store::hash(token)).copied();
         Rights {
-            fresh: control.is_some(),
-            control: control == Some(true),
+            fresh: found.is_some(),
+            control: found.flatten().filter(|&until| since_boot() < until),
         }
     }
 
@@ -337,7 +369,7 @@ async fn serve(server: Arc<Server>, listener: TcpListener, stop: impl Future<Out
 fn may(control: bool) -> &'static str {
     if control {
         "This link may also change things: end processes, restart services, alert rules and what \
-         is recorded."
+         is recorded. That right ends 12 hours after the sign-in."
     } else {
         "This link may look, read logs and add machines. To change things, use `pocketop web \
          --control`."

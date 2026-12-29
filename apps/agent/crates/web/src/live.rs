@@ -14,14 +14,14 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Semaphore, mpsc};
-use tokio::time::{Instant, interval_at, timeout};
+use tokio::time::{Instant, interval_at, sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use crate::dial::{self, Answer, Reason};
 use crate::machines::{Machine, both};
-use crate::{MAX_PER_MACHINE, Server, Times};
+use crate::{MAX_PER_MACHINE, Rights, Server, Times, since_boot};
 
 /// The ID of this computer.
 pub const THIS: &str = "this";
@@ -49,6 +49,9 @@ enum Greeting<'a> {
         permissions: Permissions,
         host_name: &'a str,
         level: u32,
+        /// When the right to change things ends, and the connection with it.
+        #[serde(skip)]
+        ends: Option<Duration>,
     },
     Denied {
         reason: Reason,
@@ -114,22 +117,42 @@ pub async fn talk(
     let Ok(_place) = server.live.try_acquire() else {
         return deny(socket, Reason::Limit).await;
     };
-    // Until the server stops, the login is gone, or the machine is removed.
+    let login = server.rights(&token);
+    // Until the server stops, the login is gone, the machine is removed, or the time to change
+    // things is up: the page connects again, and is welcomed without that right.
     let gone = async {
-        while !*changed.borrow_and_update()
-            && matches!(server.store.knows(&token), Ok(true))
-            && (machine == THIS || matches!(server.store.machine(machine), Ok(Some(_))))
-        {
-            if changed.changed().await.is_err() {
-                break;
+        let removed = async {
+            while !*changed.borrow_and_update()
+                && matches!(server.store.knows(&token), Ok(true))
+                && (machine == THIS || matches!(server.store.machine(machine), Ok(Some(_))))
+            {
+                if changed.changed().await.is_err() {
+                    break;
+                }
             }
+        };
+        tokio::select! {
+            () = removed => {}
+            () = time_is_up(login.control, times.ping) => {}
         }
     };
     let gone = pin!(gone);
-    let login = server.rights(&token).permissions();
     match far {
         None => local(server, socket, login, gone).await,
         Some(far) => remote(server, socket, &far, login, gone).await,
+    }
+}
+
+/// Done at `ends`, as `since_boot` counts, and never without it. It looks every `step`, because the
+/// timers of tokio stand still while the computer sleeps.
+async fn time_is_up(ends: Option<Duration>, step: Duration) {
+    let Some(ends) = ends else {
+        return pending().await;
+    };
+    while let Some(left) = ends.checked_sub(since_boot())
+        && !left.is_zero()
+    {
+        sleep(left.min(step)).await;
     }
 }
 
@@ -137,7 +160,7 @@ pub async fn talk(
 async fn local(
     server: &Server,
     socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
-    login: Permissions,
+    login: Rights,
     gone: Pin<&mut impl Future<Output = ()>>,
 ) -> Result<(), Problem> {
     let Ok(mut child) = api(server) else {
@@ -147,9 +170,10 @@ async fn local(
     let stdout = child.stdout.take().ok_or("no output")?;
     let welcome = Greeting::Welcome {
         device: THIS,
-        permissions: login,
+        permissions: login.permissions(),
         host_name: &server.host_name,
         level: LEVEL,
+        ends: login.control,
     };
     let (calls, mut inbox) = mpsc::channel::<String>(1);
     let (outbox, lines) = mpsc::channel(1);
@@ -188,7 +212,7 @@ async fn remote(
     server: &Server,
     mut socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
     far: &Machine,
-    login: Permissions,
+    login: Rights,
     mut gone: Pin<&mut impl Future<Output = ()>>,
 ) -> Result<(), Problem> {
     let places = server
@@ -226,9 +250,10 @@ async fn remote(
     }
     let welcome = Greeting::Welcome {
         device: &connected.welcome.device,
-        permissions: both(connected.welcome.permissions, login),
+        permissions: both(connected.welcome.permissions, login.permissions()),
         host_name: &connected.welcome.host_name,
         level: connected.welcome.level,
+        ends: login.control,
     };
     let (calls, inbox) = mpsc::channel(1);
     let (outbox, lines) = mpsc::channel(1);
@@ -291,9 +316,11 @@ async fn relay(
     gone: Pin<&mut impl Future<Output = ()>>,
 ) -> Result<(), Problem> {
     let times = &server.times;
-    let permissions = match &welcome {
-        Greeting::Welcome { permissions, .. } => *permissions,
-        Greeting::Denied { .. } => Permissions::default(),
+    let (permissions, ends) = match &welcome {
+        Greeting::Welcome {
+            permissions, ends, ..
+        } => (*permissions, *ends),
+        Greeting::Denied { .. } => (Permissions::default(), None),
     };
     // The library cannot change its limits later. Nothing is lost, because the page waits for
     // `welcome` before it sends more.
@@ -308,6 +335,10 @@ async fn relay(
         while let Some(message) = timeout(times.silence, from.next()).await? {
             match message? {
                 Message::Text(text) => {
+                    // `gone` can be late, such as after the computer slept.
+                    if ends.is_some_and(|ends| since_boot() >= ends) {
+                        break;
+                    }
                     let call: Call = serde_json::from_str(&text)?;
                     if passes(&call.request, permissions) {
                         // Written anew, so the other side gets exactly what was looked at, on

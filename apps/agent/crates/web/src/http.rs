@@ -23,7 +23,7 @@ use crate::dial::Reason;
 use crate::link::clean;
 use crate::machines::{self, Machine, NotPaired};
 use crate::store::{self, Login};
-use crate::{Files, Server, live, say};
+use crate::{Files, Server, live, say, since_boot};
 
 /// Bytes of the request line and the headers together, and of a body.
 const MAX_HEAD: usize = 16 << 10;
@@ -217,7 +217,7 @@ async fn route(
                 machines.extend(others.iter().map(Machine::public));
                 let body = json!({
                     "fresh": rights.fresh,
-                    "control": rights.control,
+                    "control": rights.control.is_some(),
                     "machines": machines,
                 });
                 json(StatusCode::OK, &body)
@@ -310,8 +310,9 @@ async fn login(server: &Server, request: Request<Incoming>) -> Response<Body> {
     };
     match server.store.login(&code, server.times.code) {
         Ok(Some(Login { token, control })) => {
+            let until = control.then(|| since_boot() + server.times.control);
             let mut fresh = server.fresh.lock().unwrap();
-            fresh.insert(store::hash(&token), control);
+            fresh.insert(store::hash(&token), until);
             drop(fresh);
             say(&format!("Signed in: {browser}"));
             json(StatusCode::OK, &json!({ "token": token }))

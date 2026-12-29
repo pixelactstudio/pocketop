@@ -70,9 +70,10 @@ What a browser may do depends on when it signed in:
 | Made while it runs | Also read logs, and add, rename and remove machines |
 | Made with a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers and what is recorded |
 
-The last two end when `pocketop web` stops. With `--always on`, that is only when the computer restarts,
-Pocketop is updated, or you log out (on Linux with linger, not even then). So a link from `--control` can let
-a browser change things for weeks. Sign out in the page when you are done. Your own rights stay the limit: on this computer the page
+The last two end when `pocketop web` stops, and the right to change things already 12 hours after the
+sign-in: open a new link from `--control` then. With `--always on`, it stops only when the computer
+restarts, Pocketop is updated, or you log out (on Linux with linger, not even then), so reading logs and
+adding machines can last for weeks. Sign out in the page when you are done. Your own rights stay the limit: on this computer the page
 can change nothing that you cannot change with `pocketop` yourself. Pairing other devices, their
 rights and the usage reports cannot be changed from the page.
 
