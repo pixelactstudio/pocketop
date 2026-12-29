@@ -352,6 +352,7 @@ export class Connection {
   readonly #transport: Transport;
   readonly #address: Address;
   readonly #patience: number;
+  readonly #device: string;
   readonly #listeners = new Set<() => void>();
   readonly #watchers = new Set<Watching>();
   readonly #pending = new Map<number, Pending>();
@@ -380,8 +381,12 @@ export class Connection {
   /** The `watch` that changed the names, while it has no reply. Until then, updates are older. */
   #renamed = 0;
 
-  /** `patience` is how long one address gets to answer, in milliseconds. */
-  constructor(transport: Transport, address: Address, patience = HANDSHAKE_MS) {
+  /**
+   * `patience` is how long one address gets to answer, in milliseconds. `device` is what the user
+   * holds, for the words of a refusal.
+   */
+  constructor(transport: Transport, address: Address, patience = HANDSHAKE_MS, device = 'phone') {
+    this.#device = device;
     this.#transport = (target, listener) => {
       const socket = transport(target, {
         closed: listener.closed,
@@ -770,7 +775,7 @@ export class Connection {
       case expected:
         return reply.value;
       case 'denied':
-        throw new Error('The machine does not permit this phone to do that.');
+        throw new Error(`The machine does not permit this ${this.#device} to do that.`);
       case 'failed':
         throw new MachineSaid(cleanText(String(reply.value), 500));
       default:

@@ -103,9 +103,6 @@ export async function endThem(
 
 const NOT_ALLOWED = /permission|not permitted|access is denied|authentication|does not permit/i;
 
-/** The words that the client has for a refusal speak of the phone that it was written for. */
-export const inBrowser = (why: string): string => why.replace('this phone', 'this browser');
-
 /** Why not everything ended, in the machine's words and with what to do. Null when all did. */
 export function notEnded({ failed, left, unseen }: Ended, count: number, machine: string): string | null {
   const first = failed[0];
@@ -114,7 +111,7 @@ export function notEnded({ failed, left, unseen }: Ended, count: number, machine
     const todo = NOT_ALLOWED.test(first.why)
       ? ` It may belong to another user or to the system. To end it, run "sudo pocketop" on ${machine} and press x on it.`
       : '';
-    return `${many}${inBrowser(first.why)}${todo}`;
+    return `${many}${first.why}${todo}`;
   }
   const still = left[0];
   if (!still) {
@@ -134,7 +131,7 @@ export function notRestarted(why: string, name: string, system: string, byMachin
     const windows = system.startsWith('Windows');
     const command = windows ? `Restart-Service ${shellWord(name)}` : `sudo systemctl restart ${shellWord(name)}`;
     const where = windows ? 'an administrator PowerShell' : 'a terminal';
-    return `${inBrowser(why)} Only an administrator may. In ${where} on ${machine}, run: ${command}`;
+    return `${why} Only an administrator may. In ${where} on ${machine}, run: ${command}`;
   }
-  return `${inBrowser(why)} The log of the service says more.`;
+  return `${why} The log of the service says more.`;
 }

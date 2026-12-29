@@ -51,4 +51,4 @@ export function usePast(days: number) {
 
 /** Why the machine did not do something, in its words, for this page. */
 export const said = (error: unknown): string =>
-  readable(error instanceof Error ? error.message : String(error)).replace('this phone', 'this browser');
+  readable(error instanceof Error ? error.message : String(error));

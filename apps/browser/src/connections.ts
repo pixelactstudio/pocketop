@@ -52,7 +52,7 @@ export function connectionTo(id: string, token: () => string, refused: (token: s
   let sent = '';
   const transport = socketTransport(`/api/machines/${encodeURIComponent(id)}/live`, () => (sent = token()));
   // There is no certificate or key here: the page is served by the machine that it connects to.
-  connection = new Connection(transport, { hosts: [id], fingerprint: '', key: '', device: '' });
+  connection = new Connection(transport, { hosts: [id], fingerprint: '', key: '', device: '' }, undefined, 'browser');
   const made = connection;
   made.subscribe(() => troubleOf(made.state) === 'login' && refused(sent));
   connections.set(id, made);

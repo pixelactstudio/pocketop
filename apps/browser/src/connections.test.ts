@@ -69,3 +69,17 @@ test('a hidden tab closes the connection after a moment, and a visible one opens
   assert.equal(sockets.length, 2);
   connection.stop();
 });
+
+test('a refusal of a machine speaks of the browser, not of a phone', async () => {
+  const socket = new FakeSocket();
+  const transport = socketTransport('/live', () => 'token', () => socket as unknown as WebSocket);
+  const connection = new Connection(transport, { hosts: ['this'], fingerprint: '', key: '', device: '' }, undefined, 'browser');
+  connection.start();
+  socket.open();
+  socket.onmessage({ data: JSON.stringify({ type: 'welcome', device: 'd', permissions: { kill: true, services: true }, hostName: 'box', level: 5 }) });
+  const done = connection.act({ type: 'kill', pid: 1, started: 1 });
+  const { id } = JSON.parse(socket.sent.at(-1)!) as { id: number };
+  socket.onmessage({ data: JSON.stringify({ type: 'reply', id, reply: { type: 'denied' } }) });
+  await assert.rejects(done, /does not permit this browser/);
+  connection.stop();
+});
