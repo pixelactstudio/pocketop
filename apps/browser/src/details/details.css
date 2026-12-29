@@ -58,4 +58,18 @@
   .details-keys .details-second { background: var(--accent-second); }
   /* A live graph on the sheet, from edge to edge. */
   .details-live { --stage: var(--sheet); --pad: var(--in-left); margin: 0 calc(-1 * var(--in-right)) 0 calc(-1 * var(--in-left)); }
+  .details-choice[aria-pressed='true'] { background: var(--raised); }
+  .details-choice[aria-pressed='true'] .circle { background: var(--track); }
+  .details-note { padding: 0 var(--pad) 16px; }
+  .details-degrees { width: 76px; }
+  .details-degrees.details-wide { width: 116px; }
+  @container main (max-width: 499px) {
+    .details-wide { display: none; }
+  }
+  .details-sensor { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding-block: 8px; border-radius: 8px; text-align: left; font-size: 15px; font-weight: 500; }
+  .details-sensor span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .details-sensor:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+  tbody tr:has(.details-sensor[aria-pressed='true']) > * { background: var(--raised); }
+  tbody tr:has(.details-sensor[aria-pressed='true']) > :first-child { box-shadow: -10px 0 0 var(--raised); }
+  tbody tr:has(.details-sensor[aria-pressed='true']) > :last-child { box-shadow: 10px 0 0 var(--raised); }
 }
