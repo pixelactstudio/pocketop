@@ -135,12 +135,17 @@ function Ranking({
   const { range, end } = useLook(SHOWN, '24h');
   const values = VALUES.filter((value) => by !== 'remote' || value.measure === 'data');
   const total = sum(rows, AMOUNT[measure]);
+  // A sum of zero is mostly something the agent cannot see, or that is not known by address.
+  const figure = (name: string, of: (total: UsageTotal) => number, words = size) => {
+    const value = sum(rows, of);
+    return value > 0 ? figureOf(name, words(value)) : null;
+  };
   const figures = [
-    by === 'remote' ? null : figureOf('CPU time', cpuHours(sum(rows, AMOUNT.cpu))),
-    by === 'remote' ? null : figureOf('Read', size(sum(rows, (t) => t.readBytes))),
-    by === 'remote' ? null : figureOf('Written', size(sum(rows, (t) => t.writtenBytes))),
-    figureOf('Received', size(sum(rows, (t) => t.downBytes))),
-    figureOf('Sent', size(sum(rows, (t) => t.upBytes))),
+    figure('CPU time', AMOUNT.cpu, cpuHours),
+    figure('Read', (t) => t.readBytes),
+    figure('Written', (t) => t.writtenBytes),
+    figure('Received', (t) => t.downBytes),
+    figure('Sent', (t) => t.upBytes),
     energy?.total === null || energy?.total === undefined
       ? null
       : { name: 'Energy of the machine', value: energyParts(energy.total).number, unit: energyParts(energy.total).unit },
@@ -284,6 +289,9 @@ function AppData({ app }: { app: string }) {
   // Not every byte has its address recorded, so the figures count what the bars show.
   const counted: { downBytes: number; upBytes: number }[] = over.data?.points.length ? over.data.points : (addresses.data?.list ?? []);
   const service = then.data?.service ?? null;
+  // An agent without the right to see traffic by app answers with zeros, which says nothing
+  // about what the app sent.
+  const known = counted.some((one) => one.downBytes + one.upBytes > 0);
 
   return (
     <div className="sheet page history-wrap">
@@ -298,7 +306,7 @@ function AppData({ app }: { app: string }) {
         }
       />
       <TimeBar ranges={DATA_SHOWN} range={range} end={end} onChange={set} />
-      {addresses.data || over.data ? (
+      {known ? (
         <Figures
           figures={[
             figureOf('Received', size(sum(counted, (one) => one.downBytes))),
@@ -309,7 +317,7 @@ function AppData({ app }: { app: string }) {
       {older ? null : (
         <Answer of={over} height={220}>
           {({ range: whole, points }) => {
-            if (points.length === 0) return <Nothing>No data was recorded in this time.</Nothing>;
+            if (!points.some((point) => point.downBytes + point.upBytes > 0)) return <Nothing>No data was recorded in this time.</Nothing>;
             const bars = new Map(trafficPer(points, startOf).map((bar) => [bar.time, bar]));
             const starts = startsOf(whole, step);
             const line = (of: 'downBytes' | 'upBytes') =>
