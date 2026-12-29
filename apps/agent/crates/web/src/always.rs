@@ -17,8 +17,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::store::Store;
 use crate::{
-    Options, PORT, TIMES, chosen_port, hand_over, may, open_browser, ours, prepare, say, store,
-    tailscale,
+    Options, PORT, chosen_port, open_browser, ours, prepare, say, store, tailscale, way_in,
 };
 
 #[cfg(target_os = "linux")]
@@ -34,7 +33,7 @@ pub const LOOK: Duration = Duration::from_secs(20);
 /// A new program that did not start is tried again after this many looks, which are 5 minutes.
 const AGAIN: u32 = 15;
 
-/// Lets the page start with the login, starts it now, and gives a link for it.
+/// Lets the page start with the login, starts it now, and says how to get in.
 pub async fn turn_on(options: Options) -> Result<(), String> {
     let store = prepare()?;
     let port = lasting_port(&store, options.port, "--always").await?;
@@ -48,13 +47,10 @@ pub async fn turn_on(options: Options) -> Result<(), String> {
     if cfg!(target_os = "linux") {
         say("On a server, `loginctl enable-linger` keeps it running without a login.");
     }
-    let link = hand_over(&store, port, TIMES.code, options.control, None).await?;
-    say(&format!(
-        "\nOpen this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n{}",
-        may(options.control, "pocketop web")
-    ));
+    let (text, address) = way_in(&store, port, options.link)?;
+    say(&format!("\n{text}"));
     if options.open {
-        open_browser(&link);
+        open_browser(&address);
     }
     Ok(())
 }
@@ -87,7 +83,7 @@ pub async fn start(store: &Store, port: u16, for_tailscale: bool) -> Result<bool
     }
     let program = env::current_exe().map_err(|error| format!("cannot find itself: {error}"))?;
     let program = stable(program);
-    // A restart takes rights from signed-in browsers, so `--tailscale on` needs a reason for one.
+    // A restart ends the connections of the browsers, so `--tailscale on` needs a reason for one.
     if for_tailscale && is_taken && system::is_set_up(&program, port) {
         return Ok(true);
     }

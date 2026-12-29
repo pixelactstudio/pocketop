@@ -163,19 +163,6 @@ impl Machine {
         fs::write(self.dir.0.join(FILE), file.to_string()).unwrap();
     }
 
-    /// A token that was made before this server started.
-    fn old_token(&self) -> String {
-        let code = self.server.store.add_code(LONG, false).unwrap();
-        self.server.store.login(&code, LONG).unwrap().unwrap().token
-    }
-
-    /// With control.
-    async fn control(&self) -> String {
-        let code = self.server.store.add_code(LONG, true).unwrap();
-        let answer = self.try_login(&code).await;
-        answer.json()["token"].as_str().unwrap().to_owned()
-    }
-
     async fn live_to(&self, token: &str, id: &str) -> Socket {
         let (socket, welcome) = self.welcome(token, id).await;
         assert_eq!(welcome["type"], "welcome", "{welcome}");
@@ -223,13 +210,7 @@ async fn pairs_with_a_real_machine_and_passes_messages() {
         json!({
             "type": "welcome",
             "device": devices[0].id,
-            "permissions": {
-                "kill": false,
-                "services": false,
-                "alerts": false,
-                "logs": true,
-                "settings": false
-            },
+            "permissions": ALL,
             "hostName": "far away",
             "level": pocketop_core::protocol::LEVEL
         })
@@ -271,24 +252,14 @@ async fn pairs_with_a_real_machine_and_passes_messages() {
 }
 
 #[tokio::test]
-async fn the_permissions_are_those_of_the_machine_that_the_login_has_too() {
+async fn the_permissions_are_those_that_the_machine_gave() {
     let far = Far::new().await;
-    let mut machine = Machine::new().await;
-    // Or the old login would be the owner's.
-    machine.headers = vec![PASSED_ON];
-    let old = machine.old_token();
-    let (fresh, control) = (machine.login().await, machine.control().await);
-    for (of_machine, token, expected) in [
-        (ALL, &old, NONE),
-        (ALL, &fresh, Permissions { logs: true, ..NONE }),
-        (ALL, &control, ALL),
-        (KILL, &fresh, NONE),
-        (KILL, &control, KILL),
-        (NONE, &control, NONE),
-    ] {
-        let id = machine.pair(&fresh, &far, of_machine).await;
-        let (_, welcome) = machine.welcome(token, &id).await;
-        assert_eq!(welcome["permissions"], json!(expected), "{of_machine:?}");
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    for of_machine in [ALL, KILL, NONE] {
+        let id = machine.pair(&token, &far, of_machine).await;
+        let (_, welcome) = machine.welcome(&token, &id).await;
+        assert_eq!(welcome["permissions"], json!(of_machine));
     }
 }
 
@@ -296,17 +267,37 @@ async fn the_permissions_are_those_of_the_machine_that_the_login_has_too() {
 async fn a_refused_call_never_reaches_the_machine() {
     let mut far = Far::new().await;
     let machine = Machine::new().await;
-    let (fresh, control) = (machine.login().await, machine.control().await);
-    let id = machine.pair(&fresh, &far, ALL).await;
+    let token = machine.login().await;
+    let id = machine.pair(&token, &far, NONE).await;
     far.has_ended(1).await;
-    // The login may not, although the machine would.
-    let mut socket = machine.live_to(&fresh, &id).await;
+    // The login may, but the machine did not let this computer.
+    let mut socket = machine.live_to(&token, &id).await;
+    let rule = r#""name":"a","when":"cpu.used_percent > 1","severity":"warning","except":[]"#;
+    let values = |quiet: &str| {
+        format!(
+            r#"{{"history":true,"temperatures":true,"gpus":true,"processes":true,"traffic":true,"services":true,"ports":true,"containers":true,"everySystem":"1s","everyProcesses":"1s","keepRaw":"1d","keepMinute":"1d","keepQuarterHour":"1d","keepEvents":"1d","keepAlerts":"1d","maxSize":"1GB","quietHours":{quiet}}}"#
+        )
+    };
+    let receiver =
+        r#"{"type":"setReceiver","name":"a","replace":true,"receiver":{"type":"slack","url":"a"}}"#;
     for request in [
-        r#"{"type":"kill","pid":2,"started":1}"#,
-        r#"{"type":"restartService","name":"a"}"#,
-        r#"{"type":"removeRule","name":"a"}"#,
-        r#"{"type":"setTelemetry","usage":false}"#,
-        r#"{"type":"devices"}"#,
+        r#"{"type":"kill","pid":2,"started":1}"#.to_owned(),
+        r#"{"type":"restartService","name":"a"}"#.to_owned(),
+        format!(r#"{{"type":"setRule","rule":{{{rule}}}}}"#),
+        r#"{"type":"removeRule","name":"a"}"#.to_owned(),
+        r#"{"type":"switchRule","name":"a","on":false}"#.to_owned(),
+        receiver.to_owned(),
+        r#"{"type":"removeReceiver","name":"a"}"#.to_owned(),
+        r#"{"type":"testReceiver","name":"a"}"#.to_owned(),
+        r#"{"type":"setTelemetry","usage":true}"#.to_owned(),
+        r#"{"type":"setTelemetry","usage":false,"crashes":false}"#.to_owned(),
+        r#"{"type":"setTelemetry"}"#.to_owned(),
+        format!(
+            r#"{{"type":"setRecording","from":{},"values":{}}}"#,
+            values("null"),
+            values(r#""22:00-07:00""#)
+        ),
+        r#"{"type":"devices"}"#.to_owned(),
     ] {
         say(&mut socket, &format!(r#"{{"id":1,"request":{request}}}"#)).await;
         let reply = read(&mut socket).await.unwrap();
@@ -316,8 +307,9 @@ async fn a_refused_call_never_reaches_the_machine() {
     assert_eq!(read(&mut socket).await.unwrap()["id"], 2);
     assert_eq!(far.calls.recv().await, Some(Request::Status));
 
-    // What the login has and the machine allows gets there.
-    let mut socket = machine.live_to(&control, &id).await;
+    // What the machine allows gets there.
+    assert_eq!(machine.pair(&token, &far, KILL).await, id);
+    let mut socket = machine.live_to(&token, &id).await;
     let kill = r#"{"id":3,"request":{"type":"kill","pid":2,"started":1}}"#;
     say(&mut socket, kill).await;
     assert_eq!(read(&mut socket).await.unwrap()["id"], 3);
@@ -630,13 +622,15 @@ async fn a_connection_that_is_still_dialing_ends_at_once() {
 }
 
 #[tokio::test]
-async fn only_a_fresh_login_changes_which_machines_there_are() {
+async fn every_login_changes_which_machines_there_are() {
     let far = Far::new().await;
-    let mut machine = Machine::new().await;
-    // Or the old login would be the owner's.
-    machine.headers = vec![PASSED_ON];
-    let (old, fresh) = (machine.old_token(), machine.login().await);
-    let id = machine.pair(&fresh, &far, NONE).await;
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    // One from before this server started is as good.
+    let store = &machine.server.store;
+    let code = store.add_code(LONG).unwrap();
+    let old = store.login(&code, LONG, false).unwrap().unwrap();
+    let id = machine.pair(&token, &far, NONE).await;
     let path = format!("/api/machines/{id}");
     let link = json!({ "link": far.link(NONE) }).to_string();
     let name = r#"{"name":"a"}"#;
@@ -645,21 +639,20 @@ async fn only_a_fresh_login_changes_which_machines_there_are() {
         ("PATCH", &path, name),
         ("DELETE", &path, ""),
     ] {
-        let answer = machine.as_user(method, path, &old, body).await;
-        assert_eq!(answer, (403, json!({ "error": "old" })), "{method}");
         let answer = machine.as_user(method, path, "no", body).await;
         assert_eq!(answer, (401, json!({ "error": "login" })), "{method}");
-        let bearer = format!("Bearer {fresh}");
+        let bearer = format!("Bearer {token}");
         let headers = [("Authorization", bearer.as_str())];
         let answer = machine.request(method, path, &headers, body).await;
         assert_eq!(answer.status, 403, "{method} without an origin");
     }
     let empty = r#"{"name":" \u200b "}"#;
-    let answer = machine.as_user("PATCH", &path, &fresh, empty).await;
+    let answer = machine.as_user("PATCH", &path, &old, empty).await;
     assert_eq!(answer, (400, json!({ "error": "name" })));
-    // To look takes no new login.
     assert_eq!(machine.machines(&old).await[1]["name"], "far away");
-    machine.live_to(&old, &id).await;
+    assert_eq!(machine.add(&old, &far.link(NONE)).await.0, 200);
+    assert_eq!(machine.as_user("PATCH", &path, &old, name).await.0, 204);
+    assert_eq!(machine.as_user("DELETE", &path, &old, "").await.0, 204);
 }
 
 #[cfg(unix)]

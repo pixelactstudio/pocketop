@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
-use pocketop_core::protocol::{Call, Message, Permissions, Reply, Request};
+use pocketop_core::protocol::{Call, Message, Reply, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -132,17 +132,6 @@ async fn is_listened_on(server: &Server, hosts: &[String]) -> bool {
         let mut addresses = addresses.split(", ");
         addresses.any(|address| hosts.iter().any(|host| host == address))
     })
-}
-
-/// What the machine allows this browser, and no more than the login may do.
-pub fn both(machine: Permissions, login: Permissions) -> Permissions {
-    Permissions {
-        kill: machine.kill && login.kill,
-        services: machine.services && login.services,
-        alerts: machine.alerts && login.alerts,
-        logs: machine.logs && login.logs,
-        settings: machine.settings && login.settings,
-    }
 }
 
 impl Store {

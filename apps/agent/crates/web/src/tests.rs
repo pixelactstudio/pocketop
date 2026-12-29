@@ -26,7 +26,9 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 #[cfg(unix)]
 use crate::MAX_LIVE;
 use crate::store::{self, MAX_LOGINS, Store, Tailnet};
-use crate::{Files, MAX_CONNECTIONS, PORT, Server, Times, chosen_port, hand_over, serve};
+use crate::{
+    Files, MAX_CONNECTIONS, PORT, Server, Times, WHOEVER, chosen_port, hand_over, serve, way_in,
+};
 
 /// A directory that is gone after the test.
 pub struct Directory(pub PathBuf);
@@ -68,7 +70,6 @@ pub const PATIENT: Times = Times {
     silence: LONG,
     send: LONG,
     code: LONG,
-    control: LONG,
     dial: LONG,
 };
 /// Says who it is, then returns every line, and ends at a request for `why`.
@@ -217,30 +218,13 @@ impl Machine {
     }
 
     fn code(&self) -> String {
-        self.server
-            .store
-            .add_code(self.server.times.code, false)
-            .unwrap()
+        self.server.store.add_code(self.server.times.code).unwrap()
     }
 
     pub async fn login(&self) -> String {
         let answer = self.try_login(&self.code()).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.json()["token"].as_str().unwrap().to_owned()
-    }
-
-    /// Whether the login is fresh and may change things, as `GET /api/machines` says.
-    #[cfg(unix)]
-    async fn rights(&self, token: &str) -> (bool, bool) {
-        let bearer = format!("Bearer {token}");
-        let answer = self
-            .get("/api/machines", &[("Authorization", &bearer)])
-            .await;
-        let body = answer.json();
-        (
-            body["fresh"].as_bool().unwrap(),
-            body["control"].as_bool().unwrap(),
-        )
     }
 
     /// A socket to a machine, and the answer to the hello.
@@ -522,21 +506,17 @@ async fn a_code_works_once_and_not_for_long() {
     assert_eq!(statuses, [200, 403]);
     assert_eq!(machine.try_login(&code).await.status, 403);
 
-    let old = machine
-        .server
-        .store
-        .add_code(Duration::ZERO, false)
-        .unwrap();
+    let old = machine.server.store.add_code(Duration::ZERO).unwrap();
     assert_eq!(machine.try_login(&old).await.status, 403);
     // A clock that was set back does not make a code live longer.
-    let later = machine.server.store.add_code(LONG * 10, false).unwrap();
+    let later = machine.server.store.add_code(LONG * 10).unwrap();
     assert_eq!(machine.try_login(&later).await.status, 403);
 }
 
 #[test]
 fn only_one_wins_a_race_for_a_code_and_nothing_gets_lost() {
     let dir = Directory::new();
-    let code = dir.store().add_code(LONG, false).unwrap();
+    let code = dir.store().add_code(LONG).unwrap();
     let barrier = Barrier::new(8);
     // Each with a store of its own, as two processes have.
     let (tokens, codes): (Vec<_>, Vec<_>) = std::thread::scope(|scope| {
@@ -545,8 +525,8 @@ fn only_one_wins_a_race_for_a_code_and_nothing_gets_lost() {
                 scope.spawn(|| {
                     let store = dir.store();
                     barrier.wait();
-                    let token = store.login(&code, LONG).unwrap().map(|login| login.token);
-                    let code = store.add_code(LONG, false).unwrap();
+                    let token = store.login(&code, LONG, false).unwrap();
+                    let code = store.add_code(LONG).unwrap();
                     (token, code)
                 })
             })
@@ -561,8 +541,44 @@ fn only_one_wins_a_race_for_a_code_and_nothing_gets_lost() {
     let store = dir.store();
     assert!(store.knows(&tokens[0]).unwrap());
     for code in codes {
-        assert!(store.login(&code, LONG).unwrap().is_some());
+        assert!(store.login(&code, LONG, false).unwrap().is_some());
     }
+}
+
+/// The state file of before has a `control` for each code.
+#[test]
+fn takes_a_code_from_an_older_file() {
+    let dir = Directory::new();
+    let old = json!({ "codes": [
+        { "hash": store::hash("a"), "expires": pocketop_core::now() + 60_000, "control": true }
+    ] });
+    fs::write(dir.0.join(store::FILE), old.to_string()).unwrap();
+    assert!(dir.store().login("a", LONG, false).unwrap().is_some());
+}
+
+#[test]
+fn gives_a_link_that_signs_in_only_where_it_is_needed() {
+    let dir = Directory::new();
+    let store = dir.store();
+    let (text, open) = way_in(&store, 9000, false).unwrap();
+    if cfg!(target_os = "linux") {
+        assert!(text.contains("No sign-in is needed"), "{text}");
+        assert!(text.ends_with("http://127.0.0.1:9000"), "{text}");
+        assert!(open.starts_with("http://127.0.0.1:9000/?new="), "{open}");
+        assert!(!open.contains('#'), "{open}");
+        assert!(!dir.0.join(store::FILE).exists(), "no code was made");
+    } else {
+        assert!(open.contains("#login="), "{open}");
+    }
+    let (text, open) = way_in(&store, 9000, true).unwrap();
+    assert!(text.contains(&open) && text.ends_with(WHOEVER), "{text}");
+    let (_, code) = open.split_once("#login=").unwrap();
+    assert!(
+        store
+            .login(code, crate::TIMES.code, false)
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[test]
@@ -570,8 +586,8 @@ fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
     let dir = Directory::new();
     let store = dir.store();
     let login = || {
-        let code = store.add_code(LONG, false).unwrap();
-        let token = store.login(&code, LONG).unwrap().unwrap().token;
+        let code = store.add_code(LONG).unwrap();
+        let token = store.login(&code, LONG, false).unwrap().unwrap();
         (code, token)
     };
     let (code, first) = login();
@@ -609,7 +625,7 @@ fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
 async fn a_second_command_hands_a_code_to_the_server() {
     let machine = Machine::new().await;
     let port = machine.address.port();
-    let link = hand_over(&machine.dir.store(), port, LONG, false, None)
+    let link = hand_over(&machine.dir.store(), port, LONG, None)
         .await
         .unwrap();
     let (start, code) = link.split_once("#login=").unwrap();
@@ -625,7 +641,7 @@ async fn a_second_command_hands_a_code_to_the_server() {
     assert_eq!(hello, json!({ "pocketop": env!("CARGO_PKG_VERSION") }));
 
     let other = Directory::new();
-    let error = hand_over(&other.store(), port, LONG, false, None)
+    let error = hand_over(&other.store(), port, LONG, None)
         .await
         .unwrap_err();
     assert!(
@@ -639,7 +655,7 @@ async fn a_second_command_hands_a_code_to_the_server() {
         let (mut stream, _) = listener.accept().await.unwrap();
         let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nhello").await;
     });
-    let error = hand_over(&other.store(), port, LONG, false, None)
+    let error = hand_over(&other.store(), port, LONG, None)
         .await
         .unwrap_err();
     assert!(error.contains("another program"), "{error}");
@@ -691,8 +707,6 @@ async fn tokens_and_logout() {
     assert_eq!(
         answer.json(),
         json!({
-            "fresh": true,
-            "control": false,
             "owner": cfg!(target_os = "linux"),
             "machines": [{ "id": "this", "name": pocketop_core::host_name() }]
         })
@@ -916,15 +930,11 @@ impl Machine {
             .await
     }
 
-    /// What `GET /api/machines` says of this login and this request.
-    async fn says(&self, token: &str) -> (bool, bool, bool) {
+    /// What `GET /api/machines` answers to this login.
+    async fn list(&self, token: &str) -> Answer {
         let bearer = format!("Bearer {token}");
-        let answer = self
-            .get("/api/machines", &[("Authorization", &bearer)])
-            .await;
-        let body = answer.json();
-        let is = |name: &str| body[name].as_bool().unwrap();
-        (is("fresh"), is("control"), is("owner"))
+        self.get("/api/machines", &[("Authorization", &bearer)])
+            .await
     }
 }
 
@@ -997,9 +1007,8 @@ async fn a_device_of_the_owner_needs_no_code_through_tailscale() {
     let answer = machine.sign_in().await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     let token = answer.json()["token"].as_str().unwrap().to_owned();
-    assert_eq!(machine.says(&token).await, (true, false, true));
-    machine.headers = vec![PASSED_ON];
-    assert_eq!(machine.says(&token).await, (true, false, false));
+    assert!(token.starts_with(store::OWNER), "{token}");
+    assert_eq!(machine.list(&token).await.json()["owner"], true);
 }
 
 /// Every user of this computer can open its address in the tailnet.
@@ -1048,47 +1057,55 @@ async fn the_owner_needs_no_code_on_this_computer() {
     }
     assert_eq!(answer.status, 200, "{}", answer.body);
     let token = answer.json()["token"].as_str().unwrap().to_owned();
-    assert_eq!(machine.says(&token).await, (true, false, true));
+    assert!(token.starts_with(store::OWNER), "{token}");
+    assert_eq!(machine.list(&token).await.json()["owner"], true);
+}
+
+#[cfg(unix)]
+fn all_rights() -> Value {
+    json!({ "kill": true, "services": true, "alerts": true, "logs": true, "settings": true })
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_login_from_before_reads_logs_for_the_owner_and_changes_nothing() {
+async fn a_token_of_the_owner_is_worthless_to_anybody_else() {
     let mut machine = Machine::new().await;
     note(&machine, Some(OWNER));
-    let port = machine.address.port();
-    let link = hand_over(&machine.dir.store(), port, LONG, true, None)
-        .await
-        .unwrap();
-    let (_, code) = link.split_once("#login=").unwrap();
-    let answer = machine.try_login(code).await;
-    let control = answer.json()["token"].as_str().unwrap().to_owned();
+    machine.headers = from_owner_but(&[]);
+    // Without a code, and with one.
+    let answer = machine.sign_in().await;
+    let without = answer.json()["token"].as_str().unwrap().to_owned();
+    let with = machine.login().await;
+    machine.headers = vec![PASSED_ON];
     let plain = machine.login().await;
 
-    // Being the owner neither takes the right to change things nor gives it.
-    machine.headers = from_owner_but(&[]);
-    assert_eq!(machine.says(&control).await, (true, true, true));
-    assert_eq!(machine.says(&plain).await, (true, false, true));
-    let (_socket, welcome) = machine.welcome(&control, "this").await;
-    assert_eq!(welcome["permissions"]["kill"], true);
-
+    // Also after a restart.
     let mut machine = Machine::reopen(machine).await;
-    let logs = json!({
-        "kill": false, "services": false, "alerts": false, "logs": true, "settings": false
-    });
-    for token in [&control, &plain] {
+    for token in [&without, &with] {
+        let bare = token.strip_prefix(store::OWNER).unwrap();
         machine.headers = vec![PASSED_ON];
-        assert_eq!(machine.says(token).await, (false, false, false));
+        for token in [token, bare] {
+            let answer = machine.list(token).await;
+            assert_eq!(answer.status, 401, "{}", answer.body);
+            assert_eq!(answer.json(), json!({ "error": "login" }));
+            assert_eq!(machine.post("/api/logout", token, "").await.status, 401);
+            let (_socket, answer) = machine.welcome(token, "this").await;
+            assert_eq!(Some(answer), denied("login"));
+        }
+        // It is still a login, and only with its prefix.
         machine.headers = from_owner_but(&[]);
+        assert_eq!(machine.list(token).await.status, 200);
+        assert_eq!(machine.list(bare).await.status, 401);
         let (_socket, welcome) = machine.welcome(token, "this").await;
-        assert_eq!(welcome["permissions"], logs);
-        assert_eq!(machine.says(token).await, (true, false, true));
-        // Who else has the token gets nothing by that.
-        machine.headers = vec![PASSED_ON];
-        assert_eq!(machine.says(token).await, (false, false, false));
-        let (_socket, welcome) = machine.welcome(token, "this").await;
-        assert_eq!(welcome["permissions"]["logs"], false);
+        assert_eq!(welcome["permissions"], all_rights());
+
+        assert_eq!(machine.post("/api/logout", token, "").await.status, 204);
+        assert_eq!(machine.list(token).await.status, 401);
     }
+    // Nor can the prefix be added.
+    let added = format!("{}{plain}", store::OWNER);
+    assert_eq!(machine.list(&added).await.status, 401);
+    assert_eq!(machine.list(&plain).await.status, 200);
 }
 
 #[tokio::test]
@@ -1121,7 +1138,7 @@ async fn a_socket_needs_a_token_and_a_machine() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn welcomes_like_the_agent_with_the_right_to_read_logs() {
+async fn welcomes_like_the_agent_with_every_right() {
     let machine = Machine::new().await;
     let token = machine.login().await;
     let mut socket = machine.socket("this").await;
@@ -1132,13 +1149,7 @@ async fn welcomes_like_the_agent_with_the_right_to_read_logs() {
         json!({
             "type": "welcome",
             "device": "this",
-            "permissions": {
-                "kill": false,
-                "services": false,
-                "alerts": false,
-                "logs": true,
-                "settings": false
-            },
+            "permissions": all_rights(),
             "hostName": pocketop_core::host_name(),
             "level": pocketop_core::protocol::LEVEL
         })
@@ -1147,32 +1158,22 @@ async fn welcomes_like_the_agent_with_the_right_to_read_logs() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
-    let machine = Machine::new().await;
+async fn a_token_from_a_link_does_all_that_the_page_can_also_after_a_restart() {
+    let mut machine = Machine::new().await;
+    // For a browser that is not recognised as the owner's.
+    machine.headers = vec![PASSED_ON];
     let port = machine.address.port();
-    let old = machine.login().await;
-    assert_eq!(machine.rights(&old).await, (true, false));
-    // Also when the code comes from a second command.
-    let link = hand_over(&machine.dir.store(), port, LONG, true, None)
+    let link = hand_over(&machine.dir.store(), port, LONG, None)
         .await
         .unwrap();
     let (_, code) = link.split_once("#login=").unwrap();
     let token = machine.try_login(code).await.json()["token"].clone();
-    let control = token.as_str().unwrap().to_owned();
-    assert_eq!(machine.rights(&control).await, (true, true));
+    let token = token.as_str().unwrap().to_owned();
+    assert!(!token.starts_with(store::OWNER), "{token}");
 
-    let none = json!({
-        "kill": false, "services": false, "alerts": false, "logs": false, "settings": false
-    });
-    let logs = json!({
-        "kill": false, "services": false, "alerts": false, "logs": true, "settings": false
-    });
-    let all = json!({
-        "kill": true, "services": true, "alerts": true, "logs": true, "settings": true
-    });
-    assert_eq!(machine.welcome(&old, "this").await.1["permissions"], logs);
-    let (mut socket, welcome) = machine.welcome(&control, "this").await;
-    assert_eq!(welcome["permissions"], all);
+    let machine = Machine::reopen(machine).await;
+    let (mut socket, welcome) = machine.welcome(&token, "this").await;
+    assert_eq!(welcome["permissions"], all_rights());
     read(&mut socket).await.unwrap();
     for call in [
         r#"{"id":1,"request":{"type":"kill","pid":4194303,"started":1}}"#,
@@ -1196,51 +1197,11 @@ async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
         let reply = read(&mut socket).await.unwrap();
         assert_eq!(reply["reply"]["type"], "denied", "{request}");
     }
-
-    // A restart takes the rights away, and the logins stay.
-    let mut machine = Machine::reopen(machine).await;
-    machine.headers = vec![PASSED_ON];
-    for token in [&old, &control] {
-        assert_eq!(machine.rights(token).await, (false, false));
-        assert_eq!(machine.welcome(token, "this").await.1["permissions"], none);
-    }
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn the_right_to_change_things_ends_after_its_time() {
-    // Long enough to sign in and look before it is over, also on a busy machine.
-    let times = Times {
-        control: Duration::from_secs(3),
-        ..PATIENT
-    };
-    let machine = Machine::with(times, ECHO).await;
-    let port = machine.address.port();
-    let link = hand_over(&machine.dir.store(), port, LONG, true, None)
-        .await
-        .unwrap();
-    let (_, code) = link.split_once("#login=").unwrap();
-    let token = machine.try_login(code).await.json()["token"].clone();
-    let token = token.as_str().unwrap();
-    assert_eq!(machine.rights(token).await, (true, true));
-    let (mut socket, welcome) = machine.welcome(token, "this").await;
-    assert_eq!(welcome["permissions"]["kill"], true);
-
-    // The server ends the connection when the time is up.
-    while read(&mut socket).await.is_some() {}
-    assert_eq!(machine.rights(token).await, (true, false));
-    let (_socket, welcome) = machine.welcome(token, "this").await;
-    assert_eq!(
-        welcome["permissions"],
-        json!({
-            "kill": false, "services": false, "alerts": false, "logs": true, "settings": false
-        })
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn messages_pass_and_only_views_do() {
+async fn messages_pass_as_they_are() {
     let odd = r#"{ "odd" :  "é 😀 \u2028" }"#;
     let script = format!("printf '%s\\n' '{odd}'\n{ECHO}");
     let machine = Machine::with(PATIENT, &script).await;
@@ -1261,53 +1222,24 @@ async fn messages_pass_and_only_views_do() {
         assert_eq!(read_text(&mut socket).await.unwrap(), call);
     }
 
-    let rule = r#""name":"a","when":"cpu.used_percent > 1","severity":"warning","except":[]"#;
-    let values = |quiet: &str| {
-        format!(
-            r#"{{"history":true,"temperatures":true,"gpus":true,"processes":true,"traffic":true,
-            "services":true,"ports":true,"containers":true,"everySystem":"1s",
-            "everyProcesses":"1s","keepRaw":"1d","keepMinute":"1d","keepQuarterHour":"1d",
-            "keepEvents":"1d","keepAlerts":"1d","maxSize":"1GB","quietHours":{quiet}}}"#
-        )
-    };
-    let none = r#"{"kill":false,"services":false,"alerts":false,"logs":false,"settings":false}"#;
-    let all = r#"{"kill":true,"services":true,"alerts":true,"logs":true,"settings":true}"#;
+    // What is for the computer itself, with every right.
+    let all = all_rights().to_string();
     let refused = [
-        r#"{"type":"kill","pid":1,"started":1}"#.to_owned(),
         r#"{"type":"forceKill","pid":1,"started":1}"#.to_owned(),
-        r#"{"type":"restartService","name":"a"}"#.to_owned(),
-        format!(r#"{{"type":"setRule","rule":{{{rule}}}}}"#),
-        r#"{"type":"removeRule","name":"a"}"#.to_owned(),
-        r#"{"type":"switchRule","name":"a","on":false}"#.to_owned(),
-        r#"{"type":"setReceiver","name":"a","replace":true,"receiver":{"type":"slack","url":"a"}}"#
-            .to_owned(),
-        r#"{"type":"removeReceiver","name":"a"}"#.to_owned(),
-        r#"{"type":"testReceiver","name":"a"}"#.to_owned(),
-        r#"{"type":"setTelemetry","usage":true}"#.to_owned(),
-        r#"{"type":"setTelemetry","usage":false,"crashes":false}"#.to_owned(),
-        r#"{"type":"setTelemetry"}"#.to_owned(),
-        format!(
-            r#"{{"type":"setRecording","from":{},"values":{}}}"#,
-            values("null"),
-            values("null")
-        ),
-        format!(
-            r#"{{"type":"setRecording","from":{},"values":{}}}"#,
-            values("null"),
-            values(r#""22:00-07:00""#)
-        ),
         r#"{"type":"pairingOptions"}"#.to_owned(),
-        format!(r#"{{"type":"pair","permissions":{none}}}"#),
         format!(r#"{{"type":"pair","permissions":{all}}}"#),
         r#"{"type":"devices"}"#.to_owned(),
-        format!(r#"{{"type":"setPermissions","device":"a","permissions":{none}}}"#),
+        format!(r#"{{"type":"setPermissions","device":"a","permissions":{all}}}"#),
         r#"{"type":"revoke","device":"a"}"#.to_owned(),
         r#"{"type":"used","what":[]}"#.to_owned(),
         r#"{"type":"crashed","crash":{}}"#.to_owned(),
     ];
     for (id, request) in refused.iter().enumerate() {
-        let call = format!(r#"{{"id":{id},"request":{request}}}"#);
-        say(&mut socket, &call.replace('\n', " ")).await;
+        say(
+            &mut socket,
+            &format!(r#"{{"id":{id},"request":{request}}}"#),
+        )
+        .await;
         let reply = read(&mut socket).await.unwrap();
         assert_eq!(
             reply,

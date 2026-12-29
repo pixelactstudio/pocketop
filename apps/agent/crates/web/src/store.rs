@@ -22,6 +22,9 @@ pub const ALWAYS: &str = "web-always";
 /// What [`Tailnet`] holds, a line each.
 pub const ADDRESS: &str = "web-tailscale";
 pub const MAX_LOGINS: usize = 50;
+/// A token of the owner starts with this, and only works for the owner, see
+/// [`crate::http::is_login`]. The random part has no dot.
+pub const OWNER: &str = "own.";
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -37,9 +40,6 @@ struct Data {
 struct Code {
     hash: String,
     expires: i64,
-    /// The login from this code may change things, as long as the server that takes it runs.
-    #[serde(default)]
-    control: bool,
 }
 
 impl Data {
@@ -50,12 +50,6 @@ impl Data {
             self.logins.remove(0);
         }
     }
-}
-
-/// What a code is traded for.
-pub struct Login {
-    pub token: String,
-    pub control: bool,
 }
 
 /// What `--tailscale on` notes for the server.
@@ -166,8 +160,8 @@ impl Store {
         })
     }
 
-    /// A new code, which works once. With `control`, its login may change things.
-    pub fn add_code(&self, lifetime: Duration, control: bool) -> Result<String, String> {
+    /// A new code, which works once.
+    pub fn add_code(&self, lifetime: Duration) -> Result<String, String> {
         let code = random::<16>();
         let expires = now() + lifetime.as_millis() as i64;
         self.logins(|data| {
@@ -175,33 +169,36 @@ impl Store {
             data.codes.push(Code {
                 hash: hash(&code),
                 expires,
-                control,
             });
         })?;
         Ok(code)
     }
 
     /// Trades a code for a token. Nothing when the code is wrong, used or old.
-    pub fn login(&self, code: &str, lifetime: Duration) -> Result<Option<Login>, String> {
-        let token = random::<32>();
+    pub fn login(
+        &self,
+        code: &str,
+        lifetime: Duration,
+        is_owner: bool,
+    ) -> Result<Option<String>, String> {
+        let token = token(is_owner);
         let code = hash(code);
-        let control = self.logins(|data| {
+        self.logins(|data| {
             // A clock that was set back must not make a code live longer.
             let open = now() + 1..=now() + lifetime.as_millis() as i64;
             let found = data
                 .codes
                 .iter()
                 .position(|other| other.hash == code && open.contains(&other.expires));
-            let control = data.codes.remove(found?).control;
+            data.codes.remove(found?);
             data.keep(&token);
-            Some(control)
-        })?;
-        Ok(control.map(|control| Login { token, control }))
+            Some(token)
+        })
     }
 
-    /// A token without a code, for who needs none. It is a login like the others.
+    /// A token without a code, for the owner, who needs none. It is a login like the others.
     pub fn sign_in(&self) -> Result<String, String> {
-        let token = random::<32>();
+        let token = token(true);
         self.logins(|data| data.keep(&token))?;
         Ok(token)
     }
@@ -235,6 +232,11 @@ impl Store {
         let tag = hmac::sign(&key, format!("{port} {nonce}").as_bytes());
         Ok(BASE64URL_NOPAD.encode(tag.as_ref()))
     }
+}
+
+fn token(is_owner: bool) -> String {
+    let owner = if is_owner { OWNER } else { "" };
+    format!("{owner}{}", random::<32>())
 }
 
 /// `N` random bytes as text.

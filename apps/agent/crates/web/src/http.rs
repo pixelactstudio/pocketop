@@ -23,8 +23,8 @@ use tokio_tungstenite::tungstenite::handshake::server::create_response;
 use crate::dial::Reason;
 use crate::link::clean;
 use crate::machines::{self, Machine, NotPaired};
-use crate::store::{self, Login, Tailnet};
-use crate::{Files, Server, live, say, since_boot};
+use crate::store::{self, Tailnet};
+use crate::{Files, Server, live, say};
 
 /// Bytes of the request line and the headers together, and of a body.
 const MAX_HEAD: usize = 16 << 10;
@@ -79,8 +79,8 @@ struct Name {
 }
 
 type Body = Full<Bytes>;
-/// A WebSocket that is about to start, the machine it asks for, and whether the owner asks.
-type Upgrade = Mutex<Option<(OnUpgrade, String, bool)>>;
+/// A WebSocket that is about to start, the machine it asks for, and the headers that asked.
+type Upgrade = Mutex<Option<(OnUpgrade, String, HeaderMap)>>;
 
 /// The connection keeps its place until it ends, also as a WebSocket.
 pub async fn connection(
@@ -110,10 +110,10 @@ pub async fn connection(
         () = server.stopped() => return,
     }
     let upgrade = upgrade.lock().unwrap().take();
-    if let Some((upgrade, machine, is_owner)) = upgrade
+    if let Some((upgrade, machine, headers)) = upgrade
         && let Ok(stream) = upgrade.await
     {
-        let _ = live::talk(&server, TokioIo::new(stream), &machine, is_owner).await;
+        let _ = live::talk(&server, TokioIo::new(stream), &machine, &headers, peer).await;
     }
 }
 
@@ -195,11 +195,11 @@ async fn route(
 
     if let Some(machine) = live {
         // A browser cannot send headers with a WebSocket, so its token comes in the first message.
-        let is_owner = is_owner(server, request.headers(), peer);
+        let headers = request.headers().clone();
         let on_upgrade = hyper::upgrade::on(&mut request);
         return match create_response(&request.map(drop)) {
             Ok(response) => {
-                *upgrade.lock().unwrap() = Some((on_upgrade, machine.to_owned(), is_owner));
+                *upgrade.lock().unwrap() = Some((on_upgrade, machine.to_owned(), headers));
                 response.map(|()| Body::default())
             }
             Err(_) => error(StatusCode::BAD_REQUEST, "request"),
@@ -226,13 +226,12 @@ async fn route(
     let Some(token) = token else {
         return error(StatusCode::UNAUTHORIZED, "login");
     };
-    match server.store.knows(token) {
+    match is_login(server, token, request.headers(), peer) {
         Ok(true) => {}
         Ok(false) => return error(StatusCode::UNAUTHORIZED, "login"),
         Err(problem) => return broken(&problem),
     }
     if path == "/api/logout" {
-        server.fresh.lock().unwrap().remove(&store::hash(token));
         if let Err(problem) = server.store.logout(token) {
             return broken(&problem);
         }
@@ -240,19 +239,13 @@ async fn route(
         server.changed.send_modify(|_| {});
         return empty(StatusCode::NO_CONTENT);
     }
-    // Only looked up where it matters: for the list, which says it, and for a login from before.
-    let is_owner = (is_read || !server.rights(token, false).fresh)
-        && is_owner(server, request.headers(), peer);
-    let rights = server.rights(token, is_owner);
     if is_read {
         return match server.store.machines() {
             Ok(others) => {
                 let mut machines = vec![json!({ "id": live::THIS, "name": server.host_name })];
                 machines.extend(others.iter().map(Machine::public));
                 let body = json!({
-                    "fresh": rights.fresh,
-                    "control": rights.control.is_some(),
-                    "owner": is_owner,
+                    "owner": is_owner(server, request.headers(), peer),
                     "machines": machines,
                 });
                 json(StatusCode::OK, &body)
@@ -261,9 +254,6 @@ async fn route(
         };
     }
     // What is left changes which machines the page has.
-    if !rights.fresh {
-        return error(StatusCode::FORBIDDEN, "old");
-    }
     match one {
         None => add(server, request).await,
         Some(id) if method == Method::PATCH => {
@@ -295,6 +285,20 @@ fn is_here(headers: &HeaderMap) -> bool {
             || name.eq_ignore_ascii_case("localhost")
             || name.to_ascii_lowercase().ends_with(".localhost")
     }) && !headers.contains_key("x-forwarded-host")
+}
+
+/// Whether the token is a login for this request. One of the owner only works for the owner: who
+/// had the port while the server was off can have read it. Both HTTP and the WebSocket ask here.
+pub fn is_login(
+    server: &Server,
+    token: &str,
+    headers: &HeaderMap,
+    peer: SocketAddr,
+) -> Result<bool, String> {
+    if token.starts_with(store::OWNER) && !is_owner(server, headers, peer) {
+        return Ok(false);
+    }
+    server.store.knows(token)
 }
 
 /// Whether the request is the owner's, who needs no sign-in: from another of their devices through
@@ -333,6 +337,10 @@ fn is_from_owner_in_tailnet(server: &Server, headers: &HeaderMap) -> bool {
         && passed_on_from(headers).is_some_and(|from| !own.contains(&from))
 }
 
+/// Whether this system says whose a connection is, so that the owner needs no link on this
+/// computer.
+pub const KNOWS_OWNER: bool = cfg!(target_os = "linux");
+
 /// Whether the program at the other end of the connection runs as the user of this server, or as
 /// one of `others`. Only Linux says whose a connection is.
 fn runs_as(peer: SocketAddr, port: u16, others: &[u32]) -> Option<bool> {
@@ -369,11 +377,12 @@ fn user_in(table: &str, peer: SocketAddr, port: u16) -> Option<u32> {
     let to = written(Ipv4Addr::LOCALHOST, port);
     table.lines().find_map(|line| {
         let mut fields = line.split_ascii_whitespace().skip(1);
-        if fields.next()? != from || fields.next()? != to {
+        // Only an open one, state 01: one that is closed counts as of user 0.
+        if fields.next()? != from || fields.next()? != to || fields.next()? != "01" {
             return None;
         }
-        // The state, the queues, the timer and the retransmits stand before it.
-        fields.nth(4)?.parse().ok()
+        // The queues, the timer and the retransmits stand before it.
+        fields.nth(3)?.parse().ok()
     })
 }
 
@@ -398,7 +407,7 @@ fn to_https(server: &Server, method: &Method, uri: &Uri) -> Response<Body> {
 /// There it needs no sign-in only if it runs as the user of the server, see [`is_owner`].
 fn to_this_computer(server: &Server, request: &Request<Incoming>) -> Option<Response<Body>> {
     let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
-    if !cfg!(target_os = "linux") || !is_read || request.uri().path().starts_with("/api/") {
+    if !KNOWS_OWNER || !is_read || request.uri().path().starts_with("/api/") {
         return None;
     }
     let from = passed_on_from(request.headers())?;
@@ -496,23 +505,14 @@ async fn login(server: &Server, peer: SocketAddr, request: Request<Incoming>) ->
         Ok(code) => code,
         Err(problem) => return problem,
     };
+    let is_owner = is_owner(server, &headers, peer);
     let found = match code {
-        Some(code) => server.store.login(&code, server.times.code),
-        // As from a code without `--control`.
-        None if is_owner(server, &headers, peer) => server.store.sign_in().map(|token| {
-            Some(Login {
-                token,
-                control: false,
-            })
-        }),
+        Some(code) => server.store.login(&code, server.times.code, is_owner),
+        None if is_owner => server.store.sign_in().map(Some),
         None => Ok(None),
     };
     match found {
-        Ok(Some(Login { token, control })) => {
-            let until = control.then(|| since_boot() + server.times.control);
-            let mut fresh = server.fresh.lock().unwrap();
-            fresh.insert(store::hash(&token), until);
-            drop(fresh);
+        Ok(Some(token)) => {
             say(&format!("Signed in: {browser}"));
             json(StatusCode::OK, &json!({ "token": token }))
         }
@@ -705,5 +705,12 @@ mod tests {
         assert_eq!(user(&both, "127.0.0.2:50000", 7678), None);
         assert_eq!(user(&both, "127.0.0.1:50000", 7679), None);
         assert_eq!(user(&both, "[::1]:50000", 7678), None);
+        // Closed, and so of user 0 by now.
+        let closed = both.replace(
+            "01 00000000:00000000 02:00000A6D 00000000  1001",
+            "05 00000000:00000000 03:00000A6D 00000000     0",
+        );
+        assert_ne!(closed, both);
+        assert_eq!(user(&closed, "127.0.0.1:50000", 7678), None);
     }
 }

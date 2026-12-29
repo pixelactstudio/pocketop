@@ -127,14 +127,13 @@ enum Command {
         /// `--always on` started
         #[arg(long)]
         port: Option<u16>,
-        /// Only print the link, and open no browser
+        /// Only print the address or the link, and open no browser
         #[arg(long)]
         no_open: bool,
-        /// Let the link change things: end processes, restart services, alert rules, and on other
-        /// machines also what is recorded, as far as the machine allows it. For 12 hours after the
-        /// sign-in, and only while this `pocketop web` runs
+        /// Also give a link that signs one browser in, for one that Pocketop cannot recognise as
+        /// yours. It works once, for 5 minutes, and whoever opens it can do all that the page can
         #[arg(long)]
-        control: bool,
+        link: bool,
         /// Let the page start with your login and start it now (on), or stop it and remove that
         /// (off)
         #[arg(long, value_name = "ON OR OFF")]
@@ -396,7 +395,7 @@ fn run(cli: Cli) -> Result {
         Command::Web {
             port,
             no_open,
-            control,
+            link,
             always,
             tailscale,
             service,
@@ -405,11 +404,12 @@ fn run(cli: Cli) -> Result {
             let options = pocketop_web::Options {
                 port,
                 open: !no_open,
-                control,
+                link,
                 service,
             };
             match (tailscale, always) {
                 (Some(Switch::On), _) => {
+                    // To scan, when there is one.
                     let link = pocketop_web::tailscale_on(options).await?;
                     if let Some(link) = link
                         && stdout().is_terminal()
@@ -493,19 +493,10 @@ mod tests {
         Cli::command().debug_assert();
         assert!(Cli::try_parse_from(["pocketop", "pair", "--lan", "--tailscale"]).is_err());
         let web = |more: &[&str]| Cli::try_parse_from([&["pocketop", "web"], more].concat());
-        assert!(web(&["--always", "on", "--port", "9000", "--control"]).is_ok());
+        assert!(web(&["--always", "on", "--port", "9000", "--link"]).is_ok());
+        assert!(web(&["--control"]).is_err());
         assert!(web(&["--always", "on", "--service"]).is_err());
-        assert!(
-            web(&[
-                "--tailscale",
-                "on",
-                "--port",
-                "9000",
-                "--control",
-                "--no-open"
-            ])
-            .is_ok()
-        );
+        assert!(web(&["--tailscale", "on", "--port", "9000", "--link", "--no-open"]).is_ok());
         assert!(web(&["--tailscale", "off", "--port", "9000"]).is_ok());
         assert!(web(&["--tailscale", "on", "--always", "on"]).is_err());
         assert!(web(&["--tailscale", "on", "--service"]).is_err());

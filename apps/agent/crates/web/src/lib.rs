@@ -27,7 +27,6 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pocketop_core::protocol::Permissions;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
@@ -56,63 +55,13 @@ const TAKEN: Duration = Duration::from_secs(30);
 pub struct Options {
     /// Without one, that of the server that starts with the login, or else [`PORT`].
     pub port: Option<u16>,
-    /// Open the link in the browser.
+    /// Open the page in the browser.
     pub open: bool,
-    /// The link may change things: end processes, restart services, alert rules and what is
-    /// recorded.
-    pub control: bool,
+    /// Also give a link that signs one browser in, for one that is not recognised as the owner's.
+    pub link: bool,
     /// The system started it, as `--always on` set it up: it gives no link, waits for its port,
     /// and goes on with a new program after an update.
     pub service: bool,
-}
-
-/// What a login may do on top of looking.
-#[derive(Clone, Copy, Default)]
-struct Rights {
-    /// Made while this server runs, or used by the owner. A token from before can have been read
-    /// by another user of the computer who took the port while the server was off.
-    fresh: bool,
-    /// Until when it may change things, as [`since_boot`] counts.
-    control: Option<Duration>,
-}
-
-impl Rights {
-    fn permissions(self) -> Permissions {
-        let control = self.control.is_some();
-        Permissions {
-            kill: control,
-            services: control,
-            alerts: control,
-            logs: self.fresh,
-            settings: control,
-        }
-    }
-}
-
-/// The time since the computer started, sleep included. No change of the system time moves it.
-fn since_boot() -> Duration {
-    #[cfg(unix)]
-    {
-        // The names of the clock that counts sleep differ.
-        #[cfg(target_os = "linux")]
-        const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
-        #[cfg(not(target_os = "linux"))]
-        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
-        let mut time = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: the time is a local value, and every supported system has the clock, so this
-        // cannot fail.
-        unsafe { libc::clock_gettime(CLOCK, &mut time) };
-        Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
-    }
-    #[cfg(windows)]
-    {
-        // SAFETY: cannot fail and touches no memory.
-        let time = unsafe { ::windows::Win32::System::SystemInformation::GetTickCount64() };
-        Duration::from_millis(time)
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -128,9 +77,6 @@ struct Times {
     send: Duration,
     /// How long a login code works.
     code: Duration,
-    /// How long after a login from a `--control` link it may change things. The server that
-    /// starts with the login runs for weeks.
-    control: Duration,
     /// To get to `welcome` of another machine, with all its addresses. Less than `request`, so
     /// that pairing still gets its answer.
     dial: Duration,
@@ -143,7 +89,6 @@ const TIMES: Times = Times {
     silence: Duration::from_secs(60),
     send: Duration::from_secs(30),
     code: Duration::from_secs(5 * 60),
-    control: Duration::from_secs(12 * 60 * 60),
     dial: Duration::from_secs(8),
 };
 
@@ -162,9 +107,6 @@ struct Server {
     live: Semaphore,
     /// Places for those to each other machine, by its ID.
     per_machine: Mutex<HashMap<String, Arc<Semaphore>>>,
-    /// The logins that were made while this server runs, by the hash of the token, and until when
-    /// each may change things. Never written anywhere, so a restart takes these rights away.
-    fresh: Mutex<HashMap<String, Option<Duration>>>,
     /// True once the server stops. It also counts as changed after a logout or a removed machine,
     /// so that connections look again whether they may stay.
     changed: watch::Sender<bool>,
@@ -188,19 +130,7 @@ impl Server {
             times,
             live: Semaphore::new(MAX_LIVE),
             per_machine: Mutex::default(),
-            fresh: Mutex::default(),
             changed: watch::Sender::new(false),
-        }
-    }
-
-    /// The rights of a request with this token, which the server knows. For the owner, a login
-    /// from before counts as new. Only for their own requests: another user can have the token
-    /// too, see [`Rights::fresh`].
-    fn rights(&self, token: &str, is_owner: bool) -> Rights {
-        let found = self.fresh.lock().unwrap().get(&store::hash(token)).copied();
-        Rights {
-            fresh: is_owner || found.is_some(),
-            control: found.flatten().filter(|&until| since_boot() < until),
         }
     }
 
@@ -242,7 +172,7 @@ async fn chosen_port(store: &Store, asked: Option<u16>) -> u16 {
 }
 
 /// Serves the page until Ctrl-C. When a `pocketop web` of this user already has the port, it only
-/// gets a new link for that one.
+/// says how to get into that one.
 pub async fn run(options: Options) -> Result<(), String> {
     // Before the first thread.
     pocketop_lean::keep_heap_small();
@@ -276,14 +206,11 @@ pub async fn run(options: Options) -> Result<(), String> {
                     sleep(TAKEN).await;
                     continue;
                 }
-                let link = hand_over(&store, port, TIMES.code, options.control, None).await?;
-                say(&format!(
-                    "`pocketop web` already runs. Open this link in your browser. It works once, \
-                     for 5 minutes:\n\n    {link}\n\n{}\n",
-                    may(options.control, "pocketop web")
-                ));
+                ours(&store, port).await?;
+                let (text, address) = way_in(&store, port, options.link)?;
+                say(&format!("`pocketop web` already runs. {text}\n"));
                 if options.open {
-                    open_browser(&link);
+                    open_browser(&address);
                 }
                 return Ok(());
             }
@@ -304,19 +231,17 @@ pub async fn run(options: Options) -> Result<(), String> {
     let server = Arc::new(server);
     if options.service {
         // Nobody reads this but the log, so there is no link to sign in with.
-        say(&format!(
-            "Serving on http://127.0.0.1:{port}. `pocketop web` gives a link to sign in."
-        ));
+        let hint = if http::KNOWS_OWNER {
+            ""
+        } else {
+            " `pocketop web` gives a link to sign in."
+        };
+        say(&format!("Serving on http://127.0.0.1:{port}.{hint}"));
     } else {
-        let code = server.store.add_code(TIMES.code, options.control)?;
-        let link = link(None, port, &code);
-        say(&format!(
-            "Open this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n\
-             {}\nPress Ctrl-C to stop.",
-            may(options.control, "pocketop web")
-        ));
+        let (text, address) = way_in(&server.store, port, options.link)?;
+        say(&format!("{text}\nPress Ctrl-C to stop."));
         if options.open {
-            open_browser(&link);
+            open_browser(&address);
         }
     }
     let mut is_updated = false;
@@ -366,26 +291,33 @@ async fn serve(server: Arc<Server>, listener: TcpListener, stop: impl Future<Out
     while connections.join_next().await.is_some() {}
 }
 
-/// What the link may do, in one line. `command` is what gave it.
-fn may(control: bool, command: &str) -> String {
-    if control {
-        "This link may also change what the machine allows: end processes, restart services, change \
-         alert rules and more. That right ends 12 hours after the sign-in."
-            .into()
-    } else {
-        format!(
-            "This link may look, read logs and add machines. To change things, use `{command} \
-             --control`."
-        )
+/// Said with every link that signs in.
+const WHOEVER: &str = "Whoever opens it can do all that the page can.";
+
+/// How to get into the page on this computer: what to say, and what to open in the browser. A link
+/// that signs in only where the owner is not recognised, and when one was asked for.
+fn way_in(store: &Store, port: u16, wants_link: bool) -> Result<(String, String), String> {
+    if http::KNOWS_OWNER && !wants_link {
+        let text = format!(
+            "Open this address in your browser. No sign-in is needed:\n\n    \
+             http://127.0.0.1:{port}"
+        );
+        return Ok((text, link(None, port, None)));
     }
+    let link = link(None, port, Some(&store.add_code(TIMES.code)?));
+    let text = format!(
+        "Open this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n{WHOEVER}"
+    );
+    Ok((text, link))
 }
 
 /// Somebody else can have had the port while this was off, and can have left a page in the cache of
 /// the browser. So each link is an address that no cache knows, and its answer empties the cache.
-fn link(url: Option<&str>, port: u16, code: &str) -> String {
+fn link(url: Option<&str>, port: u16, code: Option<&str>) -> String {
     let local = || format!("http://127.0.0.1:{port}");
+    let login = code.map_or_else(String::new, |code| format!("#login={code}"));
     format!(
-        "{}/?new={}#login={code}",
+        "{}/?new={}{login}",
         url.map_or_else(local, ToOwned::to_owned),
         store::random::<6>()
     )
@@ -396,11 +328,10 @@ async fn hand_over(
     store: &Store,
     port: u16,
     lifetime: Duration,
-    control: bool,
     url: Option<&str>,
 ) -> Result<String, String> {
     ours(store, port).await?;
-    Ok(link(url, port, &store.add_code(lifetime, control)?))
+    Ok(link(url, port, Some(&store.add_code(lifetime)?)))
 }
 
 /// Says why when the port is not held by a `pocketop web` of this user. Otherwise whether that is

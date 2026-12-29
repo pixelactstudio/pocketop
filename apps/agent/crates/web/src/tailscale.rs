@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::store::{self, Tailnet};
-use crate::{Options, PORT, TIMES, always, hand_over, may, prepare, refuse_root, say};
+use crate::{Options, PORT, TIMES, WHOEVER, always, hand_over, prepare, refuse_root, say};
 
 /// For `status`, which only asks the Tailscale of this computer.
 const QUICK: Duration = Duration::from_secs(10);
@@ -24,8 +24,8 @@ const NEEDED: &str = "this needs Tailscale, which is not installed here: \
                       https://tailscale.com/download. Nothing was changed.";
 
 /// `--tailscale on`: the page starts with the login, and Tailscale passes it on. Gives the link to
-/// also show as a code to scan. None when the owner's devices need no link, and when the page only
-/// starts with the next login.
+/// also show as a code to scan. None without one: the owner's devices need none, and none is made
+/// when the page only starts with the next login.
 pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
     let store = prepare()?;
     let port = always::lasting_port(&store, options.port, "--tailscale").await?;
@@ -50,16 +50,14 @@ pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
         .map_err(|error| {
             format!(
                 "{error}\nThe page itself is on, for this computer. Run `pocketop web --tailscale \
-                 on` again for a link."
+                 on` again once this is solved."
             )
         })?;
     let typed = node.typed(port);
     match &node.owner {
         Some(owner) => say(&format!(
-            "On your other devices, open this address: {typed}\n\
-             It opens {address}. Tailscale has to be on there.\n\
-             Every device that is signed in to Tailscale as you ({owner}) gets in, without a \
-             sign-in.\n\
+            "On your other devices, open: {typed}\n\
+             Tailscale has to be on there, signed in as you ({owner}). There is no other sign-in.\n\
              The page starts with your login. `pocketop web --tailscale off` turns this off."
         )),
         None => say(&format!(
@@ -72,21 +70,14 @@ pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
     if cfg!(target_os = "linux") {
         say("On a server, `loginctl enable-linger` keeps it running without a login.");
     }
-    if !runs {
+    // The owner needs no link.
+    if !runs || node.owner.is_some() && !options.link {
         return Ok(None);
     }
-    let link = hand_over(&store, port, TIMES.code, options.control, Some(&address)).await?;
-    if node.owner.is_some() && !options.control {
-        // The owner needs no link, so it is not shown as a code to scan either.
-        say(&format!(
-            "\nFor a device of somebody else, this link signs in once, within 5 minutes. It may \
-             look, read logs and add machines:\n\n    {link}"
-        ));
-        return Ok(None);
-    }
+    let link = hand_over(&store, port, TIMES.code, Some(&address)).await?;
     say(&format!(
-        "\nOpen this link on the other device. It works once, for 5 minutes:\n\n    {link}\n\n{}",
-        may(options.control, "pocketop web --tailscale on")
+        "\nOpen this link on the other device. It works once, for 5 minutes:\n\n    {link}\n\n\
+         {WHOEVER}"
     ));
     Ok(Some(link))
 }
