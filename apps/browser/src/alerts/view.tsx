@@ -1,6 +1,6 @@
 // One alert, firing or over: its value or state with the time around it, what was said and ran then,
 // who got a message, how to silence it, and when the same happened before.
-import { byOf, firedParts, rangeOf, toldAt, toldText, waited } from '@pocketop/client/alerting.ts';
+import { byOf, rangeOf, toldAt, toldText, waited } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { same, testsOf } from '@pocketop/client/condition.ts';
 import { thingOf, type PastAlert } from '@pocketop/client/events.ts';
@@ -20,7 +20,7 @@ import { Link, type LinkProps } from '@tanstack/react-router';
 import { useScreen } from '../context.ts';
 import { Icon, ProgramMark } from '../parts.tsx';
 import { askFirst } from '../parts/dialog.tsx';
-import { Band, RecordedGraph } from '../parts/graph.tsx';
+import { Marks, RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts, Fold, LinkItem } from '../parts/rows.tsx';
 import { Figure, Figures, Head } from '../parts/stage.tsx';
@@ -224,10 +224,7 @@ function StateStage({ alert, rule, fired, several }: Shown) {
   const word = several?.word ?? (what || capital(clean(alert.rule)));
   const said = useSaidSince(alert, several?.since, word);
   const range = rangeOf(alert, now);
-  const parts = firedParts(fired, range)
-    .filter(({ state }) => state === 'failed')
-    // What only informs is not red.
-    .map((part) => (alert.severity === 'info' ? { ...part, state: 'running' as const } : part));
+  const times = fired.filter(({ from, to }) => from <= range.to && (to ?? range.to) >= range.from).length;
   return (
     <>
       <Head name={several ? clean(alert.rule) : thing} beside={<Figures figures={[lasted(alert, now)]} />}>
@@ -238,13 +235,8 @@ function StateStage({ alert, rule, fired, several }: Shown) {
         <p className="below">{said}</p>
       </Head>
       <Reason rule={rule} />
-      <div className="alerts-graph alerts-strip">
-        <Band
-          range={range}
-          parts={parts}
-          bad={alert.severity === 'critical' ? 'critical' : 'warning'}
-          label={`When this alert fired in the time shown, ${parts.length === 1 ? 'once' : `${parts.length} times`}`}
-        />
+      <div className="alerts-graph">
+        <Marks range={range} marks={fired} label={`When this alert fired in the time shown, ${times === 1 ? 'once' : `${times} times`}`} />
       </div>
     </>
   );
@@ -328,14 +320,7 @@ function Before({ alert, same: all }: { alert: PastAlert; same: readonly PastAle
   const count = TIMES[before.length] ?? `${before.length} times`;
   return (
     <Section title="Before" aside={<span className="quiet">{`${count} in ${year}`}</span>}>
-      <div className="alerts-strip alerts-inline">
-        <Band
-          range={range}
-          parts={firedParts(before, range).filter(({ state }) => state === 'failed')}
-          bad={alert.severity === 'critical' ? 'critical' : 'warning'}
-          label={`It fired ${count} before in ${year}`}
-        />
-      </div>
+      <Marks range={range} marks={before} label={`It fired ${count} before in ${year}`} />
       <Fold items={before} keyOf={(one) => one.from}>
         {(one) => (
           <LinkItem

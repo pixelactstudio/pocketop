@@ -662,7 +662,14 @@
   .band svg { display: block; }
   .band .ran { fill: var(--layer3); }
   .band .critical { fill: var(--critical); }
-  .band .warning { fill: var(--warning-fill); }
+  .marks { height: 36px; }
+  .marks svg { display: block; }
+  .marks .across { stroke: var(--line); stroke-width: 1; }
+  /* The dot says when; how long is fainter, so that days of it are not loud. */
+  .marks rect { opacity: 0.4; }
+  .marks .info { fill: var(--accent); }
+  .marks .warning { fill: var(--warning-fill); }
+  .marks .critical { fill: var(--critical); }
   /* While the last values are on the screen and not live, they look it. */
   .is-old .number, .is-old .value b, .is-old tbody td b { color: var(--text-quiet); }
   .is-old .live-plot path.line { stroke: var(--old); }

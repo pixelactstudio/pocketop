@@ -1,6 +1,5 @@
 // Past alerts, those of one rule about one thing as one row. With a rule and a thing in the address,
 // every time that this one fired.
-import { firedParts } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import type { PastAlert } from '@pocketop/client/events.ts';
 import { count, span } from '@pocketop/client/format.ts';
@@ -12,7 +11,7 @@ import type { Range } from '../graph.ts';
 import { RANGES } from '../graph.ts';
 import { Icon } from '../parts.tsx';
 import { Ranges } from '../parts/controls.tsx';
-import { Band } from '../parts/graph.tsx';
+import { Marks } from '../parts/graph.tsx';
 import { PageHead, Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
 import { Failed, Nothing, Waiting } from '../parts/states.tsx';
@@ -26,20 +25,12 @@ const DAYS: Partial<Record<Range, number>> = { '7d': 7, '30d': 30, '1y': 365 };
 function Strip({ alerts, days }: { alerts: PastAlert[]; days: number }) {
   const { now } = useScreen();
   const range = { from: now - days * DAY, to: now };
-  // What only informs is not red.
-  const loud = alerts.filter(({ severity }) => severity !== 'info');
-  const parts = firedParts(loud.length ? loud : alerts, range)
-    .filter(({ state }) => state === 'failed')
-    .map((part) => (loud.length ? part : { ...part, state: 'running' as const }));
   return (
-    <div className="alerts-strip">
-      <Band
-        range={range}
-        parts={parts}
-        bad={alerts.some(({ severity }) => severity === 'critical') ? 'critical' : 'warning'}
-        label={`${alerts.length === 1 ? 'One alert' : `${count(alerts.length)} alerts`} in the time shown`}
-      />
-    </div>
+    <Marks
+      range={range}
+      marks={alerts}
+      label={`${alerts.length === 1 ? 'One alert' : `${count(alerts.length)} alerts`} in the time shown`}
+    />
   );
 }
 

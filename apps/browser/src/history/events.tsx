@@ -10,7 +10,7 @@ import { useScreen } from '../context.ts';
 import type { Range } from '../graph.ts';
 import { Icon } from '../parts.tsx';
 import { Chips, SearchField } from '../parts/controls.tsx';
-import { Band, RecordedGraph } from '../parts/graph.tsx';
+import { Marks, RecordedGraph } from '../parts/graph.tsx';
 import { PageHead, Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
@@ -159,8 +159,6 @@ function Again({ group, range }: { group: [Event, ...Event[]]; range: TimeRange 
       ? 'warning'
       : 'info';
   const times = [...new Set(group.map((event) => event.time))];
-  // A moment is too short to be seen, so each has a width.
-  const wide = (range.to - range.from) / 300;
   const often = `${count(group.length)} times`;
   return (
     <details className="history-again" onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -177,11 +175,10 @@ function Again({ group, range }: { group: [Event, ...Event[]]; range: TimeRange 
       {open ? (
         <>
           <p className="quiet history-note">First {when(first.time, now)}</p>
-          <Band
+          <Marks
             range={range}
             label={`${often} from ${when(first.time, now)} to ${when(last.time, now)}`}
-            bad={severity === 'warning' ? 'warning' : 'critical'}
-            parts={times.reverse().map((time) => ({ from: time, to: time + wide, state: severity === 'info' ? 'running' : 'failed' }))}
+            marks={times.map((time) => ({ from: time, to: time, severity }))}
           />
           <ul className="items history-times">
             {group.slice(0, GROUPS).map((event, i) => (

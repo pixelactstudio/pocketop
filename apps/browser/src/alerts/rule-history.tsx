@@ -1,6 +1,6 @@
 // How often a rule would have fired in the last week, counted from what the machine recorded, with
 // the limit on the recorded values, where it can be moved.
-import { firedParts, startsOf, targetOf, type Target } from '@pocketop/client/alerting.ts';
+import { startsOf, targetOf, type Target } from '@pocketop/client/alerting.ts';
 import { clean } from '@pocketop/client/check.ts';
 import { same, testsOf } from '@pocketop/client/condition.ts';
 import { pastAlerts } from '@pocketop/client/events.ts';
@@ -9,11 +9,11 @@ import { periodMs, plural } from '@pocketop/client/format.ts';
 import type { RuleForm } from '@pocketop/client/rules.ts';
 import { nameOf, nowText, valueText } from '@pocketop/client/sentence.ts';
 import { boundsOf, isLeast, isRoom, lately, nearestTrack, pointsOf, stateFirings, stepOf, thin, type Bounds } from '@pocketop/client/watching.ts';
-import type { AlertRule, Metric, TimeRange } from '@pocketop/protocol';
+import type { AlertRule, Metric, Severity, TimeRange } from '@pocketop/protocol';
 import { type ReactNode, useMemo, useState } from 'react';
 
 import { useScreen } from '../context.ts';
-import { Band, RecordedGraph } from '../parts/graph.tsx';
+import { Marks, RecordedGraph } from '../parts/graph.tsx';
 import { Figure } from '../parts/stage.tsx';
 import { Failed, Waiting } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
@@ -58,18 +58,8 @@ function Said({ name, number, unit, below }: { name: string; number: string; uni
 
 const Note = ({ children }: { children: ReactNode }) => <p className="quiet">{children}</p>;
 
-function Fired({ range, fired, severity, label }: { range: TimeRange; fired: readonly { from: number; to: number | null }[]; severity: string; label: string }) {
-  const parts = firedParts(fired, range).filter(({ state }) => state === 'failed');
-  return (
-    <div className="alerts-strip">
-      <Band
-        range={range}
-        parts={severity === 'info' ? parts.map((part) => ({ ...part, state: 'running' as const })) : parts}
-        bad={severity === 'critical' ? 'critical' : 'warning'}
-        label={label}
-      />
-    </div>
-  );
+function Fired({ range, fired, severity, label }: { range: TimeRange; fired: readonly { from: number; to: number | null }[]; severity: Severity; label: string }) {
+  return <Marks range={range} marks={fired.map((one) => ({ ...one, severity }))} label={label} />;
 }
 
 function Numbers({ form, rule, watched, onLimit }: Props & { watched: Target }) {

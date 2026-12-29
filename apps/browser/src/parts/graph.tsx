@@ -211,6 +211,12 @@ function Plot({
   const inGap = time === null ? null : gapAt(gaps, time);
   const peaks = kind === 'lines' ? lines.map((line) => summary([...line.points])) : [];
 
+  // A value is named once: not again where the limit stands, nor on both lines where they round alike.
+  const limitText = limit ? (limit.label ?? format(limit.value)) : '';
+  const upper = isEmpty || format(top) === limitText ? '' : format(top);
+  const half = isEmpty ? '' : format((top + bottom) / 2);
+  const middle = half === limitText || half === format(top) ? '' : half;
+
   /** The value at the time line, in words; null where nothing was recorded. */
   const words = (): string[] => {
     if (inGap) return [gapSentence(inGap)];
@@ -360,9 +366,9 @@ function Plot({
             </g>
           ) : null}
         </svg>
-        <span className="scale upper">{isEmpty ? '' : format(top)}</span>
+        <span className="scale upper">{upper}</span>
         <span className="scale" style={{ top: (height + TOP) / 2 - 18 }}>
-          {isEmpty ? '' : format((top + bottom) / 2)}
+          {middle}
         </span>
         {isEmpty ? <span className="recorded-empty quiet">Nothing was recorded in this time.</span> : null}
         {gapsShown.map((gap) => (
@@ -479,14 +485,11 @@ function Grip({
 export function Band({
   range,
   parts,
-  bad = 'critical',
   label,
 }: {
   range: TimeSpan;
   /** One after the other, such as `ran(…).parts`. What was not recorded is left out. */
   parts: readonly { from: number; to: number; state: 'running' | 'stopped' | 'failed' }[];
-  /** Of what is `failed`, such as `warning` for a rule that fired. */
-  bad?: 'critical' | 'warning';
   /** What it says, such as "Ran 98% of the last 30 days, failed twice". */
   label: string;
 }) {
@@ -502,7 +505,51 @@ export function Band({
             // A failure is seen however short it was.
             const wide = Math.max(state === 'failed' ? 4 : 0, x(to) - x(from));
             return (
-              <rect key={from} className={state === 'failed' ? bad : 'ran'} x={Math.min(x(from), width - wide)} width={wide} height="36" />
+              <rect key={from} className={state === 'failed' ? 'critical' : 'ran'} x={Math.min(x(from), width - wide)} width={wide} height="36" />
+            );
+          })}
+        </svg>
+      </div>
+      <Axis range={range} time={null} />
+    </div>
+  );
+}
+
+const WORSE = { info: 0, warning: 1, critical: 2 };
+
+/**
+ * When alerts fired: a mark for each on a quiet line, as long as it lasted. Calm also where a rule
+ * fired for days.
+ */
+export function Marks({
+  range,
+  marks,
+  label,
+}: {
+  range: TimeSpan;
+  /** `to` is null while it fires. */
+  marks: readonly { from: number; to: number | null; severity: Mark['severity'] }[];
+  label: string;
+}) {
+  const span = range.to - range.from;
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const x = (time: number) => Math.min(1, Math.max(0, (time - range.from) / span)) * width;
+  // The worst are drawn last, so that no other one hides them.
+  const shown = marks
+    .filter(({ from, to }) => from <= range.to && (to ?? range.to) >= range.from)
+    .sort((a, b) => WORSE[a.severity] - WORSE[b.severity]);
+  return (
+    <div className="graphs">
+      <div className="marks" ref={ref} role="img" aria-label={label}>
+        <svg width="100%" height="36" aria-hidden="true">
+          <path className="across" d={`M0 18H${width}`} />
+          {shown.map(({ from, to, severity }, i) => {
+            const at = Math.max(4, Math.min(x(from), width - 4));
+            return (
+              <g key={i} className={severity}>
+                <rect x={at} y="16" width={Math.max(0, x(to ?? range.to) - at)} height="4" rx="2" />
+                <circle cx={at} cy="18" r="4" />
+              </g>
             );
           })}
         </svg>

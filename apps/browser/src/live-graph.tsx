@@ -124,7 +124,8 @@ export function LiveGraph({ name, data }: { name: string; data: GraphData }) {
           )}
         </svg>
         <span className="scale upper">{scale[0]}</span>
-        <span className="scale middle">{scale[1]}</span>
+        {/* Tiny values round alike. */}
+        <span className="scale middle">{scale[1] === scale[0] ? '' : scale[1]}</span>
         {held && at ? (
           <span
             className={`hold ${at.share > 0.72 ? 'flip' : ''}`}

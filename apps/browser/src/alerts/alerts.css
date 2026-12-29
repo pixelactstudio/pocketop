@@ -14,16 +14,14 @@
   .alerts-sign { display: inline-flex; vertical-align: -3px; color: var(--text-quiet); }
   .alerts-sign.warning { color: var(--warning); }
   .alerts-sign.critical { color: var(--critical); }
-  /* A strip of when a rule fired, on a line so that the empty time is seen. */
-  .alerts-strip .band { border-bottom: 1px solid var(--line); }
-  .alerts-inline { --in-left: 0px; --in-right: 0px; }
-  .alerts-inline .graph-axis .end { right: 0; }
   .alerts-link { color: var(--accent); font-weight: 500; border-radius: 6px; }
   .alerts-link:hover, .alerts-title:hover { text-decoration: underline; text-underline-offset: 3px; }
   .alerts-title { border-radius: 6px; overflow-wrap: anywhere; }
 
   /* ---- Below the stage: what belongs to it first, then what is beside it */
-  .alerts-column { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+  /* A graph in a column stands in line with the column, as its heading does. */
+  .alerts-column { --in-left: 0px; --in-right: 0px; display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+  .alerts-column .graph-axis .end { right: 0; }
   @container main (min-width: 900px) {
     .columns.alerts-columns { grid-template-columns: minmax(0, 9fr) minmax(300px, 4fr); }
   }
@@ -36,7 +34,7 @@
   .alerts-warn { color: var(--warning); }
 
   /* ---- Health */
-  .alerts-health { --in-left: 0px; --in-right: 0px; container: health / inline-size; }
+  .alerts-health { container: health / inline-size; }
   .alerts-health .program .words { overflow-wrap: anywhere; }
   .alerts-c-now { width: 112px; }
   .alerts-c-limit { width: 128px; }

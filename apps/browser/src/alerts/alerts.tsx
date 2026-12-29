@@ -1,6 +1,6 @@
 // The tab Alerts: what fires now with its reason, or how near each rule is to firing. With a rule in
 // the address, the page of one alert of it.
-import { findAlert, firedParts, lastAlertText, onOffText, RANK, together } from '@pocketop/client/alerting.ts';
+import { findAlert, lastAlertText, onOffText, RANK, together } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { pastAlerts, type PastAlert } from '@pocketop/client/events.ts';
 import { since } from '@pocketop/client/format.ts';
@@ -11,7 +11,7 @@ import { Link, useSearch } from '@tanstack/react-router';
 
 import { useScreen } from '../context.ts';
 import { Icon } from '../parts.tsx';
-import { Band } from '../parts/graph.tsx';
+import { Marks } from '../parts/graph.tsx';
 import { PageHead, Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
 import { Failed, Nothing, TooOld, Waiting } from '../parts/states.tsx';
@@ -45,11 +45,6 @@ function LastDays({ past }: { past: PastAlert[] }) {
   const range = { from: now - 7 * DAY, to: now };
   const ended = past.filter(({ to }) => to !== null && to > range.from);
   const groups = repeated(ended);
-  // What only informs is not red.
-  const loud = ended.filter(({ severity }) => severity !== 'info');
-  const parts = firedParts(loud.length ? loud : ended, range)
-    .filter(({ state }) => state === 'failed')
-    .map((part) => (loud.length ? part : { ...part, state: 'running' as const }));
   return (
     <Section
       title="Last 7 days"
@@ -61,14 +56,11 @@ function LastDays({ past }: { past: PastAlert[] }) {
     >
       {groups.length ? (
         <>
-          <div className="alerts-strip alerts-inline">
-            <Band
-              range={range}
-              parts={parts}
-              bad={ended.some(({ severity }) => severity === 'critical') ? 'critical' : 'warning'}
-              label={`${ended.length === 1 ? 'One alert' : `${ended.length} alerts`} over in the last 7 days`}
-            />
-          </div>
+          <Marks
+            range={range}
+            marks={ended}
+            label={`${ended.length === 1 ? 'One alert' : `${ended.length} alerts`} over in the last 7 days`}
+          />
           <Fold items={groups} keyOf={([one]) => `${one.rule} ${thingKey(one)}`} first={6}>
             {(group) => <GroupRow group={group} />}
           </Fold>
@@ -168,7 +160,6 @@ function Overview() {
       ) : (
         <div className="headline alerts-calm">
           <div className="main-figure">
-            <h2 className="what">{clean(machine.name)}</h2>
             <p className="state">{!online ? 'No alert when it was last there' : unknown ? 'Alerts are not known' : 'No alert'}</p>
             <p className="below">
               {unknown ? said(unknown) : last ? lastAlertText(last, now) : events.data ? 'There was none in the last 30 days.' : ' '}
