@@ -101,14 +101,20 @@ export default function Firing() {
   const silent = troubles.filter(({ trouble }) => trouble && trouble !== 'connecting');
   const asking = troubles.filter(({ trouble }) => trouble === 'connecting').length;
   const asked = machines.length - silent.length - asking;
-  const on = new Set(firing.map(({ machine }) => machine.id)).size;
+  // The same number as on the bell: what is ignored is not counted there.
+  const loud = firing.filter(({ isQuiet }) => !isQuiet);
+  const on = new Set(loud.map(({ machine }) => machine.id)).size;
+  const said = [
+    loud.length ? `${plural(loud.length, 'alert')} on ${plural(on, 'machine')}` : '',
+    firing.length > loud.length ? `${firing.length - loud.length} ignored` : '',
+  ].filter(Boolean);
   const shown = ({ machine }: { machine: Machine }) => machine.name.toLowerCase().includes(search);
 
   return (
     <div className="machines-wrap">
       <Head
         title="Alerts"
-        second={firing.length ? `${plural(firing.length, 'alert')} on ${plural(on, 'machine')}` : 'On all machines'}
+        second={said.join(', ') || 'On all machines'}
       />
       <div className="sheet machines-one">
         {firing.length ? (

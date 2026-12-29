@@ -1,3 +1,4 @@
+import { repeated } from '@pocketop/client/said.ts';
 import { Connection, Disconnected, type Watching } from '@pocketop/client/connection.ts';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
@@ -23,8 +24,8 @@ export function useMachine(id: string, needs: Watching) {
   return { connection, state: useSyncExternalStore(connection.subscribe, connection.getState) };
 }
 
-/** How many machines have an alert that says more than an info, and whether one is critical. */
-export function useFiringMachines(machines: Machine[]): { count: number; critical: boolean } {
+/** How many alerts fire on all machines, counted as the tab of a machine does, and whether one is critical. */
+export function useFiringAlerts(machines: Machine[]): { count: number; critical: boolean } {
   const ignored = useIgnored();
   const ids = machines.map((machine) => machine.id).join();
   const connections = useMemo(() => ids.split(',').filter(Boolean).map(connectionOf), [ids]);
@@ -45,11 +46,12 @@ export function useFiringMachines(machines: Machine[]): { count: number; critica
   );
   // A string, so that only a change of what is shown draws again.
   const found = useSyncExternalStore(subscribe, () => {
-    const worstOf = connections.map((connection, index) => {
+    const shown = connections.map((connection, index) => {
       const { status, alerts } = connection.getState();
-      return status === 'online' ? worst(notIgnored(ignored, machines[index]!.id, alerts))?.severity : undefined;
+      return status === 'online' ? notIgnored(ignored, machines[index]!.id, alerts) : [];
     });
-    return `${worstOf.filter(Boolean).length} ${worstOf.includes('critical')}`;
+    const count = shown.reduce((sum, alerts) => sum + repeated(alerts).length, 0);
+    return `${count} ${shown.some((alerts) => worst(alerts)?.severity === 'critical')}`;
   });
   const [count, critical] = found.split(' ');
   return { count: Number(count), critical: critical === 'true' };

@@ -1,6 +1,6 @@
 // The top bar and the list of machines at the side, around every page of a signed-in browser.
 import { clean } from '@pocketop/client/check.ts';
-import { clock, share } from '@pocketop/client/format.ts';
+import { clock, plural, share } from '@pocketop/client/format.ts';
 import { fullest, percent } from '@pocketop/client/live.ts';
 import { Link, Outlet, useParams } from '@tanstack/react-router';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -13,7 +13,7 @@ import { Icon, LogoMark, RingWithDot, SystemSign } from './parts.tsx';
 import { ConfirmHost } from './parts/dialog.tsx';
 import { Toasts } from './parts/toast.tsx';
 import type { Machine } from './session.ts';
-import { useFiringMachines, useMachine, useStatus } from './use.ts';
+import { useFiringAlerts, useMachine, useStatus } from './use.ts';
 import { TROUBLE, troubleOf, worst } from './words.ts';
 
 export const ShellContext = createContext({ search: '', isListOpen: false, openList: () => {}, isOldLink: false });
@@ -59,10 +59,9 @@ function SideItem({ machine, hidden }: { machine: Machine; hidden: boolean }) {
 }
 
 function Bell({ machines }: { machines: Machine[] }) {
-  const { count, critical } = useFiringMachines(machines);
-  const many = count === 1 ? '1 machine' : `${count} machines`;
+  const { count, critical } = useFiringAlerts(machines);
   return (
-    <Link to="/alerts" className="icon-button bell" aria-label={count ? `Alerts: ${many} with an alert` : 'Alerts of all machines'}>
+    <Link to="/alerts" className="icon-button bell" aria-label={count ? `Alerts: ${plural(count, 'alert')}` : 'Alerts of all machines'}>
       <Icon name="bell" />
       {count ? (
         <b className={critical ? 'count critical' : 'count'} aria-hidden="true">
