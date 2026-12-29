@@ -71,22 +71,22 @@ as administrator, the page has the rights of an administrator on this computer. 
 
 ### Who can log in
 
-Whoever opens a link of `pocketop web` first. A link works once and for five minutes, and the browser gets
-a login for it. To make a link, `pocketop web` writes into a file that only you can read, so another user
-of the computer cannot make one.
+You, on your own devices [without a link](#without-a-link). And whoever opens a link of `pocketop web`
+first. A link works once and for five minutes, and the browser gets a login for it. To make a link,
+`pocketop web` writes into a file that only you can read, so another user of the computer cannot make one.
 
 | Login | May | Until |
 |---|---|---|
 | Every login | Look at this computer and your paired machines, without logs | **Sign out** |
-| Made while this `pocketop web` runs | Also read logs, and add, rename and remove machines | `pocketop web` stops |
+| Made while this `pocketop web` runs, or used where you need no link | Also read logs, and add, rename and remove machines | `pocketop web` stops |
 | Made with a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers, quiet hours and what is recorded | 12 hours after the sign-in, or when `pocketop web` stops |
 
 A login does not expire by itself. It ends with **Sign out** in the page, which also closes its open
 connections, or when its file is deleted. The file keeps 50 logins, and a new one pushes out the one that
-was not used for the longest time. A login that is older than the
-running `pocketop web` can only look. With `--always on`, `pocketop web` runs for a long time: until the
+was not used for the longest time. A login that is older than the running `pocketop web` can only look,
+except where you need no link. With `--always on`, `pocketop web` runs for a long time: until the
 computer restarts, Pocketop is updated or you log out, and on Linux with linger also after that. So reading
-logs and adding machines can last for weeks. Sign out when you are done.
+logs and adding machines can last for weeks. In a browser that is not yours, sign out when you are done.
 
 Your own rights stay the limit: on this computer the page can change nothing that you cannot change with
 `pocketop` yourself. Of what is recorded, it can only change the quiet hours there, because the rest takes
@@ -95,6 +95,40 @@ or change their rights, or turn usage data and crash reports on or off.
 
 Other websites cannot use the page, because the server refuses a login, a change or a live connection from
 any other address.
+
+### Without a link
+
+The server gives a login without a link to you only, in two cases.
+
+**Your other devices, through Tailscale.** `--tailscale on` notes the address of the page and the account
+that this computer has in Tailscale. Tailscale names the account of the device that asks, in a header of
+each request. It removes that header from what the device sends, so nothing on the device can make it up.
+The server wants all of this: HTTPS, the noted address, the noted account, not through Funnel, and not from
+this computer. A device with a tag has no account. On Linux, only root and your own user may pass such a
+request to the server, so another user of this computer cannot make the header up either.
+
+**This computer, on Linux.** The browser has to run as the same user as `pocketop web`. Linux says which
+user has each connection. A request that says that something passed it on does not count. On macOS and
+Windows, you need a link on the computer itself.
+
+Such a login may look, read logs, and add, rename and remove machines. It never changes things: that still
+takes a link from `--control`.
+
+What this does not protect:
+
+- Whoever uses a device that is signed in to Tailscale as you gets in, also another user of a computer that
+  you share. So do not use `--tailscale on` on a computer that you share. Remove a lost device from your
+  tailnet at once.
+- On Linux, every program that runs as you on this computer can get in, not only your browser.
+- A proxy or port forwarder that you run as yourself in front of the page can make others look like you.
+  This is so when it uses the name `127.0.0.1` or `localhost` and adds no `X-Forwarded-For`, or when it
+  passes headers on as a client sends them. Do not put one there. The same holds for Tailscale in its
+  userspace networking mode, run as you.
+- On macOS and Windows, the server cannot see who connects on this computer. After `--tailscale on`, another
+  user or program there can claim to be Tailscale.
+
+To end it for your other devices, run `pocketop web --tailscale off`. On this computer it lasts as long as
+`pocketop web` runs.
 
 ### On a computer that you share
 
@@ -105,18 +139,19 @@ any other address.
 - Sign out when you are done. While `pocketop web` is not running, another user can take its port. If you
   open the address then, that user gets the login of your browser. Such a login can look at this computer
   and your paired machines, without logs.
-- That user can also leave a program in your browser, a service worker, which then gets your next link
-  instead of the page. With a link from `--control`, it can change things. Pocketop removes such a program
-  when you open a link, but only after that first one. So when something else than Pocketop has shown up at
-  the address, delete the data of that address in the settings of your browser before you open the next
-  link. `--always on` keeps the port while you are logged in, so that nobody else can take it.
+- That user can also leave a page or a program in your browser, such as a service worker. It stays at the
+  address after your `pocketop web` is back. There it can sign in as you without a link, or get your next
+  link instead of the page. With a link from `--control`, it can change things. Pocketop removes such a
+  program when you open a link, but only after that first one. So when something else than Pocketop has
+  shown up at the address, delete the data of that address in the settings of your browser at once.
+  `--always on` keeps the port while you are logged in, so that nobody else can take it.
 
 ### End all logins
 
 Stop `pocketop web`, delete `web.json` from [the folder below](#what-is-kept-where) and start it again.
 With `--always on` or `--tailscale on`, run `pocketop web --always off` first, and the command that you
-used again after it. Every browser then needs a new link. Do this when somebody else used one of your
-links.
+used again after it. Every browser of somebody else then needs a new link, and yours sign in again by
+themselves. Do this when somebody else used one of your links.
 
 ### What is kept where
 
@@ -125,7 +160,7 @@ links.
 | `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, and a random key by which a second `pocketop web` knows the first one |
 | `web-machines.json` | For each paired machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it |
 | `web-always` | The port and process of the page that starts with your login |
-| `web-tailscale` | The HTTPS address at which Tailscale passes the page on, for who comes over plain HTTP |
+| `web-tailscale` | The HTTPS address at which Tailscale passes the page on, your account in Tailscale, and the addresses of this computer there |
 | The browser | Its login, the alerts that you ignore, and your price of electricity |
 
 The files are in `~/.local/state/pocketop` on Linux, or in `$XDG_STATE_HOME/pocketop`, in
@@ -159,8 +194,9 @@ answer for a short name such as `atlas`. Over HTTP, their page would have the sa
 could read the login or leave a script in the browser. So over plain HTTP the server only says where HTTPS
 is, at the long name, for which nobody else can get a certificate.
 
-Whoever reaches the page can load it and see the version of Pocketop, but cannot sign in without a link.
-A login has the same rights on every way.
+Whoever reaches the page can load it and see the version of Pocketop, but only you get in
+[without a link](#without-a-link). On Linux, a browser on this computer that opens the page through
+Tailscale is sent to `127.0.0.1`.
 
 `tailscale funnel` would open the page to the whole internet, so do not use it. `--tailscale on` refuses
 when Funnel is already on for one of the ports.

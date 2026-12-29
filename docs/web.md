@@ -17,10 +17,6 @@ pocketop web
 It prints a link, opens it in your browser and runs until you press Ctrl-C. Run it as yourself, not
 with `sudo`.
 
-The link signs the browser in. It works once, for five minutes, and the browser stays signed in. For
-another browser, or a new link, run `pocketop web` again. While one already runs, this only gives a
-link for it.
-
 | Command | Does |
 |---|---|
 | `pocketop web --no-open` | Only prints the link, and opens no browser |
@@ -31,6 +27,28 @@ No browser opens where there is no screen for it, such as over SSH. Copy the lin
 
 Without the agent, the page shows this computer live, but no history, no alerts and no network use per
 process.
+
+## Who needs a link
+
+Your own devices need no sign-in. Open the address, and that is all:
+
+| Where | Address | No link when |
+|---|---|---|
+| This computer, on Linux | `http://127.0.0.1:7678` | The browser runs as the same user as `pocketop web` |
+| Your other devices, after [`--tailscale on`](#from-a-phone-or-another-computer) | Such as `atlas:7678` | The device is signed in to Tailscale with the same account as this computer |
+
+You need a link:
+
+- to [change things](#what-the-page-may-do),
+- for a device of somebody else,
+- on this computer, when it runs macOS or Windows,
+- on your other devices, when this computer or that device has a tag in Tailscale. Servers often have one.
+
+A link signs one browser in. It works once, for five minutes, and the browser stays signed in. For a new
+link, run `pocketop web` again. While one already runs, this only gives a link for it.
+
+[Security](security.md#without-a-link) says how Pocketop knows that a device is yours, and what that
+does not protect.
 
 ## What you see
 
@@ -93,7 +111,7 @@ The button at the top right opens them. All but the sign-in stays in this browse
 | Theme | Follows the system, or is always dark or light |
 | Temperature | Shows temperatures in °C or °F, everywhere but under **Alerts** |
 | Price of 1 kWh | Shows on the page **Power** what the energy costs. You can also set it there |
-| Sign out | Ends the login of this browser |
+| Sign out | Ends the login of this browser. It is not there where you [need no link](#who-needs-a-link) |
 
 ## Add a machine
 
@@ -114,16 +132,16 @@ The page connects to a machine only while the page is open and in view.
 
 ## What the page may do
 
-Two things limit it: the link that you signed in with, and the machine.
+Two things limit it: how you signed in, and the machine.
 
-| Signed in with a link from | The page can |
+| Signed in | The page can |
 |---|---|
-| `pocketop web` | Look, read logs, and add, rename and remove machines |
-| `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers, quiet hours, what is recorded and whether usage data is sent. It can send a test message to a receiver |
+| Without a link, or with a link from `pocketop web` | Look, read logs, and add, rename and remove machines |
+| With a link from `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers, quiet hours, what is recorded and whether usage data is sent. It can send a test message to a receiver |
 
-The right to change things ends 12 hours after the sign-in. All rights but looking also end when
-`pocketop web` stops. The browser stays signed in, but can only look, without logs. Open a new link to
-get the rights back.
+The right to change things ends 12 hours after the sign-in, or when `pocketop web` stops. Open a new link
+to get it back. After a stop, a browser that needed a link stays signed in, but can only look, without
+logs. Where you need no link, you keep reading logs and adding machines.
 
 ### This computer
 
@@ -210,10 +228,11 @@ ends it for the old port.
   `pocketop web --no-open`.
 - On macOS, if you are not logged in at the desktop, such as over SSH, it starts with your next login
   there.
-- After an update, the page goes on with the new program within a minute. Browsers stay signed in, but
-  need a new link to read logs, add machines or change things.
+- After an update, the page goes on with the new program within a minute. Browsers stay signed in. To
+  change things, they need a new link. Browsers of other people also need one to read logs or add
+  machines.
 
-The page then runs for a long time, so sign out when you are done.
+The page then runs for a long time. In a browser that is not yours, sign out when you are done.
 
 ## From a phone or another computer
 
@@ -226,17 +245,23 @@ pocketop web --tailscale off    # stops passing it on. The page stays on for thi
 ```
 
 `on` does what [`--always on`](#keep-it-on) does, and asks Tailscale to pass the page on. It prints a
-short address to type, such as `atlas:7678`, and a link that signs in, also as a QR code.
+short address, such as `atlas:7678`: the name of the computer in Tailscale, and the port.
 
 1. Turn Tailscale on, on the other device.
-2. To sign in, scan the code with it, or open the link there. The link works once, for five minutes, and
-   whoever uses it first gets in.
-3. Later, type `atlas:7678` there: the name of the computer in Tailscale, and the port. There is no DNS
-   to set up, because a tailnet has MagicDNS on from the start. If the browser searches for it instead,
-   type `http://atlas:7678`.
+2. Type `atlas:7678` there. There is no DNS to set up, because a tailnet has MagicDNS on from the start.
+   If the browser searches for it instead, type `http://atlas:7678`.
 
-For a new link, run `pocketop web --tailscale on` again. With `--control`, the link may also
-[change things](#what-the-page-may-do).
+On a device that is signed in to Tailscale with the same account as this computer, that is all. `on` also
+prints a link for a device of somebody else. It works once, for five minutes, and whoever uses it first
+gets in. When this computer has a tag, your devices need that link too, and it is also shown as a QR code.
+
+To [change things](#what-the-page-may-do), run `pocketop web --tailscale on --control`, and scan the code
+or open the link on your device.
+
+Run `on` again after you update from an older Pocketop, or when this computer changes its Tailscale
+account. It notes who you are.
+
+On this computer itself, use `http://127.0.0.1:7678`. On Linux, `atlas:7678` leads there too.
 
 The short address only forwards to the long one, such as `https://atlas.tail1234.ts.net:7679`. The page is
 there, with HTTPS, and [never over plain HTTP](security.md#a-proxy-in-front).
@@ -250,8 +275,10 @@ there, with HTTPS, and [never over plain HTTP](security.md#a-proxy-in-front).
 - Tailscale takes two ports: 7678 for the short address and 7679 for the page. With `--port`, that one and
   the next. If Tailscale already passes one of them on to something else, pick another one.
 
-The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only a link signs in,
-so give it to nobody else. Do not use `tailscale funnel`: it puts the page into the internet.
+The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only your devices get
+in without a link. Whoever uses a device that is signed in to Tailscale as you gets in, also another user
+of a computer that you share. So do not use `--tailscale on` on a computer that you share. Do not use
+`tailscale funnel`: it puts the page into the internet.
 
 The [Android app](android.md) needs none of this. It connects to your machines itself.
 
@@ -259,8 +286,8 @@ The [Android app](android.md) needs none of this. It connects to your machines i
 
 - The page listens on `127.0.0.1` only. Other devices reach it only after
   [`--tailscale on`](#from-a-phone-or-another-computer).
-- A browser signs in only with a link, which works once. This computer keeps only hashes of links and
-  logins. **Sign out**, in the settings of this browser, ends a login.
+- [Your own devices need no link](#who-needs-a-link). Everybody else signs in with a link, which works
+  once. This computer keeps only hashes of links and logins. **Sign out** ends a login.
 - On a computer that you share, use `--no-open` and copy the link yourself. Otherwise others can read it
   in the list of running programs.
 - This computer keeps a key for each paired machine, in a file that only you can read.
@@ -310,7 +337,7 @@ then, the machine still lets the key in.
 | The page says | Do this |
 |---|---|
 | Run `pocketop web --tailscale on` on the computer of this page | The short address reached it, but it has no HTTPS address for you. Run that command there |
-| Open Pocketop with a link | Run `pocketop web` and open the new link. A login counts for one address: to a browser, `localhost` and `127.0.0.1` are two, and so are two ports |
+| Open Pocketop with a link | Run `pocketop web` and open the new link. A login counts for one address: to a browser, `localhost` and `127.0.0.1` are two, and so are two ports. If you expected to get in [without a link](#who-needs-a-link), check there, and run `pocketop web --tailscale on` again |
 | This link was already used or is too old | Run `pocketop web` again. If you did not use it, and the terminal says `Signed in: …`, somebody else did: [end all logins](security.md#end-all-logins) |
 | Pocketop web does not answer | Run `pocketop web` on the computer again. The page comes back by itself |
 | This browser may not … | Do what the note says: open a new link, often from `--control`, or allow it on the machine |

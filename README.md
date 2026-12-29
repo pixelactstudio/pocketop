@@ -174,7 +174,7 @@ pocketop telemetry off
 - What you do in the interface, such as ending a process, happens with your own rights. So does what you
   do on the page in the browser with this computer.
 - `pocketop web` listens on this computer only, and other devices reach it only through Tailscale, if
-  you say so. A browser signs in with a link that works once.
+  you say so. Your own devices need no sign-in. Everybody else needs a link that works once.
 - The agent opens no port until you pair a device. Then the agent listens only in the network you chose
   for it, with TLS and its own certificate. The QR code carries the fingerprint of
   that certificate, works once and expires after five minutes.
