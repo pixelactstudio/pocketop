@@ -10,6 +10,12 @@ export type News = {
 
 export const NEWS: readonly News[] = [
   {
+    day: '2026-12-30',
+    items: [
+      { icon: 'keep', title: 'Pin a graphics card', second: 'The overview then always shows that one' },
+    ],
+  },
+  {
     day: '2026-12-28',
     items: [
       { icon: 'bell', title: 'Alert me about this', second: 'For a disk, a program or a service' },

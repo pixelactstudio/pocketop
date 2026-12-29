@@ -70,11 +70,14 @@ export function IconButton({
   icon,
   label,
   isNew = false,
+  chosen = false,
   off = false,
   onPress,
 }: {
   icon: IconName;
   label: string;
+  /** What it does is on. */
+  chosen?: boolean;
   /** Something is there that the user has not seen. */
   isNew?: boolean;
   off?: boolean;
@@ -85,14 +88,14 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={isNew ? `${label}, something new` : label}
-      accessibilityState={{ disabled: off }}
+      accessibilityState={{ disabled: off, selected: chosen }}
       disabled={off}
       onPress={onPress}
       style={[styles.hit, off && styles.off]}
     >
       {({ pressed }) => (
-        <View style={[styles.circle, { backgroundColor: pressed ? theme.raised : theme.sheet }]}>
-          <Icon name={icon} />
+        <View style={[styles.circle, { backgroundColor: chosen ? theme.chosen : pressed ? theme.raised : theme.sheet }]}>
+          <Icon name={icon} color={chosen ? 'onChosen' : 'text'} />
           {isNew ? (
             <View style={[styles.newRing, { backgroundColor: theme.sheet }]}>
               <View style={[styles.newDot, { backgroundColor: theme.accent }]} />
@@ -104,11 +107,15 @@ export function IconButton({
   );
 }
 
+/** A sign before the words of a chip, and what it means for TalkBack. */
+export type ChipMark = { icon: IconName; label: string };
+
 /** Changes what a page shows. The page stays. */
 export function Chip({
   label,
   chosen = false,
   count,
+  mark,
   more = false,
   check = false,
   onPress,
@@ -116,6 +123,7 @@ export function Chip({
   label: string;
   chosen?: boolean;
   count?: number;
+  mark?: ChipMark;
   /** Opens a sheet with more to choose from. */
   more?: boolean;
   /** Several of the row can be chosen. */
@@ -128,7 +136,7 @@ export function Chip({
     <Pressable
       accessibilityRole={more ? 'button' : check ? 'checkbox' : 'radio'}
       accessibilityState={more ? {} : { checked: chosen }}
-      accessibilityLabel={count === undefined ? label : `${label}, ${count}`}
+      accessibilityLabel={[label, count, mark?.label].filter((part) => part !== undefined).join(', ')}
       onPress={onPress}
       hitSlop={{ top: 4, bottom: 4 }}
     >
@@ -144,6 +152,7 @@ export function Chip({
             },
           ]}
         >
+          {mark ? <Icon name={mark.icon} size={16} color={words} /> : null}
           <Text kind="textMedium" color={words}>
             {label}
           </Text>
@@ -163,6 +172,7 @@ export function Chips<T extends string>({
   options,
   names,
   counts,
+  marks,
   value,
   onChange,
   top = 16,
@@ -176,6 +186,7 @@ export function Chips<T extends string>({
   /** What stands on them, where the options themselves are not words. */
   names?: Record<T, string>;
   counts?: Partial<Record<T, number>>;
+  marks?: Partial<Record<T, ChipMark>>;
   value: T;
   onChange: (value: T) => void;
   /** 16 and 20 below a graph, 8 and 14 above the lines of a log, 10 and 20 above events. */
@@ -201,6 +212,7 @@ export function Chips<T extends string>({
           key={option}
           label={names?.[option] ?? option}
           count={counts?.[option]}
+          mark={marks?.[option]}
           chosen={option === value}
           onPress={() => onChange(option)}
         />
