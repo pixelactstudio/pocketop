@@ -1,15 +1,15 @@
 // What one app sent and received: how much, when, with which addresses, and what it is.
 import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
+import { placeName } from '@pocketop/client/addresses.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { hourOf } from '@pocketop/client/energy.ts';
+import { midnight, size } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { appName, momentText, trafficPer } from '@pocketop/client/measures.ts';
+import { shortService } from '@pocketop/client/running.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { placeName } from '@/lib/addresses';
-import { clean, cleanText } from '@/lib/check';
-import { hourOf } from '@/lib/energy';
-import { midnight, size } from '@/lib/format';
-import { sum } from '@/lib/live';
-import { appName, momentText, trafficPer } from '@/lib/measures';
-import { shortService } from '@/lib/running';
-import { niceTop } from '@/lib/series';
 import { DataFigures, useDataSpan } from '@/ui/data-used';
 import { RecordedGraph } from '@/ui/graphs/recorded';
 import { useAnswer, useEntry } from '@/ui/machine';

@@ -1,6 +1,7 @@
 // The issue on GitHub that "Report a problem" begins. Everybody can read it, so it only gets
 // versions, and no text that came from a machine.
-import { listed } from './format.ts';
+import { listed } from '@pocketop/client/format.ts';
+
 import { isVersion } from './update.ts';
 
 const ISSUE = 'https://github.com/pixelactstudio/pocketop/issues/new';

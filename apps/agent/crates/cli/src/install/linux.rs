@@ -189,6 +189,7 @@ pub fn uninstall(purge: bool) -> Result {
     if purge {
         confirm_purge(&[CONFIG_DIR, STATE_DIR])?;
     }
+    super::turn_off_page(invoking_user()?);
     let present = present(&[UNITS, HELPER_UNITS, UPDATE_UNITS].concat());
     perform(&uninstall_steps(&present, packaged, purge))?;
     shortcut::remove(Path::new(SHORTCUT))?;

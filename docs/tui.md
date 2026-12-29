@@ -100,7 +100,7 @@ well, and the agent goes on recording all the time.
 
 On Linux and macOS, `←` and `→` in the dialog of `x` choose a signal instead: HUP, INT, STOP, CONT,
 USR1, USR2, TERM or KILL. `Enter` or `y` sends it. This only works in the terminal, never from a
-phone.
+phone or the [page in the browser](web.md).
 
 On Linux and macOS, `n` changes the priority of a process: its nice value, from -20 to 19. The higher
 it is, the more the process lets others go first. `←` and `→` choose, and `Enter` sets it. On Linux
@@ -165,7 +165,7 @@ receiver, a line says so: alerts are only shown here then, and nobody gets a mes
 |---|---|
 | `preset` | Comes with Pocketop. It can be changed and switched off, but not removed |
 | `changed` | A preset that was changed. `x` brings the original back |
-| `own` | Made here or in the app |
+| `own` | Made here, in the app or on the page in the browser |
 | `file` | From the config file. It opens to look at, and is changed in the file |
 
 In a form, `Tab` goes to the next field, `Ctrl-S` saves, `Ctrl-U` empties a text and `Esc` leaves.

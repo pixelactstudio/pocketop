@@ -2,11 +2,11 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { share, when } from '@pocketop/client/format.ts';
+import { samplesOf } from '@pocketop/client/measures.ts';
 
-import type { State } from '../lib/connection.ts';
-import { clean } from '../lib/check.ts';
-import { share, when } from '../lib/format.ts';
-import { samplesOf } from '../lib/measures.ts';
 import { addressOf, answerOf, checksFor, nextTry } from '../lib/offline.ts';
 import { Button } from './button.tsx';
 import { LastMinute } from './last-minute.tsx';

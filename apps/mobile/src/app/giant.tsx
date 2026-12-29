@@ -2,12 +2,12 @@
 import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { capacity, clockExactly, count, listed, plural, power, share, size, speed } from '@pocketop/client/format.ts';
+import { percent, sum } from '@pocketop/client/live.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
 import { isAway, layersOf, missingText, MOST_PARTS, present, whole, type Part } from '@/lib/all-machines';
-import { clean } from '@/lib/check';
-import { capacity, clockExactly, count, listed, plural, power, share, size, speed } from '@/lib/format';
-import { percent, sum } from '@/lib/live';
-import { niceTop } from '@/lib/series';
 import { useMachines, watchAWhile, type Entry } from '@/machines';
 import { TopBar } from '@/ui/bars';
 import { LiveGraph } from '@/ui/graphs/live';
@@ -18,7 +18,6 @@ import { Groups, Headline, Legend } from '@/ui/stage';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
 import { Says } from '@/ui/waiting';
-
 import phone from '../../modules/pocketop-phone';
 
 const NEEDS = { cpu: true, memory: true, disks: true, networks: true, gpus: true, busiest: true };

@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
-import { partOf } from '../../lib/format.ts';
+import { partOf } from '@pocketop/client/format.ts';
 import { INSTALLED } from '../../update.ts';
 import { useClip } from '../carousel.tsx';
 import { Logo } from '../logo.tsx';

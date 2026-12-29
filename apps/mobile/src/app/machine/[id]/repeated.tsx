@@ -1,11 +1,11 @@
 // One thing that kept coming back: how often in the last 7 days, when, and each time as a row.
 import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { pastAlerts } from '@pocketop/client/events.ts';
+import { capital, saidOf, thingKey, timesText } from '@pocketop/client/said.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { pastAlerts } from '@/lib/events';
 import { ALERT_EVENTS } from '@/lib/notifications';
-import { capital, saidOf, thingKey, timesText } from '@/lib/said';
 import { useAlerts } from '@/machines';
 import { FiredStrip } from '@/ui/alert-stage';
 import { TimeRows } from '@/ui/fired-list';

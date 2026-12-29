@@ -1,0 +1,26 @@
+/* The pages of the tab Settings. Shared styles and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `settings-`. */
+@layer components {
+  /* What is recorded, then how long and how often, beside each other where there is room. Where
+     this page may not save, the lines for the config file come last, on a phone too. */
+  .settings-recording { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'what' 'times'; align-items: start; gap: 24px 56px; }
+  .settings-recording.with-file { grid-template-areas: 'what' 'times' 'file'; }
+  .settings-what { grid-area: what; }
+  .settings-times { grid-area: times; }
+  .settings-file { grid-area: file; }
+  .settings-file p, .settings-file .command { max-width: 40rem; }
+  @container main (min-width: 900px) {
+    .settings-recording { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: 'what times'; }
+    .settings-recording.with-file { grid-template-areas: 'what times' 'file times'; grid-template-rows: auto 1fr; }
+  }
+  .settings-warning { color: var(--critical); }
+  .settings-link { text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+
+  /* The settings of this browser: two columns where there is room. */
+  .settings-browser { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; align-items: start; gap: 32px 56px; }
+  .settings-column { display: flex; flex-direction: column; gap: 32px; min-width: 0; max-width: 34rem; }
+  @container main (min-width: 900px) {
+    .settings-browser { grid-template-columns: repeat(2, minmax(0, 34rem)); }
+  }
+  .settings-choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; }
+}

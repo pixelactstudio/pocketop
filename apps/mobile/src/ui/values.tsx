@@ -1,7 +1,7 @@
 // Shares, columns and facts: things with a limit or a size, and values side by side.
 import { StyleSheet, View } from 'react-native';
+import type { Fallback } from '@pocketop/client/kinds.ts';
 
-import type { Fallback } from '../lib/kinds.ts';
 import { Arrow, Icon } from './icon.tsx';
 import { Mark } from './mark.tsx';
 import { RowFrame, SIGNS, Words } from './rows.tsx';

@@ -1,13 +1,13 @@
 // Everything that ran at a moment of the past.
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useState } from 'react';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { clock, count, day, share } from '@pocketop/client/format.ts';
+import { appName } from '@pocketop/client/measures.ts';
+import { asProcesses } from '@pocketop/client/past.ts';
+import { rowsOfProcesses, shortService, shownValues, type Sort, SORTS } from '@pocketop/client/running.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { clock, count, day, share } from '@/lib/format';
 import { numberOf } from '@/lib/links';
-import { appName } from '@/lib/measures';
-import { asProcesses } from '@/lib/past';
-import { rowsOfProcesses, shortService, shownValues, type Sort, SORTS } from '@/lib/running';
 import { TopBar } from '@/ui/bars';
 import { Chips } from '@/ui/button';
 import { useAnswer, useEntry } from '@/ui/machine';

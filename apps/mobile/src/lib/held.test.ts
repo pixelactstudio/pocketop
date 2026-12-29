@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Connection, State } from '@pocketop/client/connection.ts';
 
 import { followShown, hold, shownOf } from '../held.ts';
-import type { Connection, State } from './connection.ts';
 
 /** Only what a held graph needs of a connection. */
 const connect = () => {

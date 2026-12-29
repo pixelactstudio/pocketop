@@ -1,15 +1,15 @@
 // Alerts as rows, with the same thing in one row however often it came back, and one strip that says
 // when they fired.
-import { clean, cleanText } from '../lib/check.ts';
-import type { PastAlert } from '../lib/events.ts';
-import { span, when } from '../lib/format.ts';
-import { capital, saidOf, thingKey, timesText } from '../lib/said.ts';
+import { RANK } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { PastAlert } from '@pocketop/client/events.ts';
+import { span, when } from '@pocketop/client/format.ts';
+import { capital, saidOf, thingKey, timesText } from '@pocketop/client/said.ts';
+
 import { FiredStrip } from './alert-stage.tsx';
 import { useNow } from './now.ts';
 import { useOpenPage } from './program-rows.tsx';
 import { FactRow, ListRow, SIGNS } from './rows.tsx';
-
-export const RANK = { critical: 2, warning: 1, info: 0 };
 
 /** Opens an alert, or the page of all its times. */
 export function useOpenAlerts() {

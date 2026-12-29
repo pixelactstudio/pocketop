@@ -1,0 +1,118 @@
+/* Styles of the pages about the machines. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `machines-`. */
+@layer components {
+  .machines-wrap { --pad: max(16px, calc((100cqw - var(--wide)) / 2)); --in: calc(var(--pad) + 16px); }
+  .machines-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px var(--in) 18px; }
+  .machines-head > .icon-button { margin-left: -8px; }
+  .machines-head > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .machines-wrap > .sheet { --ground: var(--sheet); padding: 24px var(--in) 32px; }
+  /* A command in a sentence breaks where it does not fit, also in a dialog, which is outside the page. */
+
+  /* One column, and two where each has room for a command. */
+  .machines-add,
+  .machines-edit { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 32px; }
+  .machines-add { grid-template-areas: 'run' 'paste' 'install'; }
+  .machines-run { grid-area: run; }
+  .machines-paste { grid-area: paste; }
+  .machines-install { grid-area: install; }
+  .machines-column { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+
+  .machines-rights { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .machines-rights legend { padding: 0 0 4px; font-weight: 500; }
+  .machines-rights .form-field { padding: 6px 0; }
+
+  /* A field, a message and its command are one column, narrower than a wide window gives. */
+  .machines-paste > *,
+  .machines-edit .form { max-width: 520px; }
+  .machines-edit .form > .button { align-self: flex-start; }
+  .machines-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
+  .machines-problem > p,
+  .machines-notice > p { max-width: 38rem; }
+  .machines-problem > .command,
+  .machines-notice > .command { align-self: stretch; max-width: 38rem; }
+  .machines-problem.danger h3,
+  .machines-notice.danger h2 { color: var(--critical); }
+  .machines-notice h2 .icon,
+  .machines-problem h3 .icon { display: inline; margin-right: 8px; vertical-align: -3px; }
+  .machines-notice { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; overflow-wrap: anywhere; }
+
+  .machines-arrived { display: flex; flex-direction: column; gap: 12px; }
+  .machines-who { display: flex; align-items: center; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
+  .machines-arrived .facts,
+  .machines-edit .facts { max-width: 520px; }
+  .machines-may { margin-top: 8px; }
+
+  .machines-one { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .machines-one > p { max-width: 38rem; }
+  .machines-one > .command { align-self: stretch; max-width: 38rem; }
+
+  @container main (min-width: 900px) {
+    .machines-add,
+    .machines-edit { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; }
+    /* What the second column is longer goes below the last one of the first. */
+    .machines-add { grid-template-areas: 'run paste' 'install paste'; grid-template-rows: auto 1fr; }
+  }
+  @container main (max-width: 599px) {
+    .machines-wrap { --in: 16px; }
+    .machines-head { padding-top: 12px; padding-bottom: 12px; }
+  }
+
+  /* ---- Tables of all machines and of their alerts */
+  .machines-table { container: machines / inline-size; }
+  .machines-table thead th,
+  .machines-table thead tr::after { position: sticky; top: 56px; z-index: 1; background: var(--sheet); }
+  .machines-table tbody tr { height: 60px; }
+  .machines-table tbody td { font-size: 14px; }
+  .machines-row { cursor: pointer; }
+  .machines-gone th .machines-name { color: var(--text-quiet); }
+  .machines-name { display: inline-block; max-width: 100%; border-radius: 6px; font-size: 16px; line-height: 22px; font-weight: 600; letter-spacing: -0.005em; overflow-wrap: anywhere; vertical-align: top; }
+  .machines-table th .sys { display: flex; }
+  .machines-under { display: block; font-size: 13px; line-height: 18px; color: var(--text-quiet); overflow: hidden; text-overflow: ellipsis; }
+  /* The state stands after the name, and what is left over goes to it. */
+  .machines-all .machines-c-name { width: 300px; }
+  .machines-table .machines-c-state,
+  .machines-table .machines-c-machine { text-align: left; white-space: normal; }
+  .machines-table thead th.machines-c-state button,
+  .machines-table thead th.machines-c-machine button { flex-direction: row; }
+  .machines-c-cpu { width: 88px; }
+  .machines-c-memory { width: 130px; }
+  .machines-c-disk { width: 130px; }
+  .machines-c-speed { width: 112px; }
+  .machines-c-uptime { width: 104px; }
+  .machines-c-machine { width: 220px; }
+  .machines-c-since { width: 140px; }
+  .machines-firing tbody td { overflow-wrap: anywhere; white-space: normal; }
+  .machines-critical { color: var(--critical); }
+  .machines-warning { color: var(--warning); }
+  .machines-link { text-decoration: underline; text-underline-offset: 3px; }
+  .machines-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: currentColor; }
+  .circle.machines-critical { color: var(--critical); }
+  .circle.machines-warning { color: var(--warning); }
+  .machines-table tbody td a { border-radius: 6px; }
+  .machines-table th .machines-narrow { display: none; }
+  .machines-asking { align-self: stretch; }
+  .machines-silent { align-self: stretch; margin-top: 16px; }
+  .machines-one > .machines-table { align-self: stretch; }
+
+  @container machines (max-width: 1099px) {
+    .machines-widest { display: none; }
+  }
+  @container machines (max-width: 859px) {
+    .machines-table .machines-wide { display: none; }
+    .machines-all .machines-c-name { width: 34%; }
+  }
+  @container machines (max-width: 599px) {
+    .machines-table .machines-c-state { display: none; }
+    .machines-all .machines-c-name { width: auto; }
+    .machines-table th .machines-narrow { display: block; font-size: 13px; line-height: 18px; }
+    .machines-table th .sys { display: none; }
+    .machines-c-cpu { width: 56px; }
+    .machines-c-memory,
+    .machines-c-disk { width: 82px; }
+    .machines-c-since { width: 76px; }
+    .machines-under { font-size: 12px; }
+    .machines-firing .circle { display: none; }
+    .machines-firing .machines-critical ~ .words .title { color: var(--critical); }
+    .machines-firing .machines-warning ~ .words .title { color: var(--warning); }
+  }
+}

@@ -2,9 +2,9 @@
 // refresh. While the machine is offline it works everywhere, and tries to connect at once.
 import { createContext, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { RefreshControl, type RefreshControlProps } from 'react-native';
+import type { Connection, State } from '@pocketop/client/connection.ts';
 
 import phone from '../../modules/pocketop-phone/index.ts';
-import type { Connection, State } from '../lib/connection.ts';
 import { useTheme } from './theme.ts';
 
 /** For what scrolls on a page. */

@@ -62,6 +62,10 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 
 More for those who make one: [Find mistakes](build-a-face.md#find-mistakes).
 
+## The page in the browser
+
+[When it does not work](web.md#when-it-does-not-work) has the messages of the page and of `pocketop web`.
+
 ## The phone
 
 [When it does not connect](android.md#when-it-does-not-connect) has the messages of the app.

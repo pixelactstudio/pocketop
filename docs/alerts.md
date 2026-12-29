@@ -8,7 +8,8 @@ what to watch for. A **receiver** is where the message goes: your phone, a chat 
 
 There are two places to set them up, and both apply while the agent runs:
 
-- The [**Alerts** tab](tui.md#alerts) of the terminal interface, and the app. This is the easy way.
+- The [**Alerts** tab](tui.md#alerts) of the terminal interface, the [page in the browser](web.md) and the
+  app. This is the easy way.
 - The config file (`pocketop config path`). It is good for setting up several machines the same way.
   Some things only work there: routes, quiet hours, `recovery`, the heartbeat, headers of a webhook,
   and secrets from a file or the environment.
@@ -23,13 +24,13 @@ To let a paired device change alerts:
 sudo pocketop devices allow <id> --alerts
 ```
 
-This sets all rights of the device at once, so also name those that it should keep, such as `--kill`.
+This gives that one right, and keeps the others.
 
 The device can then make this machine send messages to any address, also inside your network, and
 sees parts of the answer when that fails. So give it only to your own devices. Changes are recorded
 in the history.
 
-Alerts are shown in the terminal interface and the app right away. To get a message as well, there are
+Alerts are shown in the terminal interface, the page in the browser and the app right away. To get a message as well, there are
 two ways.
 
 A **receiver** gets it at once, because the machine sends it. This is the one to rely on. In the
@@ -177,7 +178,8 @@ In local time. Critical alerts are sent anyway. All others wait: at the end of t
 get a message for those that are still firing, with the value of that moment. Alerts that ended by
 themselves in the meantime are only in the history.
 
-The app can change them too, with the right `--alerts`, as long as the config file has none.
+The page in the browser and the app can change them too, as long as the config file has none. A paired
+device needs the right `--alerts` for it.
 
 ### Who gets what
 

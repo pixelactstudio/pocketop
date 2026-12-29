@@ -82,6 +82,10 @@ pub fn uninstall(purge: bool) -> Result {
     if purge {
         confirm_purge(&[CONFIG_DIR, STATE_DIR])?;
     }
+    let user = std::env::var("SUDO_UID")
+        .ok()
+        .and_then(|id| id.parse().ok());
+    super::turn_off_page(user.unwrap_or(0));
     let _ = output("/bin/launchctl", &["bootout", SERVICE]);
     remove(PLIST)?;
     // A link there belongs to Homebrew.

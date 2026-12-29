@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
+import { UPDATE } from '@pocketop/client/admin.ts';
 
 import { copy } from '@/copy';
 import { TopBar } from '@/ui/bars';
 import { Button, Segments } from '@/ui/button';
 import { Command } from '@/ui/first-run';
-import { Page, UPDATE, useSay } from '@/ui/page';
+import { Page, useSay } from '@/ui/page';
 import { SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Text } from '@/ui/text';

@@ -1,0 +1,130 @@
+/* Styles of the history screens. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `history-`. */
+@layer components {
+  /* ---- The graphs on the stage, and beside them from 1000 px what they are about */
+  .history { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .history > .history-main { --ground: var(--stage); min-width: 0; }
+  .history > .history-side { gap: 32px; min-width: 0; margin-top: 0; }
+  @container main (min-width: 1000px) {
+    /* The side goes on to the edge of a wide window, so its margin comes on top of its width. */
+    .history { grid-template-columns: minmax(0, 1fr) calc(clamp(340px, 30%, 440px) + var(--pad) - var(--side-pad)); grid-template-rows: 1fr; }
+    .history > .history-main { --in-right: 24px; }
+    .history > .history-side { --in-left: 24px; margin-top: 16px; border-radius: 28px 0 0; }
+  }
+
+  .history-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  .history-bar .segment button { padding: 0 14px; }
+  /* A phone: the five ranges share the width. */
+  @media (max-width: 599px) {
+    .history-bar .segment, .history-filters .segment { width: 100%; }
+    .history-bar .segment button, .history-filters .segment button { flex: 1 0 auto; padding: 0 2px; font-size: 13px; }
+  }
+  .history-step { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .history-step > span { text-align: center; }
+  .history-step button:disabled { opacity: 0.35; cursor: default; background: none; }
+  .history-note { font-size: 13px; line-height: 18px; }
+  .history-link { color: var(--accent); font-weight: 500; border-radius: 6px; }
+  .history-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .history-title { border-radius: 6px; }
+  .history-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .history-more { align-self: flex-start; }
+
+  /* ---- Events */
+  .history-event { display: flex; align-items: center; gap: 4px; margin-right: -8px; }
+  .history-event > .item { flex: 1; min-width: 0; margin-right: 0; }
+  .history-event .title, .history-again .title { font-size: 15px; line-height: 20px; }
+  .circle.history-sign.warning { color: var(--warning); }
+  .circle.history-sign.critical { color: var(--critical); }
+  .history-day { padding: 8px 0 4px; font-size: 13px; line-height: 18px; font-weight: 500; }
+  .history-again { --in-left: 0px; --in-right: 0px; }
+  .history-again > summary { list-style: none; cursor: pointer; }
+  .history-again > summary::-webkit-details-marker { display: none; }
+  .history-again > summary:hover { background: var(--pressed); }
+  .history-again[open] > :not(summary) { margin-top: 8px; }
+  .history-fold { color: var(--text-faint); }
+  .history-times .item { min-height: 40px; }
+
+  /* ---- Two columns below a page's head */
+  .history-two { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 32px; }
+  .history-two > * { min-width: 0; }
+  .history-stack { display: flex; flex-direction: column; gap: 32px; }
+  @container main (min-width: 1000px) {
+    .history-two { grid-template-columns: minmax(0, 1fr) clamp(340px, 30%, 440px); column-gap: 48px; }
+    .history-two.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  /* A graph in one of two columns stays in it. */
+  .history-two .graphs { margin: 0; }
+  .history-two .graph-axis .end { right: 0; }
+  .history-two .recorded-head { padding-left: 0; padding-right: 0; }
+
+  .history-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+
+  /* ---- Who used what. Narrow, only the columns of what it is sorted by are there. */
+  .history-table { container: history-table / inline-size; }
+  .history-table .history-value { width: 96px; }
+  .history-addresses .history-value { width: 104px; }
+  .history-table .history-name { text-align: left; }
+  @container history-table (max-width: 819px) {
+    .history-value:not(.on) { display: none; }
+  }
+  @container history-table (max-width: 379px) {
+    .history-table .history-value { width: 76px; }
+    .history-table .program { gap: 10px; }
+    .history-table .program .mark { width: 32px; height: 32px; border-radius: 10px; }
+  }
+
+  @media (max-width: 599px) {
+    .history-ran .section-head .aside { flex: 1 0 100%; justify-content: space-between; }
+    .history-ran .field { flex: 1; }
+  }
+
+  /* ---- The night watch: black also in the light theme */
+  .history-night {
+    --stage: #000000;
+    --sheet: #000000;
+    --line: #222222;
+    --raised: #2d2d2d;
+    --text: #fafafa;
+    --text-quiet: #a9a9a9;
+    --text-faint: #8a8a8a;
+    --accent: #58a0f2;
+    --warning: #f0b23c;
+    --critical: #fb756b;
+    --old: #7c7c7c;
+    color-scheme: dark;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    background: #000000;
+    color: var(--text);
+  }
+  .history-night[open] { display: flex; flex-direction: column; }
+  .history-night:focus-visible { outline: none; }
+  .history-night-close { position: absolute; z-index: 1; top: 12px; right: 12px; color: var(--text-faint); }
+  /* The margin is the room that the words move in. */
+  .history-night-words { flex: 1; min-height: 0; overflow: auto; margin-right: 12px; padding: 24px 20px 24px 32px; }
+  .history-night-head { display: flex; justify-content: space-between; gap: 24px; padding-right: 48px; font-size: 24px; line-height: 32px; font-weight: 600; color: var(--text-quiet); }
+  .history-night-head span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history-night-number { font-size: clamp(112px, min(24vw, 32vh), 320px); line-height: 1.1; font-weight: 600; letter-spacing: -0.05em; opacity: 0.68; }
+  .history-night.is-old .history-night-number { color: var(--text-quiet); }
+  .history-night-says { display: flex; align-items: center; gap: 8px; font-size: 18px; line-height: 24px; color: var(--text-quiet); overflow-wrap: anywhere; }
+  .history-night .warning { color: var(--warning); }
+  .history-night .critical { color: var(--critical); }
+  .history-night-since { max-width: 44rem; margin-top: 32px; color: var(--text-quiet); }
+  .history-night-since h2 { margin-bottom: 8px; font-size: 14px; line-height: 20px; font-weight: 500; }
+  .history-night-since li { display: flex; gap: 16px; padding: 2px 0; overflow-wrap: anywhere; }
+  .history-night-since li > span:last-child { min-width: 0; }
+  .history-night-graph { flex: none; padding-bottom: 8px; }
+  .history-night .live { height: clamp(120px, 30vh, 260px); }
+  @media (max-width: 599px) {
+    .history-night-words { padding: 24px 12px 16px 24px; }
+    .history-night-head { font-size: 18px; line-height: 24px; }
+  }
+}

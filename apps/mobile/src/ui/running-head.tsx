@@ -1,7 +1,7 @@
 // The number above a list of the tab Running, with what can be done with the list.
 import { StyleSheet, View } from 'react-native';
+import { count } from '@pocketop/client/format.ts';
 
-import { count } from '../lib/format.ts';
 import { IconButton } from './button.tsx';
 import { Headline } from './stage.tsx';
 

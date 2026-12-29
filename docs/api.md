@@ -690,7 +690,7 @@ The request `alerts` gives all that are firing. You rarely need it, because the
 |---|---|---|
 | `preset` | Pocketop | yes, it then becomes `changed` |
 | `changed` | Pocketop, and somebody changed it | yes. Removing it brings the original back |
-| `own` | Somebody made it, here or in the app | yes |
+| `own` | Somebody made it, here, in the app or on the page in the browser | yes |
 | `file` | The config file | no, only there |
 
 `setRule` makes a rule. To change one, put its old name into `before`, because the name itself can change

@@ -1,8 +1,8 @@
 // What was received and sent over time, on the pages of the network and of one interface.
-import { speed, speedParts } from '../lib/format.ts';
-import { together } from '../lib/measures.ts';
-import { summary } from '../lib/range.ts';
-import { combine, niceTop } from '../lib/series.ts';
+import { speed, speedParts } from '@pocketop/client/format.ts';
+import { together } from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { combine, niceTop } from '@pocketop/client/series.ts';
 import { useEntry } from './machine.tsx';
 import { RecordedSection } from './recorded-section.tsx';
 

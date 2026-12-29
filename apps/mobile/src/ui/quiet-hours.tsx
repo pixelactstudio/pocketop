@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Recording } from '@pocketop/protocol';
+import { quietText } from '@pocketop/client/alerting.ts';
+import { cleanText } from '@pocketop/client/check.ts';
+import { Outdated, type State } from '@pocketop/client/connection.ts';
+import { clock } from '@pocketop/client/format.ts';
+import { clockOf, eveningFirst, isInFile, minutesAhead, quietHoursOf } from '@pocketop/client/recording.ts';
 
 import { copy } from '../copy.ts';
-import { cleanText } from '../lib/check.ts';
-import { Outdated, type State } from '../lib/connection.ts';
-import { clock } from '../lib/format.ts';
-import { clockOf, eveningFirst, isInFile, minutesAhead, quietHoursOf } from '../lib/recording.ts';
 import { Field, OptionRow, Result } from './alerts.tsx';
 import { Button } from './button.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
@@ -27,12 +28,6 @@ const HOURS = {
   until: ['05:00', '06:00', '07:00', '08:00', '09:00'],
 };
 type End = keyof typeof PROPOSED;
-
-/** `22:00 to 07:00`, or `None`. */
-export function quietText(hours: string | null): string {
-  const found = quietHoursOf(hours);
-  return found ? `${found.from} to ${found.until}` : (hours ?? 'None');
-}
 
 export function QuietHours({
   visible,

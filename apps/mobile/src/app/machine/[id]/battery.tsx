@@ -1,11 +1,11 @@
 // Battery: how full it is and until when it lasts, what goes in or out, and what was recorded.
 import { View } from 'react-native';
+import { batteryEnd, batterySince, batteryTimes } from '@pocketop/client/battery.ts';
+import { clock, count, power, share, span } from '@pocketop/client/format.ts';
+import { samplesOf } from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse } from '@pocketop/client/programs.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { batteryEnd, batterySince, batteryTimes } from '@/lib/battery';
-import { clock, count, power, share, span } from '@/lib/format';
-import { samplesOf } from '@/lib/measures';
-import { niceTop } from '@/lib/series';
-import { busiestPrograms, byUse } from '@/lib/programs';
 import { useMachineState } from '@/machines';
 import { AheadGraph } from '@/ui/graphs/ahead';
 import { Lane } from '@/ui/graphs/lanes';

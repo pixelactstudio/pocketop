@@ -1,11 +1,12 @@
 ---
 title: Device protocol
-description: How the Android app connects to the agent and proves who it is
+description: How a paired device connects to the agent and proves who it is
 ---
 
-The Android app talks to the agent over a WebSocket inside TLS. After a device has proven who it
-is, both sides exchange the messages from `apps/agent/crates/core/src/protocol.rs`. Their
-TypeScript types are generated into `packages/protocol`.
+The Android app talks to the agent over a WebSocket inside TLS, and so does `pocketop web` for the
+machines that are paired with it. After a device has proven who it is, both sides exchange the
+messages from `apps/agent/crates/core/src/protocol.rs`. Their TypeScript types are generated into
+`packages/protocol`.
 
 Bytes are written as base64url without padding.
 
@@ -39,7 +40,8 @@ address looks like this: `h=%5Bfd7a:115c:a1e0::7%5D:7677`. The QR code shows the
 ## Proving who you are
 
 Each device has its own ECDSA P-256 key. On Android it lives in the Keystore and cannot be
-exported. The agent sends nothing about the machine until the device has signed a challenge.
+exported. `pocketop web` has one key for each machine, in a file that only its user can read. The
+agent sends nothing about the machine until the device has signed a challenge.
 
 1. The agent sends a random challenge of 32 bytes:
 

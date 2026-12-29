@@ -1,7 +1,7 @@
 // What to say about a machine that cannot be reached: what each address answered, and what to check.
-import { placeOf } from './addresses.ts';
-import type { Tried } from './connection.ts';
-import { splitHost } from './link.ts';
+import { placeOf } from '@pocketop/client/addresses.ts';
+import type { Tried } from '@pocketop/client/connection.ts';
+import { splitHost } from '@pocketop/client/link.ts';
 
 const ANSWERS: Record<string, string> = {
   network: 'No answer',

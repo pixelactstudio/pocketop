@@ -2,8 +2,8 @@
 // or why it cannot be reached.
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import type { State } from '@pocketop/client/connection.ts';
 
-import type { State } from '../lib/connection.ts';
 import { Button } from './button.tsx';
 import { useEntry } from './machine.tsx';
 import { WaitingRow } from './rows.tsx';

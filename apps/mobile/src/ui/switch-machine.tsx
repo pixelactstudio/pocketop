@@ -3,8 +3,8 @@
 import { useRouter, useSegments } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { matching, tagsOf, type Listed } from '@pocketop/client/order.ts';
 
-import { matching, tagsOf, type Listed } from '@/lib/order';
 import { useMachines, type Entry } from '@/machines';
 import { Chips } from './button.tsx';
 import { ROW_NEEDS, useGlance, useListed } from './glance.ts';

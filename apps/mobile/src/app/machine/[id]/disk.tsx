@@ -2,15 +2,15 @@
 // filled up over time.
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import { aboutDisk } from '@pocketop/client/alert-me.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { partOf, share, since, size, speed } from '@pocketop/client/format.ts';
+import { percent } from '@pocketop/client/live.ts';
+import { diskLimit, momentText, samplesOf, together } from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { saidOf } from '@pocketop/client/said.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { aboutDisk } from '@/lib/alert-me';
-import { clean, cleanText } from '@/lib/check';
-import { partOf, share, since, size, speed } from '@/lib/format';
-import { percent } from '@/lib/live';
-import { diskLimit, momentText, samplesOf, together } from '@/lib/measures';
-import { summary } from '@/lib/range';
-import { saidOf } from '@/lib/said';
-import { niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
 import { AlertMe } from '@/ui/alert-me';
 import { AlertLine } from '@/ui/alerts';

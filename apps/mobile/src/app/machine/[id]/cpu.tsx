@@ -1,10 +1,10 @@
 // CPU: now, per thread and by program, and what was recorded.
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { count, plural, share } from '@pocketop/client/format.ts';
+import { loadText, processorFacts, processorName, samplesOf, together } from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse, threads } from '@pocketop/client/programs.ts';
 
-import { clean } from '@/lib/check';
-import { count, plural, share } from '@/lib/format';
-import { loadText, processorFacts, processorName, samplesOf, together } from '@/lib/measures';
-import { busiestPrograms, byUse, threads } from '@/lib/programs';
 import { useMachineState } from '@/machines';
 import { LastMinute } from '@/ui/last-minute';
 import { useEntry } from '@/ui/machine';

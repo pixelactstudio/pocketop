@@ -5,8 +5,8 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { logoNames, SIGN_OF, type Kind as SignKind } from '@pocketop/client/kinds.ts';
 
-import { logoNames, SIGN_OF, type Kind as SignKind } from '@/lib/kinds';
 import { AlertDot } from '@/ui/alert-dot';
 import { AlertLine, CheckRow, Field, FoldRow, OptionRow, ReceiverRow, Result, RuleRow, Sentence, Word } from '@/ui/alerts';
 import { Count, LiveMark, Tabs, TopBar, type Tab } from '@/ui/bars';
@@ -548,10 +548,15 @@ function Rows() {
         <ProcessRow name="ffmpeg" title="ffmpeg" second="jellyfin" state="stopped" onPress={nothing} />
         <ProcessRow name="postgresql" title="postgresql" second="service, 6 processes" value="1.5 cores" other="8.6 GB" fold="folded" onPress={nothing} />
         <ProcessRow name="postgresql" title="postgresql" second="service, 6 processes" value="1.5 cores" other="8.6 GB" fold="open" onPress={nothing} />
-        <TreeRow level={1} title="ffmpeg" second="48211" value="6.1 cores" other="3.9 GB" more onPress={nothing} />
-        <TreeRow level={1} chosen title="ffmpeg" second="48211" value="6.1 cores" other="3.9 GB" />
-        <TreeRow level={2} title="ffmpeg" second="48211" value="6.1 cores" other="3.9 GB" onPress={nothing} />
-        <TreeRow level={3} title="ffmpeg" second="48211" value="6.1 cores" other="3.9 GB" onPress={nothing} />
+        {/* A family with nested siblings, and one that is deeper than the lines go. */}
+        <TreeRow level={1} title="sway" second="4941" value="0.1 cores" other="150 MB" more onPress={nothing} />
+        <TreeRow level={2} through={0b1} title="foot" second="5114" value="0 cores" other="12 MB" more onPress={nothing} />
+        <TreeRow level={3} through={0b11} chosen title="fish" second="5287" value="0 cores" other="37 MB" more />
+        <TreeRow level={4} through={0b111} title="cargo" second="5806" value="0.2 cores" other="130 MB" onPress={nothing} />
+        <TreeRow level={5} through={0b111} title="rustc" second="5979" value="2.3 cores" other="422 MB" onPress={nothing} />
+        <TreeRow level={3} through={0b11} title="fish, with a name that is far too long for one line" second="5301" value="0 cores" other="14 MB" onPress={nothing} />
+        <TreeRow level={2} through={0b1} title="firefox" second="6325" value="0.5 cores" other="717 MB" onPress={nothing} />
+        <TreeRow level={1} title="pipewire" second="7402" value="0 cores" other="6 MB" onPress={nothing} />
         <Kind>File, port, container, waiting</Kind>
         <FileRow name="Evening news.ts" path="/srv/media/tv" />
         <PortRow name="nginx" value="443" protocol="tcp" onPress={nothing} />

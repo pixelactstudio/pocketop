@@ -1,8 +1,9 @@
 // What stands in the messages of this phone, and which of them may still be there.
-import { cleanText } from './check.ts';
-import { since, span } from './format.ts';
+import { cleanText } from '@pocketop/client/check.ts';
+import { since, span } from '@pocketop/client/format.ts';
+import { saidOf } from '@pocketop/client/said.ts';
+
 import { alertLink } from './links.ts';
-import { saidOf } from './said.ts';
 import type { Tell } from './settings.ts';
 import { idOf, ignore, isIgnored, type Message, type Note, type Notifications } from './notifications.ts';
 

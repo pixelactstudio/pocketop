@@ -174,9 +174,7 @@ process with lsof.
 
 | Feature | Who has it |
 |---|---|
-| A web page | Glances, Netdata, Beszel |
 | An iPhone app | Netdata, on a paid plan |
-| Other machines on the desktop | Glances, Netdata, Beszel |
 | An HTTP API | Glances, Netdata, Beszel |
 | Disk health (SMART) | Glances, Netdata, Beszel |
 | Intel graphics on Linux | btop, bottom, Glances, Netdata, Beszel |

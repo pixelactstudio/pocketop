@@ -3,11 +3,11 @@
 import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { plural, size, when } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { plural, size, when } from '@/lib/format';
-import { sum } from '@/lib/live';
-import { niceTop } from '@/lib/series';
 import { STARTED, useMachines, type Entry } from '@/machines';
 import { TopBar } from '@/ui/bars';
 import { Chips } from '@/ui/button';

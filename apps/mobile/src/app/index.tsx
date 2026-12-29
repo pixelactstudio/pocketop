@@ -3,10 +3,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { FlatList, GestureDetector, RefreshControl } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { plural, since } from '@pocketop/client/format.ts';
+import { matching, movedTo } from '@pocketop/client/order.ts';
 
-import { plural, since } from '@/lib/format';
 import { hasNew } from '@/lib/notifications';
-import { matching, movedTo } from '@/lib/order';
 import { sheetFor } from '@/lib/telemetry';
 import { arrange, useMachines, type Entry } from '@/machines';
 import { newsPage } from '@/lib/news';
@@ -33,7 +33,6 @@ import { Text } from '@/ui/text';
 import { space, useTheme } from '@/ui/theme';
 import { UpdateLine } from '@/ui/update-line';
 import { usePick, usePresent } from '@/ui/use-live';
-
 import phone from '../../modules/pocketop-phone';
 
 /** More machines than this stand in small rows, with a search. */

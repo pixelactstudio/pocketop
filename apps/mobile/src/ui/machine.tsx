@@ -1,10 +1,10 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react';
 import { ToastAndroid, View } from 'react-native';
+import { Disconnected, type Action } from '@pocketop/client/connection.ts';
+import { readable } from '@pocketop/client/rules.ts';
 
 import phone from '../../modules/pocketop-phone/index.ts';
-import { Disconnected, type Action } from '../lib/connection.ts';
-import { readable } from '../lib/rules.ts';
 import { useMachines, type Entry } from '../machines.ts';
 import { TopBar } from './bars.tsx';
 import { counted, useRound } from './pull.tsx';

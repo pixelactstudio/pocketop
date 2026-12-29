@@ -1,0 +1,149 @@
+/* Styles of what runs: programs, services, containers, ports and logs. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `running-`. */
+@layer components {
+  .running-list { container: running / inline-size; }
+  /* The lines that say who started whom, see `TreeLines`. Each level is `--step` further in. The line
+     of the first one begins under the middle of the mark of its row, and its name stands below the
+     name there. `--most` levels have lines; what is deeper stands one step further in, without. */
+  .running-table { --mark: 46px; --name: 78px; --step: 24px; --in: 8px; --gap: 6px; --most: 8; }
+  /* The color of the row, on a box of its own: here the shadow of the cell does not get out of the table. */
+  .running-table tbody tr > :first-child { position: relative; isolation: isolate; background: none; box-shadow: none; }
+  .running-table tbody tr > :first-child::before { content: ''; position: absolute; z-index: -1; inset: 0 0 0 -10px; border-radius: 12px 0 0 12px; background: var(--row); }
+  .running-member { padding-left: calc(var(--name) + (min(var(--level), var(--most) + 1) - 1) * var(--step)); }
+  .running-tree { position: absolute; inset: 0; pointer-events: none; color: color-mix(in srgb, var(--text-faint) 65%, var(--sheet)); }
+  .running-tree i { position: absolute; top: 0; bottom: 0; left: calc(var(--name) + (var(--column) - 2) * var(--step) + var(--in) - .75px); --turn: calc(var(--step) - var(--in) - var(--gap) + .75px); }
+  .running-tree i[data-column='1'] { left: calc(var(--mark) - .75px); --turn: calc(var(--name) - var(--gap) - var(--mark) + .75px); }
+  .running-tree i.on::before, .running-tree i.own::after { content: ''; position: absolute; box-sizing: border-box; top: 0; left: 0; border-left: 1.5px solid; }
+  .running-tree i.on::before { bottom: 0; }
+  /* The turn to the row, in its middle whatever its height. */
+  .running-tree i.own::after { bottom: 50%; width: var(--turn); border-bottom: 1.5px solid; border-bottom-left-radius: 8px; }
+  .running-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .running-bar .field.small { margin-left: auto; }
+
+  /* A row keeps one height: a long name ends in dots, and its details say it whole. */
+  .running-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .running-cell .program { flex: 1; }
+  .running-cell .words { flex: 1; }
+  .running-table .program .title, .running-table .program .second { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .running-toggle { flex: none; width: 28px; margin-left: -6px; color: var(--text-quiet); }
+  .running-c-pid { width: 80px; }
+  .running-c-user { width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .running-table tbody td.running-c-user { padding-left: 12px; }
+  .running-bar .chips { padding: 0; }
+  .running-bad { color: var(--critical); font-weight: 600; }
+  .running-c-state { width: 96px; }
+  .running-c-since { width: 128px; }
+  .running-c-count { width: 80px; }
+  .running-c-status { width: 200px; overflow: hidden; text-overflow: ellipsis; }
+  .running-table tbody td.running-c-status { padding-left: 12px; }
+  /* Every number is to be read, so a long list of them breaks. */
+  .running-c-ports { width: 144px; white-space: normal; }
+  .running-c-place { width: 152px; overflow: hidden; text-overflow: ellipsis; }
+  .running-c-address { width: 184px; overflow: hidden; text-overflow: ellipsis; }
+  .running-table tbody td.running-c-place, .running-table tbody td.running-c-address { padding-left: 12px; }
+  .running-narrow { display: none; }
+  .running-gap:hover { --row: var(--ground); }
+  .running-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 17px; line-height: 24px; font-weight: 600; }
+  .running-state > .quiet { font-weight: 400; }
+  .running-state > .running-bad + .quiet { font-size: 15px; }
+  .running-warning { color: var(--warning); }
+  .running-critical { color: var(--critical); }
+
+  /* A line of a log: time, source and message, one below the other where there is little room. */
+  .running-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding: 4px 0; font-size: 13px; line-height: 18px; }
+  .running-line time { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .running-source { flex: none; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-quiet); font-weight: 500; }
+  .running-message { flex: 1 1 100%; min-width: 0; font-family: ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .running-line.warning .running-message { color: var(--warning); }
+  .running-line.critical .running-message { color: var(--critical); }
+  .running-line mark { background: var(--chosen); color: var(--on-chosen); border-radius: 3px; }
+  /* The log scrolls on its own, so what filters it stays in reach. */
+  .running-sources { max-width: 240px; }
+  .running-bar .running-sources + .field.small { margin-left: auto; }
+  .running-written { display: flex; flex-direction: column; gap: 8px; }
+  .running-until { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .running-log-box { position: relative; }
+  .running-log { position: relative; height: max(320px, calc(100dvh - 540px)); overflow-y: auto; overflow-anchor: none; margin: 0 -8px; padding: 0 8px; list-style: none; border-block: 1px solid var(--line); }
+  .running-log > li[data-id] { border-radius: 8px; padding: 0 8px; margin: 0 -8px; }
+  .running-log > li[data-id]:hover, .running-log > li.is-open { background: var(--raised); }
+  .running-log .running-line { flex-wrap: nowrap; }
+  .running-log .running-source { width: 16ch; }
+  .running-log .running-message { flex: 1; }
+  .running-log-start { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0; text-align: center; }
+  .running-day { padding: 12px 0 4px; font-size: 13px; font-weight: 600; }
+  /* In the room of the line's first row, so that it makes none higher. */
+  .running-line-more { align-self: flex-start; width: 24px; height: 18px; border-radius: 6px; opacity: 0; }
+  li:hover > .running-line > .running-line-more, .running-line-more:focus-visible, .running-line-more[aria-expanded='true'] { opacity: 1; }
+  @media (hover: none) { .running-line-more { opacity: 1; } }
+  .running-line-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
+  .running-line-actions .button { background: var(--track); white-space: normal; height: auto; min-height: 36px; overflow-wrap: anywhere; }
+  .running-newer { position: absolute; bottom: 12px; left: 50%; translate: -50% 0; box-shadow: 0 8px 24px var(--veil); }
+  .running-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-faint); border-radius: 4px; }
+  .running-link:hover { text-decoration-color: currentColor; }
+  /* A list in the details has no row above the first level, so that one has no lines. */
+  .item.running-branch { --name: 12px; --step: 20px; --in: 8px; --gap: 4px; --most: 6; position: relative; padding-left: calc(var(--name) + (min(var(--level), var(--most) + 1) - 1) * var(--step)); }
+  .running-branch .running-tree :is([data-column='1'], [data-column='7'], [data-column='8']) { display: none; }
+  .running-span { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .running-span > span:nth-child(2) { display: flex; }
+  .running-span button:disabled { opacity: 0.35; cursor: default; }
+  .running-span > .quiet { margin-left: auto; }
+  /* The live graph goes from edge to edge of the page or panel that it stands in. */
+  .running-live { --stage: var(--sheet); --pad: var(--in-left); margin: 0 calc(-1 * var(--in-right)) 0 calc(-1 * var(--in-left)); }
+  .running-live > .chips { padding: 12px var(--in-right) 0 var(--in-left); }
+  /* Faded, but not the lines that pass it on the way to others. */
+  .running-gone .running-cell, .running-gone .running-tree i.own::after { opacity: 0.5; }
+  .running-gone td { color: color-mix(in srgb, var(--text) 50%, transparent); }
+  .running-gone td * { color: inherit; }
+  /* The five lists stay on one line on a phone. */
+  @media (max-width: 599px) {
+    .page .chips.running-nav { flex-wrap: nowrap; gap: 0; margin: 0 -8px; }
+    .page .chips.running-nav a { flex: 1 0 auto; padding: 0 6px; }
+  }
+
+  @container running (max-width: 899px) {
+    .running-c-count, .running-c-address { display: none; }
+    .running-c-status { width: 160px; }
+    .running-table { --step: 20px; --in: 6px; --gap: 4px; --most: 6; }
+    .running-table .running-tree :is([data-column='7'], [data-column='8']) { display: none; }
+  }
+  @container running (max-width: 759px) {
+    .running-c-pid, .running-c-user, .running-c-since { display: none; }
+    /* The status takes much room, so the names of containers need that of the two rates. */
+    .running-containers .c-disk, .running-containers .c-network { display: none; }
+  }
+  /* Beside the details, the name needs the room of the last rate. */
+  @container running (max-width: 699px) {
+    .running-table .c-network { display: none; }
+  }
+  @container running (max-width: 559px) {
+    .running-table .c-disk { display: none; }
+    .running-table { --step: 16px; --in: 4px; --most: 5; }
+    .running-table .running-tree [data-column='6'] { display: none; }
+    .running-table .c-cpu { width: 88px; }
+    .running-table .c-memory { width: 76px; }
+    .running-c-state { width: 72px; }
+    .running-c-place, .running-wide { display: none; }
+    .running-narrow { display: inline; }
+    .running-c-ports { width: 96px; }
+    .running-c-status, .running-table .running-c-spare { display: none; }
+    /* A phone scrolls down to the log, which then has most of its height. */
+    .running-log { height: 70dvh; }
+    /* Time and source above, the words over the whole width. */
+    .running-log .running-line { flex-wrap: wrap; }
+    .running-log .running-source { width: auto; }
+    .running-log .running-message { flex-basis: 100%; order: 1; }
+    .running-line-more { margin-left: auto; }
+    .running-until { margin-left: 0; }
+    .running-sources { max-width: none; flex: 1; }
+  }
+  @container running (max-width: 399px) {
+    /* The mark and the arrow are smaller here, and so is the room before the name. */
+    .running-table { --mark: 36px; --name: 60px; --step: 14px; --in: 3px; --gap: 3px; --most: 4; }
+    .running-table .running-tree [data-column='5'] { display: none; }
+    .running-table .c-cpu { width: 80px; }
+    .running-table .c-memory { width: 70px; }
+    .running-table .program { gap: 8px; }
+    .running-table .program .mark { width: 32px; height: 32px; border-radius: 10px; }
+    .running-toggle { width: 22px; }
+  }
+}

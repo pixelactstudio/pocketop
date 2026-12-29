@@ -2,10 +2,10 @@
 import type { Finding } from '@pocketop/protocol';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { Disconnected } from '@pocketop/client/connection.ts';
+import { shortly, signOf } from '@pocketop/client/why.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { Disconnected } from '@/lib/connection';
-import { shortly, signOf } from '@/lib/why';
 import { AlertLine } from './alerts.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
 import { useNow } from './now.ts';

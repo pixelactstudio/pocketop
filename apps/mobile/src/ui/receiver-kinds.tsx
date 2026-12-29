@@ -1,5 +1,6 @@
 // The kinds of receivers, to choose one for a new receiver.
-import { KINDS, RECEIVERS, type Kind } from '../lib/receivers.ts';
+import { KINDS, RECEIVERS, type Kind } from '@pocketop/client/receivers.ts';
+
 import { ReceiverRow } from './alerts.tsx';
 
 export function ReceiverKinds({ onChoose }: { onChoose: (kind: Kind) => void }) {

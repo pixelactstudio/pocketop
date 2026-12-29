@@ -1,11 +1,11 @@
 // Memory: how much, which programs have it, swap, and the same over time.
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { capacity, count, partOf, share, size, sizeParts } from '@pocketop/client/format.ts';
+import { percent } from '@pocketop/client/live.ts';
+import { appName, memoryParts, samplesOf, together } from '@pocketop/client/measures.ts';
+import { busiestPrograms, slices } from '@pocketop/client/programs.ts';
 
-import { clean } from '@/lib/check';
-import { capacity, count, partOf, share, size, sizeParts } from '@/lib/format';
-import { percent } from '@/lib/live';
-import { appName, memoryParts, samplesOf, together } from '@/lib/measures';
-import { busiestPrograms, slices } from '@/lib/programs';
 import { useMachineState } from '@/machines';
 import { LastMinute } from '@/ui/last-minute';
 import { useEntry } from '@/ui/machine';

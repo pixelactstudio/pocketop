@@ -1,9 +1,10 @@
 // Rows of the sheet. They have no card and no line around them.
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import type { Fallback } from '@pocketop/client/kinds.ts';
 
-import type { Fallback } from '../lib/kinds.ts';
+import { textLeft, treeBoxes } from '../lib/tree.ts';
+
 import { Switch } from './controls.tsx';
 import { Arrow, Icon, type IconName } from './icon.tsx';
 import { Circle, Mark, SystemMark } from './mark.tsx';
@@ -288,17 +289,13 @@ export function ProcessRow({
   );
 }
 
-const BRANCH = [
-  { left: 68, line: 36, end: 18 },
-  { left: 96, line: 76, end: 6 },
-  { left: 124, line: 104, end: 6 },
-] as const;
-
-/** A process below the one that started it. Deeper than three levels stays on the third. */
+/** A process below the one that started it, with the lines that say so. */
 export function TreeRow({
   level,
-  chosen = false,
   more = false,
+  through = 0,
+  headless = false,
+  chosen = false,
   title,
   second,
   value,
@@ -306,10 +303,14 @@ export function TreeRow({
   onPress,
 }: {
   level: number;
-  /** The process one came from. */
-  chosen?: boolean;
   /** Another one follows on the same level, so the line goes on. */
   more?: boolean;
+  /** The lines of the levels above that go on, see `treeRows`. */
+  through?: number;
+  /** Nothing stands above the first level, which then has no line. */
+  headless?: boolean;
+  /** The process one came from. */
+  chosen?: boolean;
   title: string;
   second?: string;
   value: string;
@@ -317,7 +318,7 @@ export function TreeRow({
   onPress?: () => void;
 }) {
   const theme = useTheme();
-  const { left, line, end } = BRANCH[Math.min(3, Math.max(1, level)) - 1]!;
+  const left = textLeft(level);
   return (
     <RowFrame
       label={spoken(`level ${level}`, chosen && 'the process you came from', title, second, value, other)}
@@ -325,17 +326,9 @@ export function TreeRow({
       style={[styles.tree, { paddingLeft: left }]}
     >
       {chosen ? <View style={[styles.this, { left: left - 12, backgroundColor: theme.raised }]} /> : null}
-      <View style={[styles.branch, { left: line - 1 }]}>
-        <Svg width={end + 2} height={more ? 56 : 30}>
-          <Path
-            d={`M1 0V21C1 24.9 4.1 28 8 28H${end + 1}${more ? 'M1 21V56' : ''}`}
-            fill="none"
-            stroke={theme.chevron}
-            strokeWidth={1.5}
-            strokeLinecap="round"
-          />
-        </Svg>
-      </View>
+      {treeBoxes({ level, more, through }, theme.chevron, headless).map(({ key, style }) => (
+        <View key={key} style={style} />
+      ))}
       <Words title={title} second={second} />
       <View style={styles.right}>
         <Values value={value} other={other} />
@@ -698,7 +691,6 @@ const styles = StyleSheet.create({
   switch: { position: 'absolute', right: space.margin, top: 0, bottom: 0, width: 44, alignItems: 'flex-end', justifyContent: 'center' },
   tree: { minHeight: 56 },
   this: { position: 'absolute', right: 8, top: 2, bottom: 2, borderRadius: 14 },
-  branch: { position: 'absolute', top: 0, bottom: 0 },
   file: { minHeight: 48, paddingHorizontal: space.margin, paddingVertical: 3, justifyContent: 'center', gap: 1 },
   tag: { minHeight: 20, borderRadius: 10, paddingHorizontal: 7, justifyContent: 'center' },
   lts: { minHeight: 16, borderRadius: 5, paddingHorizontal: 4, justifyContent: 'center' },

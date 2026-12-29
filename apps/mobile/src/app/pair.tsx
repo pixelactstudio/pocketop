@@ -4,9 +4,9 @@ import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, ToastAndroid, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { parsePairingLink, splitHost, type PairingLink } from '@pocketop/client/link.ts';
+import { explain } from '@pocketop/client/reasons.ts';
 
-import { parsePairingLink, splitHost, type PairingLink } from '@/lib/link';
-import { explain } from '@/lib/reasons';
 import { useLocked } from '@/locking';
 import { add, paired } from '@/machines';
 import { askWhenOpen } from '@/open';
@@ -20,9 +20,7 @@ import { FactRow } from '@/ui/rows';
 import { Question, Sheet, SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space, useTheme } from '@/ui/theme';
-
 import phone from '../../modules/pocketop-phone';
-
 import { MachineList } from './index';
 
 /** How long the gauge waits for the first value of the new machine. */

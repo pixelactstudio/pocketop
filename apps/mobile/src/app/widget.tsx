@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
 import { BackHandler, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { clean } from '@pocketop/client/check.ts';
 
 import { useMachines } from '@/machines';
 import { getNotifications } from '@/notifications';
@@ -12,7 +13,6 @@ import { everyTitle } from '@/lib/settings';
 import { readForWidgets } from '@/phone';
 import { useSettings } from '@/settings';
 import { getReading, useReading } from '@/reading';
-import { clean } from '@/lib/check';
 import { offered, SHOWS_TITLES, wantsToChoose, type Pickable, type WidgetKind } from '@/lib/widget-setup';
 import { serviceOf, widgetData, type Shows } from '@/lib/widgets';
 import { OptionRow } from '@/ui/alerts';
@@ -26,7 +26,6 @@ import { Text } from '@/ui/text';
 import { radius, space, useTheme } from '@/ui/theme';
 import { Says } from '@/ui/waiting';
 import { WidgetPreview } from '@/ui/widget-preview';
-
 import phone, { type WidgetSetup } from '../../modules/pocketop-phone';
 
 /** Below the title of the sheet. */

@@ -1,12 +1,12 @@
 // The live graph of a page: the last minute, grey with clock times after a lost connection.
 import { useRef, type ComponentProps } from 'react';
 import { Pressable } from 'react-native';
+import type { State } from '@pocketop/client/connection.ts';
+import { clockExactly } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
 
 import phone from '../../modules/pocketop-phone/index.ts';
 import { hold } from '../held.ts';
-import type { State } from '../lib/connection.ts';
-import { clockExactly } from '../lib/format.ts';
-import { sum } from '../lib/live.ts';
 import { LiveGraph } from './graphs/live.tsx';
 import { useEntry } from './machine.tsx';
 

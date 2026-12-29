@@ -3,8 +3,8 @@ import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SORTS, type Sort } from '@pocketop/client/running.ts';
 
-import { SORTS, type Sort } from '@/lib/running';
 import { TopBar } from '@/ui/bars';
 import { Segments } from '@/ui/button';
 import { useEntry } from '@/ui/machine';

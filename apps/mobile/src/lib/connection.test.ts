@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
-
 import type { ReceiverSettings, RecordingValues, RuleSettings } from '@pocketop/protocol';
+import { Connection, Outdated, pair } from '@pocketop/client/connection.ts';
 
-import { Connection, Outdated, pair } from './connection.ts';
 import { createTransport, type NativeLink } from './transport.ts';
 
 /** Stands in for the native module, and for the machine behind it. */

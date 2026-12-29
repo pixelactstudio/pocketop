@@ -5,7 +5,7 @@ mod gate;
 pub mod helper;
 mod identity;
 mod interface;
-mod private;
+pub mod private;
 #[cfg(test)]
 mod tests;
 #[cfg(windows)]
@@ -30,6 +30,7 @@ use tokio::time::{interval, sleep};
 
 use connection::{TIMES, Times};
 use gate::Gate;
+pub use gate::signed_bytes;
 use identity::Identity;
 use interface::Interface;
 pub use interface::addresses;

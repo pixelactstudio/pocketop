@@ -1,12 +1,12 @@
 // One network interface: what it receives and sends now, its addresses, and what was recorded.
 import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { speed, speedParts } from '@pocketop/client/format.ts';
+import { samplesOf } from '@pocketop/client/measures.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
 import { copy } from '@/copy';
-import { clean } from '@/lib/check';
-import { speed, speedParts } from '@/lib/format';
-import { samplesOf } from '@/lib/measures';
-import { niceTop } from '@/lib/series';
 import { useMachineState } from '@/machines';
 import { LastMinute } from '@/ui/last-minute';
 import { useEntry } from '@/ui/machine';

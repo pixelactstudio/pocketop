@@ -4,11 +4,11 @@ import { useRouter } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View, type RefreshControlProps } from 'react-native';
 import type { Permissions } from '@pocketop/protocol';
+import { allowCommand, asAdministrator, NEEDED, UPDATE } from '@pocketop/client/admin.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { clockExactly } from '@pocketop/client/format.ts';
 
 import { copy } from '../copy.ts';
-import { allowCommand, asAdministrator } from '../lib/admin.ts';
-import type { State } from '../lib/connection.ts';
-import { clockExactly } from '../lib/format.ts';
 import { AlertLine } from './alerts.tsx';
 import { TopBar, type Live } from './bars.tsx';
 import { Button } from './button.tsx';
@@ -210,16 +210,9 @@ export function MayNot({
   );
 }
 
-export const UPDATE = {
-  unix: 'curl -fsSL https://pocketop.damnlabs.com/install.sh | sh',
-  windows: 'irm https://pocketop.damnlabs.com/install.ps1 | iex',
-};
 /** Of an agent from before rules and receivers could be shown here. */
 export const OLD_RULES =
   'The version there is too old to show or change alert rules and receivers in this app. Everything else works as before.';
-
-/** The first version that knows what this app can show. */
-const NEEDED = '0.2.0';
 
 /** In place of a page. `says` is what the version there cannot do. */
 export function OldMachine({ says, state }: { says: string; state: State }) {

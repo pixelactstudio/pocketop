@@ -4,9 +4,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Point, TimeRange } from '@pocketop/protocol';
-
-import { gapAt, gaps, type Gap } from '../lib/events.ts';
-import { clock, dates, day, month } from '../lib/format.ts';
+import { gapAt, gaps, type Gap } from '@pocketop/client/events.ts';
+import { clock, dates, day, month } from '@pocketop/client/format.ts';
 import {
   gapSentence,
   gapWords,
@@ -16,9 +15,10 @@ import {
   topTotals,
   type By,
   type SpanName,
-} from '../lib/measures.ts';
-import { summary } from '../lib/range.ts';
-import { RANGES } from '../lib/series.ts';
+} from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { RANGES } from '@pocketop/client/series.ts';
+
 import { Segments } from './button.tsx';
 import { KeyLine, TwoFigures, type FigureOfRange, type KeyColor } from './graphs/frame.tsx';
 import type { Sample } from './graphs/path.ts';

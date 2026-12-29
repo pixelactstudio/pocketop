@@ -5,7 +5,7 @@ import { StyleSheet, View, type FlatList as NativeList, type LayoutChangeEvent }
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
-import { slotAt } from '../lib/order.ts';
+import { slotAt } from '@pocketop/client/order.ts';
 import { MS, useReducedMotion } from './motion.ts';
 import { useTheme } from './theme.ts';
 

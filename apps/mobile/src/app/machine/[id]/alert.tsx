@@ -3,21 +3,22 @@
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule, Event, ReceiverInfo } from '@pocketop/protocol';
+import { byOf, findAlert, toldAt, toldText, waited as hasWaited } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { testsOf } from '@pocketop/client/condition.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { pastAlerts, type PastAlert } from '@pocketop/client/events.ts';
+import { clock, clockExactly, date, dateAndYear, day, midnight, weekday } from '@pocketop/client/format.ts';
+import { topApps, type By } from '@pocketop/client/measures.ts';
+import { kindLabel } from '@pocketop/client/receivers.ts';
+import { minutesAhead } from '@pocketop/client/recording.ts';
+import { shortService } from '@pocketop/client/running.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { ruleShort } from '@pocketop/client/sentence.ts';
+import { thingLabel } from '@pocketop/client/watching.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { testsOf } from '@/lib/condition';
-import type { State } from '@/lib/connection';
-import { pastAlerts, thingOf, type PastAlert } from '@/lib/events';
-import { clock, clockExactly, date, dateAndYear, day, midnight, weekday } from '@/lib/format';
-import { topApps, type By } from '@/lib/measures';
 import { numberOf } from '@/lib/links';
 import { ALERT_EVENTS } from '@/lib/notifications';
-import { kindLabel } from '@/lib/receivers';
-import { isQuiet, minutesAhead } from '@/lib/recording';
-import { shortService } from '@/lib/running';
-import { capital, thingKey } from '@/lib/said';
-import { ruleShort } from '@/lib/sentence';
-import { thingLabel } from '@/lib/watching';
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
 import { AlertStage } from '@/ui/alert-stage';
@@ -60,16 +61,7 @@ export default function AlertPage() {
     return connection.events({ from: Math.min(newYear, (at || to) - DAY), to }, MOST_EVENTS, ALERT_EVENTS);
   });
 
-  // A rule on memory has no subject, but its events name the thing of its message.
-  const same = pastAlerts(events.data ?? [], alerts).filter(
-    (one) => one.rule === name && (subject === '' || thingKey(one) === thingKey({ subject, message: '' })),
-  );
-  // A link can carry the time since the condition held, and the rule fires only later, after as long
-  // as it waits. So it is the first one that was not over then.
-  const own = same.filter((one) => subject === '' || one.subject === subject);
-  const alert = at
-    ? [...own].reverse().find(({ from, to }) => (to ?? Infinity) >= at && from - at < DAY)
-    : own.find(({ to }) => to === null);
+  const { alert, same } = findAlert(pastAlerts(events.data ?? [], alerts), name, subject, at);
   const rule = rules.data?.find(({ settings }) => settings.name === name) ?? null;
 
   return (
@@ -138,13 +130,6 @@ function Shown({
       </Sheet>
     </>
   );
-}
-
-/** What "What ran at …" names first. */
-function byOf(what: string | null): By {
-  const area = what?.split('.')[0];
-  if (area === 'memory' || area === 'swap') return 'memory';
-  return area === 'disk' || area === 'network' ? area : 'cpu';
 }
 
 /** The last lines of a service around the moment it failed. */
@@ -230,26 +215,12 @@ function MessageTo({
     connection.recording(),
   );
   const status = useAnswer('status', online, () => connection.status());
-  // The alert began before the rule fired, when the rule waits for a while.
-  const told = events
-    .filter(
-      (event) =>
-        event.kind === 'alertFiring' &&
-        event.subject === alert.rule &&
-        (event.about ?? thingOf(event.message)) === (alert.subject || thingOf(alert.message)) &&
-        event.time >= alert.from &&
-        event.time <= (alert.to ?? now),
-    )
-    .reduce((first, event) => Math.min(first, event.time), Infinity);
-  const time = told === Infinity ? alert.from : told;
-  // What is not critical waits for the end of the quiet hours, so this was not the time. They follow
-  // the clock on the wall of the machine. Where one of the two is unknown, no time stands here.
+  const time = toldAt(events, alert, now);
+  // What is not critical waits for the end of the quiet hours, so this was not the time.
   const hours = recording.data?.values.quietHours;
   const ahead = minutesAhead(status.data?.utcOffset, now);
-  const waited =
-    alert.severity !== 'critical' &&
-    (hours === undefined || (hours !== null && (ahead === null || isQuiet(hours, time, ahead))));
-  const near = midnight(time) === midnight(now) ? clock(time) : `${time > midnight(now, -6) ? weekday(time) : date(time)} ${clock(time)}`;
+  const waited = hasWaited(alert.severity, hours, time, ahead);
+  const near = toldText(time, now);
   const known = (name: string): ReceiverInfo | undefined => receivers.data?.find((one) => one.name === name);
 
   return (

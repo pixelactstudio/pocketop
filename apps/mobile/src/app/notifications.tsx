@@ -2,9 +2,11 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RANK } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { plural, since, span, when } from '@pocketop/client/format.ts';
+import { capital, repeated, saidOf, thingKey, timesText } from '@pocketop/client/said.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { plural, since, span, when } from '@/lib/format';
 import { messagesUnseen } from '@/lib/messages';
 import {
   bringBack,
@@ -19,7 +21,6 @@ import {
   type Filter,
   type Note,
 } from '@/lib/notifications';
-import { capital, repeated, saidOf, thingKey, timesText } from '@/lib/said';
 import { useLocked } from '@/locking';
 import { useMachines } from '@/machines';
 import { changeNotifications, getNotifications, useNotifications } from '@/notifications';
@@ -28,13 +29,11 @@ import { Chips, IconButton } from '@/ui/button';
 import { NotificationRow, StateWord, Swipe } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
 import { Page, useSay } from '@/ui/page';
-import { RANK } from '@/ui/fired-list';
 import { ListRow, SectionTitle } from '@/ui/rows';
 import { Sheet, SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
 import { useActive } from '@/ui/use-back';
-
 import phone from '../../modules/pocketop-phone';
 
 const DAY = 86_400_000;

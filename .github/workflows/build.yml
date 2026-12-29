@@ -24,7 +24,31 @@ permissions:
   contents: read
 
 jobs:
+  # The page of `pocketop web`, which goes into every program. The same files run everywhere.
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # No cache here either, see below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --filter "@pocketop/browser..."
+      - run: pnpm --filter @pocketop/browser build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: apps/browser/dist
+          if-no-files-found: error
+
   build:
+    needs: page
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +79,10 @@ jobs:
           mv Cargo.toml.new Cargo.toml
           cargo update --workspace
         working-directory: apps/agent
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page
+          path: apps/browser/dist
       # On Linux, with the names and lines for crash reports. The step after the next one takes them
       # out of the program again.
       - run: |
@@ -92,6 +120,11 @@ jobs:
           strip "apps/agent/target/$TARGET/release/pocketop"
           # What the crash reports name, so that PostHog finds the symbols.
           readelf -n "apps/agent/target/$TARGET/release/pocketop" | grep "Build ID"
+      - name: The page is inside
+        run: |
+          program=pocketop
+          if [ "$RUNNER_OS" = Windows ]; then program=pocketop.exe; fi
+          packaging/test-page.sh "apps/agent/target/$TARGET/release/$program"
       - name: Pack
         run: |
           mkdir -p dist "$NAME/completions"
@@ -139,6 +172,7 @@ jobs:
   # Best effort: these do not stop a release. A job of their own, because GitHub cancels a job that
   # gets no machine for too long, which happens with macOS, and `continue-on-error` does not cover that.
   optional:
+    needs: page
     strategy:
       fail-fast: false
       matrix:

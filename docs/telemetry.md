@@ -28,10 +28,12 @@ There are two switches: **usage data** and **crash reports**.
 | The machine, for good | `usage = false` and `crashes = false` under [`[telemetry]`](configuration.md#telemetry) in the config file |
 | From a paired phone | **Usage data** in the settings of the app, for one machine or for all of them |
 | The app itself | The same page. The app has its own switches |
+| From the [page in the browser](web.md) | **Usage data** in the settings of the machine |
 | The website | [The privacy page](https://pocketop.damnlabs.com/privacy) |
 
-Every device may turn a machine off. To turn it on, a device needs the right `--settings`. A machine that the
-phone cannot reach is **pending**, and is turned off as soon as the phone reaches it.
+Every paired phone may turn a machine off. To turn it on, it needs the right `--settings`. A machine that the
+phone cannot reach is **pending**, and is turned off as soon as the phone reaches it. The page in the browser
+needs that right for both, and otherwise only shows whether it is on.
 
 Off means that nothing is sent, except for a message that is already on its way. The random number that told
 the machine apart is thrown away, with everything that was counted. While the config file has a mistake, nothing

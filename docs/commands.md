@@ -35,6 +35,23 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop face new <name>` | Makes your own: a small one that works, to start from |
 | `pocketop api` | All [data and actions](api.md) for your own programs, as JSON on stdin and stdout. With `--help`, the requests and examples |
 
+## In the browser
+
+[In the browser](web.md) explains the page.
+
+| Command | Does |
+|---|---|
+| `pocketop web` | Shows this computer and your paired machines on a page in the browser, live, and runs until Ctrl-C. Only this computer can reach the page. On Linux, it opens `http://127.0.0.1:7678`, where your own browser [needs no link](web.md#who-needs-a-link). On macOS and Windows, it opens a link that signs in once. Whoever is signed in can do [everything the page can](web.md#what-the-page-may-do) |
+| `pocketop web --link` | Also gives a link that signs one browser in, once, within five minutes, for a browser that Pocketop [cannot recognise as yours](web.md#who-needs-a-link). With `--tailscale on`, the link is for the Tailscale address, and also comes as a QR code |
+| `pocketop web --port <port>` | Uses another port than 7678. Without it, the port of the page that [starts with your login](web.md#keep-it-on), if that one runs |
+| `pocketop web --no-open` | Only prints the address or the link |
+| `pocketop web --always on` | Starts the page [with your login](web.md#keep-it-on), and now. `off` stops it and removes that, also from Tailscale |
+| `pocketop web --tailscale on` | The same as `--always on`, and Tailscale [passes the page on](web.md#from-a-phone-or-another-computer) to your other devices. Prints a short address to type there, such as `atlas:7678`. Devices that are signed in to Tailscale as you [need no link](web.md#who-needs-a-link). For other devices, add `--link`. A computer with a tag gets that link without it. Tailscale takes the port of the page and the one after it. `off` stops passing it on, and the page stays on for this computer |
+
+To show another machine on the page, run `pocketop pair` there and give the link to the page. See
+[Add a machine](web.md#add-a-machine), and [From a phone or another computer](web.md#from-a-phone-or-another-computer)
+to reach the page from elsewhere.
+
 ## What is going on
 
 | Command | Does |
@@ -140,7 +157,8 @@ killed for memory. Ask it before you guess why something was slow, broke or rest
 
 ## Paired devices
 
-[Android app](android.md) shows it step by step. A device can be named by its name or its ID.
+[Android app](android.md) shows it step by step. A [page in the browser](web.md#add-a-machine) on another
+computer pairs the same way, and is a device too. A device can be named by its name or its ID.
 
 | Command | Does |
 |---|---|
@@ -169,7 +187,7 @@ The packages install them.
 | Variable | Meaning |
 |---|---|
 | `POCKETOP_CONFIG` | Another config file. The interface then ignores your own one |
-| `POCKETOP_STATE` | Another directory for the history, the certificate and the paired devices, and for the saved views of the interface |
+| `POCKETOP_STATE` | Another directory for the history, the certificate and the paired devices, for the saved views of the interface, and for the [files of the page in the browser](security.md#what-is-kept-where) |
 | `POCKETOP_SOCKET` | Another socket or named pipe between the agent and the interface. Set it for both |
 | `POCKETOP_INGEST` | Another address for usage data and crash reports. When it is empty, nothing is sent |
 | `NO_COLOR` | Turns off all colors of the interface |

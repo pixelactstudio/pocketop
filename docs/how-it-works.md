@@ -5,7 +5,8 @@ description: The parts of Pocketop, and what happens between them
 
 ## The parts
 
-There is one program. Depending on how it is started, it is the interface, the agent or the helper.
+There is one program. Depending on how it is started, it is the interface, the agent, the helper or the
+server of the [page in the browser](web.md).
 
 ```mermaid
 flowchart TB
@@ -18,7 +19,8 @@ flowchart TB
   end
   server <-->|local socket| tui[Interface]
   tui <-->|JSON lines| face[Your own face]
-  server <-->|TLS| app[Android app]
+  tui <-->|JSON lines| web[pocketop web]
+  server <-->|TLS| app[Android app, or pocketop web<br/>of another computer]
   notifier --> receivers[ntfy, email<br/>and others]
 ```
 
@@ -29,6 +31,8 @@ flowchart TB
   agent comes or goes.
 - A **[face](faces.md)** can take the place of the interface. It is any program, and gets the
   same data and actions from `pocketop api`, which is the interface without its screen.
+- **`pocketop web`** serves the page to the browser. For its own computer it runs `pocketop api`, so it
+  knows what a face knows, and acts as you. To a paired machine it connects as the Android app does.
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 
@@ -51,7 +55,7 @@ flowchart LR
 - Ending a process, restarting a service, the log, a close look at a process and names of addresses are done
   by the interface or `pocketop api` itself, with your rights. The agent is not involved, and refuses all of
   them but names, because it may see more than you.
-- A paired phone has no other way than the agent. It gets these from there, as far as its
+- A paired device has no other way than the agent. It gets these from there, as far as its
   [rights](security.md) go, and the helper does what needs full rights.
 
 [The service](service.md) describes the agent from the outside, and [Build a face](build-a-face.md)

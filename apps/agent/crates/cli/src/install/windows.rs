@@ -265,6 +265,10 @@ pub fn uninstall(purge: bool) -> Result {
         confirm_purge(&[&places.config_dir.display().to_string()])?;
     }
     remove_updates(&places)?;
+    // Of this account only. It runs the program too, which could then not be removed.
+    if let Err(error) = pocketop_web::turn_off(true) {
+        println!("Could not turn off the page that starts with your login: {error}");
+    }
     for name in [HELPER, AGENT] {
         stop_service(&manager, name)?;
     }

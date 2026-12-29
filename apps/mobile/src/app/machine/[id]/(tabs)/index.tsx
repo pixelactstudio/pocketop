@@ -4,11 +4,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { clean, cleanText } from '@/lib/check';
-import { groupPorts } from '@/lib/addresses';
-import { ENERGY_STEP, kwhByPart, POWER } from '@/lib/energy';
-import { inSteps } from '@/lib/fired';
+import { groupPorts } from '@pocketop/client/addresses.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { ENERGY_STEP, kwhByPart, POWER } from '@pocketop/client/energy.ts';
+import { inSteps } from '@pocketop/client/fired.ts';
 import {
   capacity,
   clock,
@@ -26,11 +25,10 @@ import {
   speed,
   speedParts,
   uptime,
-} from '@/lib/format';
-import { gpuName, shownGpu } from '@/lib/gpus';
-import { byArea, fine, health, relevant } from '@/lib/health';
-import { isLongterm } from '@/lib/kernels';
-import { curve, NOTHING, percent, sum, watts } from '@/lib/live';
+} from '@pocketop/client/format.ts';
+import { byArea, fine, health, relevant } from '@pocketop/client/health.ts';
+import { isLongterm } from '@pocketop/client/kernels.ts';
+import { curve, NOTHING, percent, sum, watts } from '@pocketop/client/live.ts';
 import {
   batteryWords,
   inUnit,
@@ -39,12 +37,14 @@ import {
   memoryParts,
   processorName,
   samplesOf,
-} from '@/lib/measures';
+} from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse, containerOrName, MEASURES, slices } from '@pocketop/client/programs.ts';
+import { highestToday, nearestToLimit } from '@pocketop/client/range.ts';
+import { saidOf } from '@pocketop/client/said.ts';
+import { niceTop } from '@pocketop/client/series.ts';
+
+import { gpuName, shownGpu } from '@/lib/gpus';
 import { firingOn } from '@/lib/notifications';
-import { busiestPrograms, byUse, containerOrName, MEASURES, slices } from '@/lib/programs';
-import { highestToday, nearestToLimit } from '@/lib/range';
-import { saidOf } from '@/lib/said';
-import { niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
 import { useNotifications } from '@/notifications';
 import { useSettings } from '@/settings';

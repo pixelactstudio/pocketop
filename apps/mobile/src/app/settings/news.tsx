@@ -1,8 +1,8 @@
 // All that was new, as a list. What has a picture opens it.
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import { date } from '@pocketop/client/format.ts';
 
-import { date } from '@/lib/format';
 import { NEWS, timeOf } from '@/lib/news';
 import { isNightly } from '@/lib/update';
 import { TopBar } from '@/ui/bars';

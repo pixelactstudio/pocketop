@@ -1,8 +1,8 @@
 // What ends or restarts something: asks first, does it once, and shows what the machine answered.
 import { useEffect, useState } from 'react';
+import { readable } from '@pocketop/client/rules.ts';
 
 import phone from '../../modules/pocketop-phone/index.ts';
-import { readable } from '../lib/rules.ts';
 import { useSay } from './page.tsx';
 import { Question, SheetOverPage } from './sheet.tsx';
 

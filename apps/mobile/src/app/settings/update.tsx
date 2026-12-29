@@ -1,8 +1,8 @@
+import { partOf } from '@pocketop/client/format.ts';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
-import { partOf } from '@/lib/format';
 import { pageOf, percentOf, PROBLEMS } from '@/lib/update';
 import { changeSettings, useSettings } from '@/settings';
 import { TopBar } from '@/ui/bars';

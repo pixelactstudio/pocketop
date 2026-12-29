@@ -1,15 +1,16 @@
 // Health: every rule that is on against the values of now, what is nearest to its limit first.
 import { View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
+import { healthNow, stateText } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { testsOf } from '@pocketop/client/condition.ts';
+import { since } from '@pocketop/client/format.ts';
+import { fine, type Nearness } from '@pocketop/client/health.ts';
+import { watchedWords } from '@pocketop/client/measures.ts';
+import { needsOf } from '@pocketop/client/readings.ts';
+import { repeated, saidOf, severalText } from '@pocketop/client/said.ts';
+import { limitText, nowText } from '@pocketop/client/sentence.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { testsOf } from '@/lib/condition';
-import { since } from '@/lib/format';
-import { byArea, fine, health, relevant, type Nearness } from '@/lib/health';
-import { watchedWords } from '@/lib/measures';
-import { needsOf } from '@/lib/readings';
-import { repeated, saidOf, severalText } from '@/lib/said';
-import { limitText, nowText } from '@/lib/sentence';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { Stage } from '@/ui/fold';
@@ -61,8 +62,7 @@ function List({ rules }: { rules: AlertRule[] }) {
   const alerts = useAlerts(connection);
   const now = useNow();
   const { live } = state;
-  const has = { battery: live.batteries.length > 0, gpu: live.gpus.length > 0, temperature: live.temperatures.length > 0 };
-  const all = byArea(health(relevant(rules, has), live, alerts));
+  const all = healthNow(rules, live, alerts);
   const bad = all.filter(({ alert }) => alert !== null);
   const good = all.filter(({ alert }) => alert === null);
   const worst = bad[0]?.alert;
@@ -100,13 +100,6 @@ function List({ rules }: { rules: AlertRule[] }) {
       </Sheet>
     </>
   );
-}
-
-/** The value now of a rule that asks for a state, such as how many services have failed. */
-function stateText(state: string | null, value: number | null): string {
-  if (value === null) return '–';
-  if (state === 'service failed') return String(value);
-  return value ? 'stopped' : 'running';
 }
 
 function Rule({ nearness }: { nearness: Nearness }) {

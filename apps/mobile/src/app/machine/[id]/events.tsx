@@ -1,12 +1,13 @@
 // What happened on a machine in a week, by day, with when it happened as bars.
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { Event, EventKind } from '@pocketop/protocol';
+import type { Event } from '@pocketop/protocol';
+import { cleanText } from '@pocketop/client/check.ts';
+import { EVENT_FILTERS, isOfFilter, type EventFilter } from '@pocketop/client/events.ts';
+import { clock, count, dates, day, midnight } from '@pocketop/client/format.ts';
+import { ticksOf } from '@pocketop/client/measures.ts';
+import { shifted, windowOf } from '@pocketop/client/past.ts';
 
-import { cleanText } from '@/lib/check';
-import { clock, count, dates, day, midnight } from '@/lib/format';
-import { ticksOf } from '@/lib/measures';
-import { shifted, windowOf } from '@/lib/past';
 import { Chips, IconButton } from '@/ui/button';
 import { TimeAxis } from '@/ui/graphs/frame';
 import { EventLine } from '@/ui/history-summary';
@@ -21,22 +22,6 @@ import { useTheme } from '@/ui/theme';
 import { useFrame } from '@/ui/use-live';
 import { Says, Waiting } from '@/ui/waiting';
 
-const FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Crashes', 'Phones', 'Pocketop'] as const;
-type Filter = (typeof FILTERS)[number];
-
-const KINDS: Partial<Record<Filter, EventKind[]>> = {
-  Alerts: ['alertFiring', 'alertResolved'],
-  Services: ['service'],
-  Containers: ['container'],
-  Ports: ['port'],
-  Crashes: ['crash', 'outOfMemory'],
-  Phones: ['device', 'action'],
-  Pocketop: ['agent'],
-};
-
-const has = (filter: Filter, { kind, severity }: Event): boolean =>
-  filter === 'All' || (filter === 'Warnings' ? severity !== 'info' : KINDS[filter]!.includes(kind));
-
 /** More than this is not read by anyone. */
 const MOST = 3000;
 /** Three hours each in a week. */
@@ -49,7 +34,7 @@ export default function Events() {
   const open = useOpenPage();
   const now = useNow();
   const [end, setEnd] = useState<number | null>(null);
-  const [filter, setFilter] = useState<Filter>('All');
+  const [filter, setFilter] = useState<EventFilter>('All');
   const turn = end === null ? Math.floor(now / 60_000) : 0;
   const { data, error, reload } = useAnswer(`events ${end} ${turn}`, frame.status === 'online', async () => {
     const range = windowOf('Week', end, Date.now());
@@ -58,9 +43,9 @@ export default function Events() {
   const found = data?.end === end ? data : null;
   const range = found?.range ?? windowOf('Week', end, now);
   const events = found?.events ?? [];
-  const shown = events.filter((event) => has(filter, event));
-  const counts = Object.fromEntries(FILTERS.map((one) => [one, events.filter((event) => has(one, event)).length])) as Record<
-    Filter,
+  const shown = events.filter((event) => isOfFilter(filter, event));
+  const counts = Object.fromEntries(EVENT_FILTERS.map((one) => [one, events.filter((event) => isOfFilter(one, event)).length])) as Record<
+    EventFilter,
     number
   >;
   // Each day has its title, then what happened on it.
@@ -86,7 +71,7 @@ export default function Events() {
       <Bars events={events} filter={filter} from={range.from} to={range.to} />
       <Chips
         label="Which events"
-        options={FILTERS.filter((one) => one === 'All' || one === filter || counts[one] > 0)}
+        options={EVENT_FILTERS.filter((one) => one === 'All' || one === filter || counts[one] > 0)}
         counts={counts}
         value={filter}
         onChange={setFilter}
@@ -123,7 +108,7 @@ export default function Events() {
 }
 
 /** How much happened when. What is not chosen steps back. */
-function Bars({ events, filter, from, to }: { events: Event[]; filter: Filter; from: number; to: number }) {
+function Bars({ events, filter, from, to }: { events: Event[]; filter: EventFilter; from: number; to: number }) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const slot = (to - from) / BARS;
@@ -131,7 +116,7 @@ function Bars({ events, filter, from, to }: { events: Event[]; filter: Filter; f
   for (const event of events) {
     const bar = bars[Math.min(BARS - 1, Math.max(0, Math.floor((event.time - from) / slot)))]!;
     bar.all++;
-    if (has(filter, event)) {
+    if (isOfFilter(filter, event)) {
       bar.chosen++;
       bar.warning ||= event.severity !== 'info';
     }

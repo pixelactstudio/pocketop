@@ -13,14 +13,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LogLine as Line } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { clock, clockExactly, count, day } from '@pocketop/client/format.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
 import { copy } from '@/copy';
-import { clean, cleanText } from '@/lib/check';
-import type { State } from '@/lib/connection';
-import { clock, clockExactly, count, day } from '@/lib/format';
 import { numberOf } from '@/lib/links';
-import { bySource, minutesOf, type Numbered } from '@/lib/log';
-import { shortService } from '@/lib/running';
+import { bySource, minutesOf, type Numbered } from '@pocketop/client/log.ts';
 import { TopBar } from '@/ui/bars';
 import { Button, Chip, Chips, IconButton } from '@/ui/button';
 import { LogLine, LogMap, LogText, NewLines } from '@/ui/logs';

@@ -1,8 +1,9 @@
 // The mark of a program, service or container as one path, for widgets: Android draws them without
 // this app, and does not know its tables.
+import { markOf, SIGN_OF, type Fallback, type Kind } from '@pocketop/client/kinds.ts';
+
 import { ICONS } from '../ui/icons.ts';
 import { logoPath } from '../ui/logos.ts';
-import { markOf, SIGN_OF, type Fallback, type Kind } from './kinds.ts';
 
 export type WidgetMark = {
   /** On a grid of 24 by 24. */

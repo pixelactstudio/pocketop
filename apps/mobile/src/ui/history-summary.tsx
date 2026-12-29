@@ -2,11 +2,11 @@
 // happened.
 import { View } from 'react-native';
 import type { Event, TimeRange } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { count, cpuHours, period, periodMs, share, when } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { EVENT_ICONS, type PastSpan } from '@pocketop/client/past.ts';
 
-import { clean, cleanText } from '../lib/check.ts';
-import { count, cpuHours, period, periodMs, share, when } from '../lib/format.ts';
-import { sum } from '../lib/live.ts';
-import { EVENT_ICONS, type PastSpan } from '../lib/past.ts';
 import { useAnswer, useEntry } from './machine.tsx';
 import { useNow } from './now.ts';
 import { useOpenPage } from './program-rows.tsx';

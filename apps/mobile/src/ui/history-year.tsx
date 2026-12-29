@@ -3,14 +3,14 @@
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Metric } from '@pocketop/protocol';
+import { cleanText } from '@pocketop/client/check.ts';
+import { inSteps } from '@pocketop/client/fired.ts';
+import { date, dates, energy, heat, month, share, size, sizeParts, type Scale } from '@pocketop/client/format.ts';
+import { inUnit } from '@pocketop/client/measures.ts';
+import { levelOf, stepsOf } from '@pocketop/client/past.ts';
+import { averageOf, daysOf, factsOf, YEAR_STEP, type Day } from '@pocketop/client/range.ts';
+import { combine } from '@pocketop/client/series.ts';
 
-import { cleanText } from '../lib/check.ts';
-import { inSteps } from '../lib/fired.ts';
-import { date, dates, energy, heat, month, share, size, sizeParts, type Scale } from '../lib/format.ts';
-import { inUnit } from '../lib/measures.ts';
-import { levelOf, stepsOf } from '../lib/past.ts';
-import { averageOf, daysOf, factsOf, YEAR_STEP, type Day } from '../lib/range.ts';
-import { combine } from '../lib/series.ts';
 import { useSettings } from '../settings.ts';
 import { Chips, IconButton } from './button.tsx';
 import { Stage } from './fold.tsx';

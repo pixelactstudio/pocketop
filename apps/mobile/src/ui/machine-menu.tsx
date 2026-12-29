@@ -3,9 +3,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { uptime } from '@pocketop/client/format.ts';
 
-import { clean } from '@/lib/check';
-import { uptime } from '@/lib/format';
 import { remove, sortAutomatically, useArranged } from '@/machines';
 import { forgetReading, useReading } from '@/reading';
 import { useStatus } from './glance.ts';

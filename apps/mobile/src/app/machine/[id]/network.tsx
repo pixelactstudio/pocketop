@@ -1,13 +1,13 @@
 // Network: now, per interface and by program, what was recorded, and how much data each app used.
 import { View } from 'react-native';
 import type { Network, Program } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { midnight, size, speed, speedParts } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { addressLine, samplesOf } from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse, containerOrName, slices } from '@pocketop/client/programs.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { midnight, size, speed, speedParts } from '@/lib/format';
-import { sum } from '@/lib/live';
-import { addressLine, samplesOf } from '@/lib/measures';
-import { busiestPrograms, byUse, containerOrName, slices } from '@/lib/programs';
-import { niceTop } from '@/lib/series';
 import { useMachineState } from '@/machines';
 import { DataFigures, useDataSpan } from '@/ui/data-used';
 import { LastMinute } from '@/ui/last-minute';

@@ -494,7 +494,7 @@ async fn turn_on(
 
 /// Always dark on light, whatever the colors of the terminal are: many readers cannot read it
 /// the other way round. The image includes the light margin that readers need.
-fn qr_code(link: &str) -> Result<String> {
+pub(crate) fn qr_code(link: &str) -> Result<String> {
     let image = QrCode::with_error_correction_level(link, EcLevel::L)
         .map_err(|error| error.to_string())?
         .render::<Dense1x2>()
@@ -508,7 +508,7 @@ fn qr_code(link: &str) -> Result<String> {
 }
 
 /// The classic Windows console prints color codes as text until it is told otherwise.
-fn enable_colors() {
+pub(crate) fn enable_colors() {
     #[cfg(windows)]
     {
         use windows::Win32::System::Console::{

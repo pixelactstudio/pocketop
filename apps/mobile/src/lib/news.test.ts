@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { date } from '@pocketop/client/format.ts';
 
-import { date } from './format.ts';
 import { checkSeen, hasNews, NEWS, newsPage, slidesOf, timeOf } from './news.ts';
 
 const news = [
