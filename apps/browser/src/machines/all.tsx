@@ -2,11 +2,13 @@
 import { clean } from '@pocketop/client/check.ts';
 import { clock, diskName, partOf, plural, share, speedParts, uptime } from '@pocketop/client/format.ts';
 import type { Connection, State } from '@pocketop/client/connection.ts';
+import type { Ignored } from '@pocketop/client/ignored.ts';
 import { fullest, percent, sum } from '@pocketop/client/live.ts';
 import { repeated } from '@pocketop/client/said.ts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useContext } from 'react';
 
+import { notIgnored, useIgnored } from '../alerts/ignored.ts';
 import { useApp } from '../context.ts';
 import { SystemLine } from '../parts.tsx';
 import { Nothing } from '../parts/states.tsx';
@@ -22,7 +24,7 @@ import { useStates } from './use-states.ts';
 const NEEDS = { cpu: true, memory: true, disks: true, networks: true };
 
 /** What a machine shows in this table. Null where it has no value to compare. */
-function rowOf({ machine, connection, state }: { machine: Machine; connection: Connection; state: State }) {
+function rowOf({ machine, connection, state }: { machine: Machine; connection: Connection; state: State }, ignored: Ignored[]) {
   const trouble = troubleOf(state);
   const { live } = state;
   // What is left of a machine that is gone is not compared with what others do now.
@@ -35,7 +37,7 @@ function rowOf({ machine, connection, state }: { machine: Machine; connection: C
     connection,
     state,
     trouble,
-    alerts: trouble ? [] : repeated(state.alerts).map(([alert]) => alert),
+    alerts: trouble ? [] : notIgnored(ignored, machine.id, repeated(state.alerts).map(([alert]) => alert)),
     cpu: now?.cpu?.usage ?? null,
     memory: now?.memory ? percent(now.memory.used, now.memory.total) : null,
     disk,
@@ -171,7 +173,8 @@ function MachineRow({ row }: { row: Row }) {
 export default function All() {
   const { machines } = useApp();
   const { search } = useContext(ShellContext);
-  const rows = useStates(machines, NEEDS).all.map(rowOf);
+  const ignored = useIgnored();
+  const rows = useStates(machines, NEEDS).all.map((one) => rowOf(one, ignored));
   const gone = rows.filter((row) => row.trouble && row.trouble !== 'connecting').length;
   const shown = ({ machine }: Row) => machine.name.toLowerCase().includes(search);
 

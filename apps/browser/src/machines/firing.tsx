@@ -2,12 +2,14 @@
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { clock, plural, when } from '@pocketop/client/format.ts';
 import type { Connection, State } from '@pocketop/client/connection.ts';
+import { isIgnored } from '@pocketop/client/ignored.ts';
 import { repeated, saidOf, timesText } from '@pocketop/client/said.ts';
 import { presentText } from '@pocketop/client/watching.ts';
 import type { Alert } from '@pocketop/protocol';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useContext } from 'react';
 
+import { useIgnored } from '../alerts/ignored.ts';
 import { useApp } from '../context.ts';
 import { Icon } from '../parts.tsx';
 import { Section } from '../parts/page.tsx';
@@ -22,19 +24,27 @@ import { Head } from './head.tsx';
 import './machines.css';
 import { useStates } from './use-states.ts';
 
-type Firing = { machine: Machine; connection: Connection; state: State; alert: Alert; times: number };
+type Firing = {
+  machine: Machine;
+  connection: Connection;
+  state: State;
+  alert: Alert;
+  times: number;
+  /** Told to be quiet in this browser: it still stands here, after the others. */
+  isQuiet: boolean;
+};
 
 const RANK = { critical: 3, warning: 2, info: 1 };
 const NAMES = { critical: 'Critical', warning: 'Warning', info: 'Info' };
 
 const COLUMNS: Column<Firing>[] = [
-  // The worst first, and of those the newest. A time in milliseconds stays below the step.
-  { id: 'alert', name: 'Alert', by: ({ alert }) => RANK[alert.severity] * 1e13 + alert.since },
+  // What is not ignored first, the worst of that, and of those the newest. A time in milliseconds stays below the step.
+  { id: 'alert', name: 'Alert', by: ({ alert, isQuiet }) => (isQuiet ? 0 : 1e14) + RANK[alert.severity] * 1e13 + alert.since },
   { id: 'machine', name: 'Machine', by: ({ machine }) => machine.name, className: 'machines-wide machines-c-machine' },
   { id: 'since', name: 'Since', by: ({ alert }) => alert.since, className: 'machines-c-since' },
 ];
 
-function FiringRow({ machine, connection, state, alert, times, now }: Firing & { now: number }) {
+function FiringRow({ machine, connection, state, alert, times, isQuiet, now }: Firing & { now: number }) {
   const navigate = useNavigate();
   const online = state.status === 'online';
   // A rule of one value says what it is now, as on the page of the machine.
@@ -47,7 +57,7 @@ function FiringRow({ machine, connection, state, alert, times, now }: Firing & {
     <tr className="machines-row" onClick={(event) => !(event.target as Element).closest('a') && void navigate(to)}>
       <th scope="row">
         <Link {...to} className="program">
-          <span className={`circle machines-${alert.severity}`}>
+          <span className={`circle ${isQuiet ? '' : `machines-${alert.severity}`}`}>
             <Icon name={alert.severity} />
           </span>
           <span className="words">
@@ -65,7 +75,7 @@ function FiringRow({ machine, connection, state, alert, times, now }: Firing & {
           {name}
         </Link>
       </td>
-      <td>{when(alert.since, now)}</td>
+      <td>{isQuiet ? <span className="quiet">Ignored</span> : when(alert.since, now)}</td>
     </tr>
   );
 }
@@ -74,11 +84,19 @@ export default function Firing() {
   const { machines } = useApp();
   const { search } = useContext(ShellContext);
   const { now, all } = useStates(machines, {});
+  const ignored = useIgnored();
   const troubles = all.map((one) => ({ ...one, trouble: troubleOf(one.state) }));
   const firing: Firing[] = troubles
     .filter(({ trouble }) => !trouble)
     .flatMap(({ machine, connection, state }) =>
-      repeated(state.alerts).map((same) => ({ machine, connection, state, alert: same[0], times: same.length })),
+      repeated(state.alerts).map((same) => ({
+        machine,
+        connection,
+        state,
+        alert: same[0],
+        times: same.length,
+        isQuiet: isIgnored(ignored, { ...same[0], machine: machine.id }, now),
+      })),
     );
   const silent = troubles.filter(({ trouble }) => trouble && trouble !== 'connecting');
   const asking = troubles.filter(({ trouble }) => trouble === 'connecting').length;
