@@ -119,7 +119,7 @@ Two things limit it: the link that you signed in with, and the machine.
 | Signed in with a link from | The page can |
 |---|---|
 | `pocketop web` | Look, read logs, and add, rename and remove machines |
-| `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers, quiet hours and what is recorded. It can send a test message to a receiver |
+| `pocketop web --control` | Also end processes, restart services, and change alert rules, receivers, quiet hours, what is recorded and whether usage data is sent. It can send a test message to a receiver |
 
 The right to change things ends 12 hours after the sign-in. All rights but looking also end when
 `pocketop web` stops. The browser stays signed in, but can only look, without logs. Open a new link to
@@ -173,7 +173,6 @@ On Windows, leave out `sudo`, and use a PowerShell that runs as administrator fo
 
 - Forcing a process to end. **End process** only asks it to close.
 - Pairing devices with a machine, or changing their rights.
-- Turning usage data and crash reports on or off.
 
 ### Windows and macOS
 
@@ -263,7 +262,6 @@ then, the machine still lets the key in.
 | Get notifications, use widgets, lock with your fingerprint, or tag machines | The [Android app](android.md) |
 | Force a process to end, send another signal or change a priority | The [terminal interface](tui.md) on that machine |
 | Pair devices and change their rights | `pocketop pair` and `pocketop devices` on that machine |
-| Turn usage data and crash reports on or off | `pocketop telemetry` on that machine, or the app |
 
 ## When it does not work
 

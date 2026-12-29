@@ -6,6 +6,7 @@ import { clean } from '@pocketop/client/check.ts';
 import { when } from '@pocketop/client/format.ts';
 import { type FormEvent, useContext, useState } from 'react';
 
+import { said } from '../alerts/data.ts';
 import { forget } from '../connections.ts';
 import { useApp, useScreen } from '../context.ts';
 import { RemovedContext } from '../machines/removed.tsx';
@@ -14,10 +15,10 @@ import { Rights } from '../machines/rights.tsx';
 import { addProblem } from '../machines/said.ts';
 import { Words } from '../parts.tsx';
 import { askFirst } from '../parts/dialog.tsx';
-import { TextField } from '../parts/form.tsx';
+import { SwitchField, TextField } from '../parts/form.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
-import { Answer, Command, Nothing, NotAllowed } from '../parts/states.tsx';
+import { Answer, Command, Nothing, NotAllowed, useMay } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import type { Machine } from '../session.ts';
 import { useAsk, useStatus } from '../use.ts';
@@ -31,6 +32,11 @@ const NO_RIGHTS: Partial<Record<Trouble, string>> = {
   certificate: 'Not known. Nothing is asked of it while its certificate is another.',
   version: 'Shows after the update.',
 };
+
+const BOTH = [
+  ['usage', 'Usage data'],
+  ['crashes', 'Crash reports'],
+] as const;
 
 export default function General() {
   const { machine, connection, state, online } = useScreen();
@@ -131,10 +137,7 @@ export default function General() {
   );
 }
 
-/**
- * Whether it sends usage data and crash reports. Shown only: the server of this page lets no change
- * through, see `passes` of `pocketop web`.
- */
+/** Whether it sends usage data and crash reports. */
 function Usage() {
   const { machine, connection, state, online, now } = useScreen();
   const name = clean(machine.name);
@@ -142,6 +145,13 @@ function Usage() {
   const telemetry = useAsk('telemetry', () => (knows ? connection.telemetry() : Promise.resolve(null)), { every: 60_000 });
   const status = useStatus(connection, online);
   const windows = status?.system.startsWith('Windows') ? ' in a terminal as administrator' : '';
+  const may = useMay('settings');
+  const turn = (which: 'usage' | 'crashes', on: boolean) => {
+    connection
+      .act({ type: 'setTelemetry', [which]: on })
+      .catch((error: unknown) => say(`${name} did not accept it: ${said(error)}`))
+      .finally(telemetry.reload);
+  };
   return (
     <Section title="Usage data">
       {!knows ? (
@@ -155,19 +165,33 @@ function Usage() {
             return (
               <>
                 <p>{telemetryWords(sent)}</p>
+                {may
+                  ? BOTH.map(([which, label]) => (
+                      <SwitchField
+                        key={which}
+                        label={label}
+                        hint={!sent[which] && sent.inFile.includes(which) ? 'Off in the config file' : undefined}
+                        checked={sent[which]}
+                        disabled={!online || (!sent[which] && sent.inFile.includes(which))}
+                        onChange={(on) => turn(which, on)}
+                      />
+                    ))
+                  : null}
                 <Facts
                   rows={[
-                    ['Usage data', word(sent.usage, 'usage')],
-                    ['Crash reports', word(sent.crashes, 'crashes')],
+                    ...(may ? [] : BOTH.map(([which, label]): [string, string] => [label, word(sent[which], which)])),
                     sent.lastSent !== null && ['Last sent', when(sent.lastSent, now)],
                   ]}
                 />
-                <p className="quiet">
-                  {sent.inFile.length > 0
-                    ? `What is off in the config file can only be turned on there, on ${name}.`
-                    : `It is turned ${isOn ? 'off' : 'on'} on ${name}${windows}, not from a browser:`}
-                </p>
-                {isOn || sent.inFile.length === 0 ? <Command text={`pocketop telemetry ${isOn ? 'off' : 'on'}`} /> : null}
+                {sent.inFile.length > 0 ? (
+                  <p className="quiet">What is off in the config file can only be turned on there, on {name}.</p>
+                ) : may ? null : (
+                  <p className="quiet">
+                    To turn it {isOn ? 'off' : 'on'}, run this on {name}
+                    {windows}:
+                  </p>
+                )}
+                {!may && (isOn || sent.inFile.length === 0) ? <Command text={`pocketop telemetry ${isOn ? 'off' : 'on'}`} /> : null}
               </>
             );
           }}
