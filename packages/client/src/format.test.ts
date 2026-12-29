@@ -105,7 +105,7 @@ test('numbers', () => {
   each(count, [[1464, '1,464'], [999, '999'], [1234567, '1,234,567']]);
   each(energy, [[0.43, '0.43 kWh'], [1.6, '1.6 kWh'], [1234.5, '1,235 kWh']]);
   assert.equal(money(1234.5, '€'), '1,234.50 €');
-  each(cpuHours, [[81 * 3.6e6, '81 h'], [7 * 3.6e6, '7.0 h'], [17_300 * 3.6e6, '17,300 h'], [60_000, '1 min']]);
+  each(cpuHours, [[81 * 3.6e6, '81 h'], [7 * 3.6e6, '7.0 h'], [17_300 * 3.6e6, '17,300 h'], [60_000, '1 min'], [20_000, '20 s'], [0, '0 s']]);
   assert.equal(heat(61, 'C'), '61 °C');
   assert.equal(heat(61, 'F'), '142 °F');
   assert.equal(degrees(10, 'F'), '18°', 'a difference has no zero to move');

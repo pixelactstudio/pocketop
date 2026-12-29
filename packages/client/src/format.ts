@@ -218,6 +218,8 @@ export const money = (amount: number, currency: string): string => together(mone
 
 /** CPU time: `17,300 h`, `7.0 h`, `12 min`. */
 export function cpuHours(milliseconds: number): string {
+  // A young agent has seconds only, and "0 min" beside a share of them says nothing.
+  if (milliseconds < 60_000) return `${count(milliseconds / 1000)} s`;
   const hours = milliseconds / 3_600_000;
   return hours < 0.05 ? `${count(milliseconds / 60_000)} min` : `${short(hours, 9.95)} h`;
 }
