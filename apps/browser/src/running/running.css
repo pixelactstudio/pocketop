@@ -25,6 +25,20 @@
   .running-gap:hover > * { background: var(--ground); box-shadow: none; }
   /* Two by two where the panel is narrow, and not three and one. */
   .running-figures .figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 24px; }
+  .running-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 17px; line-height: 24px; font-weight: 600; }
+  .running-state > .quiet { font-weight: 400; }
+  .running-state > .running-bad + .quiet { font-size: 15px; }
+  .running-warning { color: var(--warning); }
+  .running-critical { color: var(--critical); }
+
+  /* A line of a log: time, source and message, one below the other where there is little room. */
+  .running-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; padding: 4px 0; font-size: 13px; line-height: 18px; }
+  .running-line time { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .running-source { flex: none; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-quiet); font-weight: 500; }
+  .running-message { flex: 1 1 100%; min-width: 0; font-family: ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .running-line.warning .running-message { color: var(--warning); }
+  .running-line.critical .running-message { color: var(--critical); }
+  .running-line mark { background: var(--chosen); color: var(--on-chosen); border-radius: 3px; }
   .running-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-faint); border-radius: 4px; }
   .running-link:hover { text-decoration-color: currentColor; }
   .item.running-branch { padding-left: calc(12px + var(--depth) * 16px); }
@@ -53,6 +67,8 @@
   }
   @container running (max-width: 759px) {
     .running-c-pid, .running-c-user, .running-c-since { display: none; }
+    /* The status takes much room, so the names of containers need that of the two rates. */
+    .running-containers .c-disk, .running-containers .c-network { display: none; }
   }
   @container running (max-width: 559px) {
     .running-table .c-disk, .running-table .c-network { display: none; }

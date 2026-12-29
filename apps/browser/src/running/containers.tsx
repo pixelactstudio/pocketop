@@ -86,7 +86,7 @@ export default function Containers() {
               </span>
               <SearchField label="Name or image" value={search} onChange={setSearch} />
             </div>
-            <div className="running-table">
+            <div className="running-table running-containers">
               <Table
                 label="Containers"
                 columns={columns}

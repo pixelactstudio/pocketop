@@ -120,8 +120,8 @@ export function notEnded({ failed, left }: Ended, count: number, machine: string
 }
 
 /** The machine's words for why a service did not restart, and what to do about it. */
-export function notRestarted(why: string, name: string, system: string, isHere: boolean, machine: string): string {
-  if (isHere && NOT_ALLOWED.test(why)) {
+export function notRestarted(why: string, name: string, system: string, byMachine: boolean, machine: string): string {
+  if (byMachine && NOT_ALLOWED.test(why)) {
     const windows = system.startsWith('Windows');
     const command = windows ? `Restart-Service ${name}` : `sudo systemctl restart ${name}`;
     const where = windows ? 'an administrator PowerShell' : 'a terminal';

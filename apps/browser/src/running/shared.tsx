@@ -2,14 +2,14 @@
 // parts of those: processes as a tree, the last minute, the records, "Alert me" and ending.
 import { partsOf, ruleFor, type Wish } from '@pocketop/client/alert-me.ts';
 import { clean } from '@pocketop/client/check.ts';
-import { gaps } from '@pocketop/client/events.ts';
-import { cores, dates, size, speed, speedParts, type Amount } from '@pocketop/client/format.ts';
+import { gaps, ran, type RunState } from '@pocketop/client/events.ts';
+import { cores, dates, plural, shareExactly, size, span as spanWords, speed, speedParts, when, type Amount } from '@pocketop/client/format.ts';
 import { curve, sum, type Live } from '@pocketop/client/live.ts';
 import { appName } from '@pocketop/client/measures.ts';
 import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@pocketop/client/past.ts';
 import { branchesOf, MEASURES, rowsOf, type Measure } from '@pocketop/client/programs.ts';
 import { niceTop } from '@pocketop/client/series.ts';
-import { coresTop, topName, usedAt } from '@pocketop/client/used.ts';
+import { coresTop, eventWord, topName, usedAt } from '@pocketop/client/used.ts';
 import type { Event, GroupBy, Process, TimeRange, UsagePoint } from '@pocketop/protocol';
 import { useNavigate } from '@tanstack/react-router';
 import { type CSSProperties, useEffect, useState } from 'react';
@@ -20,10 +20,10 @@ import { Icon } from '../parts.tsx';
 import { Chips, Segmented } from '../parts/controls.tsx';
 import { useOpenDetail } from '../parts/detail.tsx';
 import { askFirst } from '../parts/dialog.tsx';
-import { GraphGroup, RecordedGraph } from '../parts/graph.tsx';
+import { Band, GraphGroup, RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
-import { Fold, LinkItem } from '../parts/rows.tsx';
-import { Nothing } from '../parts/states.tsx';
+import { Facts, Fold, Item, LinkItem } from '../parts/rows.tsx';
+import { Answer, Nothing } from '../parts/states.tsx';
 import { useAsk } from '../use.ts';
 import { endsWith, endThem, keyOfProcess, notEnded, same, type Which } from './end.ts';
 
@@ -105,13 +105,21 @@ export function Tree({ processes, inList = false, first = 8 }: { processes: Proc
   );
 }
 
-/** The last minute of some processes together, of the chosen measure. */
-export function LastMinute({ name, of }: { name: string; of: (live: Live) => Process[] }) {
+/** The last minute of some processes together, of the chosen measure. `own` knows better than they do. */
+export function LastMinute({
+  name,
+  of,
+  own,
+}: {
+  name: string;
+  of: (live: Live) => Process[];
+  own?: (live: Live, measure: Measure) => number | null | undefined;
+}) {
   const { state } = useScreen();
   const [measure, setMeasure] = useState<Measure>('cpu');
   const dots = curve(state.recent, 'processes', (live) => {
     const members = of(live);
-    return members.length ? sum(members, MEASURES[measure]) : null;
+    return own?.(live, measure) ?? (members.length ? sum(members, MEASURES[measure]) : null);
   });
   const isUnknown = measure === 'network' && of(state.live).every((one) => one.downRate === null && one.upRate === null);
   const peak = Math.max(0, ...dots.map(({ value }) => value));
@@ -243,6 +251,67 @@ export function UseGraphs({ name, use }: { name: string; use: Use }) {
         );
       })}
     </GraphGroup>
+  );
+}
+
+const DAY = 86_400_000;
+/** More than fits on a page, and enough to reach back for one that changes each day. */
+const MOST_EVENTS = 4000;
+
+/** How long a service or a container ran in the last 30 days, and what happened to it. */
+export function Last30Days({ kind, name, state }: { kind: 'service' | 'container'; name: string; state: RunState }) {
+  const { connection, now } = useScreen();
+  const asked = useAsk(
+    `30 days ${kind} ${name} ${state}`,
+    async () => {
+      const range = { from: Date.now() - 30 * DAY, to: Date.now() };
+      return { range, events: await connection.events(range, MOST_EVENTS, [kind, 'agent']) };
+    },
+    { every: 5 * 60_000 },
+  );
+  const word = kind === 'service' ? 'Failed' : 'Stopped';
+  return (
+    <Section title="Last 30 days">
+      <Answer of={asked} height={140}>
+        {({ range, events }) => {
+          const found = ran(events, name, range, state, gaps(events));
+          const bad = found[kind === 'service' ? 'failed' : 'stopped'];
+          const times = plural(bad.times, 'time');
+          const percent = found.percent === null ? null : shareExactly(found.percent);
+          const own = events.filter((event) => event.kind === kind && event.subject === name);
+          return (
+            <>
+              <Facts
+                rows={[
+                  ['Ran', percent ?? '–'],
+                  [word, bad.times ? `${times}, ${spanWords(bad.ms)} in all` : times],
+                ]}
+              />
+              <Band
+                range={range}
+                parts={found.parts}
+                label={`${percent === null ? 'Nothing recorded' : `Ran ${percent}`} of the last 30 days, ${word.toLowerCase()} ${times}`}
+              />
+              {own.length ? (
+                <Fold items={own.map((event, i) => ({ ...event, i }))} keyOf={({ i }) => i} label="Events">
+                  {({ message, time }) => {
+                    const said = eventWord(message, name);
+                    return (
+                      <Item
+                        name={<span className={said.severity === 'info' ? undefined : `running-${said.severity}`}>{said.title}</span>}
+                        second={when(time, now)}
+                      />
+                    );
+                  }}
+                </Fold>
+              ) : (
+                <Nothing>No events in these days.</Nothing>
+              )}
+            </>
+          );
+        }}
+      </Answer>
+    </Section>
   );
 }
 
