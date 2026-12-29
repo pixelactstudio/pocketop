@@ -17,6 +17,53 @@ pub use system::*;
 
 use crate::Result;
 
+/// Turns off `pocketop web --always on` of the user who runs `uninstall`. Its files are in
+/// folders of that user, so root does not touch them: a link there could lead root anywhere. A
+/// program that runs as that user does it.
+#[cfg(unix)]
+fn turn_off_page(user: u32) {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    let by_hand = if cfg!(target_os = "macos") {
+        "launchctl bootout gui/$(id -u)/dev.pocketop.web; rm \
+         ~/Library/LaunchAgents/dev.pocketop.web.plist"
+    } else {
+        "systemctl --user disable --now pocketop-web"
+    };
+    // Root itself has no such page, and who else uses one is not known.
+    if user == 0 {
+        println!(
+            "A page that a user started with `pocketop web --always on` stays. That user removes \
+             it with `{by_hand}`."
+        );
+        return;
+    }
+    let turned_off = (|| {
+        let id = Command::new("/usr/bin/id")
+            .args(["-g", "--", &user.to_string()])
+            .output()?;
+        let group = String::from_utf8_lossy(&id.stdout).trim().parse();
+        let group = group.map_err(io::Error::other)?;
+        // As root, `uid` also drops the other groups.
+        Command::new(env::current_exe()?)
+            .args(["web", "--always", "off", "--quiet"])
+            .uid(user)
+            .gid(group)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            // Where `systemctl --user` finds the systemd of the user.
+            .env("XDG_RUNTIME_DIR", format!("/run/user/{user}"))
+            .status()
+    })();
+    if !turned_off.is_ok_and(|status| status.success()) {
+        println!(
+            "Could not turn off the page that starts with your login. If you use it, run as your \
+             user: {by_hand}"
+        );
+    }
+}
+
 /// How to run a command of this program with the rights it needs.
 pub fn advice(command: &str) -> String {
     if cfg!(windows) {
