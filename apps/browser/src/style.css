@@ -482,6 +482,7 @@
   .programs .nothing { padding: 16px 0; }
 
   .gone-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 24px var(--pad) 16px; }
+  .gone-head.danger .state { color: var(--critical); }
 
   /* ---- A page below the tabs */
   /* `--in-left` and `--in-right`: the room at the sides, which a graph from edge to edge crosses. */
