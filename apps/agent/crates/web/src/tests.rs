@@ -883,6 +883,7 @@ async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
         r#"{"id":1,"request":{"type":"kill","pid":4194303,"started":1}}"#,
         r#"{"id":2,"request":{"type":"restartService","name":"a"}}"#,
         r#"{"id":3,"request":{"type":"removeRule","name":"a"}}"#,
+        r#"{"id":4,"request":{"type":"setTelemetry","usage":false,"crashes":true}}"#,
     ] {
         say(&mut socket, call).await;
         assert_eq!(read_text(&mut socket).await.unwrap(), call);
@@ -890,14 +891,13 @@ async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
     // Not even with every right.
     for request in [
         r#"{"type":"forceKill","pid":4194303,"started":1}"#,
-        r#"{"type":"setTelemetry","usage":false}"#,
         r#"{"type":"pairingOptions"}"#,
         r#"{"type":"devices"}"#,
         r#"{"type":"revoke","device":"a"}"#,
         r#"{"type":"used","what":[]}"#,
         r#"{"type":"crashed","crash":{}}"#,
     ] {
-        say(&mut socket, &format!(r#"{{"id":4,"request":{request}}}"#)).await;
+        say(&mut socket, &format!(r#"{{"id":5,"request":{request}}}"#)).await;
         let reply = read(&mut socket).await.unwrap();
         assert_eq!(reply["reply"]["type"], "denied", "{request}");
     }

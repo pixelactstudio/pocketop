@@ -60,15 +60,16 @@ enum Greeting<'a> {
 
 type Problem = Box<dyn std::error::Error + Send + Sync>;
 
-/// Whether the page may send this: what a device with these permissions may send, and never a
-/// change of the usage data, which every device may turn off.
+/// Whether the page may send this: what a device with these permissions may send. Every device may
+/// turn usage data off, but a page that may only look changes nothing.
 fn passes(request: &Request, permissions: Permissions) -> bool {
     let device = Access::Device {
         id: String::new(),
         name: String::new(),
         permissions,
     };
-    !matches!(request, Request::SetTelemetry { .. }) && device.allows(request)
+    let may_change = permissions.settings || !matches!(request, Request::SetTelemetry { .. });
+    may_change && device.allows(request)
 }
 
 /// `pocketop api`, as this computer runs it for one connection.
