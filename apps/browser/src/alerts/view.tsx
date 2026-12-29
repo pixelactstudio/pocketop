@@ -376,6 +376,8 @@ function ThisAlert({ alert, rule }: { alert: PastAlert; rule: AlertRule | undefi
   const condition = rule ? testsOf(rule.settings.when) : null;
   const thing = useThing(condition?.state ?? condition?.tests[0]?.what ?? null, alert.subject);
   const name = clean(shortService(alert.subject));
+  // Without the list of rules nothing says that this one is gone.
+  const known = useRules().data !== undefined;
   return (
     <Section title="This alert">
       <Facts
@@ -387,7 +389,7 @@ function ThisAlert({ alert, rule }: { alert: PastAlert; rule: AlertRule | undefi
                 {capital(clean(alert.rule))}
               </Link>
             ) : (
-              `${capital(clean(alert.rule))}, not there any more`
+              `${capital(clean(alert.rule))}${known ? ', not there any more' : ''}`
             ),
           ],
           thing && [
