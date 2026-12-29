@@ -28,6 +28,10 @@ const RAIL = 840;
 /** No page gets smaller than this, also where the fold is near an edge of the window. */
 const LEAST = 240;
 
+/** A cover screen is nearly as wide as it is high: a phone, with less room for graphs below each other. */
+export const isShortCover = (width: number, height: number) =>
+  width >= 440 && width < TWO_PAGES && height > width && height < 1.7 * width;
+
 export function formOf(width: number, height: number, fold: Fold | null): Arrangement {
   if (Math.min(width, height) < TWO_PAGES) return { form: 'phone', from: 0, to: 0 };
   const table = fold !== null && !fold.vertical && fold.half;

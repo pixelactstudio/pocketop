@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { formOf, type Fold } from './form.ts';
+import { formOf, isShortCover, type Fold } from './form.ts';
 
 const upright = (x: number, height: number, half = false, wide = 0): Fold => ({
   left: x,
@@ -59,4 +59,17 @@ test('half folded across is a table, and half folded the other way is not', () =
 test('a fold near an edge of the window does not squeeze a page', () => {
   assert.deepEqual(formOf(700, 900, upright(100, 900)), { form: 'open', from: 350, to: 350 });
   assert.deepEqual(formOf(835, 752, across(700, 835, true)), { form: 'table', from: 376, to: 376 });
+});
+
+test('only a cover screen is short: not a phone, also not sideways or split', () => {
+  assert.equal(isShortCover(475, 751), true);
+  for (const [width, height] of [
+    [411, 914],
+    [448, 998],
+    [914, 411],
+    [411, 450],
+    [752, 835],
+  ] as const) {
+    assert.equal(isShortCover(width, height), false, `${width} by ${height}`);
+  }
 });
