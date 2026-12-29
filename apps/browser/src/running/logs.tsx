@@ -13,7 +13,7 @@ import { Ranges, SearchField, Segmented } from '../parts/controls.tsx';
 import { type Mark, RecordedGraph } from '../parts/graph.tsx';
 import { NotAllowed, Nothing, TooOld, Waiting } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
-import { useAsk, useTitle } from '../use.ts';
+import { useAsk } from '../use.ts';
 import { barsOf, type Level } from './bars.ts';
 import { LogRow } from './log-row.tsx';
 import { RunningNav } from './nav.tsx';
@@ -30,7 +30,6 @@ type Look = { service?: string; time?: number; level?: string };
 
 export default function Logs() {
   const { machine, state, online } = useScreen();
-  useTitle(`Logs · ${clean(machine.name)}`);
   const look: Look = useSearch({ strict: false });
   const navigate = useNavigate();
   const set = (next: Look) =>

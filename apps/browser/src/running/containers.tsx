@@ -13,7 +13,7 @@ import { SearchField } from '../parts/controls.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
 import { Command, Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
-import { useStatus, useTitle, useWatch } from '../use.ts';
+import { useStatus, useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
 import { rateParts, useLinks, Value } from './shared.tsx';
 import './running.css';
@@ -27,7 +27,6 @@ const isUnhealthy = (status: string) => status.includes('(unhealthy)');
 export default function Containers() {
   const { machine, connection, state, online, old } = useScreen();
   useWatch({ containers: true, processes: true });
-  useTitle(`Containers · ${clean(machine.name)}`);
   const came = useCame('containers');
   const status = useStatus(connection, online);
   const [search, setSearch] = useState('');

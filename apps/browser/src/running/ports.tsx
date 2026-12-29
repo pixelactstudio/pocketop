@@ -13,7 +13,7 @@ import { Chips, SearchField } from '../parts/controls.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
-import { useAsk, useTitle, useWatch } from '../use.ts';
+import { useAsk, useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
 import { useLinks } from './shared.tsx';
 import './running.css';
@@ -38,7 +38,6 @@ export default function Ports() {
   const { machine, connection, state, old, now } = useScreen();
   // The processes say which service or container a port belongs to.
   useWatch({ ports: true, processes: true });
-  useTitle(`Ports · ${clean(machine.name)}`);
   const came = useCame('ports');
   const [chosen, setChosen] = useState<Place | 'every'>('every');
   const [search, setSearch] = useState('');

@@ -13,7 +13,7 @@ import { Chips, SearchField } from '../parts/controls.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
-import { useTitle, useWatch } from '../use.ts';
+import { useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
 import { useLinks, Value } from './shared.tsx';
 import './running.css';
@@ -46,7 +46,6 @@ const COLUMNS: Column<ServiceUse>[] = [
 export default function Services() {
   const { machine, state, old, now } = useScreen();
   useWatch({ services: true, processes: true });
-  useTitle(`Services · ${clean(machine.name)}`);
   const came = useCame('services');
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');

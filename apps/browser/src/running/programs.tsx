@@ -13,7 +13,7 @@ import { SearchField, Segmented } from '../parts/controls.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
 import { Nothing, Waiting } from '../parts/states.tsx';
 import type { Column, Sorting } from '../parts/table.tsx';
-import { useTitle, useWatch } from '../use.ts';
+import { useWatch } from '../use.ts';
 import { keyOfProcess } from './end.ts';
 import { isUnder, LiveTable, useSteadyRows } from './live-table.tsx';
 import { RunningNav } from './nav.tsx';
@@ -81,7 +81,6 @@ function linesOf(rows: Row[], mode: Mode, open: ReadonlySet<string>): Line[] {
 export default function Running() {
   const { machine, state, online, old } = useScreen();
   useWatch({ processes: true });
-  useTitle(`Running · ${clean(machine.name)}`);
   const [mode, setMode] = useState(chosen.mode);
   const [sort, setSort] = useState(chosen.sort);
   const [search, setSearch] = useState('');
