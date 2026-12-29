@@ -34,8 +34,13 @@ export function saidOf(message: string): Said {
 
 type Alerting = { rule: string; subject: string; message: string };
 
-/** What a rule is about in an alert, the same for each run of a service. It can stand for the subject. */
-export const thingKey = ({ subject, message }: Omit<Alerting, 'rule'>): string => unitName(subject || thingOf(message));
+/**
+ * What a rule is about in an alert, the same for each run of a service. It can stand for the subject.
+ * Events of an older agent name no subject: what stands for it then is the start of the message, with
+ * its kind before the name.
+ */
+export const thingKey = ({ subject, message }: Omit<Alerting, 'rule'>): string =>
+  unitName((subject || thingOf(message)).replace(/^(Service|Container|Process) /, ''));
 
 /** Alerts of one rule about one thing as one entry, in the order in which the first of each stands. */
 export function repeated<T extends Alerting>(alerts: readonly T[], also: (alert: T) => string = () => ''): [T, ...T[]][] {

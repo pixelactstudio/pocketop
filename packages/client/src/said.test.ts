@@ -36,6 +36,9 @@ test('the runs of one service are one entry', () => {
   const memory = thingKey({ subject: '', message: 'Memory: 96% used' });
   assert.equal(memory, 'Memory');
   assert.equal(thingKey({ subject: memory, message: '' }), memory);
+  // An older agent named no subject, so its events count as the same service as those of a newer one.
+  const run = 'Service sync@410-37161-0.service: failed';
+  assert.equal(thingKey({ subject: 'Service sync@80-13639-0', message: run }), thingKey({ subject: 'sync@410-37161-0.service', message: run }));
 });
 
 test('several things in the same state are counted, values are not', () => {
