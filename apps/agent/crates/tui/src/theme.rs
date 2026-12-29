@@ -52,6 +52,9 @@ pub fn level(ratio: f64) -> Color {
 
 /// How much of a color is left in each of its shades, in percent. The rest is the background.
 const SHADES: [u16; 3] = [100, 80, 22];
+/// After the shades come the steps of `ramp`.
+const STEPS: usize = 6;
+const VERSIONS: usize = SHADES.len() + STEPS;
 
 fn shade(role: Color, shade: usize) -> Color {
     match role {
@@ -68,6 +71,21 @@ pub fn faded(role: Color) -> Color {
 /// What is left of a color in the large area below the edge of a graph.
 pub fn area(role: Color) -> Color {
     shade(role, 2)
+}
+
+/// From a deep version of a color at 0.0 to the color itself at 1.0, for the height in a graph.
+fn ramp(role: Color, height: f64) -> Color {
+    let step = (height * STEPS as f64) as usize;
+    shade(role, SHADES.len() + step.min(STEPS - 1))
+}
+
+/// The same for a load, where only what is over the limit has the color of a problem.
+pub fn load(role: Color, height: f64, load: f64) -> Color {
+    const LIMIT: f64 = 0.75;
+    match height {
+        ..LIMIT => ramp(role, height / LIMIT),
+        _ => status(ramp(role, 1.0), load),
+    }
 }
 
 /// In the order of `Ui::ROLES`.
@@ -130,7 +148,7 @@ impl Depth {
 pub struct Theme {
     background: Color,
     /// What to change in a cell: for each role, then for each role in its other shades.
-    styles: [Style; ROLES * SHADES.len()],
+    styles: [Style; ROLES * VERSIONS],
 }
 
 impl Theme {
@@ -154,22 +172,24 @@ impl Theme {
             let dark_text = color(1).and_then(rgb).is_some_and(|text| text[1] < 100);
             if dark_text { [250; 3] } else { [18; 3] }
         });
-        let mut styles = [Style::new(); ROLES * SHADES.len()];
-        for (shade, left) in SHADES.into_iter().enumerate() {
+        let mut styles = [Style::new(); ROLES * VERSIONS];
+        for version in 0..VERSIONS {
             for role in 1..ROLES {
-                let style = &mut styles[shade * ROLES + role];
+                let style = &mut styles[version * ROLES + role];
+                let step = version.checked_sub(SHADES.len());
                 let Some(color) = color(role) else {
-                    *style = style.add_modifier(match shade {
+                    *style = style.add_modifier(match version {
                         2 => Modifier::DIM,
                         _ => without_color(Color::Indexed(role as u8)),
                     });
                     continue;
                 };
-                let mixed = rgb(color).filter(|_| shade > 0).map_or(color, |color| {
-                    let [r, g, b] = [0, 1, 2].map(|index| {
-                        let (front, back) = (u16::from(color[index]), u16::from(behind[index]));
-                        ((front * left + back * (100 - left)) / 100) as u8
-                    });
+                // Nobody knows what the first 16 colors look like, so they stay as they are.
+                let mixed = rgb(color).filter(|_| version > 0).map_or(color, |color| {
+                    let [r, g, b] = match step {
+                        Some(step) => deep(color, step as f64 / (STEPS - 1) as f64),
+                        None => mix(color, behind, SHADES[version]),
+                    };
                     Color::Rgb(r, g, b)
                 });
                 *style = style.fg(shown(mixed));
@@ -205,6 +225,21 @@ impl Theme {
             };
         }
     }
+}
+
+/// So much of a color in percent, and the rest of another.
+fn mix(color: [u8; 3], other: [u8; 3], left: u16) -> [u8; 3] {
+    [0, 1, 2].map(|index| {
+        let (front, back) = (u16::from(color[index]), u16::from(other[index]));
+        ((front * left + back * (100 - left)) / 100) as u8
+    })
+}
+
+/// Stronger and a bit darker the lower it is, such as copper for cream. Mixed with the background
+/// instead, the lower half of a graph would be gray.
+fn deep(color: [u8; 3], height: f64) -> [u8; 3] {
+    let (strength, light) = (3.4 - 2.4 * height, 0.72 + 0.28 * height);
+    color.map(|part| ((f64::from(part) / 255.0).powf(strength) * light * 255.0).round() as u8)
 }
 
 fn builtin(name: &str) -> &'static Colors {
@@ -362,6 +397,35 @@ mod tests {
         // One light, sand where it is fainter, and gray below the edge. Only red stays red.
         let roles = [ACCENT, faded(CPU), area(CPU), area(BAD)];
         assert_eq!(shown("dark", &roles), [223, 180, 237, 52]);
+    }
+
+    #[test]
+    fn a_graph_changes_its_color_with_the_height() {
+        let steps = |name: &str, depth| -> Vec<Color> {
+            let heights = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0];
+            let mut buffer = Buffer::empty(Rect::new(0, 0, 6, 1));
+            for (cell, height) in buffer.content.iter_mut().zip(heights) {
+                cell.fg = ramp(CPU, height);
+            }
+            Theme::new(name, &BTreeMap::new(), depth).apply(&mut buffer);
+            buffer.content.iter().map(|cell| cell.fg).collect()
+        };
+        for depth in [Depth::Full, Depth::Palette] {
+            for name in ["dark", "light", "contrast", "catppuccin", "gruvbox"] {
+                let mut steps = steps(name, depth);
+                steps.dedup();
+                assert!(steps.len() >= 4, "{name} {depth:?}: {steps:?}");
+            }
+        }
+        // Each step is brighter than the one below, also in the few colors of the palette.
+        let palette = steps("dark", Depth::Palette);
+        assert_eq!(palette, [130, 173, 173, 179, 216, 223].map(Color::Indexed));
+        let same = steps("terminal", Depth::Full);
+        assert!(same.iter().all(|color| *color == same[0]));
+
+        assert_eq!(load(CPU, 0.9, 0.95), BAD);
+        assert_eq!(load(CPU, 0.8, 0.85), WARN);
+        assert_eq!(load(CPU, 0.1, 0.95), ramp(CPU, 0.1 / 0.75), "only the tip");
     }
 
     #[test]

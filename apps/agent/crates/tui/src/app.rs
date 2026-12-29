@@ -14,7 +14,8 @@ use pocketop_core::protocol::{
 };
 use pocketop_core::{
     Container, Event as Recorded, EventKind, GroupBy, HistoryQuery, LogLine, LogQuery, Metric,
-    Needs, Port, Process, ProcessDetails, Series, Service, Severity, Snapshot, TimeRange,
+    Needs, Port, Process, ProcessDetails, Series, Service, Severity, Snapshot, Temperature,
+    TimeRange,
 };
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -24,6 +25,7 @@ use ratatui::layout::{Position, Rect};
 use crate::commands::{self, COMMANDS};
 use crate::entries::Rule;
 use crate::form::Form;
+use crate::format;
 use crate::logs::Logs;
 use crate::lookup::{Lookup, Outbox};
 use crate::palette::{Item, Palette};
@@ -323,7 +325,7 @@ pub enum Source {
 }
 
 /// One reading for the live graphs.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reading {
     pub time: i64,
     /// Percent.
@@ -332,6 +334,19 @@ pub struct Reading {
     /// Bytes per second.
     pub down: f64,
     pub up: f64,
+    /// Whole percent of each core. Empty for what was recorded before.
+    pub cores: Box<[u8]>,
+    /// The processor, in °C.
+    pub celsius: Option<f32>,
+    /// In the order of the snapshot. Empty while nothing on screen needed them.
+    pub gpus: Box<[Card]>,
+}
+
+/// A graphics card in a reading, in percent and °C.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Card {
+    pub memory: Option<f32>,
+    pub celsius: Option<f32>,
 }
 
 /// What a process used recently. Most of them sleep, so this has the changes and not every reading.
@@ -583,7 +598,16 @@ fn rates(snapshot: &Snapshot) -> (f64, f64) {
     (down, physical().map(|network| network.up_rate).sum())
 }
 
-fn add_reading(history: &mut VecDeque<Reading>, snapshot: &Snapshot) {
+/// The hottest sensor of the processor.
+pub fn processor_heat(snapshot: &Snapshot) -> Option<&Temperature> {
+    let sensors = snapshot.temperatures.iter();
+    sensors
+        .filter(|sensor| format::part(&sensor.label) == Some("CPU"))
+        .max_by(|a, b| a.celsius.total_cmp(&b.celsius))
+}
+
+/// Of what is not `fresh`, the snapshot still has old values.
+fn add_reading(history: &mut VecDeque<Reading>, snapshot: &Snapshot, fresh: Needs) {
     if history.len() == HISTORY {
         history.pop_front();
     }
@@ -596,6 +620,24 @@ fn add_reading(history: &mut VecDeque<Reading>, snapshot: &Snapshot) {
         }),
         down,
         up,
+        cores: snapshot.cpu.as_ref().map_or_else(Box::default, |cpu| {
+            cpu.cores.iter().map(|core| core.round() as u8).collect()
+        }),
+        celsius: processor_heat(snapshot)
+            .filter(|_| fresh.temperatures)
+            .map(|sensor| sensor.celsius),
+        gpus: snapshot
+            .gpus
+            .iter()
+            .filter(|_| fresh.gpus)
+            .map(|gpu| Card {
+                memory: gpu
+                    .memory_used
+                    .zip(gpu.memory_total)
+                    .map(|(used, total)| (used as f64 / total.max(1) as f64 * 100.0) as f32),
+                celsius: gpu.celsius,
+            })
+            .collect(),
     });
 }
 
@@ -779,7 +821,9 @@ impl App {
     pub fn needs(&self) -> Needs {
         let screen = self.place();
         let shows = |panel| screen == Screen::Overview && self.layout.has(panel);
+        // The box of the processor has its temperature and the graphics cards.
         let hardware = shows(Panel::Hardware);
+        let cpu = shows(Panel::Cpu);
         let searching = matches!(self.overlay, Some(Overlay::Palette(_)));
         // The form suggests names of everything that a rule can be about.
         let writing = matches!(&self.overlay, Some(Overlay::Form(form)) if form.is_rule());
@@ -789,9 +833,9 @@ impl App {
             memory: true,
             networks: true,
             disks: shows(Panel::Disks) || writing,
-            temperatures: shows(Panel::Temperatures) || hardware || writing,
+            temperatures: shows(Panel::Temperatures) || hardware || cpu || writing,
             batteries: shows(Panel::Battery) || hardware || writing,
-            gpus: shows(Panel::Gpus) || hardware || writing,
+            gpus: shows(Panel::Gpus) || hardware || cpu || writing,
             processes: [Screen::Processes, Screen::Details].contains(&screen)
                 || shows(Panel::Processes)
                 || searching
@@ -855,7 +899,7 @@ impl App {
         };
         // The first reading has no rates yet and would draw a false zero.
         if self.ready {
-            add_reading(history, snapshot);
+            add_reading(history, snapshot, fresh);
         }
         self.ready = true;
         if fresh.processes {
@@ -1165,10 +1209,11 @@ impl App {
                     memory: memory.map_or(0.0, |memory| memory.average),
                     down: down.map_or(0.0, |down| down.average),
                     up: up.map_or(0.0, |up| up.average),
+                    ..Reading::default()
                 });
             }
             let time = range.from + second as i64 * 1000;
-            before.extend(last.map(|last| Reading { time, ..last }));
+            before.extend(last.clone().map(|last| Reading { time, ..last }));
         }
         for reading in before.into_iter().rev() {
             if history.len() < HISTORY {
@@ -2802,6 +2847,21 @@ mod tests {
         app.on_snapshot(app.needs(), snapshot);
         assert_eq!(app.down_rate, 100.0);
         assert_eq!(app.history[0].down, 100.0);
+    }
+
+    #[test]
+    fn the_graphs_of_a_card_have_a_gap_while_nobody_reads_it() {
+        let mut app = new();
+        for tab in ['1', '1', '4'] {
+            press(&mut app, KeyCode::Char(tab));
+            app.on_snapshot(app.needs(), demo::snapshot(NOW));
+        }
+        assert!(!app.snapshot.gpus.is_empty(), "the old values stay");
+        let last = &app.history[app.history.len() - 1];
+        assert!(last.gpus.is_empty() && last.celsius.is_none());
+        let before = &app.history[app.history.len() - 2];
+        assert!(before.gpus[0].memory.is_some() && before.celsius.is_some());
+        assert_eq!(before.cores.len(), 16);
     }
 
     #[test]

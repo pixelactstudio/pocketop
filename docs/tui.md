@@ -25,8 +25,10 @@ The overview answers three questions, from the top: is something wrong, how busy
 which programs keep it busy.
 
 - The first line says which alerts are firing. It is only there when some are, and a click opens them.
-- `CPU` has the last minutes, and each core. On its lower border are the load, and on Linux also the
-  clock speed, the power, and from 1% disk wait and steal, where there is room.
+- `CPU` has the last minutes. The box next to them has the last seconds of each core, the temperature,
+  the clock speed, the power and the load, and a line for each graphics card with its memory. What the
+  system does not say is left out. On the lower border are disk wait and steal, from 1% on and only on
+  Linux. In a small window only the cores stay.
 - `Disks` says how full each one is, and what is left where there is room. If not all fit, the fullest
   ones are there.
 - `Network` has what all real interfaces receive and send now, and the addresses of this computer.
@@ -244,7 +246,8 @@ split = 50                                            # width of the left side i
 
 Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures`, `hardware` and
 `processes`, which lists what runs. What you leave out is not read for this tab either, except
-for CPU, memory and network, which the top line shows on every other tab.
+for CPU, memory and network, which the top line shows on every other tab. `cpu` also reads the
+temperatures and the graphics cards.
 
 With `top`, `left` or `right` in the file, but neither `row` nor `bottom`, these two are empty. So a
 layout from an older version stays as it was.

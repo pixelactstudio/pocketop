@@ -56,6 +56,33 @@ fn steps(ratio: f64, most: usize) -> usize {
     ((ratio * most as f64).round() as usize).min(most)
 }
 
+/// Up to four dots from the bottom of a line, for the left and the right half of a character.
+const LEFT: [u32; 5] = [0, 0x40, 0x44, 0x46, 0x47];
+const RIGHT: [u32; 5] = [0, 0x80, 0xa0, 0xb0, 0xb8];
+
+/// A line with two readings per column, in dots, with the newest first and on the right. The color is
+/// for the higher one of the two.
+pub fn draw_dotted(
+    frame: &mut Frame,
+    line: Rect,
+    mut values: impl Iterator<Item = Option<f64>>,
+    color: impl Fn(f64) -> Color,
+) {
+    for x in (line.left()..line.right()).rev() {
+        let right = values.next().flatten();
+        let pair = [values.next().flatten(), right];
+        // Something that is there never looks like nothing.
+        let [left, right] = pair.map(|value| value.map_or(0, |value| steps(value, 4).max(1)));
+        let shape = LEFT[left] | RIGHT[right];
+        if shape > 0 {
+            let highest = pair.into_iter().flatten().fold(0.0, f64::max);
+            let symbol = char::from_u32(0x2800 + shape).unwrap_or(' ');
+            let cell = &mut frame.buffer_mut()[(x, line.y)];
+            cell.set_char(symbol).set_fg(color(highest));
+        }
+    }
+}
+
 /// Shape of a load in a single character.
 pub fn block(ratio: f64) -> &'static str {
     STEPS[steps(ratio, 7)]
@@ -67,6 +94,19 @@ mod tests {
     use crate::theme::{BAD, CPU, area};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+
+    #[test]
+    fn dots_have_two_readings_per_column() {
+        let mut terminal = Terminal::new(TestBackend::new(3, 1)).unwrap();
+        let frame = terminal.draw(|frame| {
+            // The newest comes first: full, half, almost nothing, and one that is not there.
+            let values = [Some(1.0), Some(0.5), Some(0.001), None].into_iter();
+            draw_dotted(frame, frame.area(), values, |_| CPU);
+        });
+        let buffer = frame.unwrap().buffer.clone();
+        let line = (0..3).map(|x| buffer[(x, 0)].symbol()).collect::<String>();
+        assert_eq!(line, " ⢀⣼");
+    }
 
     #[test]
     fn the_edge_of_a_graph_is_bright_and_at_least_as_high_as_it_should_be() {

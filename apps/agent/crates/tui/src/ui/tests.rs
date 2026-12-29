@@ -269,6 +269,34 @@ fn the_overview_answers_the_first_questions() {
 }
 
 #[test]
+fn the_box_of_the_processor_has_a_line_for_each_card() {
+    let shown = |cards: usize| {
+        let mut app = App::new("host".into(), Ui::default(), Depth::Full);
+        for _ in 0..60 {
+            let mut machine = snapshot(16);
+            machine.cpu.as_mut().unwrap().watts = Some(51.0);
+            machine.temperatures[3].label = "k10temp Tctl".into();
+            machine.gpus.truncate(cards);
+            if let Some(second) = machine.gpus.get_mut(1) {
+                (second.asleep, second.usage) = (false, Some(86.0));
+            }
+            app.on_snapshot(app.needs(), machine);
+        }
+        let screen = render(&mut app, 200, 60);
+        assert_shows(&screen, &["┐Test CPU┌", "87°C 51.0W", "│C8 ", "15%"]);
+        assert_shows(&screen, &["Load avg: 1.00 2.00 3.00"]);
+        assert_shows(&screen, &["│ 100% ", "│  50% ", "│   0% ", "now"]);
+        screen
+    };
+    let screen = shown(0);
+    assert!(!screen.contains("GPU"), "{screen}");
+    let screen = shown(1);
+    assert_shows(&screen, &["GPU ■", " 77%", "1.0G/4.0G", "70°C  100W"]);
+    assert!(!screen.contains("GPU0"), "{screen}");
+    assert_shows(&shown(2), &["GPU0 ■", "GPU1 ■", " 86%"]);
+}
+
+#[test]
 fn a_layout_with_two_sides_shows_every_metric() {
     let screen = render(&mut two_sides(16), 120, 44);
     assert_shows(
@@ -281,7 +309,7 @@ fn a_layout_with_two_sides_shows_every_metric() {
             "test-host",
             "up 1d 1h",
             "Test CPU",
-            "load 1.00 2.00 3.00 (1, 5, 15 min)",
+            "Load avg: 1.00 2.00 3.00",
             "12.0G of 16.0G  75%",
             "Swap none",
             "cache 3.0G   free 1.0G",
@@ -887,7 +915,7 @@ fn a_click_on_a_live_graph_goes_back_to_that_moment() {
             _ => None,
         });
     let targets: Vec<_> = targets.collect();
-    assert!(targets.len() > 40, "one per column of the graph");
+    assert!(targets.len() > 20, "one per column of the graph");
     let (area, time) = targets[10];
     let click = ratatui::crossterm::event::MouseEvent {
         kind: ratatui::crossterm::event::MouseEventKind::Down(

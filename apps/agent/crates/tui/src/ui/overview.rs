@@ -1,26 +1,31 @@
 use std::cmp::Reverse;
 
-use pocketop_core::{BatteryState, Disk, Gpu, GpuProgram};
+use pocketop_core::{BatteryState, Cpu, Disk, Gpu, GpuProgram};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Block;
 
-use super::graph::{draw_bar, draw_dots};
+use super::graph::{draw_bar, draw_dots, draw_dotted};
 use super::table::{Look, draw_in, filter, mark};
 use super::{
     Targets, border_of, celsius, counted, draw_choices, draw_paces, draw_panel, draw_split, meter,
     percent, section,
 };
-use crate::app::{Action, App, Panel, Reading, Screen};
+use crate::app::{Action, App, Panel, Reading, Screen, processor_heat};
+use crate::format::part;
 use crate::programs::KINDS;
 use crate::{format, theme};
 
-/// Smallest width of one core in the grid: number, bar and percent.
-const CORE_WIDTH: u16 = 12;
-/// The same with the word before the number.
-const NAMED_CORE: u16 = 24;
+/// Width that a core likes: its number, a graph and its percent.
+const CORE: u16 = 27;
+/// With less than this there is no room for the graph.
+const SMALLEST_CORE: u16 = 12;
+/// Width that the meters of the processor and the cards like.
+const NUMBERS: u16 = 55;
+/// Width of the graphs behind those meters.
+const SMALL_GRAPH: u16 = 5;
 /// From this height on there is only room for the numbers.
 const SMALL: u16 = 16;
 /// From this size on, the boxes of the row are below each other, next to the list.
@@ -348,10 +353,7 @@ fn draw_hardware(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(("Battery".into(), value.into()));
     }
     for (index, gpu) in snapshot.gpus.iter().enumerate() {
-        let name = match index {
-            0 => "GPU".to_owned(),
-            _ => format!("GPU {}", index + 1),
-        };
+        let name = card_name(index, snapshot.gpus.len());
         let mut value = Line::default();
         if gpu.asleep {
             value.push_span("asleep".fg(theme::DIM));
@@ -419,9 +421,14 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
         Panel::Cpu => {
             let height = match area.height {
                 ..16 => 5,
+                height @ ..40 => (height * 3 / 10).max(8),
                 height => {
                     let most = if area.width >= LARGE.0 { 22 } else { 16 };
-                    (height * 3 / 10).clamp(8, most)
+                    // A bit more where all cores then fit into two columns, with the cards below.
+                    let cores = snapshot.cpu.as_ref().map_or(0, |cpu| cpu.cores.len());
+                    let numbers = cores.div_ceil(2) + snapshot.gpus.len() + 6;
+                    let numbers = numbers.min(usize::from(height) * 7 / 20) as u16;
+                    (height * 3 / 10).max(numbers).min(most)
                 }
             };
             (5, height, height)
@@ -516,15 +523,19 @@ fn panel_with(title: &'static str, color: Color, value: Option<f64>) -> Block<'s
     section("", color).title(line)
 }
 
+/// The last minutes of the processor, and all numbers in a box of their own on the right.
 fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
     let Some(cpu) = &app.snapshot.cpu else {
         draw_panel(frame, area, panel_with("CPU", theme::CPU, None));
         return;
     };
+    let inside = Block::bordered().inner(area);
+    let numbers = Numbers::fit(inside, cpu.cores.len(), app.snapshot.gpus.len());
+    let has_box = numbers.as_ref().is_some_and(|numbers| numbers.has_box);
     let mut block = panel_with("CPU", theme::CPU, Some(cpu.usage.into()));
     let model = Line::from(format!(" {} ", cpu.model)).fg(theme::DIM);
     // The number on the left is more important.
-    if model.width() + 14 <= area.width.into() {
+    if !has_box && model.width() + 14 <= area.width.into() {
         block = block.title(model.right_aligned());
     }
     // For those who know what they mean, out of the way of all others. Under 1% there is nothing to
@@ -533,20 +544,20 @@ fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
         let percent = percent.filter(|percent| *percent >= 1.0)?;
         Some(format!(" {name} {percent:.0}% "))
     };
-    let load = cpu.load.map(|[one, five, fifteen]| {
+    let has_load = numbers.as_ref().is_some_and(|numbers| numbers.has_load);
+    let load = cpu.load.filter(|_| !has_load);
+    let load = load.map(|[one, five, fifteen]| {
         format!(" load {one:.2} {five:.2} {fifteen:.2} (1, 5, 15 min) ")
     });
-    let clock = cpu
-        .clock_mhz
-        .map(|mhz| format!(" {:.1} GHz ", mhz as f32 / 1000.0));
-    let watts = cpu.watts.map(|watts| format!(" {watts:.0} W "));
     let mut details = String::new();
     for part in [
         load,
         high("disk wait", cpu.io_wait),
         high("steal", cpu.steal),
-        clock,
-        watts,
+        clock(cpu).filter(|_| !has_box),
+        cpu.watts
+            .filter(|_| !has_box)
+            .map(|watts| format!(" {watts:.0} W ")),
     ] {
         if let Some(part) = part
             && details.len() + part.len() + 4 <= area.width.into()
@@ -557,22 +568,346 @@ fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
     if !details.is_empty() {
         block = block.title_bottom(Line::from(details).fg(theme::DIM).right_aligned());
     }
-    let inner = draw_panel(frame, area, block);
-    // The cores get what they can use, with their names only if half of the width stays for the graph.
-    // A few of them get longer bars.
-    let columns = cpu.cores.len().div_ceil(usize::from(inner.height.max(1))) as u16;
-    let wanted = match columns.saturating_mul(NAMED_CORE) {
-        named if named <= inner.width / 2 => named.max(inner.width * 3 / 10).min(columns * 40),
-        _ => columns.saturating_mul(CORE_WIDTH + 3),
+    frame.render_widget(block, area);
+    let end = numbers
+        .as_ref()
+        .map_or(inside.right() + 1, |numbers| numbers.area.x);
+    let graph = Rect {
+        x: inside.x + 1,
+        width: end.saturating_sub(inside.x + 3),
+        ..inside
     };
-    let cores = Constraint::Length(wanted.min(inner.width * 2 / 3));
-    let [graph, cores] = Layout::horizontal([Constraint::Min(0), cores])
-        .spacing(2)
-        .areas(inner);
     draw_percent(frame, app, targets, graph, 0, theme::CPU, |reading| {
         reading.cpu
     });
-    draw_cores(frame, cores, &cpu.cores);
+    if let Some(numbers) = numbers {
+        draw_numbers(frame, app, cpu, &numbers);
+    }
+}
+
+fn clock(cpu: &Cpu) -> Option<String> {
+    let mhz = cpu.clock_mhz?;
+    Some(format!(" {:.1} GHz ", mhz as f32 / 1000.0))
+}
+
+/// `GPU`, with a number from the second one on.
+fn card_name(index: usize, count: usize) -> String {
+    match count {
+        1 => "GPU".into(),
+        _ => format!("GPU{index}"),
+    }
+}
+
+/// Where the numbers next to the graph go.
+struct Numbers {
+    area: Rect,
+    /// Without room for its own border, only the cores are there.
+    has_box: bool,
+    has_load: bool,
+    cards: usize,
+    /// Of the cores. There are none when each core is only one character.
+    columns: u16,
+    rows: u16,
+}
+
+impl Numbers {
+    /// Tries to show everything first, then without the cards, and then only the cores.
+    fn fit(inside: Rect, cores: usize, cards: usize) -> Option<Self> {
+        let most = inside.width * 2 / 3;
+        let cores = u16::try_from(cores).ok().filter(|cores| *cores > 0)?;
+        for has_names in [true, false] {
+            for (has_box, cards) in [(true, cards), (true, 0), (false, 0)] {
+                // Two for the border, and one for all cores together.
+                let around = if has_box { 3 + cards as u16 } else { 0 };
+                let free = inside.height.saturating_sub(around);
+                let border = if has_box { 2 } else { 0 };
+                if free == 0 || most < border + SMALLEST_CORE {
+                    continue;
+                }
+                let columns = cores.div_ceil(free).max(if cores > 4 { 2 } else { 1 });
+                let room = (columns.saturating_mul(CORE + 1) - 1).max(NUMBERS);
+                let least = columns.saturating_mul(SMALLEST_CORE + 1) - 1;
+                let width = room.min(most - border);
+                let (columns, rows) = match has_names {
+                    true if least > width => continue,
+                    true => (columns, cores.div_ceil(columns)),
+                    false => (0, cores.div_ceil(width)),
+                };
+                if rows > free {
+                    continue;
+                }
+                let has_load = has_box && rows < free;
+                let height = match has_box {
+                    true => around + rows + u16::from(has_load),
+                    false => inside.height,
+                };
+                let area = Rect {
+                    // Without a border of its own, it keeps away from that of the panel.
+                    x: inside.right() - width - border - u16::from(!has_box),
+                    y: inside.y + (inside.height - height) / 2,
+                    width: width + border,
+                    height,
+                };
+                return Some(Self {
+                    area,
+                    has_box,
+                    has_load,
+                    cards,
+                    columns,
+                    rows,
+                });
+            }
+        }
+        None
+    }
+}
+
+fn draw_numbers(frame: &mut Frame, app: &App, cpu: &Cpu, numbers: &Numbers) {
+    let mut area = numbers.area;
+    if numbers.has_box {
+        let tone = theme::faded(theme::DIM);
+        let title = |text: &str| {
+            let text = text.trim().to_owned().fg(theme::TEXT).bold();
+            Line::from(vec!["┐".fg(tone), text, "┌".fg(tone)])
+        };
+        let mut block = section("", theme::CPU);
+        let (model, clock) = (title(&short_model(&cpu.model)), clock(cpu));
+        let clock = clock.map(|clock| title(&clock));
+        let used = clock.as_ref().map_or(0, Line::width);
+        if model.width() + used + 4 <= area.width.into() {
+            block = block.title(model);
+        }
+        if let Some(clock) = clock {
+            block = block.title(clock.right_aligned());
+        }
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        area = inner;
+    }
+    let mut rows = area.rows();
+    let last = app.history.iter().rev();
+    if numbers.has_box
+        && let Some(line) = rows.next()
+    {
+        let mut more = Vec::new();
+        if let Some(sensor) = processor_heat(&app.snapshot) {
+            let limit = sensor.critical.filter(|limit| *limit > 0.0);
+            let limit = f64::from(limit.unwrap_or(100.0));
+            let values = last.clone().map(|reading| reading.celsius);
+            more.push(Extra {
+                graph: small_values(values, limit),
+                text: celsius(sensor.celsius, sensor.critical),
+            });
+        }
+        more.extend(cpu.watts.map(watts));
+        draw_usage(frame, line, "CPU", theme::CPU, cpu.usage.into(), more);
+    }
+    let cores = Rect {
+        y: area.y + u16::from(numbers.has_box),
+        height: numbers.rows,
+        ..area
+    };
+    draw_cores(frame, app, cores, &cpu.cores, numbers.columns);
+    let mut rows = without_top(area, cores.bottom() - area.y).rows();
+    if numbers.has_load
+        && let (Some([one, five, fifteen]), Some(line)) = (cpu.load, rows.next())
+    {
+        let load = Line::from(vec![
+            "Load avg: ".fg(theme::TEXT).bold(),
+            format!("{one:.2} {five:.2} {fifteen:.2}").fg(theme::TEXT),
+        ]);
+        frame.render_widget(load.right_aligned(), line);
+    }
+    let gpus = &app.snapshot.gpus;
+    for ((index, gpu), line) in gpus.iter().enumerate().take(numbers.cards).zip(rows) {
+        let name = card_name(index, gpus.len());
+        let Some(usage) = gpu.usage else {
+            let state = match gpu.asleep {
+                true => " asleep, left alone to save power",
+                false => " usage unavailable",
+            };
+            let name = name.fg(theme::TEXT).bold();
+            frame.render_widget(Line::from(vec![name, state.fg(theme::DIM)]), line);
+            continue;
+        };
+        let readings = || last.clone().map(|reading| reading.gpus.get(index));
+        let mut more = Vec::new();
+        if let (Some(used), Some(total)) = (gpu.memory_used, gpu.memory_total) {
+            let text = format!("{}/{}", format::bytes(used), format::bytes(total));
+            more.push(Extra {
+                graph: small_values(readings().map(|card| card?.memory), 100.0),
+                text: format!("{text:>9}").fg(theme::level(percent(used, total) / 100.0)),
+            });
+        }
+        if let Some(degrees) = gpu.celsius {
+            more.push(Extra {
+                graph: small_values(readings().map(|card| card?.celsius), 100.0),
+                text: celsius(degrees, None),
+            });
+        }
+        more.extend(gpu.watts.map(watts));
+        draw_usage(frame, line, &name, theme::GPU, usage.into(), more);
+    }
+}
+
+/// `Ryzen 7 4800H` instead of `AMD Ryzen 7 4800H with Radeon Graphics`.
+fn short_model(model: &str) -> String {
+    let ends = [" with ", " w/ ", " CPU @", " @ "];
+    let end = ends.iter().filter_map(|end| model.find(end)).min();
+    let words = model[..end.unwrap_or(model.len())].split_whitespace();
+    let words = words.filter(|word| {
+        !["AMD", "Intel(R)", "Intel", "Processor"].contains(word) && !word.ends_with("-Core")
+    });
+    let short = words.collect::<Vec<_>>().join(" ");
+    let short = short.replace("(R)", "").replace("(TM)", "");
+    if short.is_empty() {
+        model.to_owned()
+    } else {
+        short
+    }
+}
+
+/// What is behind a meter: a graph of the last seconds, and the number of now.
+struct Extra {
+    /// The newest first. Empty for no graph.
+    graph: Vec<Option<f64>>,
+    text: Span<'static>,
+}
+
+fn watts(watts: f32) -> Extra {
+    let digits = match watts {
+        ..10.0 => 2,
+        ..100.0 => 1,
+        _ => 0,
+    };
+    Extra {
+        graph: Vec::new(),
+        text: format!("{:>5}", format!("{watts:.digits$}W")).fg(theme::TEXT),
+    }
+}
+
+/// The last readings for a graph of `SMALL_GRAPH` columns, up to `limit`.
+fn small_values(values: impl Iterator<Item = Option<f32>>, limit: f64) -> Vec<Option<f64>> {
+    let values = values.take(usize::from(SMALL_GRAPH) * 2);
+    values
+        .map(|value| value.map(|value| f64::from(value) / limit))
+        .collect()
+}
+
+/// A graph of one line, brighter for more. The faintest dots stand for what is not known.
+fn draw_small(
+    frame: &mut Frame,
+    area: Rect,
+    color: Color,
+    values: impl Iterator<Item = Option<f64>>,
+) {
+    let empty = "⣀".repeat(area.width.into()).fg(theme::BORDER);
+    frame.render_widget(empty, area);
+    draw_dotted(frame, area, values, |value| {
+        theme::load(color, value, value)
+    });
+}
+
+/// `CPU ■■■■■■■■■  52% ⣀⣤⣶ 76°C 51.0W`. What does not fit is left out, the graphs first.
+fn draw_usage(
+    frame: &mut Frame,
+    line: Rect,
+    name: &str,
+    color: Color,
+    percent: f64,
+    mut more: Vec<Extra>,
+) {
+    const BAR: usize = 6;
+    let around = name.len() + 1 + 5;
+    let width = |more: &[Extra]| -> usize {
+        let widths = more.iter().map(|extra| {
+            let graph = if extra.graph.is_empty() {
+                0
+            } else {
+                usize::from(SMALL_GRAPH) + 1
+            };
+            graph + 1 + extra.text.width()
+        });
+        widths.sum()
+    };
+    while !more.is_empty() && around + BAR + width(&more) > line.width.into() {
+        match more.iter_mut().find(|extra| !extra.graph.is_empty()) {
+            Some(extra) => extra.graph.clear(),
+            None => drop(more.remove(0)),
+        }
+    }
+    let bar = usize::from(line.width).saturating_sub(around + width(&more));
+    let ratio = (percent / 100.0).clamp(0.0, 1.0);
+    // Something that is there never looks like nothing.
+    let filled = (bar as f64 * ratio).ceil() as usize;
+    let mut text = Line::from(format!("{name} ").fg(theme::TEXT).bold());
+    text.extend((0..filled).map(|part| {
+        let height = (part as f64 + 0.5) / bar as f64;
+        "■".fg(theme::load(color, height, ratio))
+    }));
+    text.push_span("■".repeat(bar - filled).fg(theme::BORDER));
+    text.push_span(format!(" {percent:>3.0}%").fg(theme::level(ratio)));
+    let mut graphs = Vec::new();
+    for extra in more {
+        text.push_span(" ");
+        if !extra.graph.is_empty() {
+            graphs.push((line.x + text.width() as u16, extra.graph));
+            text.push_span(" ".repeat(usize::from(SMALL_GRAPH) + 1));
+        }
+        text.push_span(extra.text);
+    }
+    frame.render_widget(text, line);
+    for (x, values) in graphs {
+        let place = Rect::new(x, line.y, SMALL_GRAPH, 1).intersection(line);
+        draw_small(frame, place, color, values.into_iter());
+    }
+}
+
+/// A line for each core with its last seconds, or only one character each without any `columns`.
+fn draw_cores(frame: &mut Frame, app: &App, area: Rect, cores: &[f32], columns: u16) {
+    if columns == 0 {
+        let blocks: Vec<Span> = cores
+            .iter()
+            .map(|core| {
+                let load = f64::from(*core) / 100.0;
+                super::graph::block(load).fg(theme::status(theme::CPU, load))
+            })
+            .collect();
+        for (line, row) in area.rows().zip(blocks.chunks(area.width as usize)) {
+            frame.render_widget(Line::from(row.to_vec()), line);
+        }
+        return;
+    }
+    // Columns of the same length.
+    let rows = usize::from(area.height).min(cores.len()).max(1);
+    let rows = rows.min(cores.len().div_ceil(columns.into()));
+    let places = Layout::horizontal(vec![Constraint::Fill(1); columns.into()]).spacing(1);
+    let places = places.split(area);
+    let name = (cores.len() - 1).to_string().len() + 2;
+    for (index, core) in cores.iter().enumerate() {
+        let (place, row) = (places[index / rows], index % rows);
+        let line = Rect::new(place.x, area.y + row as u16, place.width, 1);
+        if index >= rows {
+            let wall = &mut frame.buffer_mut()[(line.x - 1, line.y)];
+            wall.set_symbol("│").set_fg(theme::faded(theme::DIM));
+        }
+        let label = format!("{:<name$}", format!("C{index}"));
+        let color = theme::level(f64::from(*core) / 100.0);
+        draw_split(
+            frame,
+            line,
+            label.fg(theme::TEXT).bold().into(),
+            format!("{core:.0}%").fg(color).into(),
+        );
+        let graph = Rect {
+            x: line.x + name as u16,
+            width: line.width.saturating_sub(name as u16 + 5),
+            ..line
+        };
+        let values = app.history.iter().rev();
+        let values = values.map(|reading| Some(f64::from(*reading.cores.get(index)?) / 100.0));
+        draw_small(frame, graph, theme::CPU, values);
+    }
 }
 
 /// A graph from 0% to 100%, which says so, and how far back it goes.
@@ -639,48 +974,6 @@ fn draw_time(frame: &mut Frame, app: &App, line: Rect) {
         frame.render_widget(Line::from(left).fg(theme::DIM), place);
     }
     frame.render_widget(Line::from("now").fg(theme::DIM).right_aligned(), line);
-}
-
-fn draw_cores(frame: &mut Frame, area: Rect, cores: &[f32]) {
-    if area.is_empty() || cores.is_empty() {
-        return;
-    }
-    let columns = cores.len().div_ceil(area.height as usize);
-    let width = area.width / columns as u16;
-    if width < CORE_WIDTH {
-        // Too many cores for bars. One block each still shows which are busy.
-        let blocks: Vec<Span> = cores
-            .iter()
-            .map(|core| {
-                let load = f64::from(*core) / 100.0;
-                super::graph::block(load).fg(theme::status(theme::CPU, load))
-            })
-            .collect();
-        for (line, row) in area.rows().zip(blocks.chunks(area.width as usize)) {
-            frame.render_widget(Line::from(row.to_vec()), line);
-        }
-        return;
-    }
-    // Columns of the same length.
-    let rows = cores.len().div_ceil(columns);
-    let digits = (cores.len() - 1).to_string().len();
-    let name = if width >= NAMED_CORE { "core " } else { "" };
-    for (index, core) in cores.iter().enumerate() {
-        let (column, row) = (index / rows, index % rows);
-        // Two free columns where there is room, so that no number stands next to the next name.
-        let own = width - if width >= NAMED_CORE { 2 } else { 1 };
-        let x = area.x + column as u16 * width;
-        let place = Rect::new(x, area.y + row as u16, own, 1);
-        let label = format!("{name}{index:>digits$}");
-        let line = meter(
-            theme::CPU,
-            &label,
-            (*core).into(),
-            &format!("{core:>3.0}%"),
-            own,
-        );
-        frame.render_widget(line, place);
-    }
 }
 
 fn draw_memory(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
@@ -1057,21 +1350,6 @@ fn draw_temperatures(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// The part of the computer that a sensor of Linux belongs to. The names are those of its drivers.
-fn part(label: &str) -> Option<&'static str> {
-    // A second card of the same kind has a number behind it, such as `iwlwifi_1`.
-    let driver = label.split([' ', '_']).next()?;
-    Some(match driver {
-        "k10temp" | "coretemp" | "zenpower" | "cpu" => "CPU",
-        "amdgpu" | "nouveau" | "nvidia" | "radeon" | "i915" | "xe" => "GPU",
-        "nvme" | "drivetemp" => "Disk",
-        "iwlwifi" | "ath10k" | "ath11k" | "ath12k" | "mt7921" | "mt7925" => "Wi-Fi",
-        "r8169" | "igc" | "atlantic" | "ixgbe" => "Network",
-        "acpitz" => "Mainboard",
-        _ => return None,
-    })
-}
-
 /// What runs, with a choice of how to list it in the border.
 fn draw_programs(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect) {
     let cores = app.snapshot.cpu.as_ref().map_or(1, |cpu| cpu.cores.len());
@@ -1141,6 +1419,43 @@ fn draw_live(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_name_of_a_processor_is_what_people_call_it() {
+        for (model, short) in [
+            ("AMD Ryzen 7 4800H with Radeon Graphics", "Ryzen 7 4800H"),
+            ("AMD Ryzen 7 5800X 8-Core Processor", "Ryzen 7 5800X"),
+            ("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz", "Core i7-9700K"),
+            ("Apple M2", "Apple M2"),
+            ("AMD Processor", "AMD Processor"),
+            ("", ""),
+        ] {
+            assert_eq!(short_model(model), short);
+        }
+    }
+
+    #[test]
+    fn the_numbers_of_the_processor_fit_or_show_less() {
+        let fit = |width, height, cores, cards| {
+            let inside = Rect::new(1, 1, width, height);
+            let numbers = Numbers::fit(inside, cores, cards)?;
+            assert_eq!(numbers.area.intersection(inside), numbers.area);
+            Some((
+                numbers.has_box,
+                numbers.has_load,
+                numbers.cards,
+                numbers.columns,
+            ))
+        };
+        assert_eq!(fit(240, 20, 16, 2), Some((true, true, 2, 2)));
+        assert_eq!(fit(98, 13, 16, 2), Some((true, false, 2, 2)));
+        assert_eq!(fit(98, 7, 16, 1), Some((true, false, 0, 4)), "cores first");
+        assert_eq!(fit(78, 6, 16, 1), Some((false, false, 0, 3)));
+        assert_eq!(fit(240, 20, 256, 1), Some((true, true, 1, 0)), "blocks");
+        assert_eq!(fit(98, 13, 2, 0), Some((true, true, 0, 1)));
+        assert_eq!(fit(10, 6, 16, 0), None);
+        assert_eq!(fit(98, 13, 0, 0), None);
+    }
 
     #[test]
     fn stack_drops_what_does_not_fit_and_shares_the_rest() {
