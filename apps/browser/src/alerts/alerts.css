@@ -28,6 +28,8 @@
   .alerts-times-of .item { min-height: 36px; border-radius: 10px; }
 
   /* ---- Health */
+  /* The open one is marked in the list above, not here a second time. */
+  .alerts-health tbody tr:has([aria-current]):not(:hover) { --row: var(--ground); }
   .alerts-health { container: health / inline-size; }
   .alerts-health .program .words { overflow-wrap: anywhere; }
   .alerts-c-now { width: 112px; }
