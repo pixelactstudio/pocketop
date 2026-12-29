@@ -2,24 +2,26 @@
 // fires, the last day of those that come nearest.
 import { healthNow, nearest, signOf, stateText } from '@pocketop/client/alerting.ts';
 import { clean } from '@pocketop/client/check.ts';
-import { testsOf } from '@pocketop/client/condition.ts';
 import { period } from '@pocketop/client/format.ts';
 import { fine, type Nearness } from '@pocketop/client/health.ts';
 import { watchedWords } from '@pocketop/client/measures.ts';
 import { needsOf } from '@pocketop/client/readings.ts';
 import { nowText, valueText } from '@pocketop/client/sentence.ts';
+import { same, testsOf } from '@pocketop/client/condition.ts';
 import { boundsOf, laneName, lately, metricOf } from '@pocketop/client/watching.ts';
-import type { AlertRule } from '@pocketop/protocol';
+import type { Alert, AlertRule } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 
 import { useScreen } from '../context.ts';
 import { Icon } from '../parts.tsx';
+import { useOpenDetail } from '../parts/detail.tsx';
 import { GraphGroup, RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { Sign } from './view.tsx';
+import { alertSearch, Sign } from './view.tsx';
 
 const DAY = 86_400_000;
 
@@ -32,8 +34,31 @@ const COLUMNS: Column<Nearness>[] = [
 
 const keyOf = (one: Nearness) => one.rule.settings.name;
 
-function Row({ one }: { one: Nearness }) {
+type Groups = readonly (readonly [Alert, ...Alert[]])[];
+
+/** The first words of a row. What fires leads to its alert, everything else to its rule. */
+function Name({ one, groups, children }: { one: Nearness; groups: Groups; children: ReactNode }) {
   const { machine } = useScreen();
+  const open = useOpenDetail();
+  const { name } = one.rule.settings;
+  const own = groups.filter(([alert]) => alert.rule === name);
+  const found = own.find(([alert]) => one.name && same(alert.subject, one.name)) ?? own[0];
+  if (!found) {
+    return (
+      <Link to="/machines/$id/alerts/rules/$name" params={{ id: machine.id, name }} className="program">
+        {children}
+      </Link>
+    );
+  }
+  const [{ since, ...alert }] = found;
+  return (
+    <Link {...open} to="/machines/$id/alerts/one" params={{ id: machine.id }} search={alertSearch({ ...alert, from: since, to: null })} className="program">
+      {children}
+    </Link>
+  );
+}
+
+function Row({ one, groups }: { one: Nearness; groups: Groups }) {
   const { rule, test, value, alert } = one;
   const { name, when, lasting } = rule.settings;
   const { title, which } = watchedWords(one);
@@ -41,7 +66,7 @@ function Row({ one }: { one: Nearness }) {
   return (
     <tr key={name}>
       <th scope="row">
-        <Link to="/machines/$id/alerts/rules/$name" params={{ id: machine.id, name }} className="program">
+        <Name one={one} groups={groups}>
           <span className="circle">
             <Icon name={signOf(when)} />
           </span>
@@ -49,7 +74,7 @@ function Row({ one }: { one: Nearness }) {
             <span className="title">{clean(title)}</span>
             {which ? <span className="second">{clean(which)}</span> : null}
           </span>
-        </Link>
+        </Name>
       </th>
       <td>
         {alert ? <Sign severity={alert.severity} /> : null}
@@ -63,7 +88,7 @@ function Row({ one }: { one: Nearness }) {
   );
 }
 
-export function Health({ rules }: { rules: AlertRule[] }) {
+export function Health({ rules, groups }: { rules: AlertRule[]; groups: Groups }) {
   const { state } = useScreen();
   useWatch(needsOf(rules.filter(({ on }) => on).map(({ settings }) => testsOf(settings.when))));
   const all = healthNow(rules, state.live, state.alerts);
@@ -72,7 +97,7 @@ export function Health({ rules }: { rules: AlertRule[] }) {
       {all.length ? (
         <div className="alerts-health">
           <Table label="Rules that are on" columns={COLUMNS} rows={all} keyOf={keyOf} initial={{ by: 'now', isDown: true }} noun="rules" first={20} isLive>
-            {(one) => <Row key={keyOf(one)} one={one} />}
+            {(one) => <Row key={keyOf(one)} one={one} groups={groups} />}
           </Table>
         </div>
       ) : (

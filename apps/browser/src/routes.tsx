@@ -155,31 +155,62 @@ const logs = createRoute({
   staticData: { tab: 'running', title: 'Logs' },
 });
 
-// ---- Alerts.
+// ---- Alerts: what fires and what did, each list with the details of one.
 
-// With a rule, one alert of it: firing, or since `since`.
-const firing = createRoute({
+// One alert of a rule: firing, or since `since`.
+const alertOf = (search: Record<string, unknown>): { rule?: string; subject?: string; since?: number } => ({
+  rule: text(search.rule),
+  subject: text(search.subject),
+  since: Number(search.since) || undefined,
+});
+
+const now = createRoute({
   getParentRoute: () => machine,
-  path: 'alerts',
-  validateSearch: (search: Record<string, unknown>): { rule?: string; subject?: string; since?: number } => ({
-    rule: text(search.rule),
-    subject: text(search.subject),
-    since: Number(search.since) || undefined,
-  }),
+  id: 'now',
   component: screen(() => import('./alerts/alerts.tsx')),
+});
+const firing = createRoute({
+  getParentRoute: () => now,
+  path: 'alerts',
+  validateSearch: alertOf,
+  // Links from before name the alert here.
+  beforeLoad: ({ search, params }) => {
+    if (search.rule) throw redirect({ to: '/machines/$id/alerts/one', params, search, replace: true });
+  },
   staticData: { tab: 'alerts', title: 'Alerts' },
 });
-// With a rule and a thing, only the times that this one came back.
+const alert = createRoute({
+  getParentRoute: () => now,
+  path: 'alerts/one',
+  validateSearch: alertOf,
+  component: screen(() => import('./alerts/one.tsx')),
+  staticData: detail('alerts', 'Alert'),
+});
 const past = createRoute({
   getParentRoute: () => machine,
+  id: 'past',
+  component: screen(() => import('./alerts/past.tsx')),
+});
+const pastList = createRoute({
+  getParentRoute: () => past,
   path: 'alerts/past',
+  // With a rule and a thing, the address from before of all times of one.
   validateSearch: (search: Record<string, unknown>): { rule?: string; thing?: string; range?: string } => ({
     rule: text(search.rule),
     thing: text(search.thing),
     range: text(search.range),
   }),
-  component: screen(() => import('./alerts/past.tsx')),
   staticData: { tab: 'alerts', title: 'Past alerts' },
+});
+const pastAlert = createRoute({
+  getParentRoute: () => past,
+  path: 'alerts/past/one',
+  validateSearch: (search: Record<string, unknown>): ReturnType<typeof alertOf> & { range?: string } => ({
+    ...alertOf(search),
+    range: text(search.range),
+  }),
+  component: screen(() => import('./alerts/one.tsx')),
+  staticData: detail('alerts', 'Past alert'),
 });
 const rules = under('alerts', 'alerts/rules', 'Alert rules', () => import('./alerts/rules.tsx'));
 const rule = createRoute({
@@ -251,8 +282,8 @@ const routeTree = root.addChildren([
     containers.addChildren([containerList, container]),
     under('running', 'running/ports', 'Ports', () => import('./running/ports.tsx')),
     logs,
-    firing,
-    past,
+    now.addChildren([firing, alert]),
+    past.addChildren([pastList, pastAlert]),
     rules.addChildren([newRule, rule]),
     receivers.addChildren([newReceiver, receiver]),
   ]),

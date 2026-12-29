@@ -1,125 +1,135 @@
-// Past alerts, those of one rule about one thing as one row. With a rule and a thing in the address,
-// every time that this one fired.
+// Past alerts: when they fired, and those of one rule about one thing as one row, with the details
+// of the latest beside it. And what this browser ignores, to bring it back.
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import type { PastAlert } from '@pocketop/client/events.ts';
 import { count, span } from '@pocketop/client/format.ts';
-import { capital, repeated, saidOf, thingKey, timesText } from '@pocketop/client/said.ts';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { capital, repeated, saidOf, thingKey } from '@pocketop/client/said.ts';
+import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 
 import { useScreen } from '../context.ts';
-import type { Range } from '../graph.ts';
 import { RANGES } from '../graph.ts';
-import { Icon } from '../parts.tsx';
 import { Ranges } from '../parts/controls.tsx';
+import { ListDetail, useIsWide } from '../parts/detail.tsx';
 import { Marks } from '../parts/graph.tsx';
-import { PageHead, Section } from '../parts/page.tsx';
-import { Fold, LinkItem } from '../parts/rows.tsx';
+import { Section } from '../parts/page.tsx';
+import { Fold } from '../parts/rows.tsx';
 import { Failed, Nothing, Waiting } from '../parts/states.tsx';
 import { MOST_EVENTS, said, usePast } from './data.ts';
-import { alertSearch, GroupRow, Sign, stamp } from './view.tsx';
+import { bringBack, ignoredOf, useIgnored } from './ignored.ts';
+import { AlertsNav } from './nav.tsx';
+import { AlertDetail } from './one.tsx';
+import { AlertRow, DAYS, keyOf, pastRange, stamp, useAlertLink } from './view.tsx';
 import './alerts.css';
 
 const DAY = 86_400_000;
-const DAYS: Partial<Record<Range, number>> = { '7d': 7, '30d': 30, '1y': 365 };
 
-function Strip({ alerts, days }: { alerts: PastAlert[]; days: number }) {
+function Row({ group, isCurrent }: { group: readonly [PastAlert, ...PastAlert[]]; isCurrent: boolean }) {
   const { now } = useScreen();
-  const range = { from: now - days * DAY, to: now };
-  return (
-    <Marks
-      range={range}
-      marks={alerts}
-      label={`${alerts.length === 1 ? 'One alert' : `${count(alerts.length)} alerts`} in the time shown`}
-    />
-  );
+  const [one] = group;
+  const detail = group.length > 1 ? `${group.length} times` : one.to === null ? 'fires' : `lasted ${span(one.to - one.from)}`;
+  return <AlertRow alert={one} second={`${capital(clean(one.rule))}, ${detail}`} value={stamp(one.from, now)} isCurrent={isCurrent} />;
 }
 
-/** Every time that one rule fired for one thing. */
-function Times({ alerts, words }: { alerts: PastAlert[]; words: string }) {
-  const { machine, now } = useScreen();
-  const [latest] = alerts;
+function IgnoredList() {
+  const { machine } = useScreen();
+  const ignored = ignoredOf(useIgnored(), machine.id);
+  if (!ignored.length) return null;
   return (
-    <Section title={timesText(latest!.message, alerts.length)} aside={<span className="quiet">In the {words}</span>}>
-      <Fold items={alerts} keyOf={(one) => `${one.subject} ${one.from}`} first={50}>
-        {(one) => (
-          <LinkItem
-            to="/machines/$id/alerts"
-            params={{ id: machine.id }}
-            search={alertSearch(one)}
-            mark={
-              <span className="circle">
-                <Sign severity={one.severity} />
-              </span>
-            }
-            name={stamp(one.from, now)}
-            second={one.to === null ? 'Fires' : `Lasted ${span(one.to - one.from)}`}
-            value={<Icon name="next" size={16} />}
-          />
-        )}
-      </Fold>
+    <Section title="Ignored in this browser">
+      <p className="quiet">They still fire, and receivers still get their messages.</p>
+      <ul className="items">
+        {ignored.map((one) => (
+          <li key={`${one.rule} ${one.subject}`} className="item">
+            <span className="words">
+              <span className="title">{cleanText(saidOf(one.message).line, 200)}</span>
+              <span className="second">{capital(clean(one.rule))}</span>
+            </span>
+            <button className="button" onClick={() => bringBack(machine.id, one)}>
+              Bring back
+            </button>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }
 
 export default function Past() {
-  const { machine, online } = useScreen();
-  const search = useSearch({ strict: false }) as { rule?: string; thing?: string; range?: string };
+  const { machine, online, old, now } = useScreen();
+  const search = useSearch({ strict: false }) as { rule?: string; subject?: string; thing?: string; range?: string };
   const navigate = useNavigate();
-  const range = (DAYS[search.range as Range] ? search.range : '30d') as Range;
+  const link = useAlertLink();
+  const isWide = useIsWide();
+  const range = pastRange(search.range);
   const days = DAYS[range]!;
   const { events, past } = usePast(days);
-  const isOne = !!(search.rule && search.thing);
-  const alerts = isOne ? past?.filter((one) => one.rule === search.rule && thingKey(one) === search.thing) : past;
   const words = RANGES[range].words;
+  const groups = past ? repeated(past) : [];
+  const first = groups[0]?.[0];
+
+  // An address from before, of all times of one thing: they are in the details of the latest now.
+  if (search.thing) {
+    const one = past?.find((alert) => alert.rule === search.rule && thingKey(alert) === search.thing);
+    if (one) return <Navigate {...link(one)} replace />;
+  }
 
   return (
-    <div className="sheet page">
-      <PageHead
-        title={isOne ? capital(clean(search.rule!)) : 'Past alerts'}
-        second={isOne ? cleanText(alerts?.[0] ? saidOf(alerts[0].message).thing : search.thing!, 200) : undefined}
-        back={
-          isOne
-            ? { to: '/machines/$id/alerts/past', params: { id: machine.id }, search: { range: search.range } }
-            : undefined
-        }
-        actions={
-          <Ranges
-            ranges={['7d', '30d', '1y']}
-            value={range}
-            onChange={(next) =>
-              void navigate({
-                to: '/machines/$id/alerts/past',
-                params: { id: machine.id },
-                search: { ...search, range: next },
-                replace: true,
-              })
-            }
-          />
-        }
-      />
-      {alerts?.length ? (
-        <>
-          <Strip alerts={alerts} days={days} />
-          {isOne ? (
-            <Times alerts={alerts} words={words} />
+    <ListDetail
+      back={{ to: '/machines/$id/alerts/past', params: { id: machine.id }, search: { range: search.range } }}
+      first={
+        first ? <AlertDetail key={keyOf(first)} rule={first.rule} subject={first.subject} at={first.from} isFirst /> : undefined
+      }
+    >
+      <div className={old ? 'page is-old' : 'page'}>
+        <AlertsNav at="past" />
+        <Section
+          title={capital(words)}
+          aside={
+            <Ranges
+              ranges={['7d', '30d', '1y']}
+              value={range}
+              onChange={(next) =>
+                void navigate({ to: '/machines/$id/alerts/past', params: { id: machine.id }, search: { range: next }, replace: true })
+              }
+            />
+          }
+        >
+          {past?.length ? (
+            <>
+              <Marks
+                range={{ from: now - days * DAY, to: now }}
+                marks={past}
+                label={`${past.length === 1 ? 'One alert' : `${count(past.length)} alerts`} in the ${words}`}
+              />
+              <Fold items={groups} keyOf={([one]) => keyOf(one)} first={30}>
+                {(group) => (
+                  <Row
+                    group={group}
+                    isCurrent={
+                      search.rule
+                        ? search.rule === group[0].rule &&
+                          thingKey({ subject: search.subject ?? '', message: group[0].message }) === thingKey(group[0])
+                        : isWide && keyOf(group[0]) === keyOf(first!)
+                    }
+                  />
+                )}
+              </Fold>
+              {(events.data?.length ?? 0) >= MOST_EVENTS ? (
+                <p className="quiet">This time has more alerts than are read at once: the oldest are missing.</p>
+              ) : null}
+            </>
+          ) : events.failed ? (
+            <Failed text={said(events.failed)} onRetry={events.reload} />
+          ) : past ? (
+            <Nothing>No alert in the {words}.</Nothing>
+          ) : online ? (
+            <Waiting />
           ) : (
-            <Fold items={repeated(alerts)} keyOf={([one]) => `${one.rule} ${thingKey(one)}`} first={30}>
-              {(group) => <GroupRow group={group} range={search.range} />}
-            </Fold>
+            <Nothing>Shows when the machine is back.</Nothing>
           )}
-          {(events.data?.length ?? 0) >= MOST_EVENTS ? (
-            <p className="quiet">This time has more alerts than are read at once: the oldest are missing.</p>
-          ) : null}
-        </>
-      ) : events.failed ? (
-        <Failed text={said(events.failed)} onRetry={events.reload} />
-      ) : alerts ? (
-        <Nothing>No alert in the {words}.</Nothing>
-      ) : online ? (
-        <Waiting />
-      ) : (
-        <Nothing>Shows when the machine is back.</Nothing>
-      )}
-    </div>
+        </Section>
+        <IgnoredList />
+      </div>
+    </ListDetail>
   );
 }

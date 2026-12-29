@@ -10,11 +10,12 @@ import { useState } from 'react';
 import { useScreen } from '../context.ts';
 import { Icon } from '../parts.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
-import { PageHead, Section } from '../parts/page.tsx';
+import { Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Failed, NotAllowed, Nothing, TooOld, useMay, Waiting } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import { said, useRules } from './data.ts';
+import { AlertsNav } from './nav.tsx';
 import './alerts.css';
 
 function Row({ rule }: { rule: AlertRule }) {
@@ -70,9 +71,9 @@ export default function Rules() {
   return (
     <ListDetail back={{ to: '/machines/$id/alerts/rules', params: { id: machine.id } }}>
       <div className="page">
-        <PageHead
-          title="Alert rules"
-          actions={
+        <AlertsNav
+          at="rules"
+          action={
             may && !isOld ? (
               <Link {...open} to="/machines/$id/alerts/rules/new" params={{ id: machine.id }} className="button">
                 <Icon name="add" size={18} />
