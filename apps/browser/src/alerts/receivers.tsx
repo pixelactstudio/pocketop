@@ -9,7 +9,7 @@ import { useScreen } from '../context.ts';
 import { Icon, ProgramMark } from '../parts.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
 import { Section } from '../parts/page.tsx';
-import { Facts, LinkItem } from '../parts/rows.tsx';
+import { Item, LinkItem } from '../parts/rows.tsx';
 import { Failed, NotAllowed, Nothing, TooOld, useMay, Waiting } from '../parts/states.tsx';
 import { said, useReceivers, useRules } from './data.ts';
 import { AlertsNav } from './nav.tsx';
@@ -68,7 +68,13 @@ export default function Receivers() {
               ) : (
                 <>
                   <p>There is no receiver, so nobody gets a message.</p>
-                  <Facts rows={KINDS.map((kind) => [RECEIVERS[kind].label, RECEIVERS[kind].about] as const)} />
+                  <ul className="items" aria-label="Kinds of receivers">
+                    {KINDS.map((kind) => (
+                      <li key={kind}>
+                        <Item mark={<ProgramMark name={kind} inside={null} />} name={RECEIVERS[kind].label} second={RECEIVERS[kind].about} />
+                      </li>
+                    ))}
+                  </ul>
                 </>
               )}
               {may ? null : <NotAllowed right="alerts" />}
