@@ -13,7 +13,6 @@ import Rule from '@/app/machine/[id]/rule';
 import { Result, RuleRow } from '@/ui/alerts';
 import { IconButton } from '@/ui/button';
 import { useFirstChosen, useMarked } from '@/ui/choosing';
-import type { IconName } from '@/ui/icon';
 import { ListAndPage } from '@/ui/list-page';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
