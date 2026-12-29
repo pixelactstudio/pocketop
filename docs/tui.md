@@ -42,6 +42,9 @@ which programs keep it busy.
 In a large window, from 170 columns and 40 lines on, the four boxes are below each other on the right,
 with graphs for the memory and the network, and the list has the full height on the left.
 
+In the lists, the more it is, the brighter: numbers under 1% of CPU, 100 MB of memory or 100 KB/s step
+back, and those from 10%, 1 GB or 1 MB/s are bold. Sorting by a column still shows the exact order.
+
 [Calculations](calculations.md) says what each number means. More details, such as what each disk reads
 and writes or the totals of each interface, are in the [panels](#layout-of-the-overview) of a layout of
 your own.
@@ -129,7 +132,8 @@ The timeline ends where the records begin.
 To find out what used the network this month: `6`, click `30d` and `Download`, then `v`.
 
 Bars are averages. The dots above them are the highest values, so short spikes stay visible in long
-ranges. On the overview, a click on a graph opens the history at that moment.
+ranges. The chart in focus is the brightest one, and the table below explains it. On the overview, a
+click on a graph opens the history at that moment.
 
 ### Logs
 
@@ -192,7 +196,7 @@ theme = "dark"
 
 | Theme | |
 |---|---|
-| `dark` | On the background of the terminal |
+| `dark` | Shades of gray and one warm light, on the background of the terminal. Only what needs a look is yellow or red |
 | `light` | |
 | `contrast` | Strong colors on black |
 | `catppuccin`, `gruvbox` | |
@@ -214,7 +218,8 @@ background = "none"
 A color is `#rrggbb`, a number of the 256-color palette, or `none` for what the terminal uses. The
 names are `background`, `text`, `dim`, `border`, `accent`, `selected`, `good`, `warn`, `bad`, `down`,
 `up`, `cpu`, `memory`, `disk` and `gpu`. The last six are for the parts of the computer: a meter or a
-graph has the color of its part until it needs a look, and then that of `warn` or `bad`.
+graph has the color of its part until it needs a look, and then that of `warn` or `bad`. In `dark` they
+all have the same, and `light`, `contrast`, `catppuccin` and `gruvbox` tell the parts apart.
 
 With `NO_COLOR` set, there are no colors at all. Nothing is said by color alone.
 

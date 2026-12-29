@@ -239,7 +239,7 @@ fn the_overview_answers_the_first_questions() {
             "Test CPU",
             "Memory  75%",
             "12.0G of 16.0G",
-            "Cache 3.0G",
+            "Cache",
             "/disk2",
             "95%",
             "↓ Down",
@@ -361,6 +361,18 @@ fn a_large_window_has_the_list_next_to_the_boxes() {
         "peak",
     ];
     assert_shows(&screen, &texts);
+    // Next to each other, so that no value is far away from its name.
+    let mut app = demo(Screen::Overview, 280, 73);
+    let screen = render(&mut app, 280, 73);
+    let mut lines = screen.lines();
+    assert!(lines.any(|line| line.contains("GPU ") && line.contains(" rpm")));
+}
+
+#[test]
+fn a_meter_shows_halves_and_never_hides_what_is_there() {
+    let bar = |percent| super::meter(crate::theme::CPU, "", percent, "", 5).to_string();
+    let bars = [0.0, 1.0, 50.0, 60.0, 100.0].map(bar);
+    assert_eq!(bars, ["──── ", "╾─── ", "━━── ", "━━╾─ ", "━━━━ "]);
 }
 
 #[test]

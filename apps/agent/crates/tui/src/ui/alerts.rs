@@ -6,7 +6,7 @@ use ratatui::style::Stylize;
 use ratatui::text::{Line, Text};
 
 use super::table::{Look, draw_in, filter};
-use super::{Choice, Targets, draw_agent_needed, draw_choices, panel, wrap};
+use super::{Choice, Targets, border_of, draw_agent_needed, draw_choices, panel, wrap};
 use crate::app::{ALERT_PANES, Action, AlertPane, App};
 use crate::theme;
 
@@ -144,12 +144,6 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
         })
     };
     for (area, panes) in [(now, 0..1), (below, 1..4)] {
-        let border = Rect {
-            x: area.x,
-            width: area.width,
-            height: area.height.min(1),
-            ..area
-        };
-        draw_choices(frame, targets, border, choices(panes));
+        draw_choices(frame, targets, border_of(area), choices(panes));
     }
 }

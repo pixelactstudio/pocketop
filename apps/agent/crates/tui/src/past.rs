@@ -65,7 +65,7 @@ const fn chart(
 pub const CHARTS: [Chart; 8] = {
     use Metric::*;
     use Unit::*;
-    use theme::{CPU, DISK, DOWN, GPU, MEMORY, TEXT, UP};
+    use theme::{ACCENT, CPU, DISK, DOWN, GPU, MEMORY, UP};
     let cpu = ("CPU%", "CPU TIME");
     [
         chart("CPU", CpuUsed, Percent, CPU, cpu),
@@ -75,7 +75,7 @@ pub const CHARTS: [Chart; 8] = {
         chart("Disk read", DiskRead, Rate, DISK, ("READ/s", "READ")),
         chart("Disk write", DiskWrite, Rate, DISK, ("WRITE/s", "WRITTEN")),
         chart("GPU", GpuUsed, Percent, GPU, cpu),
-        chart("Hottest", Metric::Temperature, Celsius, TEXT, cpu),
+        chart("Hottest", Metric::Temperature, Celsius, ACCENT, cpu),
     ]
 };
 

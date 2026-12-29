@@ -18,7 +18,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
+use ratatui::widgets::{Block, BorderType, Paragraph};
 
 use crate::app::{Action, App, Panel, Screen, Source};
 use crate::commands::{self, COMMANDS};
@@ -97,8 +97,8 @@ fn draw_body(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect
                 look,
             );
             // Between the count and the order.
-            let left = table::count("Processes", &app.processes).len() as u16 + 3;
-            let right = table::order(&app.processes).len() as u16 + 1;
+            let left = table::count("Processes", &app.processes).len() as u16 + 4;
+            let right = table::order(&app.processes).len() as u16 + 2;
             if app.processes.filter.is_empty() && !app.filtering {
                 let free = Rect {
                     x: area.x + left,
@@ -151,7 +151,13 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     let worst = firing.iter().map(|alert| alert.severity).max();
     let badge = worst.map(|worst| {
         let (mark, color) = table::mark(worst);
-        format!("{mark}{} ", firing.len()).fg(color).bold()
+        // Not right next to the light of the current tab.
+        let gap = if app.screen == Screen::Alerts {
+            " "
+        } else {
+            ""
+        };
+        format!("{gap}{mark}{} ", firing.len()).fg(color).bold()
     });
     // Clear to see, because nothing else changes on the screen. A click goes on.
     let mark = |text: &'static str| {
@@ -194,10 +200,8 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     }
     for (index, tab) in Screen::TABS.into_iter().enumerate() {
         let style = if app.screen == tab {
-            Style::new()
-                .fg(theme::ACCENT)
-                .bg(theme::SELECTED)
-                .add_modifier(Modifier::BOLD)
+            let style = Modifier::BOLD | Modifier::REVERSED;
+            Style::new().fg(theme::ACCENT).add_modifier(style)
         } else {
             Style::new().fg(theme::DIM)
         };
@@ -267,7 +271,7 @@ fn draw_footer(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     let mut free = usize::from(area.width);
     let mut add = |key: String, hint: &str, action, reserve: usize| {
         let parts = [
-            (format!(" {key}").fg(theme::ACCENT), action),
+            (format!(" {key}").fg(theme::TEXT).bold(), action),
             (format!(" {hint} ").fg(theme::DIM), action),
         ];
         let width: usize = parts.iter().map(|(text, _)| text.width()).sum();
@@ -431,23 +435,31 @@ fn draw_paces(frame: &mut Frame, app: &App, targets: &mut Targets, free: Rect) {
     draw_choices(frame, targets, place, choices);
 }
 
-/// A part of a screen, below a line with its name.
+/// A box, so that it is plain to see where a part of a screen starts and ends.
 fn panel(title: impl Into<String>) -> Block<'static> {
-    titled(Block::new().borders(Borders::TOP), title.into())
+    section(title, theme::ACCENT)
 }
 
-/// A box on top of a screen.
-fn popup(title: impl Into<String>) -> Block<'static> {
-    let block = Block::bordered().border_type(BorderType::Rounded);
-    titled(block, title.into())
-}
-
-fn titled(block: Block<'static>, title: String) -> Block<'static> {
-    let block = block.border_style(theme::BORDER);
+/// The same with a name in the color of what is in it.
+fn section(title: impl Into<String>, color: Color) -> Block<'static> {
+    let title = title.into();
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(theme::faded(theme::DIM));
     if title.is_empty() {
         return block;
     }
-    block.title(Line::from(format!(" {title} ")).fg(theme::ACCENT).bold())
+    block.title(Line::from(format!(" {title} ")).fg(color).bold())
+}
+
+/// The place for names and choices in the upper border of a box.
+fn border_of(area: Rect) -> Rect {
+    Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(2),
+        height: area.height.min(1),
+        ..area
+    }
 }
 
 /// Draws a panel and returns the space inside it, with a column free on each side.
@@ -498,7 +510,7 @@ fn draw_agent_needed(frame: &mut Frame, app: &App, area: Rect, what: &str, title
     frame.render_widget(Text::from(text).centered(), place);
 }
 
-/// `label ■■■■···· text`, exactly `width` wide. The bar has the color until it needs a look.
+/// `label ━━━╾──── text`, exactly `width` wide. The bar has the color until it needs a look.
 fn meter(color: Color, label: &str, percent: f64, text: &str, width: u16) -> Line<'static> {
     let label = if label.is_empty() {
         String::new()
@@ -509,11 +521,13 @@ fn meter(color: Color, label: &str, percent: f64, text: &str, width: u16) -> Lin
     let used = Span::raw(&label).width() + Span::raw(&text).width();
     let bar = (width as usize).saturating_sub(used);
     let ratio = (percent / 100.0).clamp(0.0, 1.0);
-    let filled = (bar as f64 * ratio).round() as usize;
+    // In halves of a cell, and something that is there never looks like nothing.
+    let halves = (bar as f64 * 2.0 * ratio).ceil() as usize;
+    let filled = "━".repeat(halves / 2) + if halves % 2 == 1 { "╾" } else { "" };
     Line::from(vec![
         label.fg(theme::DIM),
-        "■".repeat(filled).fg(theme::status(color, ratio)),
-        "·".repeat(bar - filled).fg(theme::BORDER),
+        filled.fg(theme::status(color, ratio)),
+        "─".repeat(bar - halves.div_ceil(2)).fg(theme::BORDER),
         text.fg(theme::TEXT),
     ])
 }

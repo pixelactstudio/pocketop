@@ -283,5 +283,5 @@ core.
 
 ## Colors
 
-Bars and graphs with a limit have the color of their part of the computer below 75%, such as blue for the
-CPU, yellow below 90% and red from there on. Numbers with a limit are plain text below 75%.
+Bars and graphs with a limit have the color that the [theme](tui.md#themes) gives their part of the
+computer below 75%, yellow below 90% and red from there on. Numbers with a limit are plain text below 75%.

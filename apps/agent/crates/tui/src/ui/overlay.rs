@@ -4,11 +4,11 @@ use pocketop_core::actions::Signal;
 use pocketop_core::protocol::Telemetry;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
-use super::{Targets, draw_buttons, draw_panel, draw_split, form, popup, wrap};
+use super::{Targets, draw_buttons, draw_panel, draw_split, form, panel, wrap};
 use crate::app::{Action, App, Confirm, Overlay, Screen, Source, Target, telemetry_choices};
 use crate::commands::{COMMANDS, Command};
 use crate::palette::Palette;
@@ -22,7 +22,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
     };
     // Everything behind it steps back, and a click there closes it.
     for cell in &mut frame.buffer_mut().content {
-        cell.set_fg(theme::BORDER).set_bg(Color::Reset);
+        theme::flatten(cell);
+        cell.set_fg(theme::BORDER);
     }
     targets.push((area, Action::Close));
     match overlay {
@@ -80,7 +81,7 @@ pub fn draw_box(
     frame.render_widget(Clear, place);
     // A click inside does nothing, instead of closing it.
     targets.push((place, Action::Scroll(0)));
-    draw_panel(frame, place, popup(title).border_style(theme::ACCENT))
+    draw_panel(frame, place, panel(title).border_style(theme::ACCENT))
 }
 
 pub type Button = (&'static str, &'static str, Option<Action>);
@@ -427,7 +428,8 @@ fn draw_help(
     }
 
     let height = (lines.len() as u16 + 2).min(area.height);
-    let inner = draw_box(frame, targets, area, (72, height), "Keys");
+    let width = lines.iter().map(Line::width).max().unwrap_or(0) as u16 + 4;
+    let inner = draw_box(frame, targets, area, (width, height), "Keys");
     *offset = (*offset).min(lines.len().saturating_sub(inner.height.into()));
     let total = lines.len();
     let visible: Vec<Line> = lines.into_iter().skip(*offset).collect();

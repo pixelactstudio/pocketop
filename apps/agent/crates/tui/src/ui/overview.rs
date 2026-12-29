@@ -4,14 +4,14 @@ use pocketop_core::{BatteryState, Disk, Gpu, GpuProgram};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
-use ratatui::text::{Line, Span, Text};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Block;
 
 use super::graph::{draw_bar, draw_dots};
 use super::table::{Look, draw_in, filter, mark};
 use super::{
-    Targets, celsius, counted, draw_choices, draw_paces, draw_panel, draw_split, meter, percent,
-    popup,
+    Targets, border_of, celsius, counted, draw_choices, draw_paces, draw_panel, draw_split, meter,
+    percent, section,
 };
 use crate::app::{Action, App, Panel, Reading, Screen};
 use crate::programs::KINDS;
@@ -27,6 +27,8 @@ const SMALL: u16 = 16;
 const LARGE: (u16, u16) = (170, 38);
 /// Smallest width of a box in the row.
 const CARD: u16 = 20;
+/// Width of a part of the computer in a wide box for the hardware.
+const PART: u16 = 30;
 const NO_LIMIT: u16 = u16::MAX;
 
 /// Smallest height, the one it likes, and the largest it can use.
@@ -80,6 +82,10 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, mut area: R
                 .map(|(panel, heights)| match (panel, heights) {
                     (Panel::Memory, (least, liked, _)) => (panel, (least, liked, NO_LIMIT)),
                     (Panel::Network, (least, liked, NO_LIMIT)) => (panel, (least, liked, 14)),
+                    (Panel::Hardware, (least, liked, most)) if liked == most => {
+                        let height = hardware(app, on_right.width.saturating_sub(4));
+                        (panel, (height.min(least), height, height))
+                    }
                     _ => (panel, heights),
                 })
                 .collect();
@@ -134,17 +140,6 @@ fn without_top(area: Rect, lines: u16) -> Rect {
         height: area.height - lines,
         ..area
     }
-}
-
-/// A box, so that it is plain to see where a panel starts and ends. Its name has the color of what
-/// is in it.
-pub fn section(title: impl Into<String>, color: Color) -> Block<'static> {
-    let title = title.into();
-    let block = popup("").border_style(theme::DIM);
-    if title.is_empty() {
-        return block;
-    }
-    block.title(Line::from(format!(" {title} ")).fg(color).bold())
 }
 
 /// Boxes of the same size next to each other, with a few numbers each. Returns what is left below.
@@ -214,33 +209,31 @@ fn draw_memory_card(frame: &mut Frame, app: &App, area: Rect) {
     let used = percent(memory.used, memory.total);
     let inner = draw_panel(frame, area, panel_with("Memory", theme::MEMORY, Some(used)));
     let of = |used, total| format!("{} of {}", format::bytes(used), format::bytes(total));
-    let mut lines = vec![
-        bar(theme::MEMORY, used, inner.width),
-        Line::from(of(memory.used, memory.total)).fg(theme::TEXT),
-    ];
-    let more = |name: &'static str, value: String| {
-        Line::from(vec![
-            format!("{name:<6}").fg(theme::DIM),
-            value.fg(theme::TEXT),
-        ])
-    };
+    let mut rows = inner.rows();
+    if let Some(line) = rows.next() {
+        frame.render_widget(bar(theme::MEMORY, used, line.width), line);
+    }
+    let mut lines = vec![("Used", of(memory.used, memory.total))];
     if memory.swap_total > 0 {
         let whole = of(memory.swap_used, memory.swap_total);
-        let fits = whole.len() + 6 <= inner.width.into();
+        let fits = whole.len() + 5 <= inner.width.into();
         let swap = if fits {
             whole
         } else {
             format::bytes(memory.swap_used)
         };
-        lines.push(more("Swap", swap));
+        lines.push(("Swap", swap));
     }
-    lines.extend(
-        memory
-            .cache
-            .map(|cache| more("Cache", format::bytes(cache))),
-    );
-    lines.extend(memory.free.map(|free| more("Free", format::bytes(free))));
-    frame.render_widget(Text::from(lines), inner);
+    lines.extend(memory.cache.map(|cache| ("Cache", format::bytes(cache))));
+    lines.extend(memory.free.map(|free| ("Free", format::bytes(free))));
+    for (line, (name, value)) in rows.zip(lines) {
+        // In a narrow box, a number with `of` says what it is.
+        let name = match name.len() + value.len() < line.width.into() {
+            true => name.fg(theme::DIM),
+            false => "".into(),
+        };
+        draw_split(frame, line, name.into(), value.fg(theme::TEXT).into());
+    }
 }
 
 /// How full each disk is, and what is left where there is room. The fullest ones if not all fit.
@@ -312,6 +305,19 @@ fn draw_network_card(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
+/// How many parts are next to each other in a box for the hardware.
+fn parts_in(width: u16) -> u16 {
+    (width / PART).max(1)
+}
+
+/// Height of the box for the hardware, when it is so wide inside.
+fn hardware(app: &App, width: u16) -> u16 {
+    let snapshot = &app.snapshot;
+    let parts = snapshot.temperatures.len() + snapshot.gpus.len() + snapshot.fans.len();
+    let lines = (parts + snapshot.batteries.len()).div_ceil(parts_in(width).into());
+    (lines as u16 + 2).clamp(4, 10)
+}
+
 /// One line for each part of the computer: the hottest sensor of it, and how busy a card is.
 fn draw_hardware(frame: &mut Frame, app: &App, area: Rect) {
     let inner = draw_panel(frame, area, section("Hardware", theme::ACCENT));
@@ -374,7 +380,13 @@ fn draw_hardware(frame: &mut Frame, app: &App, area: Rect) {
         let text = Line::from("No sensors").fg(theme::DIM);
         frame.render_widget(text, inner);
     }
-    for (line, (name, value)) in inner.rows().zip(lines) {
+    // In a wide box a value would be far away from its name.
+    let needed = lines.len().div_ceil(inner.height.max(1).into()) as u16;
+    let columns = parts_in(inner.width).min(needed.max(1));
+    let places = Layout::horizontal(vec![Constraint::Fill(1); columns.into()]).spacing(4);
+    let places = places.split(inner);
+    let rows = places.iter().flat_map(|place| place.rows());
+    for (line, (name, value)) in rows.zip(lines) {
         draw_split(frame, line, Line::from(name).fg(theme::DIM), value);
     }
 }
@@ -451,8 +463,7 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
             (3, sensors.min(9), sensors)
         }
         Panel::Hardware => {
-            let parts = snapshot.temperatures.len() + snapshot.gpus.len() + snapshot.fans.len();
-            let height = lines(parts + snapshot.batteries.len()).clamp(5, 10);
+            let height = hardware(app, 0).max(5);
             (5, height, height)
         }
         Panel::Processes => (4, 12, NO_LIMIT),
@@ -512,7 +523,10 @@ fn draw_cpu(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {
     };
     let mut block = panel_with("CPU", theme::CPU, Some(cpu.usage.into()));
     let model = Line::from(format!(" {} ", cpu.model)).fg(theme::DIM);
-    block = block.title(model.right_aligned());
+    // The number on the left is more important.
+    if model.width() + 14 <= area.width.into() {
+        block = block.title(model.right_aligned());
+    }
     // For those who know what they mean, out of the way of all others. Under 1% there is nothing to
     // see. The most telling is on the right, and what does not fit is left out.
     let high = |name: &str, percent: Option<f32>| {
@@ -585,6 +599,10 @@ fn draw_percent(
             frame.render_widget(text.fg(theme::DIM), place);
         };
         label(plot.y, "100%");
+        if plot.height >= 8 {
+            // Next to the dots.
+            label(plot.bottom() - 1 - (plot.height * 2 - 1) / 4, " 50%");
+        }
         label(plot.bottom() - 1, "  0%");
     }
     let color = |percent: f64| theme::status(color, percent / 100.0);
@@ -806,11 +824,12 @@ fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect)
     let first = listed.filter_map(|network| network.addresses.first());
     let first = first.map(|address| address.len() + 2).max().unwrap_or(0);
     for (line, network) in list.rows().zip(&networks) {
+        let tone = |rate: f64| if rate < 1.0 { theme::DIM } else { theme::TEXT };
         let mut right = Line::from(vec![
             "↓".fg(theme::DOWN),
-            format!("{:>7} ", format::rate(network.down_rate)).fg(theme::TEXT),
+            format!("{:>7} ", format::rate(network.down_rate)).fg(tone(network.down_rate)),
             "↑".fg(theme::UP),
-            format!("{:>7}", format::rate(network.up_rate)).fg(theme::TEXT),
+            format!("{:>7}", format::rate(network.up_rate)).fg(tone(network.up_rate)),
         ]);
         let totals = [
             "  total ".fg(theme::DIM),
@@ -892,7 +911,18 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
                 more.extend([" ".into(), inodes]);
             }
             let more = Line::from(more);
-            if rates.width() + 1 + more.width() <= line.width as usize {
+            // Below the bar, so that the names of the disks stand alone.
+            let indent = longest as u16 + 1;
+            let wanted = rates.width() + 1 + more.width();
+            let line = match wanted + usize::from(indent) <= line.width.into() {
+                true => Rect {
+                    x: line.x + indent,
+                    width: line.width - indent,
+                    ..line
+                },
+                false => line,
+            };
+            if wanted <= line.width.into() {
                 draw_split(frame, line, rates, more);
             } else if inodes.is_some() {
                 // Running out of inodes matters more than the traffic of this moment.
@@ -1072,12 +1102,7 @@ fn draw_programs(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: 
         &programs.items,
         look,
     );
-    let border = Rect {
-        x: area.x + 1,
-        width: area.width.saturating_sub(2),
-        height: area.height.min(1),
-        ..area
-    };
+    let border = border_of(area);
     let kinds = KINDS.iter().enumerate();
     let choices = kinds.map(|(index, (name, kind))| {
         let choice = (*kind == programs.kind).into();

@@ -12,6 +12,9 @@ use crate::app::Action;
 use crate::table::{Entry, Table, Value};
 use crate::{format, theme};
 
+/// From this width on, two free columns keep the columns of a table apart.
+const ROOMY: u16 = 120;
+
 /// Draws a table in a panel of its own.
 pub fn draw<T: Entry>(
     frame: &mut Frame,
@@ -85,10 +88,11 @@ pub fn draw_in<T: Entry>(
     let shown = table.shown(items, inner.width);
     let columns: Vec<_> = shown.iter().map(|index| &table.columns[*index]).collect();
     let widths: Vec<Constraint> = columns.iter().map(|column| column.width).collect();
+    let gap = if inner.width >= ROOMY { 2 } else { 1 };
     let [header, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
     table.scroll_into_view(body.height.into());
 
-    let places = Layout::horizontal(&widths).spacing(1).split(header);
+    let places = Layout::horizontal(&widths).spacing(gap).split(header);
     for (&column, &place) in shown.iter().zip(places.iter()) {
         targets.push((place, Action::Sort(column)));
     }
@@ -122,6 +126,9 @@ pub fn draw_in<T: Entry>(
         if selected {
             style = style.bg(theme::SELECTED).bold();
         }
+        if selected && let Some(cell) = frame.buffer_mut().cell_mut((inner.x - 1, place.y)) {
+            cell.set_symbol("▌").set_fg(theme::ACCENT);
+        }
         rows.push(Row::new(cells).style(style));
         targets.push((place, Action::Select(index)));
     }
@@ -142,7 +149,7 @@ pub fn draw_in<T: Entry>(
         align(info.number, Span::styled(text, style).into())
     });
     let widget = Widget::new(rows, widths)
-        .column_spacing(1)
+        .column_spacing(gap)
         .header(Row::new(titles));
     frame.render_widget(widget, inner);
     if let Some(text) = nothing {
@@ -178,8 +185,18 @@ fn align(number: bool, line: Line<'static>) -> Cell<'static> {
     Cell::from(if number { text.right_aligned() } else { text })
 }
 
+/// The more it is, the brighter, so the few that matter are found without reading every number.
+fn weight(text: String, value: f64, some: f64, much: f64) -> Span<'static> {
+    match value {
+        _ if value >= much => text.fg(theme::TEXT).bold(),
+        _ if value >= some => text.fg(theme::TEXT),
+        _ => text.fg(theme::DIM),
+    }
+}
+
 /// Zero is the normal case, so it steps back.
 fn show(value: Value) -> Line<'static> {
+    const MB: f64 = 1024.0 * 1024.0;
     // Most services run, so only the mark has the color, or the whole list would.
     let on = |text: &'static str| Line::from(vec!["● ".fg(theme::GOOD), text.into()]);
     let span: Span = match value {
@@ -192,14 +209,16 @@ fn show(value: Value) -> Line<'static> {
         Value::Count(0) => "0".fg(theme::BORDER),
         Value::Count(count) => count.to_string().into(),
         Value::Cpu(cpu) if cpu < 0.05 => "0.0".fg(theme::BORDER),
-        Value::Cpu(cpu) => format!("{cpu:.1}").fg(theme::level(cpu / 100.0)),
+        Value::Cpu(cpu) if cpu >= 75.0 => format!("{cpu:.1}").fg(theme::level(cpu / 100.0)).bold(),
+        // As it is shown, so that the same number never has two looks.
+        Value::Cpu(cpu) => weight(format!("{cpu:.1}"), (cpu * 10.0).round() / 10.0, 1.0, 10.0),
         Value::Bytes(0) => "·".fg(theme::BORDER),
-        Value::Bytes(bytes) => format::bytes(bytes).into(),
+        Value::Bytes(bytes) => weight(format::bytes(bytes), bytes as f64, 100.0 * MB, 1024.0 * MB),
         Value::Rate(rate) if rate < 1.0 => "·".fg(theme::BORDER),
-        Value::Rate(rate) => format::bytes(rate as u64).into(),
+        Value::Rate(rate) => weight(format::bytes(rate as u64), rate, 0.1 * MB, MB),
         Value::Seconds(seconds) => format::duration(seconds).fg(theme::DIM),
         Value::Moment(time) => format::moment(time).fg(theme::DIM),
-        Value::Severity(value) => severity(value),
+        Value::Severity(value) => return severity(value),
         Value::State(state) => match state {
             ServiceState::Running | ServiceState::Stopped => "○ stopped".fg(theme::DIM),
             ServiceState::Failed => "✖ failed".fg(theme::BAD),
@@ -213,14 +232,19 @@ fn show(value: Value) -> Line<'static> {
     span.into()
 }
 
-fn severity(value: Severity) -> Span<'static> {
+/// Most of them are over, so the mark has the color, and the word only when it is critical.
+fn severity(value: Severity) -> Line<'static> {
     let name = match value {
         Severity::Info => "info",
         Severity::Warning => "warning",
         Severity::Critical => "critical",
     };
     let (mark, color) = mark(value);
-    format!("{mark} {name}").fg(color)
+    let name = match value {
+        Severity::Warning => name.fg(theme::TEXT),
+        _ => name.fg(color),
+    };
+    Line::from(vec![format!("{mark} ").fg(color), name])
 }
 
 /// Shape and color for a severity, because color alone is not enough.
@@ -229,5 +253,40 @@ pub fn mark(value: Severity) -> (&'static str, ratatui::style::Color) {
         Severity::Info => ("·", theme::DIM),
         Severity::Warning => ("●", theme::WARN),
         Severity::Critical => ("▲", theme::BAD),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::style::Modifier;
+
+    #[test]
+    fn numbers_are_brighter_the_more_they_are() {
+        let look = |value| {
+            let line = show(value);
+            let style = line.spans[0].style;
+            (style.fg, style.add_modifier.contains(Modifier::BOLD))
+        };
+        let steps = [
+            (Some(theme::BORDER), false),
+            (Some(theme::DIM), false),
+            (Some(theme::TEXT), false),
+            (Some(theme::TEXT), true),
+        ];
+        assert_eq!(
+            [0.0, 0.5, 5.0, 50.0].map(|cpu| look(Value::Cpu(cpu))),
+            steps
+        );
+        let bytes = [0, 5 << 20, 500 << 20, 5 << 30];
+        assert_eq!(bytes.map(|bytes| look(Value::Bytes(bytes))), steps);
+        let rates = [0.0, 5e3, 5e5, 5e6];
+        assert_eq!(rates.map(|rate| look(Value::Rate(rate))), steps);
+        assert_eq!(look(Value::Cpu(95.0)), (Some(theme::BAD), true));
+        assert_eq!(
+            look(Value::Cpu(9.96)),
+            look(Value::Cpu(10.0)),
+            "both are 10.0"
+        );
     }
 }

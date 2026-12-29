@@ -5,11 +5,11 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Text};
+use ratatui::widgets::{Block, Borders};
 
 use super::graph::{draw_bar, draw_dots};
-use super::overview::section;
 use super::table::draw_scrollbar;
-use super::{Targets, draw_panel, draw_split, panel, percent, wrap};
+use super::{Targets, draw_panel, draw_split, percent, section, wrap};
 use crate::app::{Action, App, Details, Use};
 use crate::table::Entry;
 use crate::{entries, format, theme};
@@ -301,7 +301,9 @@ fn draw_card(
         seconds => format!(" Last {} ", format::duration(seconds.max(0) as u64)),
     };
     let highest = format!(" peak {} ", (card.show)(peak(&values)));
-    let rule = panel("")
+    let rule = Block::new()
+        .borders(Borders::TOP)
+        .border_style(theme::BORDER)
         .title(Line::from(length).fg(theme::DIM))
         .title(Line::from(highest).fg(theme::DIM).right_aligned());
     let graph = rule.inner(past);
