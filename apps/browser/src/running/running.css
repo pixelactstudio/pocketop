@@ -1,4 +1,47 @@
 /* Styles of what runs: programs, services, containers, ports and logs. Shared ones and the colors are in `style.css`.
    These all end up in one page, so the names of classes here begin with `running-`. */
 @layer components {
+  .running-list { container: running / inline-size; }
+  .running-member { padding-left: calc(28px + var(--depth) * 20px); }
+  .running-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .running-bar .field.small { margin-left: auto; }
+
+  /* A row keeps one height: a long name ends in dots, and its details say it whole. */
+  .running-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .running-cell .program { flex: 1; }
+  .running-cell .words { flex: 1; }
+  .running-table .program .title, .running-table .program .second { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .running-toggle { flex: none; width: 28px; margin-left: -6px; color: var(--text-quiet); }
+  .running-c-pid { width: 80px; }
+  .running-c-user { width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .running-table tbody td.running-c-user { padding-left: 12px; }
+  .running-gap:hover > * { background: var(--ground); box-shadow: none; }
+  .running-gone { opacity: 0.5; }
+  .running-table tbody tr:has(a[aria-current]) > * { background: var(--raised); }
+  .running-table tbody tr:has(a[aria-current]) > :first-child { box-shadow: -10px 0 0 var(--raised); }
+  .running-table tbody tr:has(a[aria-current]) > :last-child { box-shadow: 10px 0 0 var(--raised); }
+  .running-table tbody tr:has(a[aria-current]) .mark { background: var(--track); }
+
+  /* The five lists stay on one line on a phone. */
+  @media (max-width: 599px) {
+    .page .chips.running-nav { flex-wrap: nowrap; gap: 0; margin: 0 -8px; }
+    .page .chips.running-nav a { flex: 1 0 auto; padding: 0 6px; }
+  }
+
+  @container running (max-width: 759px) {
+    .running-c-pid, .running-c-user { display: none; }
+  }
+  @container running (max-width: 559px) {
+    .running-table .c-disk, .running-table .c-network { display: none; }
+    .running-table .c-cpu { width: 88px; }
+    .running-table .c-memory { width: 76px; }
+    .running-member { padding-left: calc(22px + var(--depth) * 10px); }
+  }
+  @container running (max-width: 399px) {
+    .running-table .c-cpu { width: 80px; }
+    .running-table .c-memory { width: 70px; }
+    .running-table .program { gap: 8px; }
+    .running-table .program .mark { width: 32px; height: 32px; border-radius: 10px; }
+    .running-toggle { width: 22px; }
+  }
 }
