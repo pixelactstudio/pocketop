@@ -8,6 +8,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Button, IconButton } from './button.tsx';
 import { PageDots } from './first-run.tsx';
+import { useKept } from './kept.ts';
 import { useReducedMotion } from './motion.ts';
 import { Sheet } from './sheet.tsx';
 import { Text } from './text.tsx';
@@ -60,10 +61,13 @@ export function Carousel({
   const { top, bottom } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const pictures = useRef<Animated.ScrollView>(null);
-  const [at, setAt] = useState(first);
+  // Kept, so that another density shows the same slide.
+  const [at, setAt] = useKept('slide', () => first);
+  // Only once: a later one would jump back to it when the width changes.
+  const [opened] = useState(() => ({ x: at * width, y: 0 }));
   const last = slides.length - 1;
   /** Between two slides while a finger moves. */
-  const page = useSharedValue(first);
+  const page = useSharedValue(at);
   const scroll = useAnimatedScrollHandler((event) => {
     page.set(event.contentOffset.x / event.layoutMeasurement.width);
   });
@@ -82,7 +86,9 @@ export function Carousel({
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        contentOffset={{ x: first * width, y: 0 }}
+        contentOffset={opened}
+        // Another width moves the slides: the one that is on stands straight again.
+        onContentSizeChange={() => pictures.current?.scrollTo({ x: at * width, animated: false })}
         onScroll={scroll}
         scrollEventThrottle={16}
         style={styles.fill}
