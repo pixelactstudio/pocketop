@@ -3,7 +3,7 @@
 import { allowCommand, asAdministrator, deviceWord, NEEDED, UPDATE } from '@pocketop/client/admin.ts';
 import { clean } from '@pocketop/client/check.ts';
 import { readable } from '@pocketop/client/rules.ts';
-import type { Permissions } from '@pocketop/protocol';
+import type { Needs, Permissions } from '@pocketop/protocol';
 import { type ReactNode, useContext } from 'react';
 
 import { ScreenContext, useApp, useScreen } from '../context.ts';
@@ -32,6 +32,18 @@ export const Waiting = ({ rows = 5, height }: { rows?: number; height?: number }
 
 /** A sentence in place of a list or a graph: why it is empty. */
 export const Nothing = ({ children }: { children: ReactNode }) => <p className="nothing quiet">{children}</p>;
+
+/**
+ * Whether a reading with these values has come. Until then an empty list says nothing about the
+ * machine: it may only not have been asked yet, or the machine went away before it answered.
+ */
+export function useCame(need: keyof Needs): boolean {
+  return useScreen().state.recent.at(-1)?.watched[need] === true;
+}
+
+export function NotYet() {
+  return useScreen().online ? <Waiting /> : <Nothing>Shows when the machine is back.</Nothing>;
+}
 
 export const Failed = ({ text, onRetry }: { text: string; onRetry?: () => void }) => (
   <div className="failed">

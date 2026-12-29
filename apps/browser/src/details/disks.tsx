@@ -17,7 +17,7 @@ import { Sign, SpeedHead } from '../parts/heads.tsx';
 import { fullestFirst, graphOf } from '../parts/live-data.ts';
 import { PageHead, Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
-import { Nothing, Waiting } from '../parts/states.tsx';
+import { Nothing, NotYet, useCame, Waiting } from '../parts/states.tsx';
 import { useWatch } from '../use.ts';
 import { Recorded, UsingRates } from './shared.tsx';
 
@@ -26,6 +26,7 @@ const NEEDS = { disks: true, busiest: true };
 export default function Disks() {
   const { machine, connection, state, online, gone, now } = useScreen();
   useWatch(NEEDS);
+  const came = useCame('disks');
   const open = useOpenDetail();
   const { live, recent, alerts } = state;
   const { disks } = live;
@@ -56,7 +57,11 @@ export default function Disks() {
           {!live.time ? (
             <Waiting />
           ) : disks.length === 0 ? (
-            <Nothing>This machine tells of no disks.</Nothing>
+            came ? (
+              <Nothing>This machine shows no disks.</Nothing>
+            ) : (
+              <NotYet />
+            )
           ) : (
             <Section
               title={plural(disks.length, 'disk')}

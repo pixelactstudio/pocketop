@@ -19,7 +19,7 @@ import { Icon } from '../parts.tsx';
 import { DetailHead } from '../parts/detail.tsx';
 import { RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
-import { Nothing, Waiting } from '../parts/states.tsx';
+import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { AlertMe } from '../running/shared.tsx';
 import { useAsk, useWatch } from '../use.ts';
@@ -40,6 +40,7 @@ export default function Disk() {
   const { connection, state, gone, now, machine } = useScreen();
   const { mount = '' } = useParams({ strict: false });
   useWatch(NEEDS);
+  const came = useCame('disks');
   const { live, alerts, tooOldFor } = state;
   const rules = useAsk('rules', () => (tooOldFor.includes('rules') ? Promise.resolve([]) : connection.rules()), {
     version: state.edits,
@@ -66,8 +67,7 @@ export default function Disk() {
           <span className="since quiet">{since(alert.since, now)}</span>
         </Link>
       ) : null}
-      {!live.time ? <Waiting /> : null}
-      {live.time && !disk ? <Nothing>This disk is not there now.</Nothing> : null}
+      {disk ? null : came ? <Nothing>This disk is not there now.</Nothing> : <NotYet />}
       {disk ? (
         <>
           <Figures

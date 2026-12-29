@@ -11,11 +11,11 @@ import { useScreen } from '../context.ts';
 import { ProgramMark } from '../parts.tsx';
 import { Chips, SearchField } from '../parts/controls.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
-import { Nothing, Waiting } from '../parts/states.tsx';
+import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useTitle, useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
-import { useLinks, useSettled, Value } from './shared.tsx';
+import { useLinks, Value } from './shared.tsx';
 import './running.css';
 
 export const STATE_WORDS: Record<ServiceState, string> = {
@@ -44,10 +44,10 @@ const COLUMNS: Column<ServiceUse>[] = [
 ];
 
 export default function Services() {
-  const { machine, state, online, old, now } = useScreen();
+  const { machine, state, old, now } = useScreen();
   useWatch({ services: true, processes: true });
   useTitle(`Services · ${clean(machine.name)}`);
-  const settled = useSettled(online);
+  const came = useCame('services');
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const links = useLinks();
@@ -64,12 +64,10 @@ export default function Services() {
       <div className={old ? 'page running-list is-old' : 'page running-list'}>
         <RunningNav at="services" />
         {!services.length ? (
-          !online ? (
-            <Nothing>Shows when the machine is back.</Nothing>
-          ) : settled ? (
+          came ? (
             <Nothing>This machine shows no services.</Nothing>
           ) : (
-            <Waiting />
+            <NotYet />
           )
         ) : (
           <>

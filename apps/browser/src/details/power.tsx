@@ -35,9 +35,9 @@ import { programsOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Figure, Figures, Head } from '../parts/stage.tsx';
-import { Answer, Nothing } from '../parts/states.tsx';
+import { Answer, Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { ALL_RANGES, Detail, NotYet, Using, useCame } from './shared.tsx';
+import { ALL_RANGES, Detail, Using } from './shared.tsx';
 
 const NEEDS = { cpu: true, gpus: true, processes: true };
 const NOTHING = {};

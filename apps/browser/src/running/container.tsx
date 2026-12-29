@@ -15,9 +15,9 @@ import { askFirst } from '../parts/dialog.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Answer, Command, Nothing, useMay, Waiting } from '../parts/states.tsx';
+import { Answer, Command, Nothing, NotYet, useCame, useMay } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { Last30Days, LastMinute, SpanChoice, Tree, UseGraphs, usePast, useSettled, useUse } from './shared.tsx';
+import { Last30Days, LastMinute, SpanChoice, Tree, UseGraphs, usePast, useUse } from './shared.tsx';
 import './running.css';
 
 const LINE = 'containers = true';
@@ -32,21 +32,15 @@ export default function ContainerPage() {
 }
 
 function One({ name }: { name: string }) {
-  const { state, online } = useScreen();
+  const { state } = useScreen();
   useWatch({ containers: true, processes: true, ports: true, cpu: true, memory: true });
-  const settled = useSettled(online);
+  const came = useCame('containers');
   const container = state.live.containers.find((one) => one.name === name);
   if (container) return <Known container={container} />;
   return (
     <>
       <DetailHead title={clean(name)} />
-      {!online ? (
-        <Nothing>Shows when the machine is back.</Nothing>
-      ) : settled ? (
-        <Nothing>This container is not there any more.</Nothing>
-      ) : (
-        <Waiting />
-      )}
+      {came ? <Nothing>This container is not there any more.</Nothing> : <NotYet />}
     </>
   );
 }

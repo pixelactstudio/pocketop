@@ -13,11 +13,11 @@ import { Sign } from '../parts/heads.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
 import { Beside, Figure, Head } from '../parts/stage.tsx';
-import { Nothing } from '../parts/states.tsx';
+import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { around } from './sensors.ts';
-import { Detail, NotYet, Recorded, useCame } from './shared.tsx';
+import { Detail, Recorded } from './shared.tsx';
 
 const NEEDS = { temperatures: true, fans: true };
 const DAY = 86_400_000;

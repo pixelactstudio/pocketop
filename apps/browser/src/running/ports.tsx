@@ -11,11 +11,11 @@ import { useScreen } from '../context.ts';
 import { ProgramMark } from '../parts.tsx';
 import { Chips, SearchField } from '../parts/controls.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Nothing, Waiting } from '../parts/states.tsx';
+import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useAsk, useTitle, useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
-import { useLinks, useSettled } from './shared.tsx';
+import { useLinks } from './shared.tsx';
 import './running.css';
 
 const MONTH = 30 * 86_400_000;
@@ -35,11 +35,11 @@ type Row = {
 };
 
 export default function Ports() {
-  const { machine, connection, state, online, old, now } = useScreen();
+  const { machine, connection, state, old, now } = useScreen();
   // The processes say which service or container a port belongs to.
   useWatch({ ports: true, processes: true });
   useTitle(`Ports · ${clean(machine.name)}`);
-  const settled = useSettled(online);
+  const came = useCame('ports');
   const [chosen, setChosen] = useState<Place | 'every'>('every');
   const [search, setSearch] = useState('');
   const links = useLinks();
@@ -146,12 +146,10 @@ export default function Ports() {
     <div className={old ? 'sheet page running-list is-old' : 'sheet page running-list'}>
       <RunningNav at="ports" />
       {!ports.length ? (
-        !online ? (
-          <Nothing>Shows when the machine is back.</Nothing>
-        ) : settled ? (
+        came ? (
           <Nothing>No open port was found.</Nothing>
         ) : (
-          <Waiting />
+          <NotYet />
         )
       ) : (
         <>

@@ -16,9 +16,9 @@ import { RecordedGraph } from '../parts/graph.tsx';
 import { programsOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
 import { Beside, Figure, Head } from '../parts/stage.tsx';
-import { Nothing } from '../parts/states.tsx';
+import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { Detail, NotYet, Recorded, Using, useCame } from './shared.tsx';
+import { Detail, Recorded, Using } from './shared.tsx';
 
 const NEEDS = { batteries: true, processes: true };
 const DAY = 86_400_000;

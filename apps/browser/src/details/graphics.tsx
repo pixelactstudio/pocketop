@@ -18,9 +18,9 @@ import { type Line, RecordedGraph } from '../parts/graph.tsx';
 import { GpuHead } from '../parts/heads.tsx';
 import { Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
-import { Nothing } from '../parts/states.tsx';
+import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { useWatch } from '../use.ts';
-import { Detail, NotYet, Recorded, useCame } from './shared.tsx';
+import { Detail, Recorded } from './shared.tsx';
 
 const NEEDS = { gpus: true, temperatures: true };
 /** Sensors that are about a graphics card, to know its limit. */

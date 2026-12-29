@@ -18,12 +18,12 @@ import { SpeedHead } from '../parts/heads.tsx';
 import { graphOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Answer, Nothing } from '../parts/states.tsx';
+import { Answer, Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { say } from '../parts/toast.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { dataFigures, DataSpans, rangeOf, type DataSpan } from './data-span.tsx';
-import { Detail, NotYet, Recorded, UsingRates, useCame } from './shared.tsx';
+import { Detail, Recorded, UsingRates } from './shared.tsx';
 
 const NEEDS = { networks: true, busiest: true };
 

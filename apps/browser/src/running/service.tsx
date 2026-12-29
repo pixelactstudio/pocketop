@@ -18,12 +18,12 @@ import { askFirst } from '../parts/dialog.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts, LinkItem } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Answer, NotAllowed, Nothing, useMay, Waiting } from '../parts/states.tsx';
+import { Answer, NotAllowed, Nothing, NotYet, useCame, useMay } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { notRestarted } from './end.ts';
 import { LogRow } from './log-row.tsx';
 import { STATE_WORDS } from './services.tsx';
-import { AlertMe, Last30Days, LastMinute, Tree, useLinks, useSettled } from './shared.tsx';
+import { AlertMe, Last30Days, LastMinute, Tree, useLinks } from './shared.tsx';
 import './running.css';
 
 /** How many lines of the log stand here. */
@@ -38,20 +38,18 @@ export default function ServicePage() {
 }
 
 function One({ name }: { name: string }) {
-  const { state, online } = useScreen();
+  const { state } = useScreen();
   useWatch({ services: true, processes: true, ports: true });
-  const settled = useSettled(online);
+  const came = useCame('services');
   const service = state.live.services.find((one) => one.name === name);
   if (service) return <Known service={service} />;
   return (
     <>
       <DetailHead title={clean(shortService(name))} />
-      {!online ? (
-        <Nothing>Shows when the machine is back.</Nothing>
-      ) : settled ? (
+      {came ? (
         <Nothing>{state.live.services.length ? 'This service is not there any more.' : 'This machine shows no services.'}</Nothing>
       ) : (
-        <Waiting />
+        <NotYet />
       )}
     </>
   );

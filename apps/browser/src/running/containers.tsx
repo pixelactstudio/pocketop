@@ -11,11 +11,11 @@ import { useScreen } from '../context.ts';
 import { ProgramMark } from '../parts.tsx';
 import { SearchField } from '../parts/controls.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
-import { Command, Nothing, Waiting } from '../parts/states.tsx';
+import { Command, Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useStatus, useTitle, useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
-import { rateParts, useLinks, useSettled, Value } from './shared.tsx';
+import { rateParts, useLinks, Value } from './shared.tsx';
 import './running.css';
 
 const disk = ({ use }: ContainerUse) => use.readRate + use.writeRate;
@@ -28,7 +28,7 @@ export default function Containers() {
   const { machine, connection, state, online, old } = useScreen();
   useWatch({ containers: true, processes: true });
   useTitle(`Containers · ${clean(machine.name)}`);
-  const settled = useSettled(online);
+  const came = useCame('containers');
   const status = useStatus(connection, online);
   const [search, setSearch] = useState('');
   const links = useLinks();
@@ -67,15 +67,13 @@ export default function Containers() {
       <div className={old ? 'page running-list is-old' : 'page running-list'}>
         <RunningNav at="containers" />
         {!containers.length ? (
-          !online ? (
-            <Nothing>Shows when the machine is back.</Nothing>
-          ) : settled ? (
+          came ? (
             <>
               <Nothing>No container was found.</Nothing>
               {mayHelp ? access : null}
             </>
           ) : (
-            <Waiting />
+            <NotYet />
           )
         ) : (
           <>

@@ -12,7 +12,7 @@ import { niceTop } from '@pocketop/client/series.ts';
 import { coresTop, eventWord, topName, usedAt } from '@pocketop/client/used.ts';
 import type { Event, GroupBy, Process, TimeRange, UsagePoint } from '@pocketop/protocol';
 import { useNavigate } from '@tanstack/react-router';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 
 import { useScreen } from '../context.ts';
 import { LiveGraph } from '../live-graph.tsx';
@@ -32,17 +32,6 @@ const LEAST_RATE = 1024;
 
 export const rateParts = (bytesPerSecond: number | null): Amount | null =>
   bytesPerSecond === null || bytesPerSecond < LEAST_RATE ? null : speedParts(bytesPerSecond);
-
-/** A list that is watched comes a moment after the page: only then can it be said to be empty. */
-export function useSettled(online: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-  useEffect(() => {
-    if (!online) return;
-    const timer = setTimeout(() => setSettled(true), 2500);
-    return () => clearTimeout(timer);
-  }, [online]);
-  return settled;
-}
 
 export const Value = ({ of }: { of: Amount | null }) =>
   of ? (
