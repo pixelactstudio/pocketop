@@ -3,16 +3,16 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { same, testsOf } from '@pocketop/client/condition.ts';
+import { thingOf, type PastAlert } from '@pocketop/client/events.ts';
+import { capacity, clock, since, span, when } from '@pocketop/client/format.ts';
+import { ticksOf } from '@pocketop/client/measures.ts';
+import { needsOf, valuesOf } from '@pocketop/client/readings.ts';
+import { capital, saidOf } from '@pocketop/client/said.ts';
+import { nowText, valueText } from '@pocketop/client/sentence.ts';
+import { boundsOf, isRoom, metricOf, unitWord } from '@pocketop/client/watching.ts';
 
-import { clean, cleanText } from '../lib/check.ts';
-import { same, testsOf } from '../lib/condition.ts';
-import { thingOf, type PastAlert } from '../lib/events.ts';
-import { capacity, clock, since, span, when } from '../lib/format.ts';
-import { ticksOf } from '../lib/measures.ts';
-import { needsOf, valuesOf } from '../lib/readings.ts';
-import { nowText, valueText } from '../lib/sentence.ts';
-import { capital, saidOf } from '../lib/said.ts';
-import { boundsOf, isRoom, metricOf, unitWord } from '../lib/watching.ts';
 import { useSettings } from '../settings.ts';
 import { ThirtyDays } from './graphs/days.tsx';
 import { KeyLine } from './graphs/frame.tsx';

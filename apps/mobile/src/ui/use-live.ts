@@ -3,11 +3,11 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Alert, AlertRule, Needs } from '@pocketop/protocol';
+import { testsOf } from '@pocketop/client/condition.ts';
+import type { Connection, State } from '@pocketop/client/connection.ts';
+import { needsOf } from '@pocketop/client/readings.ts';
+import { presentText } from '@pocketop/client/watching.ts';
 
-import { testsOf } from '../lib/condition.ts';
-import type { Connection, State } from '../lib/connection.ts';
-import { needsOf } from '../lib/readings.ts';
-import { presentText } from '../lib/watching.ts';
 import { watchAWhile } from '../machines.ts';
 import { useSettings } from '../settings.ts';
 

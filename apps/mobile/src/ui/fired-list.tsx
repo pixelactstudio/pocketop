@@ -1,9 +1,10 @@
 // Alerts as rows, with the same thing in one row however often it came back, and one strip that says
 // when they fired.
-import { clean, cleanText } from '../lib/check.ts';
-import type { PastAlert } from '../lib/events.ts';
-import { span, when } from '../lib/format.ts';
-import { capital, saidOf, thingKey, timesText } from '../lib/said.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { PastAlert } from '@pocketop/client/events.ts';
+import { span, when } from '@pocketop/client/format.ts';
+import { capital, saidOf, thingKey, timesText } from '@pocketop/client/said.ts';
+
 import { FiredStrip } from './alert-stage.tsx';
 import { useNow } from './now.ts';
 import { useOpenPage } from './program-rows.tsx';

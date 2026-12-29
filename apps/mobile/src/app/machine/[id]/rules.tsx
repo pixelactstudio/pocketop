@@ -1,12 +1,12 @@
 // The alert rules of a machine, grouped by where they come from, each with its switch.
 import { useState } from 'react';
 import type { AlertRule } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { testsOf } from '@pocketop/client/condition.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { ruleLine } from '@pocketop/client/sentence.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { testsOf } from '@/lib/condition';
-import type { State } from '@/lib/connection';
-import { capital } from '@/lib/said';
-import { ruleLine } from '@/lib/sentence';
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
 import { Result, RuleRow } from '@/ui/alerts';

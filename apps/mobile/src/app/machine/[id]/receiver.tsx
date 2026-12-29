@@ -4,12 +4,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { ReceiverInfo } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { plural } from '@pocketop/client/format.ts';
+import { kindLabel, knownKind, nameProblem, receiverOf, RECEIVERS, type Kind } from '@pocketop/client/receivers.ts';
 
 import { copy } from '@/copy';
-import { clean, cleanText } from '@/lib/check';
-import type { State } from '@/lib/connection';
-import { plural } from '@/lib/format';
-import { kindLabel, knownKind, nameProblem, receiverOf, RECEIVERS, type Kind } from '@/lib/receivers';
 import { Field, ReceiverRow, Result } from '@/ui/alerts';
 import { Button } from '@/ui/button';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';

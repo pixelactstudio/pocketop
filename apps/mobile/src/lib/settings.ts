@@ -1,4 +1,4 @@
-import { when, type Scale } from './format.ts';
+import { when, type Scale } from '@pocketop/client/format.ts';
 
 export type Settings = {
   theme: 'system' | 'light' | 'dark';

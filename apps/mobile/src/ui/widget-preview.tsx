@@ -3,13 +3,12 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { when } from '@pocketop/client/format.ts';
 
-import { when } from '@/lib/format';
 import type { WidgetMark } from '@/lib/marks';
 import { SHOWS_TITLES, type WidgetKind } from '@/lib/widget-setup';
 import type { Shows, WidgetMachine, WidgetService, WidgetValue } from '@/lib/widgets';
 import { useSettings } from '@/settings';
-
 import { Fade } from './graphs/frame.tsx';
 import { paths, usualStep } from './graphs/path.ts';
 import { Icon, type IconName } from './icon.tsx';

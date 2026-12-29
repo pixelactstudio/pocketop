@@ -1,15 +1,15 @@
 // Power: what the processor and the graphics cards draw now, the energy over time with its cost,
 // and this month of all machines. Only what a machine measures.
 import { StyleSheet, View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { allPower, averagePerDay, ENERGY_STEP, hourOf, kwh, kwhByPart, kwhPer, monthOf, POWER } from '@pocketop/client/energy.ts';
+import { inSteps } from '@pocketop/client/fired.ts';
+import { energyParts, midnight, money, moneyParts, power, share } from '@pocketop/client/format.ts';
+import { sum, watts, type Live } from '@pocketop/client/live.ts';
+import { samplesOf } from '@pocketop/client/measures.ts';
+import { YEAR_STEP } from '@pocketop/client/range.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { allPower, averagePerDay, ENERGY_STEP, hourOf, kwh, kwhByPart, kwhPer, monthOf, POWER } from '@/lib/energy';
-import { inSteps } from '@/lib/fired';
-import { energyParts, midnight, money, moneyParts, power, share } from '@/lib/format';
-import { sum, watts, type Live } from '@/lib/live';
-import { samplesOf } from '@/lib/measures';
-import { YEAR_STEP } from '@/lib/range';
-import { niceTop } from '@/lib/series';
 import { costOf } from '@/lib/settings';
 import { useMachines, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';

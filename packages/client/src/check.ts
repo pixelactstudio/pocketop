@@ -45,15 +45,13 @@ import type {
   Why,
 } from '@pocketop/protocol';
 
-import type { Busy, Curve, Miss, Picked, Reading, Space } from './reading.ts';
-
 export type Check<T> = (value: unknown) => value is T;
 
 // 1e999 is valid JSON, and becomes Infinity.
-const number: Check<number> = (value): value is number => Number.isFinite(value);
-const string: Check<string> = (value): value is string =>
+export const number: Check<number> = (value): value is number => Number.isFinite(value);
+export const string: Check<string> = (value): value is string =>
   typeof value === 'string' && value.length <= 65536;
-const boolean: Check<boolean> = (value) => typeof value === 'boolean';
+export const boolean: Check<boolean> = (value) => typeof value === 'boolean';
 
 /** Longer than any name, path or sentence of an agent, and short enough for Android. */
 const LONGEST_NAME = 500;
@@ -79,20 +77,20 @@ const cut =
   };
 
 /** One of a few words. A newer machine may know more of them, so any text passes. */
-const word = string as Check<never>;
+export const word = string as Check<never>;
 
-const optional =
+export const optional =
   <T>(check: Check<T>): Check<T | null> =>
   (value): value is T | null =>
     value === null || value === undefined || check(value);
 
-const array =
+export const array =
   <T>(check: Check<T>, max: number): Check<T[]> =>
   (value): value is T[] =>
     Array.isArray(value) && value.length <= max && value.every((item) => check(item));
 
 /** What an older agent does not send becomes null, so that no screen has to ask for `undefined`. */
-const object =
+export const object =
   <T extends object>(fields: { [Key in keyof T]-?: Check<T[Key]> }): Check<T> =>
   (value): value is T => {
     if (typeof value !== 'object' || value === null) return false;
@@ -501,49 +499,4 @@ export const isWelcome = object<Welcome>({
   }),
   hostName: string,
   level: optional(number),
-});
-
-const curve: Check<Curve> = array(
-  (value): value is [number, number] => Array.isArray(value) && value.length === 2 && value.every(number),
-  1000,
-);
-
-export const isMiss = object<Miss>({ count: number, last: number, networks: string });
-
-const isSpace = object<Space>({ mount: string, used: number, total: number });
-const isBusy = object<Busy>({ name: string, inside: optional(string), cpu: number, memory: number });
-
-/** What this phone kept of a machine. */
-export const isReading = object<Reading>({
-  time: number,
-  dayRead: optional(number),
-  system: optional(string),
-  kernel: optional(string),
-  cpu: optional(number),
-  peak: optional(number),
-  memory: optional(object<NonNullable<Reading['memory']>>({ used: number, total: number })),
-  disk: optional(isSpace),
-  otherDisks: optional(array(isSpace, 10)),
-  network: optional(object<NonNullable<Reading['network']>>({ down: number, up: number })),
-  disks: optional(object<NonNullable<Reading['disks']>>({ read: number, written: number })),
-  battery: optional(isBattery),
-  day: object<Reading['day']>({
-    cpu: curve,
-    memory: curve,
-    disk: curve,
-    down: curve,
-    up: curve,
-    read: curve,
-    written: curve,
-    battery: curve,
-    heat: optional(curve),
-    power: optional(curve),
-  }),
-  programs: optional(
-    array(object<NonNullable<Reading['programs']>[number]>({ name: string, parts: array(number, 1000) }), 10),
-  ),
-  heat: optional(object<NonNullable<Reading['heat']>>({ now: optional(number), peak: optional(number) })),
-  power: optional(object<NonNullable<Reading['power']>>({ now: optional(number), peak: optional(number), tooOld: boolean })),
-  busiest: optional(object<NonNullable<Reading['busiest']>>({ cpu: array(isBusy, 20), memory: array(isBusy, 20) })),
-  picked: optional(array(object<Picked>({ pick: string, state: word, since: optional(number), image: optional(string) }), 100)),
 });

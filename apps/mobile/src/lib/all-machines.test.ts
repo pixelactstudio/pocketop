@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { State } from '@pocketop/client/connection.ts';
+import { NO_NEEDS, NOTHING, type Live } from '@pocketop/client/live.ts';
 
 import { layersOf, missingText, present, stillRunning, whole, type Part } from './all-machines.ts';
-import type { State } from './connection.ts';
-import { NO_NEEDS, NOTHING, type Live } from './live.ts';
 
 const GB = 1024 ** 3;
 const NOW = new Date(2026, 11, 28, 8, 14).getTime();

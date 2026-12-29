@@ -5,12 +5,12 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { cleanText } from '@pocketop/client/check.ts';
+import { clock, share } from '@pocketop/client/format.ts';
+import { curve } from '@pocketop/client/live.ts';
+import { saidOf } from '@pocketop/client/said.ts';
 
-import { cleanText } from '@/lib/check';
-import { clock, share } from '@/lib/format';
-import { curve } from '@/lib/live';
 import { firingOn } from '@/lib/notifications';
-import { saidOf } from '@/lib/said';
 import { useMachineState } from '@/machines';
 import { useNotifications } from '@/notifications';
 import { useAwake } from '@/ui/awake';

@@ -2,11 +2,11 @@
 import { memo, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import type { ServiceState } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { cores, since, size } from '@pocketop/client/format.ts';
+import { servicesWithUse, type ServiceUse } from '@pocketop/client/programs.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
-import { clean } from '../lib/check.ts';
-import { cores, since, size } from '../lib/format.ts';
-import { servicesWithUse, type ServiceUse } from '../lib/programs.ts';
-import { shortService } from '../lib/running.ts';
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
 import { useEntry } from './machine.tsx';

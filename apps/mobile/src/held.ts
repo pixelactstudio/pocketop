@@ -1,7 +1,6 @@
 // While a finger holds a live graph, its page shows the moment in which it was touched.
 import { useSyncExternalStore } from 'react';
-
-import type { Connection, State } from './lib/connection.ts';
+import type { Connection, State } from '@pocketop/client/connection.ts';
 
 let held: { connection: Connection; state: State } | null = null;
 const listeners = new Set<() => void>();

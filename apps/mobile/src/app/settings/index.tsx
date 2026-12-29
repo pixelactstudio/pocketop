@@ -2,10 +2,10 @@ import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@pocketop/client/energy.ts';
+import { inSteps } from '@pocketop/client/fired.ts';
+import { date, energy, midnight, money } from '@pocketop/client/format.ts';
 
-import { date, energy, midnight, money } from '@/lib/format';
-import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@/lib/energy';
-import { inSteps } from '@/lib/fired';
 import { NEWS, timeOf } from '@/lib/news';
 import { CURRENCIES, locksWhen, priceOf, tellsWhat, widgetsRead } from '@/lib/settings';
 import { phoneSends } from '@/lib/telemetry';
@@ -24,7 +24,6 @@ import { Sheet, SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
 import { INSTALLED, useNewer } from '@/update';
-
 import phone from '../../../modules/pocketop-phone';
 
 const REPOSITORY = 'https://github.com/pixelactstudio/pocketop';
@@ -137,7 +136,7 @@ export default function Settings() {
           <FactRow
             name="Logos and icons"
             value="Simple Icons, Lucide"
-            onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/apps/mobile/src/ui/logos.ts`)}
+            onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/packages/client/src/logos.ts`)}
           />
           <FactRow name="What is new" value={date(timeOf(NEWS[0]!.day))} onPress={() => router.push('/settings/news')} />
           <FactRow name="Report a problem" value="GitHub" onPress={() => router.push('/settings/report')} />

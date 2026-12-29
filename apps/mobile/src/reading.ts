@@ -1,9 +1,11 @@
 // The last values of every machine, read in the background for the widgets and the notifications.
+import type { Connection } from '@pocketop/client/connection.ts';
+
 import phone from '../modules/pocketop-phone/index.ts';
 import { connectionFor, getMachines, wasSeen, type Entry } from './machines.ts';
-import { isMiss, isReading } from './lib/check.ts';
-import type { Connection } from './lib/connection.ts';
 import {
+  isMiss,
+  isReading,
   missed,
   NOTHING_MORE,
   readAll,

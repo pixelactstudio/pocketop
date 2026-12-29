@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { listed, logoNames, markOf, SIGN_OF } from '@pocketop/client/kinds.ts';
 
 import { ICONS } from '../ui/icons.ts';
 import { logoPath } from '../ui/logos.ts';
-import { logoNames, SIGN_OF } from './kinds.ts';
 import { plainPath, widgetMark } from './marks.ts';
+
+test('every name of the table leads to a logo or to a sign that exists', () => {
+  for (const name of listed()) {
+    const token = markOf(name);
+    if (token.startsWith('.')) assert.ok(token.slice(1) in SIGN_OF, `${name}: ${token}`);
+    else assert.ok(token === 'pocketop' || logoPath(token), `${name}: ${token}`);
+  }
+  for (const slug of logoNames()) assert.ok(logoPath(slug), slug);
+  for (const icon of Object.values(SIGN_OF)) assert.ok(ICONS[icon], icon);
+});
 
 test('writes every logo and sign so that Android can read it', () => {
   const takes: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };

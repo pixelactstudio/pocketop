@@ -4,9 +4,9 @@ import Constants from 'expo-constants';
 import { PostHog, PostHogPersistedProperty } from 'posthog-react-native';
 import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
+import { splitHost } from '@pocketop/client/link.ts';
 
 import phone from '../modules/pocketop-phone/index.ts';
-import { splitHost } from './lib/link.ts';
 import { Kept } from './lib/storage.ts';
 import {
   ACTIONS,

@@ -1,6 +1,8 @@
 // The list of machines: in which order, and which of them.
 import type { Status } from './connection.ts';
-import type { Mark } from './notifications.ts';
+
+/** The dot of a machine. Full while the worst alert was not seen. An info has none. */
+export type Mark = { severity: 'critical' | 'warning'; isNew: boolean };
 
 export type Listed = { name: string; tags: string[]; status: Status; mark: Mark | null };
 

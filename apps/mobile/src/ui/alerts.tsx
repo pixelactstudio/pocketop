@@ -1,8 +1,8 @@
 // Alerts and their rules: the line below the top bar, rules, the form of a rule and what came of it.
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import type { Fallback } from '@pocketop/client/kinds.ts';
 
-import type { Fallback } from '../lib/kinds.ts';
 import { CheckBox, Switch } from './controls.tsx';
 import { Arrow, Icon, Spinner, type IconName } from './icon.tsx';
 import { Circle, Mark } from './mark.tsx';

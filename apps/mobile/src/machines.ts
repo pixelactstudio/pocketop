@@ -4,13 +4,13 @@ import * as SecureStore from 'expo-secure-store';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { Needs } from '@pocketop/protocol';
+import { lastFirst } from '@pocketop/client/addresses.ts';
+import { clean } from '@pocketop/client/check.ts';
+import { Connection, pair, type Action, type State } from '@pocketop/client/connection.ts';
+import type { PairingLink } from '@pocketop/client/link.ts';
 
 import PocketopLink from '../modules/pocketop-link/index.ts';
 import { followShown, shownOf } from './held.ts';
-import { lastFirst } from './lib/addresses.ts';
-import { clean } from './lib/check.ts';
-import { Connection, pair, type Action, type State } from './lib/connection.ts';
-import type { PairingLink } from './lib/link.ts';
 import { createTransport } from './lib/transport.ts';
 
 export type Machine = {

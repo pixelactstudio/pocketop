@@ -2,10 +2,10 @@
 // part renders while the finger moves.
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import type { Gap } from '@pocketop/client/events.ts';
+import { clock, day } from '@pocketop/client/format.ts';
+import { gapWords, momentText, ticksOf } from '@pocketop/client/measures.ts';
 
-import type { Gap } from '../lib/events.ts';
-import { clock, day } from '../lib/format.ts';
-import { gapWords, momentText, ticksOf } from '../lib/measures.ts';
 import { useSettings } from '../settings.ts';
 import { IconButton } from './button.tsx';
 import { Lanes, type Happened } from './graphs/lanes.tsx';

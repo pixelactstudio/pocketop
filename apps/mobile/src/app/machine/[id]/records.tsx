@@ -2,11 +2,9 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Recording, RecordingValues, Status } from '@pocketop/protocol';
-
-import { copy } from '@/copy';
-import { clean, cleanText } from '@/lib/check';
-import { Outdated } from '@/lib/connection';
-import { capacity, date, dateAndYear, partOf, period, periodMs, size } from '@/lib/format';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { Outdated } from '@pocketop/client/connection.ts';
+import { capacity, date, dateAndYear, partOf, period, periodMs, size } from '@pocketop/client/format.ts';
 import {
   COMES_WITH,
   containerProblem,
@@ -16,7 +14,9 @@ import {
   recordingProblem,
   sizeBytes,
   THINGS,
-} from '@/lib/recording';
+} from '@pocketop/client/recording.ts';
+
+import { copy } from '@/copy';
 import { useMachineState } from '@/machines';
 import { Field, OptionRow, Result } from '@/ui/alerts';
 import { Button } from '@/ui/button';

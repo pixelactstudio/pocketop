@@ -56,6 +56,21 @@ can only be changed in the config file.
 
 [Device protocol](protocol.md) has all details.
 
+## The page in the browser
+
+`pocketop web` runs with your rights, only while you run it, and does not run as root. It listens on
+`127.0.0.1`, so other machines cannot reach it. The page can only look: the server passes on no request
+that changes something.
+
+- Each browser signs in once, with a link that works once and for five minutes. The computer keeps only
+  hashes of these codes and of the logins, in a file that only you can read. **Sign out** in the page
+  ends a login.
+- Other websites cannot use the page, because the server refuses a login or a live connection from any
+  other address.
+- On a computer that you share with other users, sign out when you are done. While `pocketop web` is
+  not running, another user can take its port, and would get the login of your browser if you open the
+  address then. Such a login can look at this computer, and nothing more.
+
 ## The Android app
 
 The app connects while it is open. It also connects when it is closed, if you turned on its

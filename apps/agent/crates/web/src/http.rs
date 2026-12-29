@@ -1,0 +1,344 @@
+//! One HTTP connection: the files of the page, the login, and the way to the WebSocket.
+
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::body::{Bytes, Incoming};
+use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::upgrade::OnUpgrade;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::net::TcpStream;
+use tokio::sync::OwnedSemaphorePermit;
+use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::handshake::server::create_response;
+
+use crate::{Files, Server, live, say};
+
+/// Bytes of the request line and the headers together, and of a body.
+const MAX_HEAD: usize = 16 << 10;
+const MAX_BODY: usize = 4 << 10;
+
+/// On every answer.
+const HEADERS: [(&str, &str); 5] = [
+    (
+        "content-security-policy",
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+         font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; \
+         form-action 'none'; frame-ancestors 'none'",
+    ),
+    ("x-content-type-options", "nosniff"),
+    ("referrer-policy", "no-referrer"),
+    ("cross-origin-resource-policy", "same-origin"),
+    ("cross-origin-opener-policy", "same-origin"),
+];
+
+/// The answer to `GET /api/hello`.
+#[derive(Serialize, Deserialize)]
+pub struct Hello {
+    /// The version.
+    pub pocketop: String,
+    /// Only when asked with a nonce. See [`crate::store::Store::proof`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login {
+    code: String,
+}
+
+type Body = Full<Bytes>;
+/// A WebSocket that is about to start, and the machine it asks for.
+type Upgrade = Mutex<Option<(OnUpgrade, String)>>;
+
+/// The connection keeps its place until it ends, also as a WebSocket.
+pub async fn connection(server: Arc<Server>, stream: TcpStream, _place: OwnedSemaphorePermit) {
+    let _ = stream.set_nodelay(true);
+    let upgrade = Upgrade::default();
+    let (shared, wanted) = (&*server, &upgrade);
+    let service = service_fn(move |request| async move {
+        Ok::<_, Infallible>(answer(shared, wanted, request).await)
+    });
+    let served = http1::Builder::new()
+        .max_buf_size(MAX_HEAD)
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades();
+    // One limit for a request that comes slowly, for an answer that is read slowly, and for a
+    // connection that says nothing. Problems are not worth a line: the browser shows them.
+    tokio::select! {
+        served = timeout(server.times.request, served) => {
+            if !matches!(served, Ok(Ok(()))) {
+                return;
+            }
+        }
+        () = server.stopped() => return,
+    }
+    let upgrade = upgrade.lock().unwrap().take();
+    if let Some((upgrade, machine)) = upgrade
+        && let Ok(stream) = upgrade.await
+    {
+        let _ = live::talk(&server, TokioIo::new(stream), &machine).await;
+    }
+}
+
+async fn answer(server: &Server, upgrade: &Upgrade, request: Request<Incoming>) -> Response<Body> {
+    let mut response = route(server, upgrade, request).await;
+    let status = response.status();
+    let headers = response.headers_mut();
+    for (name, value) in HEADERS {
+        headers.insert(
+            HeaderName::from_static(name),
+            HeaderValue::from_static(value),
+        );
+    }
+    // One request per connection, so that the time limit holds for each one.
+    if status != StatusCode::SWITCHING_PROTOCOLS {
+        headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
+    response
+}
+
+async fn route(
+    server: &Server,
+    upgrade: &Upgrade,
+    mut request: Request<Incoming>,
+) -> Response<Body> {
+    let path = request.uri().path().to_owned();
+    let method = request.method().clone();
+    // For HEAD, hyper leaves out the body itself.
+    let is_read = method == Method::GET || method == Method::HEAD;
+    if !path.starts_with("/api/") {
+        return if is_read {
+            file(server.files, &path, request.headers())
+        } else {
+            wrong_method("GET, HEAD")
+        };
+    }
+
+    let machine = path
+        .strip_prefix("/api/machines/")
+        .and_then(|rest| rest.strip_suffix("/live"));
+    let takes = match path.as_str() {
+        "/api/login" | "/api/logout" => "POST",
+        "/api/hello" | "/api/machines" => "GET, HEAD",
+        _ if machine.is_some() => "GET, HEAD",
+        _ => return empty(StatusCode::NOT_FOUND),
+    };
+    if takes == "POST" && method != Method::POST || takes != "POST" && !is_read {
+        return wrong_method(takes);
+    }
+    // Browsers say which page sends these. Only the one from here has any business with them.
+    if (takes == "POST" || machine.is_some()) && !is_same_origin(request.headers()) {
+        return error(StatusCode::FORBIDDEN, "origin");
+    }
+
+    if let Some(machine) = machine {
+        // A browser cannot send headers with a WebSocket, so its token comes in the first message.
+        let on_upgrade = hyper::upgrade::on(&mut request);
+        return match create_response(&request.map(drop)) {
+            Ok(response) => {
+                *upgrade.lock().unwrap() = Some((on_upgrade, machine.to_owned()));
+                response.map(|()| Body::default())
+            }
+            Err(_) => error(StatusCode::BAD_REQUEST, "request"),
+        };
+    }
+    match path.as_str() {
+        "/api/hello" => {
+            let nonce = request.uri().query().and_then(|q| q.strip_prefix("nonce="));
+            let hello = Hello {
+                pocketop: env!("CARGO_PKG_VERSION").into(),
+                proof: nonce.and_then(|nonce| server.store.proof(server.port, nonce).ok()),
+            };
+            json(StatusCode::OK, &hello)
+        }
+        "/api/login" => login(server, request).await,
+        _ => {
+            let token = request
+                .headers()
+                .get(header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "));
+            let Some(token) = token else {
+                return error(StatusCode::UNAUTHORIZED, "login");
+            };
+            match server.store.knows(token) {
+                Ok(true) => {}
+                Ok(false) => return error(StatusCode::UNAUTHORIZED, "login"),
+                Err(problem) => return broken(&problem),
+            }
+            if path == "/api/machines" {
+                let machines = json!([{ "id": live::THIS, "name": server.host_name }]);
+                return json(StatusCode::OK, &machines);
+            }
+            if let Err(problem) = server.store.logout(token) {
+                return broken(&problem);
+            }
+            // Its connections look again whether they may stay.
+            server.changed.send_modify(|_| {});
+            empty(StatusCode::NO_CONTENT)
+        }
+    }
+}
+
+async fn login(server: &Server, request: Request<Incoming>) -> Response<Body> {
+    let browser = browser(request.headers());
+    let Ok(body) = Limited::new(request.into_body(), MAX_BODY).collect().await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "size");
+    };
+    let Ok(Login { code }) = serde_json::from_slice(&body.to_bytes()) else {
+        return error(StatusCode::BAD_REQUEST, "request");
+    };
+    match server.store.login(&code, server.times.code) {
+        Ok(Some(token)) => {
+            say(&format!("Signed in: {browser}"));
+            json(StatusCode::OK, &json!({ "token": token }))
+        }
+        Ok(None) => error(StatusCode::FORBIDDEN, "code"),
+        Err(problem) => broken(&problem),
+    }
+}
+
+/// Whether the request comes from the page that is served here: browsers say in `Origin` where
+/// it comes from.
+fn is_same_origin(headers: &HeaderMap) -> bool {
+    let only = |name| {
+        let mut values = headers.get_all(name).iter();
+        let value = values.next()?.to_str().ok()?;
+        values.next().is_none().then_some(value)
+    };
+    let (Some(origin), Some(host)) = (only(header::ORIGIN), only(header::HOST)) else {
+        return false;
+    };
+    origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+        .is_some_and(|origin| origin.eq_ignore_ascii_case(host))
+}
+
+/// Such as `Firefox on Linux`. Only known names, because anyone can send anything.
+pub fn browser(headers: &HeaderMap) -> String {
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let known = |names: &[(&str, &'static str)]| {
+        let found = names.iter().find(|(mark, _)| agent.contains(mark));
+        found.map(|(_, name)| *name)
+    };
+    // Most browsers also claim to be one that comes further down.
+    let browser = known(&[
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("Vivaldi/", "Vivaldi"),
+        ("SamsungBrowser/", "Samsung Internet"),
+        ("Firefox/", "Firefox"),
+        ("FxiOS/", "Firefox"),
+        ("CriOS/", "Chrome"),
+        ("Chrome/", "Chrome"),
+        ("Safari/", "Safari"),
+    ]);
+    let system = known(&[
+        ("Android", "Android"),
+        ("iPhone", "iOS"),
+        ("iPad", "iPadOS"),
+        ("Windows", "Windows"),
+        ("Mac OS X", "macOS"),
+        ("CrOS", "ChromeOS"),
+        ("Linux", "Linux"),
+    ]);
+    format!(
+        "{} on {}",
+        browser.unwrap_or("an unknown browser"),
+        system.unwrap_or("an unknown system")
+    )
+}
+
+/// A file of the page. Other paths are pages of it, which its own router shows.
+fn file(files: Files, path: &str, headers: &HeaderMap) -> Response<Body> {
+    let find = |path: &str| files.iter().find(|(name, ..)| *name == path);
+    let found = find(path).or_else(|| {
+        let is_asset = path.starts_with("/assets/");
+        (!is_asset).then(|| find("/index.html")).flatten()
+    });
+    let Some(&(name, kind, content)) = found else {
+        return empty(StatusCode::NOT_FOUND);
+    };
+    let takes_gzip = headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|one| {
+            one.split(';')
+                .next()
+                .is_some_and(|name| name.trim() == "gzip")
+        });
+    if !takes_gzip {
+        let sentence = "The page is only here compressed with gzip, which every browser takes.";
+        let mut response = respond(StatusCode::NOT_ACCEPTABLE, sentence.into());
+        set(
+            &mut response,
+            header::CONTENT_TYPE,
+            "text/plain; charset=utf-8",
+        );
+        return response;
+    }
+    // Their names change with their content.
+    let cache = if name.starts_with("/assets/") {
+        "max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    let mut response = respond(StatusCode::OK, Bytes::from_static(content));
+    set(&mut response, header::CONTENT_TYPE, kind);
+    set(&mut response, header::CONTENT_ENCODING, "gzip");
+    set(&mut response, header::CACHE_CONTROL, cache);
+    response
+}
+
+fn respond(status: StatusCode, body: Bytes) -> Response<Body> {
+    let mut response = Response::new(Full::new(body));
+    *response.status_mut() = status;
+    response
+}
+
+fn set(response: &mut Response<Body>, name: HeaderName, value: &'static str) {
+    response
+        .headers_mut()
+        .insert(name, HeaderValue::from_static(value));
+}
+
+fn empty(status: StatusCode) -> Response<Body> {
+    respond(status, Bytes::new())
+}
+
+fn json(status: StatusCode, value: &impl Serialize) -> Response<Body> {
+    let body = serde_json::to_vec(value).unwrap_or_default();
+    let mut response = respond(status, body.into());
+    set(&mut response, header::CONTENT_TYPE, "application/json");
+    set(&mut response, header::CACHE_CONTROL, "no-store");
+    response
+}
+
+fn error(status: StatusCode, what: &str) -> Response<Body> {
+    json(status, &json!({ "error": what }))
+}
+
+fn wrong_method(allowed: &'static str) -> Response<Body> {
+    let mut response = empty(StatusCode::METHOD_NOT_ALLOWED);
+    set(&mut response, header::ALLOW, allowed);
+    response
+}
+
+/// The file with the logins cannot be used. The terminal says why.
+fn broken(problem: &str) -> Response<Body> {
+    eprintln!("pocketop: {problem}");
+    error(StatusCode::INTERNAL_SERVER_ERROR, "state")
+}

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Connection } from '@pocketop/client/connection.ts';
+
+import { HIDDEN_MS, pauseWhenHidden, socketTransport } from './connections.ts';
+
+class FakeSocket {
+  readyState = 0;
+  sent: string[] = [];
+  isClosed = false;
+  onopen = () => {};
+  onmessage = (_: { data: string }) => {};
+  onclose = () => {};
+  send(text: string) {
+    this.sent.push(text);
+  }
+  close() {
+    this.isClosed = true;
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen();
+  }
+}
+
+test('a hidden tab closes the connection after a moment, and a visible one opens it again', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sockets: FakeSocket[] = [];
+  const transport = socketTransport('/live', () => 'token', () => {
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket as unknown as WebSocket;
+  });
+  const connection = new Connection(transport, { hosts: ['this'], fingerprint: '', key: '', device: '' });
+  let shown: DocumentVisibilityState = 'visible';
+  let changed = () => {};
+  const page = {
+    get visibilityState() {
+      return shown;
+    },
+    addEventListener: (_: string, listener: () => void) => void (changed = listener),
+  } as Pick<Document, 'visibilityState' | 'addEventListener'>;
+  pauseWhenHidden(page, () => connection.stop(), () => connection.start());
+
+  connection.start();
+  sockets[0]!.open();
+  assert.deepEqual(sockets[0]!.sent, ['{"type":"hello","token":"token"}']);
+  const level = { type: 'welcome', device: 'this', permissions: { kill: false, services: false }, hostName: 'box', level: 5 };
+  sockets[0]!.onmessage({ data: JSON.stringify(level) });
+  assert.equal(connection.state.status, 'online');
+
+  // A short switch changes nothing.
+  shown = 'hidden';
+  changed();
+  t.mock.timers.tick(HIDDEN_MS - 1);
+  shown = 'visible';
+  changed();
+  t.mock.timers.tick(HIDDEN_MS);
+  assert.equal(sockets[0]!.isClosed, false);
+  assert.equal(sockets.length, 1);
+
+  shown = 'hidden';
+  changed();
+  t.mock.timers.tick(HIDDEN_MS);
+  assert.equal(sockets[0]!.isClosed, true);
+  assert.equal(connection.state.status, 'off');
+  shown = 'visible';
+  changed();
+  assert.equal(sockets.length, 2);
+  connection.stop();
+});

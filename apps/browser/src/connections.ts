@@ -1,0 +1,69 @@
+// One `Connection` for each machine, over a WebSocket to the server of this page.
+import { Connection } from '@pocketop/client/connection.ts';
+import type { Transport } from '@pocketop/client/transport.ts';
+
+import { troubleOf } from './words.ts';
+
+/** A browser cannot set headers on a WebSocket, so the token is the first message. */
+export function socketTransport(
+  url: string,
+  token: () => string,
+  open = (url: string): WebSocket => new WebSocket(url),
+): Transport {
+  return (_target, listener) => {
+    const socket = open(url);
+    let isClosed = false;
+    socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', token: token() }));
+    socket.onmessage = ({ data }) => listener.message(String(data));
+    socket.onclose = () => isClosed || listener.closed('network');
+    return {
+      send: (text) => socket.send(text),
+      close: () => {
+        isClosed = true;
+        // Closing a socket that is still opening writes an error to the console.
+        if (socket.readyState === 0) socket.onopen = () => socket.close();
+        else socket.close();
+      },
+    };
+  };
+}
+
+/** A short look at another tab keeps the connection, so that the page does not start over. */
+export const HIDDEN_MS = 5_000;
+
+export function pauseWhenHidden(
+  page: Pick<Document, 'visibilityState' | 'addEventListener'>,
+  stop: () => void,
+  start: () => void,
+): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  page.addEventListener('visibilitychange', () => {
+    clearTimeout(timer);
+    if (page.visibilityState === 'hidden') timer = setTimeout(stop, HIDDEN_MS);
+    else start();
+  });
+}
+
+const connections = new Map<string, Connection>();
+
+export function connectionTo(id: string, token: () => string, refused: (token: string) => void): Connection {
+  let connection = connections.get(id);
+  if (connection) return connection;
+  let sent = '';
+  const transport = socketTransport(`/api/machines/${encodeURIComponent(id)}/live`, () => (sent = token()));
+  // There is no certificate or key here: the page is served by the machine that it connects to.
+  connection = new Connection(transport, { hosts: [id], fingerprint: '', key: '', device: '' });
+  const made = connection;
+  made.subscribe(() => troubleOf(made.state) === 'login' && refused(sent));
+  connections.set(id, made);
+  return made;
+}
+
+export const startAll = (): void => connections.forEach((connection) => connection.start());
+export const stopAll = (): void => connections.forEach((connection) => connection.stop());
+
+/** After a change of the login: what was received belongs to the one before. */
+export function dropAll(): void {
+  stopAll();
+  connections.clear();
+}

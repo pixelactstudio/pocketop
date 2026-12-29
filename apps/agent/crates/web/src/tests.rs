@@ -1,0 +1,949 @@
+//! A browser at the other end, a small script in the place of `pocketop api`, and everything that
+//! must not work. The tests that start the script are only for Unix.
+
+use std::fs;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Barrier};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+#[cfg(unix)]
+use tokio::time::sleep;
+use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{Error, Message as Frame};
+use tokio_tungstenite::{WebSocketStream, client_async};
+
+#[cfg(unix)]
+use crate::MAX_LIVE;
+use crate::store::{self, MAX_LOGINS, Store};
+use crate::{Files, MAX_CONNECTIONS, Server, Times, hand_over, serve};
+
+/// A directory that is gone after the test.
+struct Directory(PathBuf);
+
+impl Directory {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("pocketop-web-{}", store::random::<8>()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn store(&self) -> Store {
+        Store::open(self.0.clone()).unwrap()
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const PAGE: Files = &[
+    (
+        "/assets/app-1.js",
+        "text/javascript; charset=utf-8",
+        b"code",
+    ),
+    ("/favicon.svg", "image/svg+xml", b"icon"),
+    ("/index.html", "text/html; charset=utf-8", b"page"),
+];
+/// So long that a busy machine does not matter.
+const LONG: Duration = Duration::from_secs(120);
+const SHORT: Duration = Duration::from_secs(1);
+const PATIENT: Times = Times {
+    request: LONG,
+    hello: LONG,
+    ping: LONG,
+    silence: LONG,
+    send: LONG,
+    code: LONG,
+};
+/// Says who it is, then returns every line, and ends at a request for `why`.
+const ECHO: &str = r#"
+echo "{\"pid\":$$}"
+while IFS= read -r line; do
+  case $line in
+    *'"type":"why"'*) exit 0 ;;
+  esac
+  printf '%s\n' "$line"
+done
+"#;
+
+struct Machine {
+    address: SocketAddr,
+    server: Arc<Server>,
+    dir: Directory,
+    /// The server stops when this is dropped.
+    #[cfg_attr(not(unix), expect(dead_code))]
+    stop: Option<oneshot::Sender<()>>,
+    #[cfg_attr(not(unix), expect(dead_code))]
+    task: JoinHandle<()>,
+}
+
+struct Answer {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+impl Answer {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().find_map(|line| {
+            let (found, value) = line.split_once(": ")?;
+            found.eq_ignore_ascii_case(name).then_some(value)
+        })
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap()
+    }
+}
+
+impl Machine {
+    async fn new() -> Self {
+        Self::with(PATIENT, ECHO).await
+    }
+
+    async fn with(times: Times, script: &str) -> Self {
+        let api = (
+            PathBuf::from("sh"),
+            vec!["-c".to_owned(), script.to_owned()],
+        );
+        Self::running(times, api).await
+    }
+
+    async fn running(times: Times, api: (PathBuf, Vec<String>)) -> Self {
+        let dir = Directory::new();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = Arc::new(Server::new(PAGE, dir.store(), api, address.port(), times));
+        let (stop, stopped) = oneshot::channel();
+        let task = tokio::spawn(serve(server.clone(), listener, async {
+            let _ = stopped.await;
+        }));
+        Self {
+            address,
+            server,
+            dir,
+            stop: Some(stop),
+            task,
+        }
+    }
+
+    async fn send(&self, request: &[u8]) -> Answer {
+        let mut stream = TcpStream::connect(self.address).await.unwrap();
+        stream.write_all(request).await.unwrap();
+        let mut answer = Vec::new();
+        // It can be gone before all of a request that is too large has arrived.
+        let _ = stream.read_to_end(&mut answer).await;
+        let answer = String::from_utf8(answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").expect("an answer");
+        Answer {
+            status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+            head: head.to_owned(),
+            body: body.to_owned(),
+        }
+    }
+
+    async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Answer {
+        let mut request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\n",
+            self.address,
+            body.len()
+        );
+        for (name, value) in headers {
+            request += &format!("{name}: {value}\r\n");
+        }
+        self.send(format!("{request}\r\n{body}").as_bytes()).await
+    }
+
+    async fn get(&self, path: &str, headers: &[(&str, &str)]) -> Answer {
+        self.request("GET", path, headers, "").await
+    }
+
+    fn origin(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    async fn post(&self, path: &str, token: &str, body: &str) -> Answer {
+        let origin = self.origin();
+        let bearer = format!("Bearer {token}");
+        let headers = [("Origin", origin.as_str()), ("Authorization", &bearer)];
+        self.request("POST", path, &headers, body).await
+    }
+
+    async fn try_login(&self, code: &str) -> Answer {
+        let body = json!({ "code": code }).to_string();
+        self.post("/api/login", "", &body).await
+    }
+
+    fn code(&self) -> String {
+        self.server.store.add_code(self.server.times.code).unwrap()
+    }
+
+    async fn login(&self) -> String {
+        let answer = self.try_login(&self.code()).await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        answer.json()["token"].as_str().unwrap().to_owned()
+    }
+
+    async fn open(&self, machine: &str, origin: Option<&str>) -> Result<Socket, Error> {
+        let url = format!("ws://{}/api/machines/{machine}/live", self.address);
+        let mut request = url.into_client_request()?;
+        if let Some(origin) = origin {
+            request
+                .headers_mut()
+                .insert("origin", origin.parse().unwrap());
+        }
+        let stream = TcpStream::connect(self.address).await.unwrap();
+        let (socket, response) = client_async(request, stream).await?;
+        assert!(response.headers().contains_key("content-security-policy"));
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        Ok(socket)
+    }
+
+    async fn socket(&self, machine: &str) -> Socket {
+        self.open(machine, Some(&self.origin())).await.unwrap()
+    }
+
+    /// A socket that is logged in, and the process of its child.
+    #[cfg(unix)]
+    async fn live(&self, token: &str) -> (Socket, i32) {
+        let mut socket = self.socket("this").await;
+        say(&mut socket, &hello(token)).await;
+        let welcome = read(&mut socket).await.unwrap();
+        assert_eq!(welcome["type"], "welcome", "{welcome}");
+        let pid = read(&mut socket).await.unwrap()["pid"].as_i64().unwrap();
+        (socket, pid as i32)
+    }
+}
+
+type Socket = WebSocketStream<TcpStream>;
+
+fn hello(token: &str) -> String {
+    json!({ "type": "hello", "token": token }).to_string()
+}
+
+fn denied(reason: &str) -> Option<Value> {
+    Some(json!({ "type": "denied", "reason": reason }))
+}
+
+async fn say(socket: &mut Socket, text: &str) {
+    socket.send(Frame::text(text)).await.unwrap();
+}
+
+/// The next text. Nothing if the server hangs up.
+async fn read_text(socket: &mut Socket) -> Option<String> {
+    loop {
+        let next = timeout(Duration::from_secs(30), socket.next()).await;
+        match next.expect("something or the end")?.ok()? {
+            Frame::Text(text) => return Some(text.to_string()),
+            Frame::Close(_) => return None,
+            _ => {}
+        }
+    }
+}
+
+async fn read(socket: &mut Socket) -> Option<Value> {
+    read_text(socket)
+        .await
+        .map(|text| serde_json::from_str(&text).unwrap())
+}
+
+/// Waits until the process is gone, also as a zombie.
+#[cfg(unix)]
+async fn is_gone(pid: i32) {
+    let start = Instant::now();
+    // SAFETY: signal 0 only asks whether the process is there.
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{pid} still runs"
+        );
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+const GZIP: (&str, &str) = ("Accept-Encoding", "gzip, deflate, br");
+
+#[tokio::test]
+async fn gives_out_the_page() {
+    let machine = Machine::new().await;
+    for (path, kind, cache, body) in [
+        ("/", "text/html; charset=utf-8", "no-cache", "page"),
+        (
+            "/processes/12?sort=cpu",
+            "text/html; charset=utf-8",
+            "no-cache",
+            "page",
+        ),
+        (
+            "/index.html",
+            "text/html; charset=utf-8",
+            "no-cache",
+            "page",
+        ),
+        ("/api", "text/html; charset=utf-8", "no-cache", "page"),
+        ("/favicon.svg", "image/svg+xml", "no-cache", "icon"),
+        (
+            "/assets/app-1.js",
+            "text/javascript; charset=utf-8",
+            "max-age=31536000, immutable",
+            "code",
+        ),
+        // There is no file system to walk out of.
+        (
+            "/../../etc/passwd",
+            "text/html; charset=utf-8",
+            "no-cache",
+            "page",
+        ),
+    ] {
+        let answer = machine.get(path, &[GZIP]).await;
+        assert_eq!((answer.status, answer.body.as_str()), (200, body), "{path}");
+        assert_eq!(answer.header("content-type"), Some(kind), "{path}");
+        assert_eq!(answer.header("cache-control"), Some(cache), "{path}");
+        assert_eq!(answer.header("content-encoding"), Some("gzip"), "{path}");
+
+        let head = machine.request("HEAD", path, &[GZIP], "").await;
+        assert_eq!((head.status, head.body.as_str()), (200, ""), "{path}");
+        assert_eq!(head.header("content-length"), Some("4"), "{path}");
+    }
+    for path in ["/assets/nope.js", "/assets/../index.html"] {
+        assert_eq!(machine.get(path, &[GZIP]).await.status, 404, "{path}");
+    }
+    assert_eq!(machine.get("/", &[]).await.status, 406);
+}
+
+#[tokio::test]
+async fn every_answer_has_the_headers() {
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    let large = "x".repeat(5000);
+    let origin = machine.origin();
+    let origin = ("Origin", origin.as_str());
+    let bearer = format!("Bearer {token}");
+    let bearer = ("Authorization", bearer.as_str());
+    let code = format!(r#"{{"code":"{}"}}"#, machine.code());
+    for (status, method, path, headers, body) in [
+        (200, "GET", "/", &[GZIP][..], ""),
+        (200, "GET", "/assets/app-1.js", &[GZIP], ""),
+        (200, "GET", "/api/hello", &[], ""),
+        (200, "HEAD", "/api/hello", &[], ""),
+        (200, "GET", "/api/machines", &[bearer], ""),
+        (200, "POST", "/api/login", &[origin], &code),
+        (400, "POST", "/api/login", &[origin], "{}"),
+        (
+            400,
+            "POST",
+            "/api/login",
+            &[origin],
+            r#"{"code":"a","b":1}"#,
+        ),
+        (400, "GET", "/api/machines/this/live", &[origin], ""),
+        (401, "GET", "/api/machines", &[], ""),
+        (
+            401,
+            "GET",
+            "/api/machines",
+            &[("Authorization", "Bearer no")],
+            "",
+        ),
+        (
+            401,
+            "GET",
+            "/api/machines",
+            &[("Authorization", &token)],
+            "",
+        ),
+        (401, "POST", "/api/logout", &[origin], ""),
+        (403, "POST", "/api/login", &[origin], r#"{"code":"no"}"#),
+        (403, "POST", "/api/login", &[], r#"{"code":"no"}"#),
+        (403, "GET", "/api/machines/this/live", &[], ""),
+        (404, "GET", "/assets/no", &[GZIP], ""),
+        (404, "GET", "/api/no", &[], ""),
+        (405, "PUT", "/", &[], ""),
+        (405, "POST", "/assets/app-1.js", &[origin], ""),
+        (405, "GET", "/api/login", &[], ""),
+        (405, "DELETE", "/api/machines", &[bearer], ""),
+        (405, "POST", "/api/hello", &[origin], ""),
+        (406, "GET", "/", &[], ""),
+        (413, "POST", "/api/login", &[origin], &large),
+        (204, "POST", "/api/logout", &[origin, bearer], ""),
+    ] {
+        let answer = machine.request(method, path, headers, body).await;
+        assert_eq!(answer.status, status, "{method} {path}: {}", answer.head);
+        for (name, value) in [
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "no-referrer"),
+            ("cross-origin-resource-policy", "same-origin"),
+            ("cross-origin-opener-policy", "same-origin"),
+            ("connection", "close"),
+        ] {
+            assert_eq!(answer.header(name), Some(value), "{method} {path}");
+        }
+        assert_eq!(
+            answer.header("content-security-policy"),
+            Some(
+                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+                 font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; \
+                 form-action 'none'; frame-ancestors 'none'"
+            ),
+            "{method} {path}"
+        );
+        if status == 405 {
+            assert!(answer.header("allow").is_some(), "{method} {path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_code_works_once_and_not_for_long() {
+    let machine = Machine::new().await;
+    let code = machine.code();
+    for wrong in ["", "no", &code[..20], &format!("{code}A")] {
+        let answer = machine.try_login(wrong).await;
+        assert_eq!(
+            (answer.status, answer.json()),
+            (403, json!({ "error": "code" }))
+        );
+    }
+    // Two at once.
+    let (first, second) = tokio::join!(machine.try_login(&code), machine.try_login(&code));
+    let mut statuses = [first.status, second.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 403]);
+    assert_eq!(machine.try_login(&code).await.status, 403);
+
+    let old = machine.server.store.add_code(Duration::ZERO).unwrap();
+    assert_eq!(machine.try_login(&old).await.status, 403);
+    // A clock that was set back does not make a code live longer.
+    let later = machine.server.store.add_code(LONG * 10).unwrap();
+    assert_eq!(machine.try_login(&later).await.status, 403);
+}
+
+#[test]
+fn only_one_wins_a_race_for_a_code_and_nothing_gets_lost() {
+    let dir = Directory::new();
+    let code = dir.store().add_code(LONG).unwrap();
+    let barrier = Barrier::new(8);
+    // Each with a store of its own, as two processes have.
+    let (tokens, codes): (Vec<_>, Vec<_>) = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    let store = dir.store();
+                    barrier.wait();
+                    let token = store.login(&code, LONG).unwrap();
+                    let code = store.add_code(LONG).unwrap();
+                    (token, code)
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .unzip()
+    });
+    let tokens: Vec<_> = tokens.into_iter().flatten().collect();
+    assert_eq!(tokens.len(), 1);
+    let store = dir.store();
+    assert!(store.knows(&tokens[0]).unwrap());
+    for code in codes {
+        assert!(store.login(&code, LONG).unwrap().is_some());
+    }
+}
+
+#[test]
+fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
+    let dir = Directory::new();
+    let store = dir.store();
+    let login = || {
+        let code = store.add_code(LONG).unwrap();
+        let token = store.login(&code, LONG).unwrap().unwrap();
+        (code, token)
+    };
+    let (code, first) = login();
+    let (_, second) = login();
+    for _ in 2..MAX_LOGINS {
+        login();
+    }
+    let file = dir.0.join(store::FILE);
+    let content = fs::read_to_string(&file).unwrap();
+    assert!(!content.contains(&code) && !content.contains(&first));
+
+    assert!(store.knows(&first).unwrap());
+    login();
+    assert!(store.knows(&first).unwrap());
+    assert!(!store.knows(&second).unwrap(), "was used least recently");
+
+    #[cfg(unix)]
+    for file in [store::FILE, "web.lock"] {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mode = fs::metadata(dir.0.join(file)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{file}");
+    }
+
+    fs::write(&file, r#"{"logins":"secret"}"#).unwrap();
+    let error = store.knows(&first).unwrap_err();
+    assert!(
+        error.contains("is damaged") && !error.contains("secret"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"logins":"secret"}"#);
+}
+
+#[tokio::test]
+async fn a_second_command_hands_a_code_to_the_server() {
+    let machine = Machine::new().await;
+    let port = machine.address.port();
+    let link = hand_over(&machine.dir.store(), port, LONG).await.unwrap();
+    let (start, code) = link.split_once("#login=").unwrap();
+    assert_eq!(start, format!("{}/", machine.origin()));
+    assert_eq!(machine.try_login(code).await.status, 200);
+
+    let hello = machine.get("/api/hello", &[]).await.json();
+    assert_eq!(hello, json!({ "pocketop": env!("CARGO_PKG_VERSION") }));
+
+    let other = Directory::new();
+    let error = hand_over(&other.store(), port, LONG).await.unwrap_err();
+    assert!(
+        error.contains("not yours") && error.contains("--port"),
+        "{error}"
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nhello").await;
+    });
+    let error = hand_over(&other.store(), port, LONG).await.unwrap_err();
+    assert!(error.contains("another program"), "{error}");
+    let content = fs::read_to_string(other.0.join(store::FILE)).unwrap();
+    assert!(content.contains(r#""codes":[]"#), "{content}");
+}
+
+#[tokio::test]
+async fn tokens_and_logout() {
+    let machine = Machine::new().await;
+    let (token, other) = (machine.login().await, machine.login().await);
+    let machines = |token: &str| {
+        let bearer = format!("Bearer {token}");
+        let machine = &machine;
+        async move {
+            machine
+                .get("/api/machines", &[("Authorization", &bearer)])
+                .await
+        }
+    };
+    let answer = machines(&token).await;
+    assert_eq!(answer.json()[0]["id"], "this");
+    assert_eq!(answer.json()[0]["name"], pocketop_core::host_name());
+    assert_eq!(answer.header("cache-control"), Some("no-store"));
+
+    assert_eq!(machine.post("/api/logout", &token, "").await.status, 204);
+    assert_eq!(machines(&token).await.status, 401);
+    let mut socket = machine.socket("this").await;
+    say(&mut socket, &hello(&token)).await;
+    assert_eq!(read(&mut socket).await, denied("login"));
+    assert_eq!(machines(&other).await.status, 200);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn logout_ends_the_connections_of_the_token() {
+    let machine = Machine::new().await;
+    let (token, other) = (machine.login().await, machine.login().await);
+    let (mut socket, pid) = machine.live(&token).await;
+    let (mut staying, _) = machine.live(&other).await;
+    assert_eq!(machine.post("/api/logout", &token, "").await.status, 204);
+    assert_eq!(read(&mut socket).await, None);
+    is_gone(pid).await;
+
+    say(&mut staying, r#"{"id":1,"request":{"type":"status"}}"#).await;
+    assert_eq!(read(&mut staying).await.unwrap()["id"], 1);
+}
+
+#[tokio::test]
+async fn only_the_page_from_here_gets_in() {
+    let machine = Machine::new().await;
+    let port = machine.address.port();
+    let code = machine.code();
+    let body = json!({ "code": code }).to_string();
+    for origin in [
+        "null",
+        "http://evil.example",
+        &format!("http://localhost:{port}"),
+        &format!("http://127.0.0.1:{}", port.wrapping_add(1)),
+        &format!("http://127.0.0.1:{port}.evil.example"),
+        &format!("127.0.0.1:{port}"),
+    ] {
+        let headers = [("Origin", origin)];
+        let answer = machine.request("POST", "/api/login", &headers, &body).await;
+        assert_eq!(answer.status, 403, "{origin}");
+        assert!(
+            machine.open("this", Some(origin)).await.is_err(),
+            "{origin}"
+        );
+    }
+    assert!(machine.open("this", None).await.is_err());
+    // Twice is no answer to where it comes from.
+    let origin = machine.origin();
+    let headers = [("Origin", origin.as_str()), ("Origin", &origin)];
+    let answer = machine.request("POST", "/api/login", &headers, &body).await;
+    assert_eq!(answer.status, 403);
+    // None of this used up the code.
+    assert_eq!(machine.try_login(&code).await.status, 200);
+}
+
+#[tokio::test]
+async fn a_socket_needs_a_token_and_a_machine() {
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    for first in [
+        r#"{"id":1,"request":{"type":"status"}}"#.to_owned(),
+        hello("no"),
+        hello(""),
+        "hello".to_owned(),
+        json!({ "type": "hello", "token": token, "more": 1 }).to_string(),
+    ] {
+        let mut socket = machine.socket("this").await;
+        say(&mut socket, &first).await;
+        assert_eq!(read(&mut socket).await, denied("login"), "{first}");
+        assert_eq!(read(&mut socket).await, None);
+    }
+    let mut socket = machine.socket("other").await;
+    say(&mut socket, &hello(&token)).await;
+    assert_eq!(read(&mut socket).await, denied("unknown"));
+
+    let api = (PathBuf::from("/nonexistent/pocketop"), Vec::new());
+    let machine = Machine::running(PATIENT, api).await;
+    let token = machine.login().await;
+    let mut socket = machine.socket("this").await;
+    say(&mut socket, &hello(&token)).await;
+    assert_eq!(read(&mut socket).await, denied("failed"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn welcomes_like_the_agent_without_any_right() {
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    let mut socket = machine.socket("this").await;
+    say(&mut socket, &hello(&token)).await;
+    let welcome = read(&mut socket).await.unwrap();
+    assert_eq!(
+        welcome,
+        json!({
+            "type": "welcome",
+            "device": "this",
+            "permissions": {
+                "kill": false,
+                "services": false,
+                "alerts": false,
+                "logs": false,
+                "settings": false
+            },
+            "hostName": pocketop_core::host_name(),
+            "level": pocketop_core::protocol::LEVEL
+        })
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn messages_pass_and_only_views_do() {
+    let odd = r#"{ "odd" :  "é 😀 \u2028" }"#;
+    let script = format!("printf '%s\\n' '{odd}'\n{ECHO}");
+    let machine = Machine::with(PATIENT, &script).await;
+    let token = machine.login().await;
+    let mut socket = machine.socket("this").await;
+    say(&mut socket, &hello(&token)).await;
+    assert_eq!(read(&mut socket).await.unwrap()["type"], "welcome");
+    assert_eq!(read_text(&mut socket).await.unwrap(), odd);
+    read(&mut socket).await.unwrap();
+
+    for call in [
+        r#"{"id":1,"request":{"type":"status"}}"#,
+        r#"{"id":2,"request":{"type":"telemetry"}}"#,
+        r#"{"id":3,"request":{"type":"alerts"}}"#,
+    ] {
+        say(&mut socket, call).await;
+        assert_eq!(read_text(&mut socket).await.unwrap(), call);
+    }
+
+    let rule = r#""name":"a","when":"cpu.used_percent > 1","severity":"warning","except":[]"#;
+    let values = |quiet: &str| {
+        format!(
+            r#"{{"history":true,"temperatures":true,"gpus":true,"processes":true,"traffic":true,
+            "services":true,"ports":true,"containers":true,"everySystem":"1s",
+            "everyProcesses":"1s","keepRaw":"1d","keepMinute":"1d","keepQuarterHour":"1d",
+            "keepEvents":"1d","keepAlerts":"1d","maxSize":"1GB","quietHours":{quiet}}}"#
+        )
+    };
+    let none = r#"{"kill":false,"services":false,"alerts":false,"logs":false,"settings":false}"#;
+    let all = r#"{"kill":true,"services":true,"alerts":true,"logs":true,"settings":true}"#;
+    let refused = [
+        r#"{"type":"kill","pid":1,"started":1}"#.to_owned(),
+        r#"{"type":"forceKill","pid":1,"started":1}"#.to_owned(),
+        r#"{"type":"restartService","name":"a"}"#.to_owned(),
+        format!(r#"{{"type":"setRule","rule":{{{rule}}}}}"#),
+        r#"{"type":"removeRule","name":"a"}"#.to_owned(),
+        r#"{"type":"switchRule","name":"a","on":false}"#.to_owned(),
+        r#"{"type":"setReceiver","name":"a","replace":true,"receiver":{"type":"slack","url":"a"}}"#
+            .to_owned(),
+        r#"{"type":"removeReceiver","name":"a"}"#.to_owned(),
+        r#"{"type":"testReceiver","name":"a"}"#.to_owned(),
+        r#"{"type":"setTelemetry","usage":true}"#.to_owned(),
+        r#"{"type":"setTelemetry","usage":false,"crashes":false}"#.to_owned(),
+        r#"{"type":"setTelemetry"}"#.to_owned(),
+        format!(
+            r#"{{"type":"setRecording","from":{},"values":{}}}"#,
+            values("null"),
+            values("null")
+        ),
+        format!(
+            r#"{{"type":"setRecording","from":{},"values":{}}}"#,
+            values("null"),
+            values(r#""22:00-07:00""#)
+        ),
+        r#"{"type":"logs","query":{"limit":5}}"#.to_owned(),
+        r#"{"type":"logActivity","range":{"from":0,"to":1}}"#.to_owned(),
+        r#"{"type":"pairingOptions"}"#.to_owned(),
+        format!(r#"{{"type":"pair","permissions":{none}}}"#),
+        format!(r#"{{"type":"pair","permissions":{all}}}"#),
+        r#"{"type":"devices"}"#.to_owned(),
+        format!(r#"{{"type":"setPermissions","device":"a","permissions":{none}}}"#),
+        r#"{"type":"revoke","device":"a"}"#.to_owned(),
+        r#"{"type":"used","what":[]}"#.to_owned(),
+        r#"{"type":"crashed","crash":{}}"#.to_owned(),
+    ];
+    for (id, request) in refused.iter().enumerate() {
+        let call = format!(r#"{{"id":{id},"request":{request}}}"#);
+        say(&mut socket, &call.replace('\n', " ")).await;
+        let reply = read(&mut socket).await.unwrap();
+        assert_eq!(
+            reply,
+            json!({ "type": "reply", "id": id, "reply": { "type": "denied" } }),
+            "{request}"
+        );
+    }
+
+    // A second line must not get to the child inside a call that is fine.
+    let kill = r#"{"id":9,"request":{"type":"forceKill","pid":1,"started":1}}"#;
+    let smuggled = format!("{{\"id\":8,\"request\":{{\"type\":\"status\"}},\"more\":\n{kill}\n}}");
+    say(&mut socket, &smuggled).await;
+    let status = r#"{"id":8,"request":{"type":"status"}}"#;
+    assert_eq!(read_text(&mut socket).await.unwrap(), status);
+    // Nothing else has reached the child.
+    say(&mut socket, r#"{"id":10,"request":{"type":"devicesx"}}"#).await;
+    assert_eq!(read(&mut socket).await, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn what_is_no_call_ends_the_connection() {
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    let large = format!(
+        r#"{{"id":1,"request":{{"type":"restartService","name":"{}"}}}}"#,
+        "a".repeat(70_000)
+    );
+    for bad in [
+        Frame::text("hello"),
+        Frame::text("{}"),
+        Frame::text(r#"{"id":1,"request":{"type":"selfDestruct"}}"#),
+        Frame::text(r#"{"id":-1,"request":{"type":"status"}}"#),
+        Frame::binary(&b"{}"[..]),
+        Frame::text(large),
+    ] {
+        let (mut socket, pid) = machine.live(&token).await;
+        socket.send(bad.clone()).await.unwrap();
+        assert_eq!(read(&mut socket).await, None, "{:.80}", bad.to_string());
+        is_gone(pid).await;
+    }
+    // Before the hello, much less is taken.
+    let mut socket = machine.socket("this").await;
+    say(&mut socket, &hello(&"a".repeat(5000))).await;
+    assert_eq!(read(&mut socket).await, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_child_and_the_socket_end_together() {
+    let large = "a".repeat(3_000_000);
+    let script = format!(
+        "echo \"{{\\\"pid\\\":$$}}\"\nhead -c 3000000 /dev/zero | tr '\\0' a; echo\n\
+         {}",
+        ECHO.replace(r#"echo "{\"pid\":$$}""#, "")
+    );
+    let mut machine = Machine::with(PATIENT, &script).await;
+    let token = machine.login().await;
+    let why = r#"{"id":1,"request":{"type":"why"}}"#;
+
+    // A long line passes in one piece.
+    let (mut socket, pid) = machine.live(&token).await;
+    assert_eq!(read_text(&mut socket).await.unwrap(), large);
+    say(&mut socket, why).await;
+    assert_eq!(read(&mut socket).await, None, "the child has ended");
+    is_gone(pid).await;
+
+    let (socket, pid) = machine.live(&token).await;
+    drop(socket);
+    is_gone(pid).await;
+
+    let (mut socket, pid) = machine.live(&token).await;
+    socket.close(None).await.unwrap();
+    is_gone(pid).await;
+
+    // With the server.
+    let (mut socket, pid) = machine.live(&token).await;
+    assert_eq!(read_text(&mut socket).await.unwrap(), large);
+    machine.stop.take().unwrap().send(()).unwrap();
+    assert_eq!(read(&mut socket).await, None);
+    timeout(LONG, &mut machine.task).await.unwrap().unwrap();
+    // SAFETY: signal 0 only asks whether the process is there.
+    assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "ended before the server");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_browser_that_does_not_read_is_dropped() {
+    let times = Times {
+        send: SHORT,
+        ..PATIENT
+    };
+    let script = format!("echo \"{{\\\"pid\\\":$$}}\"\nexec yes {}", "a".repeat(1000));
+    let machine = Machine::with(times, &script).await;
+    let token = machine.login().await;
+    let (socket, pid) = machine.live(&token).await;
+    is_gone(pid).await;
+    drop(socket);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_silent_browser_is_dropped() {
+    let times = Times {
+        silence: SHORT,
+        ping: SHORT / 4,
+        ..PATIENT
+    };
+    let machine = Machine::with(times, ECHO).await;
+    let token = machine.login().await;
+    let (mut socket, pid) = machine.live(&token).await;
+    // It answers pings only while it reads, so it is silent.
+    is_gone(pid).await;
+    assert_eq!(read(&mut socket).await, None);
+}
+
+#[tokio::test]
+async fn limits_the_time_and_the_number_of_connections() {
+    let times = Times {
+        request: SHORT,
+        hello: SHORT,
+        ..PATIENT
+    };
+    let machine = Machine::with(times, ECHO).await;
+    // Half a request, and nothing at all.
+    for start in ["GET / HTTP/1.1\r\nHost:", ""] {
+        let mut stream = TcpStream::connect(machine.address).await.unwrap();
+        stream.write_all(start.as_bytes()).await.unwrap();
+        let read = timeout(LONG, stream.read(&mut [0; 16])).await.unwrap();
+        assert!(matches!(read, Ok(0) | Err(_)));
+    }
+    let mut socket = machine.socket("this").await;
+    assert_eq!(read(&mut socket).await, None, "no hello");
+
+    // As much as is taken and not the end of it. More would be left unread, and could cost the
+    // answer.
+    let mut large = "GET / HTTP/1.1\r\nHost: a\r\nX: ".to_owned();
+    large += &"a".repeat((16 << 10) - large.len());
+    assert_eq!(machine.send(large.as_bytes()).await.status, 431);
+
+    let machine = Machine::new().await;
+    let mut idle = Vec::new();
+    for _ in 0..MAX_CONNECTIONS {
+        idle.push(TcpStream::connect(machine.address).await.unwrap());
+    }
+    let waiting = machine.get("/api/hello", &[]);
+    tokio::pin!(waiting);
+    assert!(timeout(SHORT / 2, &mut waiting).await.is_err());
+    idle.pop();
+    assert_eq!(timeout(LONG, waiting).await.unwrap().status, 200);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn at_most_so_many_are_live() {
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    let mut live = Vec::new();
+    for _ in 0..MAX_LIVE {
+        live.push(machine.live(&token).await);
+    }
+    let mut socket = machine.socket("this").await;
+    say(&mut socket, &hello(&token)).await;
+    assert_eq!(read(&mut socket).await, denied("limit"));
+
+    let (socket, pid) = live.pop().unwrap();
+    drop(socket);
+    is_gone(pid).await;
+    // The place is free right after the child is gone, but not before.
+    sleep(SHORT).await;
+    machine.live(&token).await;
+}
+
+#[test]
+fn names_only_known_browsers() {
+    let name = |agent: &str| {
+        let mut headers = hyper::HeaderMap::new();
+        headers.insert("user-agent", agent.parse().unwrap());
+        crate::http::browser(&headers)
+    };
+    for (agent, expected) in [
+        (
+            "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+            "Firefox on Linux",
+        ),
+        (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like \
+             Gecko) Version/19.0 Safari/605.1.15",
+            "Safari on macOS",
+        ),
+        (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
+             Chrome/140.0 Safari/537.36 Edg/140.0",
+            "Edge on Windows",
+        ),
+        (
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) \
+             Chrome/140.0 Mobile Safari/537.36",
+            "Chrome on Android",
+        ),
+        (
+            "curl/8.0 \u{9}evil",
+            "an unknown browser on an unknown system",
+        ),
+    ] {
+        assert_eq!(name(agent), expected, "{agent}");
+    }
+}

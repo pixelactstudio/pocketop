@@ -2,8 +2,8 @@
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import type { Fallback } from '@pocketop/client/kinds.ts';
 
-import type { Fallback } from '../lib/kinds.ts';
 import { Switch } from './controls.tsx';
 import { Arrow, Icon, type IconName } from './icon.tsx';
 import { Circle, Mark, SystemMark } from './mark.tsx';

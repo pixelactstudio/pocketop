@@ -1,6 +1,5 @@
 import { useState } from 'react';
-
-import type { State } from '../lib/connection.ts';
+import type { State } from '@pocketop/client/connection.ts';
 
 /**
  * Whether an empty list is the answer. The machine leaves an empty list out, so only values that

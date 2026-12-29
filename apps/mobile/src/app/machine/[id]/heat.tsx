@@ -2,11 +2,11 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import type { Series } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { clock, count, degrees, heat } from '@pocketop/client/format.ts';
+import { samplesOf, together } from '@pocketop/client/measures.ts';
+import { nearestToLimit, summary } from '@pocketop/client/range.ts';
 
-import { clean } from '@/lib/check';
-import { clock, count, degrees, heat } from '@/lib/format';
-import { samplesOf, together } from '@/lib/measures';
-import { nearestToLimit, summary } from '@/lib/range';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { Chips } from '@/ui/button';

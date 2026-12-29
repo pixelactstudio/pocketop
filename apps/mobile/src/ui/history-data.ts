@@ -1,12 +1,12 @@
 // What the tab History reads for a day, a week or a month, and the lanes made of it.
 import type { Event, Metric, Point, Series, TimeRange } from '@pocketop/protocol';
+import { gapAt, type Gap } from '@pocketop/client/events.ts';
+import { heat, share, speed, speeds, type Scale } from '@pocketop/client/format.ts';
+import { inColors, type PastSpan } from '@pocketop/client/past.ts';
+import { combine, niceTop } from '@pocketop/client/series.ts';
 
-import { gapAt, type Gap } from '../lib/events.ts';
-import { heat, share, speed, speeds, type Scale } from '../lib/format.ts';
 import { nearest, usualStep } from './graphs/path.ts';
 import type { LaneData, Said } from './graphs/lanes.tsx';
-import { inColors, type PastSpan } from '../lib/past.ts';
-import { combine, niceTop } from '../lib/series.ts';
 
 export type Past = Exclude<PastSpan, 'Year'>;
 

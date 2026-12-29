@@ -1,4 +1,6 @@
-import { splitHost } from './link.ts';
+// The transport of the app: its native module, which has the key and the certificate of a machine.
+import { splitHost } from '@pocketop/client/link.ts';
+import type { Listener, Transport } from '@pocketop/client/transport.ts';
 
 /** The native module, as far as this app logic uses it. The app gives every connection a number. */
 export type NativeLink = {
@@ -20,25 +22,6 @@ export type NativeLink = {
   addListener(name: 'onMessage', listener: (event: { id: number; text: string }) => void): unknown;
   addListener(name: 'onClosed', listener: (event: { id: number; reason: string }) => void): unknown;
 };
-
-export type Target = {
-  /** `host:port` */
-  host: string;
-  fingerprint: string;
-  key: string;
-} & ({ device: string; code?: never } | { code: string; device?: never });
-
-export type Listener = {
-  message(text: string): void;
-  /**
-   * `certificate`, `version`, `protocol`, `key` or `network`. Comes once, and not after `close`.
-   */
-  closed(reason: string): void;
-};
-
-export type Socket = { send(text: string): void; close(): void };
-
-export type Transport = (target: Target, listener: Listener) => Socket;
 
 export function createTransport(native: NativeLink): Transport {
   const listeners = new Map<number, Listener>();

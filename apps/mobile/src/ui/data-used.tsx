@@ -2,8 +2,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { TimeRange } from '@pocketop/protocol';
+import { midnight, sizeParts } from '@pocketop/client/format.ts';
 
-import { midnight, sizeParts } from '../lib/format.ts';
 import { Segments } from './button.tsx';
 import { TwoFigures } from './graphs/frame.tsx';
 import { useNow } from './now.ts';

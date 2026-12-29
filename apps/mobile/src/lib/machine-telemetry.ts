@@ -1,8 +1,8 @@
 // The switches "Usage data" and "Crash reports" of a machine: what the pages say about them, and
 // what of a choice is sent to it.
 import type { Telemetry } from '@pocketop/protocol';
+import { Disconnected, type Connection } from '@pocketop/client/connection.ts';
 
-import { Disconnected, type Connection } from './connection.ts';
 import type { Switches } from './telemetry.ts';
 
 /** What was chosen for a machine that does not know it yet. */

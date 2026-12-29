@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { troubleOf } from './words.ts';
+
+const tried = (reason: string) => [{ host: 'here', reason }];
+
+test('only an online connection with an update is live', () => {
+  assert.equal(troubleOf({ status: 'online', tried: [], ahead: 12 }), null);
+  assert.equal(troubleOf({ status: 'online', tried: [], ahead: null }), 'connecting');
+  assert.equal(troubleOf({ status: 'off', tried: [], ahead: 12 }), 'connecting');
+  // Right after a loss, and while a hidden tab comes back.
+  assert.equal(troubleOf({ status: 'connecting', tried: tried('network'), ahead: 12 }), 'connecting');
+});
+
+test('each reason of the server has its words', () => {
+  assert.equal(troubleOf({ status: 'offline', tried: tried('network'), ahead: 12 }), 'stopped');
+  assert.equal(troubleOf({ status: 'offline', tried: tried('limit'), ahead: null }), 'limit');
+  assert.equal(troubleOf({ status: 'refused', tried: tried('login'), ahead: null }), 'login');
+  assert.equal(troubleOf({ status: 'refused', tried: tried('unknown'), ahead: null }), 'unknown');
+  assert.equal(troubleOf({ status: 'refused', tried: tried('failed'), ahead: null }), 'failed');
+  // A message that no server of this version would send ends it without a reason.
+  assert.equal(troubleOf({ status: 'refused', tried: [], ahead: 12 }), 'failed');
+});

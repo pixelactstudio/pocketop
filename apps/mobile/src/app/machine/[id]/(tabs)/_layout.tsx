@@ -1,9 +1,9 @@
 // The four tabs of a machine. A tab changes at once, and back leaves the machine.
 import { Tabs as Router, type BottomTabBarProps } from 'expo-router/js-tabs';
 import { StyleSheet, View } from 'react-native';
+import { repeated } from '@pocketop/client/said.ts';
 
 import { firingOn } from '@/lib/notifications';
-import { repeated } from '@/lib/said';
 import { useNotifications } from '@/notifications';
 import { Tabs, type Tab } from '@/ui/bars';
 import { useEntry } from '@/ui/machine';

@@ -1,15 +1,15 @@
 // Health: every rule that is on against the values of now, what is nearest to its limit first.
 import { View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { testsOf } from '@pocketop/client/condition.ts';
+import { since } from '@pocketop/client/format.ts';
+import { byArea, fine, health, relevant, type Nearness } from '@pocketop/client/health.ts';
+import { watchedWords } from '@pocketop/client/measures.ts';
+import { needsOf } from '@pocketop/client/readings.ts';
+import { repeated, saidOf, severalText } from '@pocketop/client/said.ts';
+import { limitText, nowText } from '@pocketop/client/sentence.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { testsOf } from '@/lib/condition';
-import { since } from '@/lib/format';
-import { byArea, fine, health, relevant, type Nearness } from '@/lib/health';
-import { watchedWords } from '@/lib/measures';
-import { needsOf } from '@/lib/readings';
-import { repeated, saidOf, severalText } from '@/lib/said';
-import { limitText, nowText } from '@/lib/sentence';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { Stage } from '@/ui/fold';

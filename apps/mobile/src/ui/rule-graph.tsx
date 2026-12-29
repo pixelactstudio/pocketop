@@ -3,17 +3,15 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule, Metric } from '@pocketop/protocol';
-
-import { clean } from '../lib/check.ts';
-import { limitOf, problemOf, same, testsOf, type Compare } from '../lib/condition.ts';
-import type { State } from '../lib/connection.ts';
-import { pastAlerts } from '../lib/events.ts';
-import { inSteps, MINUTE, tracksOf, wouldHaveFired } from '../lib/fired.ts';
-import { periodMs, plural, when } from '../lib/format.ts';
-import { ticksOf } from '../lib/measures.ts';
-import { ALERT_EVENTS } from '../lib/notifications.ts';
-import type { RuleForm } from '../lib/rules.ts';
-import { nameOf, nowText, valueText } from '../lib/sentence.ts';
+import { clean } from '@pocketop/client/check.ts';
+import { limitOf, problemOf, same, testsOf, type Compare } from '@pocketop/client/condition.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { pastAlerts } from '@pocketop/client/events.ts';
+import { inSteps, MINUTE, tracksOf, wouldHaveFired } from '@pocketop/client/fired.ts';
+import { periodMs, plural, when } from '@pocketop/client/format.ts';
+import { ticksOf } from '@pocketop/client/measures.ts';
+import type { RuleForm } from '@pocketop/client/rules.ts';
+import { nameOf, nowText, valueText } from '@pocketop/client/sentence.ts';
 import {
   boundsOf,
   isLeast,
@@ -25,7 +23,9 @@ import {
   stepOf,
   thin,
   type Bounds,
-} from '../lib/watching.ts';
+} from '@pocketop/client/watching.ts';
+
+import { ALERT_EVENTS } from '../lib/notifications.ts';
 import { useAlerts, useMachineState } from '../machines.ts';
 import { useSettings } from '../settings.ts';
 import { FiredStrip } from './alert-stage.tsx';

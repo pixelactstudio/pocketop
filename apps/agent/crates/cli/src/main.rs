@@ -111,6 +111,16 @@ enum Command {
     Face(Faces),
     /// All data and actions for your own programs: one JSON text per line, on stdin and stdout
     Api,
+    /// Open Pocketop in the browser: a page on this computer only, which shows it live and cannot
+    /// change anything. Runs until Ctrl-C
+    Web {
+        /// Listen on this port of 127.0.0.1
+        #[arg(long, default_value_t = 7678)]
+        port: u16,
+        /// Only print the link, and open no browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Print the current readings once, in the text format of Prometheus
     Metrics,
     /// The config file
@@ -278,9 +288,12 @@ fn run(cli: Cli) -> Result {
         return face::open(cli.face);
     };
     // Such as `pocketop status | head -1`: ends quietly instead of with a panic. The agent must
-    // not end when a client goes away.
+    // not end when a client goes away, and nor must the server of the page.
     #[cfg(unix)]
-    if !matches!(command, Command::Agent | Command::Helper) {
+    if !matches!(
+        command,
+        Command::Agent | Command::Helper | Command::Web { .. }
+    ) {
         // SAFETY: no other thread runs yet.
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     }
@@ -348,6 +361,13 @@ fn run(cli: Cli) -> Result {
         Command::Face(Faces::Remove { name }) => face::remove(&name),
         Command::Face(Faces::New { name }) => face::new(&name),
         Command::Api => Ok(pocketop_tui::api::run()?),
+        Command::Web { port, no_open } => client::run(async move {
+            let options = pocketop_web::Options {
+                port,
+                open: !no_open,
+            };
+            Ok(pocketop_web::run(options).await?)
+        }),
         Command::Metrics => metrics::print(),
         Command::Config(Config::Check) => check_config(),
         Command::Config(Config::Path) => {

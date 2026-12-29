@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { EMPTY, parse, problemOf, same, suggest, testsOf, unitsOf, watch, watchable, WATCHED, write } from './condition.ts';
 
-const agent = new URL('../../../agent/crates/', import.meta.url);
+const agent = new URL('../../../apps/agent/crates/', import.meta.url);
 
 test('knows everything that the agent can watch', () => {
   const metrics = readFileSync(new URL('core/src/metric.rs', agent), 'utf8').split('metrics! {\n')[1]!;

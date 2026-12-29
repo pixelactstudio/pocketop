@@ -1,9 +1,9 @@
 // "Alert me about this", on the page of a disk, a program or a service.
 import { useState } from 'react';
+import { partsOf, ruleFor, type Wish } from '@pocketop/client/alert-me.ts';
+import { clean } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
 
-import { partsOf, ruleFor, type Wish } from '../lib/alert-me.ts';
-import { clean } from '../lib/check.ts';
-import type { State } from '../lib/connection.ts';
 import { useAnswer, useEntry } from './machine.tsx';
 import { useOpenPage } from './program-rows.tsx';
 import { ListRow } from './rows.tsx';

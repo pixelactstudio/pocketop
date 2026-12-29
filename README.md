@@ -183,14 +183,19 @@ On Linux, a sleeping GPU is shown as asleep and not read, because reading would 
 
 ## Build
 
-Needs Rust 1.95 or newer and a C compiler.
+Needs Rust 1.95 or newer, a C compiler, Node 24 and pnpm.
 
 ```sh
+pnpm install
+pnpm --filter @pocketop/browser build
 cd apps/agent
 cargo build --release
 ```
 
-For everything else in this repository, Node 24 and pnpm as well:
+The first two lines make the page of `pocketop web`. Without them everything else still works, and Node
+and pnpm are not needed.
+
+For everything else in this repository:
 
 ```sh
 pnpm install
@@ -204,6 +209,7 @@ pnpm test
 | `apps/faces` | The ready-made faces |
 | `apps/mobile` | The Android app |
 | `apps/web` | The website. It shows the pages in `docs` |
+| `packages/client` | What a client does that is not about the phone: the connection, live values, the words for them |
 | `packages/protocol` | TypeScript types, generated from the Rust types |
 | `packaging` | Packages, and the test that installs and removes the agent |
 

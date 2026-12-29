@@ -3,13 +3,13 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Container, Process } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { coresParts, share, size, sizeParts, speedParts } from '@pocketop/client/format.ts';
+import { percent, sum } from '@pocketop/client/live.ts';
+import { MEASURES, type Measure } from '@pocketop/client/programs.ts';
+import { isInFile } from '@pocketop/client/recording.ts';
 
 import { copy } from '@/copy';
-import { clean, cleanText } from '@/lib/check';
-import { coresParts, share, size, sizeParts, speedParts } from '@/lib/format';
-import { percent, sum } from '@/lib/live';
-import { MEASURES, type Measure } from '@/lib/programs';
-import { isInFile } from '@/lib/recording';
 import { useMachineState } from '@/machines';
 import { Button, Chips } from '@/ui/button';
 import { useConfirmed } from '@/ui/confirmed';

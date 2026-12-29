@@ -2,13 +2,13 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import type { Gpu } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { heat, partOf, power, share, size } from '@pocketop/client/format.ts';
+import { percent } from '@pocketop/client/live.ts';
+import { holes, samplesOf, together } from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { heat, partOf, power, share, size } from '@/lib/format';
-import { percent } from '@/lib/live';
-import { holes, samplesOf, together } from '@/lib/measures';
-import { summary } from '@/lib/range';
-import { niceTop } from '@/lib/series';
 import { useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { Chips } from '@/ui/button';

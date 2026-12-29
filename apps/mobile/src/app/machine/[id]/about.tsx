@@ -1,9 +1,6 @@
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
-
-import { copy } from '@/copy';
-import { allowAllCommand, asAdministrator } from '@/lib/admin';
-import { clean, cleanText } from '@/lib/check';
+import { clean, cleanText } from '@pocketop/client/check.ts';
 import {
   capacity,
   clock,
@@ -16,11 +13,14 @@ import {
   sizeParts,
   uptime,
   when,
-} from '@/lib/format';
-import { isLongterm } from '@/lib/kernels';
-import { splitHost } from '@/lib/link';
-import { batteryWords } from '@/lib/measures';
-import { minutesAhead, sizeBytes, yearsOf } from '@/lib/recording';
+} from '@pocketop/client/format.ts';
+import { isLongterm } from '@pocketop/client/kernels.ts';
+import { splitHost } from '@pocketop/client/link.ts';
+import { batteryWords } from '@pocketop/client/measures.ts';
+import { minutesAhead, sizeBytes, yearsOf } from '@pocketop/client/recording.ts';
+
+import { copy } from '@/copy';
+import { allowAllCommand, asAdministrator } from '@/lib/admin';
 import { useMachineState } from '@/machines';
 import { Result } from '@/ui/alerts';
 import { Command } from '@/ui/first-run';

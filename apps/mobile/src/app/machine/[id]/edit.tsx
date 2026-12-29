@@ -1,9 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { tagsOf } from '@pocketop/client/order.ts';
 
-import { clean } from '@/lib/check';
-import { tagsOf } from '@/lib/order';
 import { rename, useMachines } from '@/machines';
 import { Field } from '@/ui/alerts';
 import { TopBar } from '@/ui/bars';

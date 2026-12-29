@@ -5,8 +5,8 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { logoNames, SIGN_OF, type Kind as SignKind } from '@pocketop/client/kinds.ts';
 
-import { logoNames, SIGN_OF, type Kind as SignKind } from '@/lib/kinds';
 import { AlertDot } from '@/ui/alert-dot';
 import { AlertLine, CheckRow, Field, FoldRow, OptionRow, ReceiverRow, Result, RuleRow, Sentence, Word } from '@/ui/alerts';
 import { Count, LiveMark, Tabs, TopBar, type Tab } from '@/ui/bars';

@@ -1,9 +1,9 @@
 // All machines added up into one, and what the list says when it is pulled far down.
-import { clean } from './check.ts';
-import type { State, Status } from './connection.ts';
-import { listed, when } from './format.ts';
-import { curve, sum, watts, type Live } from './live.ts';
-import { busiestPrograms } from './programs.ts';
+import { clean } from '@pocketop/client/check.ts';
+import type { State, Status } from '@pocketop/client/connection.ts';
+import { listed, when } from '@pocketop/client/format.ts';
+import { curve, sum, watts, type Live } from '@pocketop/client/live.ts';
+import { busiestPrograms } from '@pocketop/client/programs.ts';
 
 export type Part = { name: string; state: State };
 

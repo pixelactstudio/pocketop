@@ -1,10 +1,10 @@
 // "Recorded" for an app, a service or a container: what it used over time.
 import type { GroupBy, UsagePoint } from '@pocketop/protocol';
+import { capacity, cores, size, speed } from '@pocketop/client/format.ts';
+import type { Measure } from '@pocketop/client/programs.ts';
+import { niceTop } from '@pocketop/client/series.ts';
+import { coresTop, topName, usedAt, usedOver } from '@pocketop/client/used.ts';
 
-import { capacity, cores, size, speed } from '../lib/format.ts';
-import type { Measure } from '../lib/programs.ts';
-import { niceTop } from '../lib/series.ts';
-import { coresTop, topName, usedAt, usedOver } from '../lib/used.ts';
 import { useEntry } from './machine.tsx';
 import { RecordedSection, type Drawing } from './recorded-section.tsx';
 

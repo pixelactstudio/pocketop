@@ -1,10 +1,11 @@
 // What all machines told, which of it was seen, and what this phone still has to tell. Only this
 // phone knows about it: rules fire and receivers get their messages all the same.
 import type { Alert, Event, EventKind, Severity } from '@pocketop/protocol';
+import { isAlert } from '@pocketop/client/check.ts';
+import { pastAlerts, thingOf } from '@pocketop/client/events.ts';
+import type { Mark } from '@pocketop/client/order.ts';
+import { unitName } from '@pocketop/client/said.ts';
 
-import { isAlert } from './check.ts';
-import { pastAlerts, thingOf } from './events.ts';
-import { unitName } from './said.ts';
 import type { Tell } from './settings.ts';
 
 const DAY = 86_400_000;
@@ -246,9 +247,6 @@ export function see(state: Notifications, shown: Notifications = state): Notific
     );
   return { ...state, notes: state.notes.map((note) => (note.seen || !stood(note) ? note : { ...note, seen: true })) };
 }
-
-/** The dot of a machine. Full while the worst alert was not seen. An info has none. */
-export type Mark = { severity: 'critical' | 'warning'; isNew: boolean };
 
 export function markOf(state: Notifications, machine: string, now: number): Mark | null {
   const firing = firingOn(state, machine, now);

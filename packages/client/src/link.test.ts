@@ -18,7 +18,7 @@ test('reads a link', () => {
 });
 
 test('agrees with the agent', () => {
-  const file = new URL('../../../../docs/protocol-vectors.json', import.meta.url);
+  const file = new URL('../../../docs/protocol-vectors.json', import.meta.url);
   const { link, fingerprint } = JSON.parse(readFileSync(file, 'utf8'));
   const { hosts, code, name } = link;
   assert.deepEqual(parsePairingLink(link.text), { hosts, fingerprint, code, name });

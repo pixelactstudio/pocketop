@@ -3,13 +3,13 @@
 // finger is on the list.
 import { memo, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { count, plural } from '@pocketop/client/format.ts';
+import type { Fallback } from '@pocketop/client/kinds.ts';
+import { finds } from '@pocketop/client/programs.ts';
+import { inHeldRows, rowsOfFamilies, rowsOfProcesses, shownValues, SORTS, type Row, type Sort } from '@pocketop/client/running.ts';
+import { capital } from '@pocketop/client/said.ts';
 
-import { clean } from '../lib/check.ts';
-import type { Fallback } from '../lib/kinds.ts';
-import { count, plural } from '../lib/format.ts';
-import { finds } from '../lib/programs.ts';
-import { inHeldRows, rowsOfFamilies, rowsOfProcesses, shownValues, SORTS, type Row, type Sort } from '../lib/running.ts';
-import { capital } from '../lib/said.ts';
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
 import { useEntry } from './machine.tsx';

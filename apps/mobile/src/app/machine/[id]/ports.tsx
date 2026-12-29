@@ -1,11 +1,11 @@
 // Open ports: what listens, who can reach it, and what opened since yesterday.
 import { useState } from 'react';
 import { View } from 'react-native';
+import { byProgram, groupPorts, isFresh, PLACES, type OpenPort, type Place } from '@pocketop/client/addresses.ts';
+import { clean } from '@pocketop/client/check.ts';
+import { midnight, when } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
 
-import { byProgram, groupPorts, isFresh, PLACES, type OpenPort, type Place } from '@/lib/addresses';
-import { clean } from '@/lib/check';
-import { midnight, when } from '@/lib/format';
-import { sum } from '@/lib/live';
 import { Chips } from '@/ui/button';
 import { Stage } from '@/ui/fold';
 import { useAnswer, useEntry } from '@/ui/machine';

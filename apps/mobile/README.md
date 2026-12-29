@@ -43,7 +43,8 @@ cd android && ./gradlew :pocketop-link:testDebugUnitTest :pocketop-phone:testDeb
 |---|---|
 | `modules/pocketop-link` | TLS with the pinned certificate, the key in the Keystore, the handshake |
 | `modules/pocketop-phone` | What needs Android itself: reading in the background, messages, the lock, widgets, clipboard, installing an update |
-| `src/lib` | Protocol, live data, formatting. No React, so Node tests it directly |
+| `src/lib` | What needs no React, so Node tests it directly. Here: notifications, widgets, settings and the rest of what is about the phone |
+| [`packages/client`](../../packages/client/src) | The connection, live data and formatting, which other clients can share |
 | `src/machines.ts` | The paired machines: saved, and connected while the app is open |
 | `src/phone.ts` | Tells Android what to show in messages and widgets, and reads for them in the background |
 | `src/telemetry.ts`, `src/machine-telemetry.ts` | Usage data and crash reports of this app, and the switches of the machines |

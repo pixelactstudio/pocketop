@@ -4,11 +4,11 @@ import { useRouter } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View, type RefreshControlProps } from 'react-native';
 import type { Permissions } from '@pocketop/protocol';
+import type { State } from '@pocketop/client/connection.ts';
+import { clockExactly } from '@pocketop/client/format.ts';
 
 import { copy } from '../copy.ts';
 import { allowCommand, asAdministrator } from '../lib/admin.ts';
-import type { State } from '../lib/connection.ts';
-import { clockExactly } from '../lib/format.ts';
 import { AlertLine } from './alerts.tsx';
 import { TopBar, type Live } from './bars.tsx';
 import { Button } from './button.tsx';

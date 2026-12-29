@@ -35,6 +35,14 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop face new <name>` | Makes your own: a small one that works, to start from |
 | `pocketop api` | All [data and actions](api.md) for your own programs, as JSON on stdin and stdout |
 
+## In the browser
+
+| Command | Does |
+|---|---|
+| `pocketop web` | Shows this computer on a page in the browser, live. The page can only look. It prints a link that works once, opens it and runs until Ctrl-C. Only this computer can reach it. When it already runs, this gives a new link |
+| `pocketop web --port <port>` | Uses another port than 7678 |
+| `pocketop web --no-open` | Only prints the link |
+
 ## What is going on
 
 | Command | Does |

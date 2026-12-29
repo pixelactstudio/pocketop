@@ -2,9 +2,9 @@
 import { useRouter } from 'expo-router';
 import { Keyboard } from 'react-native';
 import type { Program } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { cores, size } from '@pocketop/client/format.ts';
 
-import { clean } from '../lib/check.ts';
-import { cores, size } from '../lib/format.ts';
 import { useEntry } from './machine.tsx';
 import { ProcessRow } from './rows.tsx';
 

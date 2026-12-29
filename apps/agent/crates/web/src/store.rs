@@ -1,0 +1,164 @@
+//! `web.json`: the codes and logins of the page, only as their SHA-256. The server and a second
+//! `pocketop web` both write it, one at a time.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use data_encoding::BASE64URL_NOPAD;
+use pocketop_core::now;
+use pocketop_remote::private;
+use ring::digest::{SHA256, digest};
+use ring::hmac;
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::{Deserialize, Serialize};
+
+pub const FILE: &str = "web.json";
+pub const MAX_LOGINS: usize = 50;
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Data {
+    /// Only who can read this file can prove that to a second `pocketop web`.
+    key: String,
+    codes: Vec<Code>,
+    /// The hashes of the tokens, the least recently used one first.
+    logins: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Code {
+    hash: String,
+    expires: i64,
+}
+
+pub struct Store {
+    dir: PathBuf,
+}
+
+impl Store {
+    pub fn open(dir: PathBuf) -> Result<Self, String> {
+        private::directory(&dir)
+            .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+        Ok(Self { dir })
+    }
+
+    /// Reads the file, and writes it if `change` changed something. Nobody else is in between.
+    fn change<T>(&self, change: impl FnOnce(&mut Data) -> T) -> Result<T, String> {
+        let file = self.dir.join(FILE);
+        let cannot = |what, error| format!("cannot {what} {}: {error}", file.display());
+        // Free again when it is dropped.
+        let _lock = self.lock().map_err(|error| cannot("lock", error))?;
+        let before: Data = match fs::read(&file) {
+            // The mistake itself can quote the file.
+            Ok(text) => serde_json::from_slice(&text).map_err(|_| {
+                format!(
+                    "{} is damaged. Delete it, and run `pocketop web` again.",
+                    file.display()
+                )
+            })?,
+            Err(error) if error.kind() == ErrorKind::NotFound => Data::default(),
+            Err(error) => return Err(cannot("read", error)),
+        };
+        let mut data = before.clone();
+        let result = change(&mut data);
+        if data != before {
+            serde_json::to_vec(&data)
+                .map_err(io::Error::from)
+                .and_then(|text| private::write(&file, &text))
+                .map_err(|error| cannot("write", error))?;
+        }
+        Ok(result)
+    }
+
+    fn lock(&self) -> io::Result<File> {
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        // Whoever can open it can hold the lock.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(self.dir.join("web.lock"))?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    /// A new code, which works once.
+    pub fn add_code(&self, lifetime: Duration) -> Result<String, String> {
+        let code = random::<16>();
+        let expires = now() + lifetime.as_millis() as i64;
+        self.change(|data| {
+            data.codes.retain(|code| code.expires > now());
+            data.codes.push(Code {
+                hash: hash(&code),
+                expires,
+            });
+        })?;
+        Ok(code)
+    }
+
+    /// Trades a code for a token. Nothing when the code is wrong, used or old.
+    pub fn login(&self, code: &str, lifetime: Duration) -> Result<Option<String>, String> {
+        let token = random::<32>();
+        let code = hash(code);
+        let won = self.change(|data| {
+            // A clock that was set back must not make a code live longer.
+            let open = now() + 1..=now() + lifetime.as_millis() as i64;
+            let found = data
+                .codes
+                .iter()
+                .position(|other| other.hash == code && open.contains(&other.expires));
+            let Some(index) = found else { return false };
+            data.codes.remove(index);
+            data.logins.push(hash(&token));
+            if data.logins.len() > MAX_LOGINS {
+                data.logins.remove(0);
+            }
+            true
+        })?;
+        Ok(won.then_some(token))
+    }
+
+    /// Whether the token works. If so, it is the last one that has to go.
+    pub fn knows(&self, token: &str) -> Result<bool, String> {
+        let token = hash(token);
+        self.change(|data| {
+            let found = data.logins.iter().position(|login| *login == token);
+            found
+                .map(|index| data.logins[index..].rotate_left(1))
+                .is_some()
+        })
+    }
+
+    pub fn logout(&self, token: &str) -> Result<(), String> {
+        let token = hash(token);
+        self.change(|data| data.logins.retain(|login| *login != token))
+    }
+
+    /// What the server on `port` answers to `nonce`, to show that it reads the same file as the
+    /// one who asks. So a code only goes to a server that can use it.
+    pub fn proof(&self, port: u16, nonce: &str) -> Result<String, String> {
+        let key = self.change(|data| {
+            if data.key.is_empty() {
+                data.key = random::<32>();
+            }
+            data.key.clone()
+        })?;
+        let key = hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes());
+        let tag = hmac::sign(&key, format!("{port} {nonce}").as_bytes());
+        Ok(BASE64URL_NOPAD.encode(tag.as_ref()))
+    }
+}
+
+/// `N` random bytes as text.
+pub fn random<const N: usize>() -> String {
+    let mut bytes = [0; N];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("the system must have random numbers");
+    BASE64URL_NOPAD.encode(&bytes)
+}
+
+fn hash(secret: &str) -> String {
+    BASE64URL_NOPAD.encode(digest(&SHA256, secret.as_bytes()).as_ref())
+}

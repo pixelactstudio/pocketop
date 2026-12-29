@@ -1,12 +1,12 @@
 // The containers of a machine with two bars that compare them, and how to give access when none show.
 import { memo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { coresParts, size, speed } from '@pocketop/client/format.ts';
+import { containersWithUse, MEASURES, type ContainerUse } from '@pocketop/client/programs.ts';
+import { containerProblem } from '@pocketop/client/recording.ts';
+import { MEASURE_OF, sorted, SORTS, type Sort } from '@pocketop/client/running.ts';
 
-import { clean, cleanText } from '../lib/check.ts';
-import { coresParts, size, speed } from '../lib/format.ts';
-import { containersWithUse, MEASURES, type ContainerUse } from '../lib/programs.ts';
-import { containerProblem } from '../lib/recording.ts';
-import { MEASURE_OF, sorted, SORTS, type Sort } from '../lib/running.ts';
 import { copy } from '../copy.ts';
 import { useMachineState } from '../machines.ts';
 import { Button, Chips } from './button.tsx';

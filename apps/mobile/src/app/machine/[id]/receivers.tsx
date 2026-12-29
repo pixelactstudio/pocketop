@@ -2,12 +2,12 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { ReceiverInfo } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { plural } from '@pocketop/client/format.ts';
+import { kindLabel } from '@pocketop/client/receivers.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import type { State } from '@/lib/connection';
-import { plural } from '@/lib/format';
 import { tellsNow } from '@/lib/messages';
-import { kindLabel } from '@/lib/receivers';
 import { useSettings } from '@/settings';
 import { ReceiverRow } from '@/ui/alerts';
 import { IconButton } from '@/ui/button';
@@ -22,7 +22,6 @@ import { space } from '@/ui/theme';
 import { useBack } from '@/ui/use-back';
 import { useFrame } from '@/ui/use-live';
 import { Says } from '@/ui/waiting';
-
 import phone from '../../../../modules/pocketop-phone';
 
 export default function Receivers() {

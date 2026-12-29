@@ -1,8 +1,6 @@
 // Which mark a program, a service, a container or an image gets: the logo of what it is, or a sign
 // for its kind. Names come from the kernel and from systemd, so they are cut after 15 letters,
 // carry versions and hashes, or are the instance of a unit.
-import type { IconName } from '../ui/icons.ts';
-
 /** The signs for what has no logo. Change here which icon stands for which kind. */
 export const SIGN_OF = {
   kernel: 'kernel',
@@ -40,7 +38,7 @@ export const SIGN_OF = {
   rest: 'app',
   /** A program that nobody else knows. */
   program: 'program',
-} satisfies Record<string, IconName>;
+} as const;
 
 export type Kind = keyof typeof SIGN_OF;
 

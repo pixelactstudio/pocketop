@@ -1,14 +1,14 @@
 // What the list of machines and the switcher show about each machine.
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Needs } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import type { Connection, Status } from '@pocketop/client/connection.ts';
+import { diskName, heat, share, when } from '@pocketop/client/format.ts';
+import { isLongterm, shortKernel } from '@pocketop/client/kernels.ts';
+import { curve, fullest, hottest, percent } from '@pocketop/client/live.ts';
+import { inOrder, type Listed } from '@pocketop/client/order.ts';
 
-import { clean } from '@/lib/check';
-import { diskName, heat, share, when } from '@/lib/format';
-import { isLongterm, shortKernel } from '@/lib/kernels';
-import { curve, fullest, hottest, percent } from '@/lib/live';
 import { inFrontOf, markOf } from '@/lib/notifications';
-import { inOrder, type Listed } from '@/lib/order';
-import type { Connection, Status } from '@/lib/connection';
 import { useMachineState, type Entry } from '@/machines';
 import { useNotifications } from '@/notifications';
 import { askForRow, useReading } from '@/reading';

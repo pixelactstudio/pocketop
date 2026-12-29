@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RuleSettings } from '@pocketop/protocol';
 
-import { allowAllCommand, allowCommand } from './admin.ts';
 import { EMPTY } from './condition.ts';
 import { formOf, isChanged, readable, settingsOf, withSimple } from './rules.ts';
 
@@ -64,16 +63,4 @@ test('names the place of a mistake', () => {
   assert.equal(readable(problem), 'expected a number (at “hot”)');
   assert.equal(readable('such as `x`\n    a >\n       ^'), 'such as `x`');
   assert.equal(readable('no answer\nfrom the server\nat all'), 'no answer\nfrom the server\nat all');
-});
-
-test('a command for one permission repeats the others', () => {
-  const has = { kill: true, services: false, alerts: false, logs: false, settings: false };
-  assert.equal(allowCommand('d1', has, 'alerts'), 'pocketop devices allow d1 --kill --alerts');
-  assert.equal(
-    allowCommand('d1', { ...has, alerts: true }, 'services'),
-    'pocketop devices allow d1 --kill --services --alerts',
-  );
-  assert.equal(allowCommand('d1', has, 'logs'), 'pocketop devices allow d1 --kill --logs');
-  assert.equal(allowAllCommand('d1', 1), 'pocketop devices allow d1 --kill --services --alerts');
-  assert.match(allowAllCommand('d1', 2), /--alerts --logs --settings$/);
 });

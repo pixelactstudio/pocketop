@@ -1,5 +1,6 @@
+import { parsePairingLink } from '@pocketop/client/link.ts';
+
 import { pageOf } from '@/lib/links';
-import { parsePairingLink } from '@/lib/link';
 import { paired } from '@/machines';
 import { openLater, openPage } from '@/open';
 

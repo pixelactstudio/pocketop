@@ -1,8 +1,8 @@
 // The lines of one question to the log: the newest first, new ones every two seconds, and older
 // ones on request.
 import { useEffect, useRef, useState } from 'react';
+import { Disconnected, type Connection } from '@pocketop/client/connection.ts';
 
-import { Disconnected, type Connection } from '../lib/connection.ts';
 import { asked, MOST_LINES, numbered, type LogFilter, type Numbered } from '../lib/log.ts';
 
 /** Of one page, and of what may have been written since the last question. */

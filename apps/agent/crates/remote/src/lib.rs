@@ -5,7 +5,7 @@ mod gate;
 pub mod helper;
 mod identity;
 mod interface;
-mod private;
+pub mod private;
 #[cfg(test)]
 mod tests;
 #[cfg(windows)]

@@ -1,19 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ICONS } from '../ui/icons.ts';
-import { logoPath } from '../ui/logos.ts';
-import { listed, logoNames, markOf, SIGN_OF } from './kinds.ts';
-
-test('every name of the table leads to a logo or to a sign that exists', () => {
-  for (const name of listed()) {
-    const token = markOf(name);
-    if (token.startsWith('.')) assert.ok(token.slice(1) in SIGN_OF, `${name}: ${token}`);
-    else assert.ok(token === 'pocketop' || logoPath(token), `${name}: ${token}`);
-  }
-  for (const slug of logoNames()) assert.ok(logoPath(slug), slug);
-  for (const icon of Object.values(SIGN_OF)) assert.ok(ICONS[icon], icon);
-});
+import { listed, markOf, SIGN_OF } from './kinds.ts';
 
 test('no name stands in the table twice', () => {
   const names = listed().map((name) => name.toLowerCase());

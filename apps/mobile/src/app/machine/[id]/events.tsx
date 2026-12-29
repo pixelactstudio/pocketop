@@ -2,11 +2,11 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Event, EventKind } from '@pocketop/protocol';
+import { cleanText } from '@pocketop/client/check.ts';
+import { clock, count, dates, day, midnight } from '@pocketop/client/format.ts';
+import { ticksOf } from '@pocketop/client/measures.ts';
+import { shifted, windowOf } from '@pocketop/client/past.ts';
 
-import { cleanText } from '@/lib/check';
-import { clock, count, dates, day, midnight } from '@/lib/format';
-import { ticksOf } from '@/lib/measures';
-import { shifted, windowOf } from '@/lib/past';
 import { Chips, IconButton } from '@/ui/button';
 import { TimeAxis } from '@/ui/graphs/frame';
 import { EventLine } from '@/ui/history-summary';
