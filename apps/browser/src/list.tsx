@@ -6,13 +6,13 @@ import { fullest, percent, sum } from '@pocketop/client/live.ts';
 import { gapWords } from '@pocketop/client/measures.ts';
 import { nearestToLimit } from '@pocketop/client/range.ts';
 import { Link } from '@tanstack/react-router';
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 
 import { broken, nearest, paths, type Range, RANGES, snap, stepOf, ticks } from './graph.ts';
 import { Icon, RingWithDot, SystemLine, Words } from './parts.tsx';
 import type { Machine } from './session.ts';
-import { connectionOf, useAnswer, useMachine, useNow, useStatus, useTitle, useWidth } from './use.ts';
-import { TROUBLE, troubleOf, worst } from './words.ts';
+import { useAnswer, useMachine, useNow, useStatus, useTitle, useWidth } from './use.ts';
+import { TROUBLE, troubleOf, troubleSaid, worst } from './words.ts';
 
 const NEEDS = { cpu: true, memory: true, disks: true, networks: true, temperatures: true };
 
@@ -20,17 +20,6 @@ const NEEDS = { cpu: true, memory: true, disks: true, networks: true, temperatur
 const timeWords = (range: Range, time: number) => (range === '7d' ? weekday(time) : clock(time));
 const chosenWords = (range: Range, time: number) =>
   range === '7d' ? `${weekday(time)}, ${clock(time)}` : clock(time);
-
-/** The first thing that keeps a machine from being live, without what passes by itself. */
-function useTroubleOfAny(machines: Machine[]) {
-  return useSyncExternalStore(
-    (notify) => {
-      const stops = machines.map(({ id }) => connectionOf(id).subscribe(notify));
-      return () => stops.forEach((stop) => stop());
-    },
-    () => machines.map(({ id }) => troubleOf(connectionOf(id).state)).find((one) => one && one !== 'connecting'),
-  );
-}
 
 type Shared = { range: Range; now: number; time: number | null; width: number };
 
@@ -229,7 +218,10 @@ export function List({ machines, search }: { machines: Machine[]; search: string
   const now = useNow(10_000);
   const [axis, width] = useWidth<HTMLSpanElement>();
   const rows = useRef<HTMLDivElement>(null);
-  const trouble = useTroubleOfAny(machines);
+  // Only what keeps this computer from being live: that holds for the whole page. Another machine
+  // says it in its row, so that one that sleeps does not stand above the list all day.
+  const own = troubleOf(useMachine('this', NEEDS).state);
+  const said = own && own !== 'connecting' ? troubleSaid(own, null) : null;
   const { span, words } = RANGES[range];
   const step = stepOf(range);
   const shared = { range, now, time: time === null ? null : Math.max(now - span, Math.min(time, now)), width };
@@ -295,9 +287,9 @@ export function List({ machines, search }: { machines: Machine[]; search: string
         </div>
       </div>
       <div className="sheet">
-        {trouble ? (
+        {said ? (
           <p className="notice" role="status">
-            <b>{TROUBLE[trouble].title}.</b> <Words text={TROUBLE[trouble].help} />
+            <b>{said.title}.</b> <Words text={said.help} />
           </p>
         ) : null}
         <div className="cols" aria-hidden="true">

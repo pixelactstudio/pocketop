@@ -28,7 +28,8 @@ test('why another machine is not reached has its words, with its name', () => {
     assert.equal(troubleOf({ status: 'refused', tried: tried(reason), ahead: null }), reason);
     assert.ok(TROUBLE[reason].short && TROUBLE[reason].help);
   }
-  assert.equal(troubleSaid('offline', 'box $& one').title, 'Box $& one does not answer');
+  assert.equal(troubleSaid('offline', 'box $& one').title, 'box $& one does not answer');
   assert.equal(troubleSaid('offline', null).title, 'This computer does not answer');
+  assert.equal(troubleSaid('failed', null).title, 'Pocketop could not open this computer');
   for (const trouble of Object.keys(TROUBLE) as Trouble[]) assert.doesNotMatch(troubleSaid(trouble, 'a').title, /[{}]/);
 });

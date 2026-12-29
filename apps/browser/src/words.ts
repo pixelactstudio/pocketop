@@ -37,7 +37,7 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
   },
   failed: {
     short: 'No answer',
-    title: 'Pocketop could not open this computer',
+    title: 'Pocketop could not open {name}',
     help: 'Look at the terminal where `pocketop web` runs. Then try again.',
   },
   limit: {
@@ -72,10 +72,9 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
 /** The words of a trouble about one machine. `name` is null for this computer. */
 export function troubleSaid(trouble: Trouble, name: string | null) {
   const { short, title, help } = TROUBLE[trouble];
-  const named = (text: string) => {
-    const at = text.replace('{name}', () => name ?? 'this computer');
-    return at.charAt(0).toUpperCase() + at.slice(1);
-  };
+  // A machine's name stays as it is written, also at the start of a sentence.
+  const named = (text: string) =>
+    text.startsWith('{name}') && name === null ? text.replace('{name}', 'This computer') : text.replace('{name}', () => name ?? 'this computer');
   return { short, title: named(title), help: named(help) };
 }
 
