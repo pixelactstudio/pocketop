@@ -1,4 +1,58 @@
 /* Styles of the pages about the machines. Shared ones and the colors are in `style.css`.
    These all end up in one page, so the names of classes here begin with `machines-`. */
 @layer components {
+  .machines-wrap { --pad: max(16px, calc((100cqw - 1360px) / 2)); --in: calc(var(--pad) + 16px); }
+  .machines-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px var(--in) 18px; }
+  .machines-head > .icon-button { margin-left: -8px; }
+  .machines-head > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .machines-wrap > .sheet { --ground: var(--sheet); padding: 24px var(--in) 32px; }
+  .machines-wrap code { white-space: normal; overflow-wrap: anywhere; }
+
+  /* One column, and two where each has room for a command. */
+  .machines-add,
+  .machines-edit { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 32px; }
+  .machines-add { grid-template-areas: 'run' 'paste' 'install'; }
+  .machines-run { grid-area: run; }
+  .machines-paste { grid-area: paste; }
+  .machines-install { grid-area: install; }
+  .machines-column { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+
+  .machines-rights { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .machines-rights legend { padding: 0 0 4px; font-weight: 500; }
+  .machines-rights .form-field { padding: 6px 0; gap: 0; }
+  .machines-rights .switch-line { min-height: 24px; }
+
+  .machines-paste .form,
+  .machines-edit .form { max-width: 520px; }
+  .machines-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
+  .machines-problem > p,
+  .machines-warning > p { max-width: 38rem; }
+  .machines-problem > .command,
+  .machines-warning > .command { align-self: stretch; }
+  .machines-problem.danger h3,
+  .machines-warning.danger h2 { color: var(--critical); }
+  .machines-warning h2 .icon,
+  .machines-problem h3 .icon { display: inline; margin-right: 8px; vertical-align: -3px; }
+  .machines-warning { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; overflow-wrap: anywhere; }
+
+  .machines-arrived { display: flex; flex-direction: column; gap: 12px; }
+  .machines-who { display: flex; align-items: center; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
+  .machines-arrived .facts,
+  .machines-edit .facts { max-width: 520px; }
+  .machines-may { margin-top: 8px; }
+
+  .machines-one { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .machines-one > p { max-width: 38rem; }
+  .machines-one > .command { align-self: stretch; max-width: 38rem; }
+
+  @container main (min-width: 900px) {
+    .machines-add,
+    .machines-edit { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; }
+    /* What the second column is longer goes below the last one of the first. */
+    .machines-add { grid-template-areas: 'run paste' 'install paste'; grid-template-rows: auto 1fr; }
+  }
+  @container main (max-width: 599px) {
+    .machines-wrap { --in: 16px; }
+    .machines-head { padding-top: 12px; padding-bottom: 12px; }
+  }
 }
