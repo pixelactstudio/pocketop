@@ -280,7 +280,7 @@ export function List({ machines, search }: { machines: Machine[]; search: string
         <h1>{plural(machines.length, 'machine')}</h1>
         <span className="caption quiet">CPU, {words}</span>
         <div className="segment" role="group" aria-label="Time shown">
-          {(Object.keys(RANGES) as Range[]).map((one) => (
+          {(['1h', '24h', '7d'] as const).map((one) => (
             <button
               key={one}
               aria-pressed={one === range}

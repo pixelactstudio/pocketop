@@ -140,8 +140,9 @@ export function useWatch(needs: Watching): void {
   useEffect(() => connection.watch(needs), [connection, JSON.stringify(needs)]);
 }
 
-export const useStatus = (connection: Connection, online: boolean) =>
-  useAnswer('status', online, () => connection.status(), 0, connection).data;
+/** Without a connection, such as on a page of no machine, there is none. */
+export const useStatus = (connection: Connection | null, online: boolean) =>
+  useAnswer(connection ? 'status' : '', online && !!connection, () => connection!.status(), 0, connection ?? undefined).data;
 
 /** The time of this computer, anew every `every` milliseconds. */
 export function useNow(every: number): number {

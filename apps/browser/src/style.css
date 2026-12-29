@@ -47,7 +47,6 @@
   --badge-warning: #f0b23c;
   --on-badge-warning: #171614;
   --badge-critical: #fb756b;
-  --segment: #3e3e3e;
   --charging: #46c97f;
 }
 @media (prefers-color-scheme: light) {
@@ -89,7 +88,6 @@
     --badge-warning: #f5b83d;
     --on-badge-warning: #171614;
     --badge-critical: #b82c23;
-    --segment: #ffffff;
     --charging: #178347;
   }
 }
@@ -114,6 +112,7 @@
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.015em; }
   h2 { font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; }
+  h3 { font-size: 16px; line-height: 22px; font-weight: 600; letter-spacing: -0.005em; }
   abbr { text-decoration: none; }
   b { font-weight: 600; }
   .quiet { color: var(--text-quiet); }
@@ -202,7 +201,7 @@
   .side li a[aria-current] { --ground: var(--raised); }
   .side .words { min-width: 0; display: block; }
   .side .line { display: flex; align-items: center; gap: 6px; }
-  .side .title, .measure .title, .program .title { font-size: 16px; line-height: 22px; font-weight: 500; letter-spacing: -0.005em; }
+  .side .title, .measure .title, .program .title, .item .title { font-size: 16px; line-height: 22px; font-weight: 500; letter-spacing: -0.005em; }
   .side .sign { display: flex; }
   .side .second { display: block; font-size: 13px; line-height: 18px; color: var(--text-quiet); }
   .side .offline .title { color: var(--text-quiet); }
@@ -470,7 +469,7 @@
   .measure .words { display: block; min-width: 0; margin-right: auto; }
   .measure .title { display: block; }
   .measure .second:empty { display: none; }
-  .measure .second, .program .second { display: block; font-size: 13px; line-height: 18px; color: var(--text-quiet); }
+  .measure .second, .program .second, .item .second { display: block; font-size: 13px; line-height: 18px; color: var(--text-quiet); }
   .value { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
   .value b { font-size: 16px; line-height: 22px; letter-spacing: -0.005em; }
 
@@ -517,6 +516,7 @@
   .page-head > .icon-button, .detail-head > .detail-back { margin-left: -8px; }
   .page-head .words, .detail-head .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .page-head .actions, .detail-head .actions { justify-content: flex-end; }
+  .page .chips, .split-detail .chips { padding: 0; }
   .section-head .aside { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
 
   /* ---- A list with the details of one entry */
@@ -543,6 +543,31 @@
   .ask p { margin-top: 8px; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
   .ask .problem { color: var(--critical); }
   .ask .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+
+  /* ---- Entries of a list, names with their values */
+  .item { display: flex; align-items: center; gap: 12px; min-height: 64px; margin: 0 -12px; padding: 4px 12px; border-radius: 16px; text-align: left; }
+  button.item { width: calc(100% + 24px); }
+  a.item:hover, button.item:hover { background: var(--pressed); }
+  a.item[aria-current] { background: var(--raised); }
+  a.item[aria-current] .circle, a.item[aria-current] .mark { background: var(--track); }
+  .item .words { display: block; min-width: 0; margin-right: auto; overflow-wrap: anywhere; }
+  .item .title, .item .second { display: block; }
+  .item .value { flex: none; text-align: right; }
+  .more { margin: 16px auto 0; }
+  .facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 24px; row-gap: 12px; align-self: stretch; }
+  .facts dt { color: var(--text-quiet); }
+  .facts dd { text-align: right; overflow-wrap: anywhere; }
+
+  /* ---- Instead of a list or a graph */
+  .waiting { overflow: hidden; }
+  .waiting i { display: block; background: var(--raised); }
+  .waiting .words i { height: 12px; width: min(180px, 50vw); margin: 5px 0; border-radius: 6px; }
+  .waiting .words i:last-child { width: min(110px, 30vw); height: 10px; }
+  .nothing { padding: 8px 0; }
+  .failed, .note { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .note p { max-width: 36rem; }
+  .command { display: flex; align-items: center; gap: 8px; align-self: stretch; padding: 8px 8px 8px 16px; border-radius: 16px; background: var(--raised); }
+  .command code { flex: 1; min-width: 0; padding: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
   /* While the last values are on the screen and not live, they look it. */
   .is-old .number, .is-old .value b, .is-old tbody td b { color: var(--text-quiet); }
   .is-old .live-plot path.line { stroke: var(--old); }

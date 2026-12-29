@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { broken, nearest, paths, snap, ticks } from './graph.ts';
+import { axisOf, broken, nearest, paths, snap, ticks } from './graph.ts';
 
 test('a line breaks where there is no value, and its area closes to the floor', () => {
   const { line, area } = paths([[0, 1], [10, 2], [20, null], [30, 3]], 100);
@@ -29,4 +29,18 @@ test('the times of an axis are whole hours of this computer, and leave room for 
   assert.ok(found.length >= 3);
   for (const at of found) assert.equal(at.getMinutes() + (at.getHours() % 3), 0);
   for (const { share } of ticks('24h', to, 600)) assert.ok(share * 600 >= 20 && (1 - share) * 600 >= 48);
+});
+
+test('a longer axis has whole days, and a year has months', () => {
+  const to = new Date(2026, 11, 29, 15, 30).getTime();
+  const days = axisOf(to - 30 * 86_400_000, to, 600);
+  assert.ok(days.length >= 4 && days.every(({ time }) => new Date(time).getHours() === 0));
+  const months = axisOf(to - 365 * 86_400_000, to, 600);
+  assert.ok(months.length >= 4 && months.every(({ time }) => new Date(time).getDate() === 1));
+  const minutes = axisOf(to - 10 * 60_000, to, 600);
+  assert.ok(minutes.length >= 4 && minutes.every(({ share }) => share > 0 && share < 1));
+  // No two nearer than their words are wide.
+  for (const ticks of [days, months, minutes]) {
+    assert.ok(ticks.slice(1).every((tick, i) => (tick.share - ticks[i]!.share) * 600 >= 56));
+  }
 });
