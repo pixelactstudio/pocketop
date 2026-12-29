@@ -21,6 +21,7 @@ import { Button } from '@/ui/button';
 import { Beside, useParams } from '@/ui/choosing';
 import { Switch } from '@/ui/controls';
 import { Stage } from '@/ui/fold';
+import { useKept } from '@/ui/kept';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
 import { MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
@@ -178,14 +179,16 @@ function Editor({ rule, filled, state }: { rule: AlertRule | null; filled: RuleF
   const router = useRouter();
   const { scale } = useSettings();
   const [first] = useState(() => (rule === null && filled) || formOf(rule?.settings ?? null));
-  // Beside the list, what was typed stays while another rule is looked at.
+  // Beside the list, what was typed stays while another rule is looked at. A page of its own has it
+  // again after another density.
   const beside = use(Beside);
-  const drafts = beside?.drafts;
+  const [own] = useKept('draft', () => new Map<string, unknown>());
+  const drafts = beside?.drafts ?? own;
   const key = rule?.settings.name ?? '';
-  const [form, setForm] = useState(() => (drafts?.get(key) as RuleForm | undefined) ?? first);
+  const [form, setForm] = useState(() => (drafts.get(key) as RuleForm | undefined) ?? first);
   useEffect(() => {
-    if (isChanged(form, first)) drafts?.set(key, form);
-    else drafts?.delete(key);
+    if (isChanged(form, first)) drafts.set(key, form);
+    else drafts.delete(key);
   }, [drafts, key, form, first]);
   const [part, setPart] = useState<Part | null>(null);
   const [more, setMore] = useState(false);
