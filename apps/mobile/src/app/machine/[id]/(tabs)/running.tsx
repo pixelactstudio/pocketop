@@ -1,12 +1,18 @@
 // What runs on a machine: processes, services and containers, each as a list that can be searched.
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SORTS, type Sort } from '@pocketop/client/running.ts';
 
+
+import ContainerPage from '@/app/machine/[id]/container';
+import FamilyPage from '@/app/machine/[id]/family';
+import ProcessPage from '@/app/machine/[id]/process';
+import ServicePage from '@/app/machine/[id]/service';
 import { TopBar } from '@/ui/bars';
 import { Segments } from '@/ui/button';
+import { ListAndPage } from '@/ui/list-page';
 import { useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
 import { liveOf, LostLine, Page } from '@/ui/page';
@@ -19,6 +25,14 @@ import { useFrame } from '@/ui/use-live';
 
 const PARTS = ['Processes', 'Services', 'Containers'] as const;
 type Part = (typeof PARTS)[number];
+
+/** What a row of one of the lists opens. */
+const PAGES: Record<string, () => ReactElement> = {
+  process: ProcessPage,
+  family: FamilyPage,
+  service: ServicePage,
+  container: ContainerPage,
+};
 
 export default function Running() {
   const { connection } = useEntry();
@@ -50,32 +64,40 @@ export default function Running() {
   );
   const list = { above, search, onSearch: () => setSearch('') };
   return (
-    <Page
-      scrolls={false}
-      pull={usePull(connection, frame, false)}
-      toastBottom={88 + bottom}
-      top={
-        <>
-          {searching ? (
-            <TopBar
-              search={{ label: `Search ${part.toLowerCase()}`, value: search, onChange: setSearch }}
-              onBack={() => setSearch(null)}
-            />
-          ) : (
-            <MachineBar live={liveOf(frame)} />
-          )}
-          <LostLine state={frame} />
-        </>
-      }
+    <ListAndPage
+      list={part}
+      render={({ page }) => {
+        const Shown = PAGES[page]!;
+        return <Shown />;
+      }}
     >
-      {part === 'Processes' ? (
-        <ProcessList {...list} sort={sort} onSort={setSort} tree={tree} onTree={setTree} />
-      ) : part === 'Services' ? (
-        <ServiceList {...list} />
-      ) : (
-        <ContainerList {...list} sort={sort} onSort={setSort} />
-      )}
-    </Page>
+      <Page
+        scrolls={false}
+        pull={usePull(connection, frame, false)}
+        toastBottom={88 + bottom}
+        top={
+          <>
+            {searching ? (
+              <TopBar
+                search={{ label: `Search ${part.toLowerCase()}`, value: search, onChange: setSearch }}
+                onBack={() => setSearch(null)}
+              />
+            ) : (
+              <MachineBar live={liveOf(frame)} />
+            )}
+            <LostLine state={frame} />
+          </>
+        }
+      >
+        {part === 'Processes' ? (
+          <ProcessList {...list} sort={sort} onSort={setSort} tree={tree} onTree={setTree} />
+        ) : part === 'Services' ? (
+          <ServiceList {...list} />
+        ) : (
+          <ContainerList {...list} sort={sort} onSort={setSort} />
+        )}
+      </Page>
+    </ListAndPage>
   );
 }
 

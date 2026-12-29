@@ -8,8 +8,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLocked } from '../locking.ts';
 import { Button } from './button.tsx';
+import { Beside } from './choosing.ts';
 import { EASE, MS, useReducedMotion } from './motion.ts';
-import { Panes, PaneWidth, Rail } from './panes.ts';
+import { Covered, Panes, PaneWidth, Rail } from './panes.ts';
 import { Text } from './text.tsx';
 import { radius, space, useTheme } from './theme.ts';
 
@@ -25,6 +26,9 @@ export function Sheet({
   const theme = useTheme();
   const { bottom } = useSafeAreaInsets();
   const rail = use(Rail);
+  // A page beside the list of a tab lies under the tabs too.
+  const beside = use(Beside) !== null;
+  const under = (beside && use(Covered) > 0) || (tabs && !rail);
   const page = use(Panes);
   const split = page?.split ?? null;
   const scrolls = page?.scrolls === true;
@@ -33,7 +37,7 @@ export function Sheet({
   const {
     gap = space.groups,
     paddingTop = 12,
-    paddingBottom = tabs && !rail ? 88 + bottom : Math.max(space.stage, bottom),
+    paddingBottom = under ? 88 + bottom : Math.max(space.stage, bottom),
     ...box
   } = StyleSheet.flatten(style) ?? {};
   const inside = { gap, paddingTop, paddingBottom };

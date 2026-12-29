@@ -1,6 +1,5 @@
 // One alert, firing or over: its value or state, what was said and ran then, who got a message, and
 // when the same happened before.
-import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule, Event, ReceiverInfo } from '@pocketop/protocol';
 import { byOf, findAlert, toldAt, toldText, waited as hasWaited } from '@pocketop/client/alerting.ts';
@@ -21,6 +20,7 @@ import { numberOf } from '@/lib/links';
 import { ALERT_EVENTS } from '@/lib/notifications';
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
+import { useParams } from '@/ui/choosing';
 import { AlertStage } from '@/ui/alert-stage';
 import { ReceiverRow } from '@/ui/alerts';
 import { TimeRows, WhenFired } from '@/ui/fired-list';
@@ -42,7 +42,7 @@ const MOST_EVENTS = 5000;
 const MOST_BEFORE = 5;
 
 export default function AlertPage() {
-  const { rule: name = '', subject = '', since = '' } = useLocalSearchParams<{
+  const { rule: name = '', subject = '', since = '' } = useParams<{
     rule?: string;
     subject?: string;
     since?: string;

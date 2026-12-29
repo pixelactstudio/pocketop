@@ -1,7 +1,7 @@
 // One alert rule: how often it would have fired, the rule as a sentence whose words can be tapped,
 // and what is seldom needed. Without a name, a new one.
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRouter } from 'expo-router';
+import { use, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
 import { filledIn } from '@pocketop/client/alert-me.ts';
@@ -18,6 +18,7 @@ import { copy } from '@/copy';
 import { useSettings } from '@/settings';
 import { Field, FoldRow, Result, Sentence } from '@/ui/alerts';
 import { Button } from '@/ui/button';
+import { Beside, useParams } from '@/ui/choosing';
 import { Switch } from '@/ui/controls';
 import { Stage } from '@/ui/fold';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
@@ -33,7 +34,7 @@ import { useFrame } from '@/ui/use-live';
 import { Says } from '@/ui/waiting';
 
 export default function Rule() {
-  const { name, what, which, number, unit } = useLocalSearchParams<Record<string, string>>();
+  const { name, what, which, number, unit } = useParams<Record<string, string>>();
   // From "Alert me about this", else empty.
   const [filled] = useState(() => filledIn({ what, which, number, unit }));
   return <Found key={name} name={name ?? null} filled={filled} />;
@@ -177,7 +178,15 @@ function Editor({ rule, filled, state }: { rule: AlertRule | null; filled: RuleF
   const router = useRouter();
   const { scale } = useSettings();
   const [first] = useState(() => (rule === null && filled) || formOf(rule?.settings ?? null));
-  const [form, setForm] = useState(first);
+  // Beside the list, what was typed stays while another rule is looked at.
+  const beside = use(Beside);
+  const drafts = beside?.drafts;
+  const key = rule?.settings.name ?? '';
+  const [form, setForm] = useState(() => (drafts?.get(key) as RuleForm | undefined) ?? first);
+  useEffect(() => {
+    if (isChanged(form, first)) drafts?.set(key, form);
+    else drafts?.delete(key);
+  }, [drafts, key, form, first]);
   const [part, setPart] = useState<Part | null>(null);
   const [more, setMore] = useState(false);
   const [missing, setMissing] = useState<string | null>(null);
@@ -204,16 +213,23 @@ function Editor({ rule, filled, state }: { rule: AlertRule | null; filled: RuleF
   const undoes = rule?.source === 'changed';
   const removes = rule?.source === 'own' || undoes;
 
+  /** Leaves a page that has nothing more to show. Beside the list it starts anew, or under the new name. */
+  const leave = (renamed?: string) => {
+    if (!beside) return router.back();
+    beside.drafts.delete(key);
+    beside.done(renamed === undefined ? undefined : { page: 'rule', params: { name: renamed } });
+  };
+
   const save = async () => {
     const settings = settingsOf(form, rule?.settings.when);
     if (typeof settings === 'string') return setMissing(settings);
     const done = `${clean(settings.name)} was saved`;
-    await saving.act({ type: 'setRule', before: name, rule: settings }, done, () => router.back());
+    await saving.act({ type: 'setRule', before: name, rule: settings }, done, () => leave(settings.name));
   };
   const remove = async () => {
     if (name === null) return;
     const done = undoes ? `${shown} is as before` : `${shown} was removed`;
-    await removal.act({ type: 'removeRule', name }, done, () => router.back());
+    await removal.act({ type: 'removeRule', name }, done, () => leave());
   };
   const switchIt = async (on: boolean) => {
     if (!rule || name === null) return;
@@ -238,7 +254,8 @@ function Editor({ rule, filled, state }: { rule: AlertRule | null; filled: RuleF
       state={state}
       form
       actions={
-        rule && may ? (
+        // Beside the list the switch of its row is there.
+        rule && may && !beside ? (
           <Switch on={switched?.of === rule ? switched.on : rule.on} label={`${shown}, rule`} onChange={switchIt} />
         ) : undefined
       }

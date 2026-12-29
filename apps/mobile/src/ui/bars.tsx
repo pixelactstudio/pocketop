@@ -140,7 +140,7 @@ export function TopBar({
         style={[
           styles.bar,
           (start || search) && styles.tall,
-          { paddingLeft: start ? 16 : 4, paddingRight: actions ? 12 : 16 },
+          { paddingLeft: start || !onBack ? 16 : 4, paddingRight: actions ? 12 : 16 },
           search && styles.searching,
         ]}
       >

@@ -13,6 +13,7 @@ import { treeRows, type TreeEntry } from '@pocketop/client/used.ts';
 
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
+import { useFirstChosen, useMarked, type Chosen } from './choosing.ts';
 import { useEntry } from './machine.tsx';
 import { useOpenPage } from './program-rows.tsx';
 import { ProcessRow, TreeRow } from './rows.tsx';
@@ -58,6 +59,21 @@ export function ProcessList({
     `${asTree} ${sort} ${search}`,
     inHeldRows,
   );
+
+  const marked = useMarked();
+  // Beside a list that opens a family by itself, the first member is what stands there.
+  const top = rows[0];
+  const first = top?.processes[0];
+  useFirstChosen(
+    first && {
+      page: !asTree && top.processes.length > 1 ? 'family' : 'process',
+      params: { pid: String(first.pid), started: String(first.started), name: first.name },
+    },
+    // A process that ended stays, as "Ended".
+    () => true,
+  );
+  const holds = (processes: Row['processes']) => (chosen: Chosen) =>
+    processes.some(({ pid, started }) => String(pid) === chosen.params.pid && String(started) === chosen.params.started);
 
   if (processes.length === 0) {
     return (
@@ -126,6 +142,7 @@ export function ProcessList({
               level={level}
               more={more}
               through={through}
+              selected={marked(holds([process]))}
             />
           );
         }
@@ -164,6 +181,7 @@ export function ProcessList({
             other={other}
             old={old}
             many={row.processes.length > 1}
+            selected={marked(holds(row.processes))}
           />
         );
       }}
@@ -185,6 +203,7 @@ const ProcessLine = memo(function ProcessLine({
   other,
   old,
   many,
+  selected,
 }: {
   pid: number;
   started: number;
@@ -197,6 +216,7 @@ const ProcessLine = memo(function ProcessLine({
   old: boolean;
   /** Several processes of this name: the row opens their family. */
   many: boolean;
+  selected?: boolean;
 }) {
   const open = useOpenPage();
   return (
@@ -208,6 +228,7 @@ const ProcessLine = memo(function ProcessLine({
       value={value}
       other={other}
       state={old ? 'old' : undefined}
+      selected={selected}
       onPress={() => open(many ? 'family' : 'process', { pid: String(pid), started: String(started), name: mark })}
     />
   );
@@ -264,6 +285,7 @@ const Member = memo(function Member({
   level,
   more,
   through,
+  selected,
 }: {
   pid: number;
   started: number;
@@ -274,6 +296,7 @@ const Member = memo(function Member({
   level: number;
   more: boolean;
   through: number;
+  selected?: boolean;
 }) {
   const open = useOpenPage();
   return (
@@ -285,6 +308,7 @@ const Member = memo(function Member({
       second={`Process ${pid}`}
       value={value}
       other={other}
+      selected={selected}
       onPress={() => open('process', { pid: String(pid), started: String(started), name })}
     />
   );

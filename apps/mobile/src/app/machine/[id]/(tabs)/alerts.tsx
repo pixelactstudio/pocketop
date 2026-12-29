@@ -1,6 +1,6 @@
 // The tab Alerts: what fires now, or what is nearest to a limit, then the last 7 days and the ways
 // to the rules, the receivers and the quiet hours. What is ignored on this phone shows here as well.
-import { useState } from 'react';
+import { use, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AlertRule, Metric } from '@pocketop/protocol';
@@ -16,14 +16,18 @@ import { repeated } from '@pocketop/client/said.ts';
 import { nowText, valueText } from '@pocketop/client/sentence.ts';
 import { lately, laneName } from '@pocketop/client/watching.ts';
 
+import AlertPage from '@/app/machine/[id]/alert';
+import Repeated from '@/app/machine/[id]/repeated';
 import { ALERT_EVENTS } from '@/lib/notifications';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { AlertStage, Lasted } from '@/ui/alert-stage';
-import { AlertRows, useOpenAlerts, WhenFired } from '@/ui/fired-list';
+import { Choosing, useFirstChosen } from '@/ui/choosing';
+import { AlertRows, isAlertOf, pageOfAlerts, useOpenAlerts, WhenFired } from '@/ui/fired-list';
 import { Stage } from '@/ui/fold';
 import { TimeAxis } from '@/ui/graphs/frame';
 import { Lane } from '@/ui/graphs/lanes';
+import { ListAndPage } from '@/ui/list-page';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
 import { StateWord } from '@/ui/notifications';
@@ -47,19 +51,23 @@ export default function Alerts() {
   const frame = useFrame(connection);
   const pull = usePull(connection, frame, true);
   const { bottom } = useSafeAreaInsets();
+  // With nothing firing there is nothing to choose, and the page has its stage and its sheet.
+  const firing = useAlerts(connection).length > 0;
   return (
-    <Page
-      pull={pull}
-      toastBottom={88 + bottom}
-      top={
-        <>
-          <MachineBar live={liveOf(frame)} />
-          <LostLine state={frame} />
-        </>
-      }
-    >
-      {frame.live.time === 0 ? <Waiting state={frame} /> : <Contents frame={frame} />}
-    </Page>
+    <ListAndPage when={firing} render={({ page }) => (page === 'repeated' ? <Repeated /> : <AlertPage />)}>
+      <Page
+        pull={pull}
+        toastBottom={88 + bottom}
+        top={
+          <>
+            <MachineBar live={liveOf(frame)} />
+            <LostLine state={frame} />
+          </>
+        }
+      >
+        {frame.live.time === 0 ? <Waiting state={frame} /> : <Contents frame={frame} />}
+      </Page>
+    </ListAndPage>
   );
 }
 
@@ -96,37 +104,43 @@ function Contents({ frame }: { frame: State }) {
   const names = receivers.data?.map(({ name }) => clean(name)) ?? null;
   const broken = receivers.data?.some(({ problem }) => problem !== null) ?? false;
 
+  // Beside the page of an alert, the list holds all of them and nothing stands above it.
+  const beside = use(Choosing) !== null;
+  useFirstChosen(firingNow[0] && pageOfAlerts(firingNow[0]), (chosen) => past.some((one) => isAlertOf(chosen, one)));
+
   return (
     <>
-      <Stage>
-        {worst && several ? (
-          <StateWord
-            state={worst.severity === 'critical' ? 'failed' : worst.severity}
-            word={several.word}
-            second={since(several.since, now)}
-          >
-            <Lasted alert={{ ...worst, from: several.since }} />
-          </StateWord>
-        ) : worst ? (
-          // The rule says what to draw.
-          rules.data || rules.error || frame.old || !online ? (
-            <AlertStage
-              alert={worst}
-              rule={rules.data?.find(({ settings }) => settings.name === worst.rule) ?? null}
-              fired={past.filter((one) => one.rule === worst.rule && one.subject === worst.subject)}
-              old={!online}
-              onPress={() => openAlerts(firingNow[0]!)}
-            />
+      {beside ? null : (
+        <Stage>
+          {worst && several ? (
+            <StateWord
+              state={worst.severity === 'critical' ? 'failed' : worst.severity}
+              word={several.word}
+              second={since(several.since, now)}
+            >
+              <Lasted alert={{ ...worst, from: several.since }} />
+            </StateWord>
+          ) : worst ? (
+            // The rule says what to draw.
+            rules.data || rules.error || frame.old || !online ? (
+              <AlertStage
+                alert={worst}
+                rule={rules.data?.find(({ settings }) => settings.name === worst.rule) ?? null}
+                fired={past.filter((one) => one.rule === worst.rule && one.subject === worst.subject)}
+                old={!online}
+                onPress={() => openAlerts(firingNow[0]!)}
+              />
+            ) : (
+              <View accessible accessibilityLabel="Reading" style={styles.wait} />
+            )
           ) : (
-            <View accessible accessibilityLabel="Reading" style={styles.wait} />
-          )
-        ) : (
-          <Calm online={online} rules={rules.data} />
-        )}
-      </Stage>
-      <Sheet tabs style={styles.sheet}>
+            <Calm online={online} rules={rules.data} />
+          )}
+        </Stage>
+      )}
+      <Sheet tabs style={beside ? undefined : styles.sheet}>
         {/* One alone stands on the stage already. */}
-        {firingNow.length > 1 ? (
+        {firingNow.length > 1 && !beside ? (
           <View>
             <SectionTitle title="Firing now" />
             <AlertRows groups={firingNow} />
@@ -134,14 +148,14 @@ function Contents({ frame }: { frame: State }) {
         ) : null}
         <View>
           <SectionTitle
-            title={worst ? 'Before, in 7 days' : 'Last 7 days'}
-            note={events.data && ended.length === 0 ? 'Nothing fired' : undefined}
+            title={worst && !beside ? 'Before, in 7 days' : 'Last 7 days'}
+            note={events.data && ended.length === 0 && !beside ? 'Nothing fired' : undefined}
             link={ended.length > MOST_ROWS ? { label: `All ${before.length}`, onPress: () => open('events') } : undefined}
           />
           {events.data ? (
             <>
-              <WhenFired alerts={before} range={week} axis="Week" />
-              <AlertRows groups={ended.slice(0, MOST_ROWS)} />
+              <WhenFired alerts={beside ? [...firing, ...before] : before} range={week} axis="Week" />
+              <AlertRows groups={beside ? [...firingNow, ...ended.slice(0, MOST_ROWS)] : ended.slice(0, MOST_ROWS)} />
             </>
           ) : events.error ? (
             <Says text={cleanText(events.error, 300)} onRetry={events.reload} />

@@ -12,10 +12,11 @@ import { copy } from '../copy.ts';
 import { AlertLine } from './alerts.tsx';
 import { TopBar, type Live } from './bars.tsx';
 import { Button } from './button.tsx';
+import { Beside, useGoBack } from './choosing.ts';
 import { FoldingScroll } from './fold.tsx';
 import { useAnswer, useEntry, useNightWatch } from './machine.tsx';
 import { NotAllowed, Toast, TooOld } from './notes.tsx';
-import { Panes, Rail, usePanes } from './panes.ts';
+import { Covered, Panes, Rail, usePanes } from './panes.ts';
 import { Pull, usePull } from './pull.tsx';
 import { Sheet } from './sheet.tsx';
 import { Text } from './text.tsx';
@@ -56,6 +57,9 @@ export function Page({
   const { panes, onTop } = usePanes(scrolls);
   const { split } = panes;
   const rail = use(Rail);
+  const covered = use(Covered);
+  // A page beside the list of a tab lies under the tabs, and does not say so itself.
+  const clear = toastBottom ?? (use(Beside) && covered ? covered + space.inner : undefined);
   return (
     <Say value={(next) => (systemSays(next) ? undefined : setSaid(next))}>
       <View style={[styles.fill, { backgroundColor: theme.stage }]}>
@@ -80,7 +84,7 @@ export function Page({
           )}
         </Pull>
         {over}
-        {said ? <Toast {...said} bottom={rail ? undefined : toastBottom} onDone={() => setSaid(null)} /> : null}
+        {said ? <Toast {...said} bottom={rail ? undefined : clear} onDone={() => setSaid(null)} /> : null}
       </View>
     </Say>
   );
@@ -161,7 +165,8 @@ export function MachinePage({
   /** False where the page itself is about the lost connection. */
   says?: boolean;
 }>) {
-  const router = useRouter();
+  const back = useGoBack();
+  const beside = use(Beside) !== null;
   const { machine, connection } = useEntry();
   const pull = usePull(connection, state, !live && !form);
   const night = useNightWatch();
@@ -173,8 +178,9 @@ export function MachinePage({
         <>
           <TopBar
             title={title}
-            sub={machine.name}
-            onBack={() => router.back()}
+            // Beside its list the machine is named there.
+            sub={beside ? undefined : machine.name}
+            onBack={back}
             live={live ? liveOf(state) : undefined}
             onHoldLive={night}
             actions={actions}

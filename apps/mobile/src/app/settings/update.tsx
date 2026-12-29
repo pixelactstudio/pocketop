@@ -1,5 +1,4 @@
 import { partOf } from '@pocketop/client/format.ts';
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
@@ -7,6 +6,7 @@ import { pageOf, percentOf, PROBLEMS } from '@/lib/update';
 import { changeSettings, useSettings } from '@/settings';
 import { TopBar } from '@/ui/bars';
 import { Button } from '@/ui/button';
+import { useGoBack } from '@/ui/choosing';
 import { Page } from '@/ui/page';
 import { FactRow, ListRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
@@ -20,7 +20,7 @@ import phone, { type Updating } from '../../../modules/pocketop-phone';
 const API = Number(Platform.Version);
 
 export default function Updates() {
-  const router = useRouter();
+  const back = useGoBack();
   const { updates } = useSettings();
   const newer = useNewer();
   const updating = useUpdating();
@@ -28,7 +28,7 @@ export default function Updates() {
   const version = updating.step === 'idle' ? newer : updating.version;
 
   return (
-    <Page top={<TopBar title="Updates" onBack={() => router.back()} />}>
+    <Page top={<TopBar title="Updates" onBack={back} />}>
       <Sheet>
         <ListRow
           icon="updates"
