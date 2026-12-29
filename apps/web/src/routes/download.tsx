@@ -8,7 +8,7 @@ import { Command } from "#/components/Command";
 import { Copy } from "#/components/Copy";
 import { Footer } from "#/components/Footer";
 import { Icon } from "#/components/Icon";
-import { Moon, Night } from "#/components/Night";
+import { Night } from "#/components/Night";
 import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
 import { useShell } from "#/lib/platform";
@@ -77,17 +77,11 @@ function Download() {
               label="Which build"
               options={[
                 ["stable", "Stable"],
-                [
-                  "nightly",
-                  <>
-                    <Moon className="size-4" />
-                    Nightly
-                  </>,
-                ],
+                ["nightly", "Nightly"],
               ]}
               value={channel}
               onChange={choose}
-              className="rounded-full bg-raised p-1 [&>button]:px-6"
+              className="channel rounded-full bg-raised p-1 [&>button]:w-28 [&>button]:justify-center"
             />
           </div>
           <p className="mt-6 min-h-12 max-w-[70ch] text-quiet" aria-live="polite">
@@ -314,7 +308,7 @@ function Status({ channel, release }: { channel: Channel; release?: Release | nu
   const date = new Date(release.published_at).toLocaleDateString("en", { dateStyle: "long" });
   return (
     <>
-      {release.name}, {date}.{" "}
+      <span className="whitespace-nowrap">{release.name}</span>, {date}.{" "}
       <a href={releaseNotes(channel)} className="link">
         What is new
       </a>

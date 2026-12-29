@@ -29,6 +29,7 @@ export function Chips<Id extends string>({
         >
           {value === id && (
             <motion.span
+              data-mark=""
               layoutId={mark}
               transition={{ duration: 0.45, ease: EASE }}
               className="absolute inset-0 -z-10 rounded-full bg-chosen"

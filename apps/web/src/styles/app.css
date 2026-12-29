@@ -101,14 +101,48 @@
 
   /* It would change nothing that one can see. */
   [data-theme-toggle] {
-    visibility: hidden;
+    display: none;
   }
+
+  /* The mark of the chosen channel is a small piece of the sky. */
+  .channel {
+    --color-on-chosen: #ffffff;
+    [data-mark] {
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 14% 30%, #fff 0.06rem, transparent 0.09rem),
+        radial-gradient(circle at 24% 72%, #ffffffb3 0.05rem, transparent 0.08rem),
+        radial-gradient(circle at 80% 24%, #ffffffcc 0.05rem, transparent 0.08rem),
+        radial-gradient(circle at 88% 64%, #fff 0.06rem, transparent 0.09rem),
+        radial-gradient(circle at 62% 84%, #ffffff99 0.05rem, transparent 0.08rem),
+        linear-gradient(120deg, #2f3fa8, #6a45d6 60%, #8d5fe8);
+      box-shadow: 0 0 1.5rem #7a5cff66, inset 0 0 0 1px #ffffff2e;
+    }
+    [data-mark]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(105deg, transparent 35%, #ffffff40 50%, transparent 65%);
+      translate: -100%;
+      animation: glint 7s ease-in-out 1s infinite;
+    }
+  }
+}
+@keyframes glint {
+  25%,
+  100% {
+    translate: 100%;
+  }
+}
+/* Also where the page itself does not reach: next to and below it. */
+html:has(#nd-home-layout) body {
+  background: var(--color-stage);
 }
 /* What gets the focus must not be behind the banner. */
 html:has(.consent) {
   scroll-padding-bottom: 50dvh;
 }
-html:has([data-night]) {
+html:has(#nd-home-layout[data-night]) {
   color-scheme: dark;
   & body {
     background: #0e0c1f;
@@ -122,28 +156,108 @@ html:has([data-night]) {
   height: 48rem;
   overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(60rem 30rem at 75% 0, #43349180, transparent),
-    radial-gradient(50rem 26rem at 10% 10%, #1d2f7566, transparent);
   mask-image: linear-gradient(#000 40%, transparent);
 
-  > span {
+  .glow {
+    position: absolute;
+    inset: 0 -10%;
+    background: radial-gradient(60rem 30rem at 72% 0, #433491a6, transparent);
+    animation: sway 16s ease-in-out infinite alternate;
+  }
+  .glow + .glow {
+    background: radial-gradient(50rem 26rem at 16% 10%, #1d2f758c, transparent);
+    animation-duration: 23s;
+    animation-direction: alternate-reverse;
+  }
+  .star {
     position: absolute;
     border-radius: 9999px;
     background: #fff;
   }
   .twinkle {
-    animation: twinkle 5s ease-in-out infinite;
+    animation: twinkle 4s ease-in-out infinite;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .twinkle {
-      animation: none;
-    }
+  .shooting {
+    position: absolute;
+    width: 9rem;
+    height: 2px;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, transparent, #cfc6ff 80%, #fff);
+    opacity: 0;
+    rotate: 155deg;
+    animation: shoot 11s linear infinite;
+  }
+  .moon {
+    position: absolute;
+    animation: moonrise 1.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .moon > svg {
+    position: relative;
+    animation: float 9s ease-in-out infinite alternate;
+  }
+  .halo {
+    position: absolute;
+    inset: -110%;
+    border-radius: 9999px;
+    background: radial-gradient(closest-side, #8b7bff80, #8b7bff26 45%, transparent);
+    animation: breathe 6s ease-in-out infinite alternate;
   }
 }
 @keyframes twinkle {
   50% {
-    opacity: 0.1;
+    opacity: 0.08;
+    scale: 0.6;
+  }
+}
+@keyframes sway {
+  from {
+    transform: translateX(-5%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateX(5%);
+  }
+}
+/* Seen for a second, then nothing for a while. */
+@keyframes shoot {
+  0% {
+    transform: translateX(0) scaleX(0.2);
+    opacity: 0;
+  }
+  2% {
+    opacity: 1;
+  }
+  9%,
+  100% {
+    transform: translateX(34rem);
+    opacity: 0;
+  }
+}
+@keyframes moonrise {
+  from {
+    transform: translate(-5rem, 11rem) rotate(-35deg);
+    opacity: 0;
+  }
+}
+@keyframes float {
+  from {
+    transform: translateY(-0.3rem) rotate(-3deg);
+  }
+  to {
+    transform: translateY(0.3rem) rotate(3deg);
+  }
+}
+@keyframes breathe {
+  from {
+    transform: scale(0.85);
+    opacity: 0.65;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .night-sky *,
+  .channel [data-mark]::after {
+    animation: none !important;
   }
 }
 

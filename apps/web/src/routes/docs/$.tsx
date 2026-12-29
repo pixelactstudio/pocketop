@@ -40,9 +40,11 @@ function Content({ path }: { path: string }) {
   const MDX = page.body;
   return (
     <DocsPage toc={toc}>
-      <DocsTitle>{page.title}</DocsTitle>
-      <DocsDescription>{page.description}</DocsDescription>
-      <PageActions path={path} />
+      <header className="grid items-center gap-x-6 gap-y-3 border-b pb-6 md:grid-cols-[minmax(0,1fr)_auto]">
+        <DocsTitle>{page.title}</DocsTitle>
+        <DocsDescription className="mb-1 text-pretty md:col-span-full md:row-start-2 md:mb-0">{page.description}</DocsDescription>
+        <PageActions path={path} />
+      </header>
       <DocsBody>
         <MDX components={components} />
       </DocsBody>
