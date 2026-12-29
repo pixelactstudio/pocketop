@@ -8,8 +8,11 @@ import { Icon } from '../parts.tsx';
 export type Column<T> = {
   id: string;
   name: string;
-  /** What to sort by. A column of words begins with A, one of numbers with the largest. */
-  by?: (row: T) => number | string;
+  /**
+   * What to sort by. A column of words begins with A, one of numbers with the largest. A row
+   * without a value (null) stands last either way.
+   */
+  by?: (row: T) => number | string | null;
   /** For its width, and where it goes away on a narrow screen. */
   className?: string;
 };
@@ -100,9 +103,12 @@ export function Table<T>({
   const sortedAt = useRef(0);
 
   const by = columns.find((column) => column.id === sort.by)!.by!;
-  const sorted = [...rows].sort(
-    (a, b) => compare(by(a), by(b)) * (sort.isDown ? -1 : 1) || keyOf(a).localeCompare(keyOf(b)),
-  );
+  const sorted = [...rows].sort((a, b) => {
+    const [x, y] = [by(a), by(b)];
+    const order =
+      x === null || y === null ? Number(x === null) - Number(y === null) : compare(x, y) * (sort.isDown ? -1 : 1);
+    return order || keyOf(a).localeCompare(keyOf(b));
+  });
   useEffect(() => {
     if (!isLive || !rows.length || (held && (isOver.current || Date.now() - sortedAt.current < 5000))) return;
     sortedAt.current = Date.now();
