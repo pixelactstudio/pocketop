@@ -237,7 +237,7 @@
   .list-head { display: flex; align-items: center; gap: 16px; padding: 20px calc(var(--pad) + 16px) 18px; }
   .list-head h1 { margin-right: auto; }
   .caption { display: none; }
-  .segment { display: flex; padding: 3px; border-radius: 999px; background: var(--raised); }
+  .segment { width: fit-content; display: flex; padding: 3px; border-radius: 999px; background: var(--raised); }
   .segment button { height: 30px; padding: 0 16px; border-radius: 999px; font-weight: 500; color: var(--text-quiet); white-space: nowrap; }
   .segment button:hover { color: var(--text); }
   .segment button[aria-pressed='true'] { background: var(--chosen); color: var(--on-chosen); }
@@ -504,12 +504,13 @@
   .mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--raised); color: var(--mark); }
   .mark .quiet { display: flex; }
   .programs .nothing { padding: 16px 0; }
-  .programs .more { margin: 16px auto 0; }
 
   .gone-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 24px var(--pad) 16px; }
 
   /* ---- A page below the tabs */
-  .page { display: flex; flex-direction: column; gap: 24px; padding: 20px var(--pad) 32px; }
+  /* `--in-left` and `--in-right`: the room at the sides, which a graph from edge to edge crosses. */
+  .page, .split-detail { --in-left: var(--pad); --in-right: var(--pad); }
+  .page { display: flex; flex-direction: column; gap: 24px; padding: 20px var(--in-right) 32px var(--in-left); }
   .sheet.page { margin-top: 16px; }
   .page, .split { --ground: var(--sheet); }
   .page-head, .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
@@ -517,12 +518,14 @@
   .page-head .words, .detail-head .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .page-head .actions, .detail-head .actions { justify-content: flex-end; }
   .page .chips, .split-detail .chips { padding: 0; }
+  .section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .section > .section-head { margin-bottom: 0; }
   .section-head .aside { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
 
   /* ---- A list with the details of one entry */
   .split { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; margin-top: 16px; }
   .split-list { min-width: 0; }
-  .split-detail { min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 20px var(--pad) 32px; }
+  .split-detail { min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 20px var(--in-right) 32px var(--in-left); }
   /* It takes the focus so that the keys go into it. Its controls show where the focus is then. */
   .split-detail:focus { outline: none; }
   .split.open > .split-list { display: none; }
@@ -530,8 +533,8 @@
   @media (min-width: 1200px) {
     .split.open { grid-template-columns: minmax(0, 1fr) clamp(360px, 38%, 540px); }
     .split.open > .split-list { display: block; container: list / inline-size; }
-    .split.open > .split-list > .page { padding-inline: 32px 24px; }
-    .split.open > .split-detail { position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; padding-inline: 24px 32px; border-left: 1px solid var(--line); }
+    .split.open > .split-list > .page { --in-left: 32px; --in-right: 24px; }
+    .split.open > .split-detail { --in-left: 24px; --in-right: 32px; position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; border-left: 1px solid var(--line); }
     .detail-back { display: none; }
     .detail-close { display: grid; margin-right: -8px; }
   }
@@ -568,6 +571,74 @@
   .note p { max-width: 36rem; }
   .command { display: flex; align-items: center; gap: 8px; align-self: stretch; padding: 8px 8px 8px 16px; border-radius: 16px; background: var(--raised); }
   .command code { flex: 1; min-width: 0; padding: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  /* ---- Forms */
+  .form { display: flex; flex-direction: column; align-items: stretch; gap: 16px; max-width: 420px; }
+  .form-field { display: flex; flex-direction: column; gap: 4px; }
+  .form-field > label:not(.switch-line) { font-size: 13px; line-height: 18px; color: var(--text-quiet); }
+  .form-field p { font-size: 13px; line-height: 18px; }
+  .form-field .problem { color: var(--critical); }
+  .input { height: 40px; min-width: 0; padding: 0 12px; border: 0; border-radius: 12px; font: inherit; color: inherit; background: var(--raised); }
+  .input:focus-visible { outline-offset: 1px; }
+  .input[aria-invalid] { box-shadow: inset 0 0 0 1px var(--critical); }
+  .input:disabled { opacity: 0.5; }
+  select.input { padding-right: 8px; }
+  select.input option { background: var(--sheet); color: var(--text); }
+  .with-unit { display: flex; align-items: center; gap: 8px; }
+  .number-input { width: 9em; }
+  .time-input { width: 9em; }
+  .switch-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; }
+  .toggle { appearance: none; flex: none; position: relative; width: 44px; height: 24px; border-radius: 12px; background: var(--track); cursor: pointer; }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-quiet); transition: translate 0.15s; }
+  .toggle:checked { background: var(--accent); }
+  .toggle:checked::after { translate: 20px; background: var(--stage); }
+  .toggle:disabled { opacity: 0.5; cursor: default; }
+
+  /* ---- Numbers beside each other */
+  .figures { display: flex; flex-wrap: wrap; gap: 12px 40px; }
+  .figures dt { color: var(--text-quiet); }
+  .figures dd { display: flex; align-items: baseline; gap: 4px; color: var(--text-quiet); }
+  .figures dd b { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.03em; color: var(--text); }
+  .is-old .figures dd b { color: var(--text-quiet); }
+
+  /* ---- Recorded graphs */
+  .graphs { display: flex; flex-direction: column; gap: 16px; margin: 0 calc(-1 * var(--in-right, 0px)) 0 calc(-1 * var(--in-left, 0px)); }
+  .recorded-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 16px; padding: 0 var(--in-right, 16px) 4px var(--in-left, 16px); }
+  .recorded-plot { position: relative; overflow: hidden; touch-action: pan-y; cursor: crosshair; }
+  .recorded-plot:focus-visible { outline-offset: -2px; }
+  .recorded-plot > svg { display: block; width: 100%; height: 100%; }
+  .recorded-plot path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+  .recorded-plot path.across { stroke: var(--line); stroke-width: 1; }
+  .recorded-plot path.line { stroke: var(--accent); stroke-width: 1.75; }
+  .recorded-plot path.line.second { stroke: var(--accent-second); }
+  .recorded-plot path.area { fill: url(#fade260); }
+  .recorded-plot path.between { stroke: var(--ground, var(--stage)); stroke-width: 1.5; }
+  .recorded-plot .bar { fill: var(--accent); }
+  .recorded-plot .bar.second { fill: var(--accent-second); }
+  .recorded-plot .scale { right: calc(var(--in-right, 16px) - 4px); background: color-mix(in srgb, var(--ground, var(--stage)) 85%, transparent); }
+  .recorded-plot .scale.upper { top: 3px; }
+  .recorded-plot .gap { top: 55%; }
+  .recorded-plot .hold .rule { top: 22px; }
+  .recorded-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 16px; text-align: center; pointer-events: none; }
+  .event { position: absolute; bottom: 1px; width: 7px; height: 7px; margin-left: -3px; border-radius: 50%; background: var(--text-faint); pointer-events: none; }
+  .event.warning { background: var(--warning-fill); }
+  .event.critical { background: var(--critical); }
+  .limit path.at { stroke: var(--warning-fill); stroke-width: 1; stroke-dasharray: 4 4; }
+  .limit path.over { stroke: var(--warning-fill); stroke-width: 2.25; }
+  .limit.critical path.at, .limit.critical path.over { stroke: var(--critical); }
+  .limit-word { position: absolute; left: var(--in-left, 16px); font-size: 12px; line-height: 16px; color: var(--warning); pointer-events: none; }
+  .limit-word.critical { color: var(--critical); }
+  .limit-grip { position: absolute; z-index: 2; left: var(--in-left, 16px); height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 600; background: var(--badge-warning); color: var(--on-badge-warning); cursor: ns-resize; touch-action: none; }
+  .limit-grip.critical { background: var(--badge-critical); color: var(--on-badge-critical); }
+  .graph-axis { position: relative; height: 24px; margin-top: -12px; font-size: 12px; line-height: 16px; color: var(--text-faint); }
+  .graph-axis > * { position: absolute; top: 4px; white-space: nowrap; transform: translateX(-50%); }
+  .graph-axis .end { right: var(--in-right, 16px); transform: none; }
+  .graph-axis .pill { top: 2px; z-index: 1; padding: 2px 8px; border-radius: 10px; font-weight: 600; background: var(--chosen); color: var(--on-chosen); }
+  .band { height: 36px; }
+  .band svg { display: block; }
+  .band .ran { fill: var(--layer3); }
+  .band .critical { fill: var(--critical); }
+  .band .warning { fill: var(--warning-fill); }
   /* While the last values are on the screen and not live, they look it. */
   .is-old .number, .is-old .value b, .is-old tbody td b { color: var(--text-quiet); }
   .is-old .live-plot path.line { stroke: var(--old); }

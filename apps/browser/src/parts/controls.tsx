@@ -6,9 +6,9 @@ type Choice<K extends string> = {
   /** For screen readers, such as "Time shown". */
   label: string;
   /** The values and their words, in this order. */
-  options: Partial<Record<K, string>>;
-  value: NoInfer<K>;
-  onChange: (value: K) => void;
+  options: Record<K, string>;
+  value: K;
+  onChange: (value: NoInfer<K>) => void;
 };
 
 function Buttons<K extends string>({ label, options, value, onChange, className }: Choice<K> & { className: string }) {
@@ -39,7 +39,7 @@ export function Ranges({
   onChange: (value: Range) => void;
   ranges?: Range[];
 }) {
-  const options = Object.fromEntries(ranges.map((range) => [range, RANGES[range].button])) as Partial<Record<Range, string>>;
+  const options = Object.fromEntries(ranges.map((range) => [range, RANGES[range].button])) as Record<Range, string>;
   return <Segmented label="Time shown" options={options} value={value} onChange={onChange} />;
 }
 

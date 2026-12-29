@@ -31,3 +31,18 @@ export const Head = ({ name, children, beside }: { name: string; children: React
     {beside}
   </div>
 );
+
+/** A few numbers beside each other, such as the average and the peak of a graph. */
+export const Figures = ({ figures }: { figures: readonly { name: string; value: string; unit?: string }[] }) => (
+  <dl className="figures">
+    {figures.map(({ name, value, unit }) => (
+      <div key={name}>
+        <dt>{name}</dt>
+        <dd>
+          <b>{value}</b>
+          {unit ? <span>{unit}</span> : null}
+        </dd>
+      </div>
+    ))}
+  </dl>
+);
