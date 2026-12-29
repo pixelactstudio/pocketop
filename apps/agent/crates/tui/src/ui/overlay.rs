@@ -4,7 +4,7 @@ use pocketop_core::actions::Signal;
 use pocketop_core::protocol::Telemetry;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
@@ -22,7 +22,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
     };
     // Everything behind it steps back, and a click there closes it.
     for cell in &mut frame.buffer_mut().content {
-        cell.set_fg(theme::BORDER).set_bg(Color::Reset);
+        theme::flatten(cell);
+        cell.set_fg(theme::BORDER);
     }
     targets.push((area, Action::Close));
     match overlay {
@@ -412,7 +413,12 @@ fn draw_help(
         ("Click", "Tabs, rows, column titles, and these hints"),
         ("Click again", "Open the selected row"),
         ("Click a graph", "Go back to that moment"),
-        ("Wheel", "Scroll, or zoom the timeline"),
+        ("Wheel", "Scroll, or go through the time in the history"),
+        ("Right click", "Zoom in there, in the history"),
+        (
+            "Middle click",
+            "Zoom out, and so does the wheel on the ranges",
+        ),
         ("Drag", "Move the timeline"),
     ] {
         lines.push(Line::from(vec![
@@ -422,7 +428,8 @@ fn draw_help(
     }
 
     let height = (lines.len() as u16 + 2).min(area.height);
-    let inner = draw_box(frame, targets, area, (72, height), "Keys");
+    let width = lines.iter().map(Line::width).max().unwrap_or(0) as u16 + 4;
+    let inner = draw_box(frame, targets, area, (width, height), "Keys");
     *offset = (*offset).min(lines.len().saturating_sub(inner.height.into()));
     let total = lines.len();
     let visible: Vec<Line> = lines.into_iter().skip(*offset).collect();

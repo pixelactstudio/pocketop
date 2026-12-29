@@ -20,7 +20,7 @@ use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
-use crate::app::{Action, App, Screen, Source};
+use crate::app::{Action, App, Panel, Screen, Source};
 use crate::commands::{self, COMMANDS};
 use crate::{format, theme};
 use table::Look;
@@ -78,7 +78,7 @@ fn draw_body(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect
     };
     match app.place() {
         Screen::Overview => overview::draw(frame, app, targets, area),
-        Screen::Details => details::draw(frame, app, area),
+        Screen::Details => details::draw(frame, app, targets, area),
         Screen::History => history::draw(frame, app, targets, area),
         Screen::Alerts | Screen::Rules | Screen::Receivers => {
             alerts::draw(frame, app, targets, area)
@@ -86,7 +86,7 @@ fn draw_body(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect
         Screen::Logs => logs::draw(frame, app, targets, area),
         Screen::Processes => {
             let look = look("Reading processes…");
-            let items = &app.snapshot.processes;
+            let items = &app.steady.processes;
             table::draw(
                 frame,
                 targets,
@@ -96,6 +96,18 @@ fn draw_body(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect
                 items,
                 look,
             );
+            // Between the count and the order.
+            let left = table::count("Processes", &app.processes).len() as u16 + 4;
+            let right = table::order(&app.processes).len() as u16 + 2;
+            if app.processes.filter.is_empty() && !app.filtering {
+                let free = Rect {
+                    x: area.x + left,
+                    width: area.width.saturating_sub(left + right),
+                    height: 1,
+                    ..area
+                };
+                draw_paces(frame, app, targets, free);
+            }
         }
         Screen::Services => {
             let look = look("No services yet. Reading them can take a moment");
@@ -139,7 +151,13 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     let worst = firing.iter().map(|alert| alert.severity).max();
     let badge = worst.map(|worst| {
         let (mark, color) = table::mark(worst);
-        format!("{mark}{} ", firing.len()).fg(color).bold()
+        // Not right next to the light of the current tab.
+        let gap = if app.screen == Screen::Alerts {
+            " "
+        } else {
+            ""
+        };
+        format!("{gap}{mark}{} ", firing.len()).fg(color).bold()
     });
     // Clear to see, because nothing else changes on the screen. A click goes on.
     let mark = |text: &'static str| {
@@ -182,10 +200,8 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     }
     for (index, tab) in Screen::TABS.into_iter().enumerate() {
         let style = if app.screen == tab {
-            Style::new()
-                .fg(theme::ACCENT)
-                .bg(theme::SELECTED)
-                .add_modifier(Modifier::BOLD)
+            let style = Modifier::BOLD | Modifier::REVERSED;
+            Style::new().fg(theme::ACCENT).add_modifier(style)
         } else {
             Style::new().fg(theme::DIM)
         };
@@ -199,14 +215,20 @@ fn draw_header(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     }
     let used = draw_buttons(frame, targets, area, tabs);
 
+    // Not twice on one screen.
+    let shown = |panel| app.place() == Screen::Overview && app.layout.has(panel);
     let mut parts: Vec<Line> = Vec::new();
-    if let Some(cpu) = &app.snapshot.cpu {
+    if let Some(cpu) = &app.snapshot.cpu
+        && !shown(Panel::Cpu)
+    {
         parts.push(labelled("CPU", cpu.usage.into()));
     }
-    if let Some(memory) = &app.snapshot.memory {
+    if let Some(memory) = &app.snapshot.memory
+        && !shown(Panel::Memory)
+    {
         parts.push(labelled("MEM", percent(memory.used, memory.total)));
     }
-    if app.ready {
+    if app.ready && !shown(Panel::Network) {
         // Always as wide, so the readings next to it do not move all the time.
         parts.push(Line::from(vec![
             "↓".fg(theme::DOWN),
@@ -249,7 +271,7 @@ fn draw_footer(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) 
     let mut free = usize::from(area.width);
     let mut add = |key: String, hint: &str, action, reserve: usize| {
         let parts = [
-            (format!(" {key}").fg(theme::ACCENT), action),
+            (format!(" {key}").fg(theme::TEXT).bold(), action),
             (format!(" {hint} ").fg(theme::DIM), action),
         ];
         let width: usize = parts.iter().map(|(text, _)| text.width()).sum();
@@ -317,7 +339,7 @@ fn draw_parts(frame: &mut Frame, area: Rect, used: u16, parts: Vec<Line>) -> Vec
 fn labelled(label: &'static str, percent: f64) -> Line<'static> {
     Line::from(vec![
         format!("{label} ").fg(theme::DIM),
-        format!("{percent:>3.0}%").fg(theme::load(percent / 100.0)),
+        format!("{percent:>3.0}%").fg(theme::level(percent / 100.0)),
     ])
 }
 
@@ -376,15 +398,68 @@ fn draw_choices<'a>(
     draw_buttons(frame, targets, area, buttons.collect())
 }
 
+/// How often the lists of processes change, at the right end of a free part of a border.
+fn draw_paces(frame: &mut Frame, app: &App, targets: &mut Targets, free: Rect) {
+    const LABEL: &str = " every ";
+    let steady = &app.steady;
+    let name = |pace: i64| format!("{pace}s");
+    let width = |paces: &[i64]| -> u16 {
+        let names = paces.iter().map(|pace| name(*pace).len() + 2);
+        (LABEL.len() + names.sum::<usize>()) as u16
+    };
+    // In a narrow window only the current one, and a click goes to the next.
+    let has_all = width(&steady.paces) + 12 <= free.width;
+    let shown = if has_all {
+        &steady.paces[..]
+    } else {
+        &[steady.pace]
+    };
+    let width = width(shown);
+    if width > free.width {
+        return;
+    }
+    let mut place = Rect {
+        x: free.right() - width,
+        width,
+        ..free
+    };
+    frame.render_widget(LABEL.fg(theme::DIM), place);
+    place.x += LABEL.len() as u16;
+    place.width -= LABEL.len() as u16;
+    let longer = steady.paces.iter().find(|pace| **pace > steady.pace);
+    let next = longer.or(steady.paces.first()).copied();
+    let choices = shown.iter().map(|&pace| {
+        let action = Action::Pace(if has_all { pace } else { next.unwrap_or(pace) });
+        (name(pace), (pace == steady.pace).into(), action)
+    });
+    draw_choices(frame, targets, place, choices);
+}
+
+/// A box, so that it is plain to see where a part of a screen starts and ends.
 fn panel(title: impl Into<String>) -> Block<'static> {
+    section(title, theme::ACCENT)
+}
+
+/// The same with a name in the color of what is in it.
+fn section(title: impl Into<String>, color: Color) -> Block<'static> {
     let title = title.into();
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(theme::BORDER);
+        .border_style(theme::faded(theme::DIM));
     if title.is_empty() {
         return block;
     }
-    block.title(Line::from(format!(" {title} ")).fg(theme::ACCENT))
+    block.title(Line::from(format!(" {title} ")).fg(color).bold())
+}
+
+/// The place for names and choices in the upper border of a box.
+fn border_of(area: Rect) -> Rect {
+    Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(2),
+        height: area.height.min(1),
+        ..area
+    }
 }
 
 /// Draws a panel and returns the space inside it, with a column free on each side.
@@ -435,8 +510,8 @@ fn draw_agent_needed(frame: &mut Frame, app: &App, area: Rect, what: &str, title
     frame.render_widget(Text::from(text).centered(), place);
 }
 
-/// `label ■■■■···· text`, exactly `width` wide.
-fn meter(label: &str, percent: f64, text: &str, width: u16) -> Line<'static> {
+/// `label ━━━╾──── text`, exactly `width` wide. The bar has the color until it needs a look.
+fn meter(color: Color, label: &str, percent: f64, text: &str, width: u16) -> Line<'static> {
     let label = if label.is_empty() {
         String::new()
     } else {
@@ -446,11 +521,13 @@ fn meter(label: &str, percent: f64, text: &str, width: u16) -> Line<'static> {
     let used = Span::raw(&label).width() + Span::raw(&text).width();
     let bar = (width as usize).saturating_sub(used);
     let ratio = (percent / 100.0).clamp(0.0, 1.0);
-    let filled = (bar as f64 * ratio).round() as usize;
+    // In halves of a cell, and something that is there never looks like nothing.
+    let halves = (bar as f64 * 2.0 * ratio).ceil() as usize;
+    let filled = "━".repeat(halves / 2) + if halves % 2 == 1 { "╾" } else { "" };
     Line::from(vec![
         label.fg(theme::DIM),
-        "■".repeat(filled).fg(theme::load(ratio)),
-        "·".repeat(bar - filled).fg(theme::BORDER),
+        filled.fg(theme::status(color, ratio)),
+        "─".repeat(bar - halves.div_ceil(2)).fg(theme::BORDER),
         text.fg(theme::TEXT),
     ])
 }
@@ -519,7 +596,7 @@ fn percent(part: u64, whole: u64) -> f64 {
 fn celsius(value: f32, critical: Option<f32>) -> Span<'static> {
     // Without a limit from the sensor, 100 °C is where most chips slow down or stop.
     let limit = critical.filter(|limit| *limit > 0.0).unwrap_or(100.0);
-    let color: Color = theme::load((value / limit).into());
+    let color: Color = theme::level((value / limit).into());
     format!("{value:.0}°C").fg(color)
 }
 

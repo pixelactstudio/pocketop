@@ -46,21 +46,24 @@ const fn command(
 /// The screens that show what happens now.
 const LIVE: &[Screen] = &[Overview, Processes, Services, Containers, Ports, Details];
 const TABLES: &[Screen] = &[
-    Processes, Services, Containers, Ports, History, Alerts, Rules, Receivers, Logs,
+    Overview, Processes, Services, Containers, Ports, History, Alerts, Rules, Receivers, Logs,
 ];
 /// Where the arrows to the side are free.
 const LISTS: &[Screen] = &[
-    Processes, Services, Containers, Ports, Alerts, Rules, Receivers, Logs,
+    Overview, Processes, Services, Containers, Ports, Alerts, Rules, Receivers, Logs,
 ];
+/// The lists that change only every few seconds.
+const PACED: &[Screen] = &[Overview, Processes];
 const MOVING: &[Screen] = &[
-    Processes, Services, Containers, Ports, History, Alerts, Rules, Receivers, Logs, Details,
+    Overview, Processes, Services, Containers, Ports, History, Alerts, Rules, Receivers, Logs,
+    Details,
 ];
 
 // One line each, so the list can be read as a table.
 #[rustfmt::skip]
 pub const COMMANDS: &[Command] = &[
     // What the current screen is about, most important first.
-    command(&[key(KeyCode::Left)], "Move", "Move the cursor to the past", Action::Step(-1), &[History]),
+    command(&[key(KeyCode::Left)], "Time", "Move the cursor to the past", Action::Step(-1), &[History]),
     command(&[key(KeyCode::Right)], "", "Move the cursor towards now", Action::Step(1), &[History]),
     command(&[char('+'), char('=')], "Zoom", "Zoom in at the cursor", Action::Zoom(1), &[History]),
     command(&[char('-')], "", "Zoom out", Action::Zoom(-1), &[History]),
@@ -73,6 +76,8 @@ pub const COMMANDS: &[Command] = &[
     command(&[char('g')], "", "Total by app, user, service, container or address", Action::NextGroup, &[History]),
     command(&[char('a')], "", "Addresses that the selected app talked to", Action::Addresses, &[History]),
 
+    command(&[char('v')], "View", "Switch between programs, processes and tree", Action::NextPane, &[Overview]),
+    command(&[key(KeyCode::Enter), char(' ')], "Open", "Show the processes of the program, or look closely at one", Action::Open, &[Overview]),
     command(&[key(KeyCode::Enter)], "Details", "Look closely at the process", Action::Open, &[Processes, Ports]),
     command(&[key(KeyCode::Enter)], "Logs", "Read the logs of the service", Action::Open, &[Services]),
     command(&[key(KeyCode::Enter)], "Processes", "Show the processes in the container", Action::Open, &[Containers]),
@@ -88,14 +93,16 @@ pub const COMMANDS: &[Command] = &[
     command(&[char('x'), key(KeyCode::Delete)], "Remove", "Remove the receiver", Action::Remove, &[Receivers]),
     command(&[char('/')], "Filter", "Filter the list", Action::Filter, TABLES),
     command(&[char('x'), key(KeyCode::Delete)], "End", "End the process", Action::End, &[Processes, Details]),
+    // Without a hint, so that there is room for how long the computer has been running.
+    command(&[char('x'), key(KeyCode::Delete)], "", "End the process", Action::End, &[Overview]),
     // Windows has no nice values.
     #[cfg(unix)]
-    command(&[char('n')], "", "Change the priority (nice value) of the process", Action::Priority, &[Processes, Details]),
+    command(&[char('n')], "", "Change the priority (nice value) of the process", Action::Priority, &[Overview, Processes, Details]),
     command(&[char('R')], "Restart", "Restart the service", Action::Restart, &[Services]),
     command(&[char('t')], "Tree", "Show processes below their parents", Action::ToggleTree, &[Processes]),
-    command(&[char('t')], "", "Show processes below their parents", Action::ToggleTree, &[History]),
+    command(&[char('t')], "", "Show processes below their parents", Action::ToggleTree, &[Overview, History]),
     command(&[char('p')], "Processes", "Show the processes of the service", Action::ItsProcesses, &[Services]),
-    command(&[char('l')], "", "Read the logs of its service", Action::ItsLogs, &[Processes, Details]),
+    command(&[char('l')], "", "Read the logs of its service", Action::ItsLogs, &[Overview, Processes, Details]),
     command(&[char('f')], "Follow", "Keep showing the newest lines", Action::Follow, &[Logs]),
     command(&[char('s')], "Level", "Only warnings, only critical, or all lines", Action::NextSeverity, &[Logs]),
     command(&[char('a')], "All", "Read the logs of all services", Action::AllLogs, &[Logs]),
@@ -103,6 +110,8 @@ pub const COMMANDS: &[Command] = &[
     command(&[char('v')], "View", "Switch between firing, history, rules and receivers", Action::NextPane, &[Alerts, Rules, Receivers]),
     command(&[char('a')], "", "Make a rule", Action::NewRule, &[Alerts]),
     command(&[char('m')], "", "Add a receiver, to get messages", Action::NewReceiver, &[Alerts, Rules]),
+    command(&[char('+'), char('=')], "", "Change the list of processes less often, for more time to read it", Action::ChangePace(1), PACED),
+    command(&[char('-')], "", "Change the list of processes more often", Action::ChangePace(-1), PACED),
     command(&[char('z')], "Pause", "Pause or continue the display", Action::Pause, LIVE),
     command(&[char('h')], "History", "Go back in time", Action::Show(History), &[Overview, Processes]),
     command(&[char('h')], "History", "Look for it in the past", Action::ItsHistory, &[Details]),

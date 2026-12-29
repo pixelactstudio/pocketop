@@ -8,13 +8,15 @@ use ratatui::text::{Line, Span};
 
 use super::graph::{draw_bar, draw_dots};
 use super::table::{Look, draw_in, filter, mark};
-use super::{Targets, draw_agent_needed, draw_choices, draw_panel, draw_split, panel};
+use super::{Targets, border_of, draw_agent_needed, draw_choices, draw_panel, draw_split, panel};
 use crate::app::{Action, App};
 use crate::past::{CHARTS, Chart, GROUPS, PANES, Pane, Past, SPANS, Unit};
 use crate::{format, theme};
 
-/// Names and values to the left of the charts.
+/// Names and values to the left of the charts, below each other or, from `WIDE` on, side by side.
 const GUTTER: u16 = 13;
+const WIDE_GUTTER: u16 = 23;
+const WIDE: u16 = 100;
 const MINUTE: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MINUTE;
 
@@ -50,7 +52,7 @@ fn draw_timeline(
     charts: &[usize],
 ) {
     let inner = draw_panel(frame, area, panel("History"));
-    let border = Rect { height: 1, ..area };
+    let border = border_of(area);
     let width: u16 = SPANS.iter().map(|(name, _)| name.len() as u16 + 2).sum();
     let place = Rect {
         x: border.right().saturating_sub(width + 2),
@@ -78,8 +80,12 @@ fn draw_timeline(
         frame.render_widget(dates, left);
     }
 
+    let gutter = match inner.width {
+        WIDE.. => WIDE_GUTTER,
+        _ => GUTTER,
+    };
     let [_, right] =
-        Layout::horizontal([Constraint::Length(GUTTER), Constraint::Min(0)]).areas(inner);
+        Layout::horizontal([Constraint::Length(gutter), Constraint::Min(0)]).areas(inner);
     // The marks for events and the labels for the time come below the charts.
     past.plot = Rect {
         height: inner.height.saturating_sub(1),
@@ -135,7 +141,7 @@ fn draw_timeline(
     if events > 0 {
         let place = Rect {
             x: inner.x,
-            width: GUTTER,
+            width: gutter,
             ..marks
         };
         frame.render_widget("Events".fg(theme::DIM), place);
@@ -151,7 +157,9 @@ fn draw_timeline(
             {
                 cell.set_symbol("│");
             }
-            cell.set_fg(theme::ACCENT);
+            theme::flatten(cell);
+            // Not a color that a chart has.
+            cell.set_fg(theme::TEXT);
         }
     }
     let axis = Rect {
@@ -211,46 +219,57 @@ fn draw_chart(
         width: past.plot.width,
         ..area
     };
+    let is_focus = index == past.focus;
+    // A rate has no limit that it could be close to.
+    let color = |value: f64| match chart.unit {
+        Unit::Rate if is_focus => chart.color,
+        Unit::Rate => theme::faded(chart.color),
+        // The table below explains the chart in focus, so the others step back.
+        _ if is_focus => theme::status(chart.color, value / 100.0),
+        _ => theme::faded(theme::status(chart.color, value / 100.0)),
+    };
     for (column, bar) in bars.iter().enumerate() {
         let Some(bar) = bar else { continue };
         let column = column as u16;
-        let color = chart
-            .color
-            .unwrap_or_else(|| theme::load(bar.average / 100.0));
-        draw_bar(frame, plot, column, (bar.average / scale).max(0.001), color);
+        let ratio = (bar.average / scale).max(0.001);
+        draw_bar(frame, plot, column, ratio, color(bar.average));
         if bar.peak > bar.average {
-            let color = chart.color.unwrap_or_else(|| theme::load(bar.peak / 100.0));
             draw_dots(
                 frame,
                 plot,
                 column,
                 bar.peak / scale,
-                theme::shade(color, 0.4),
+                theme::faded(color(bar.peak)),
             );
         }
     }
 
     let gutter = Rect {
-        width: GUTTER - 1,
+        width: (plot.x - area.x).saturating_sub(1),
         ..area
     };
     targets.push((gutter, Action::Chart(index)));
-    let name = if index == past.focus {
+    let name = if is_focus {
         chart.name.fg(theme::ACCENT).bold()
     } else {
         chart.name.fg(theme::DIM)
     };
     let here = cursor.and_then(|column| *bars.get(usize::from(column))?);
     let value = match here {
-        Some(bar) => {
-            let color = chart
-                .color
-                .unwrap_or_else(|| theme::load(bar.average / 100.0));
-            show(chart, bar.average).fg(color)
-        }
+        Some(bar) => show(chart, bar.average).fg(color(bar.average)),
         None => "no data".fg(theme::BORDER),
     };
     let max = format!("max {}", show(chart, top)).fg(theme::DIM);
+    if area.width >= WIDE {
+        // The name and its numbers read as one, and the free line below keeps the charts apart.
+        let mut lines = gutter.rows();
+        let (Some(first), Some(second)) = (lines.next(), lines.next()) else {
+            return;
+        };
+        draw_split(frame, first, name.into(), value.into());
+        draw_split(frame, second, Line::default(), max.into());
+        return;
+    }
     for (line, text) in gutter.rows().zip([name, value, max]) {
         frame.render_widget(text, line);
     }
@@ -452,12 +471,7 @@ fn draw_pane(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect
         }
     }
 
-    let border = Rect {
-        x: area.x + 2,
-        width: area.width.saturating_sub(4),
-        height: 1,
-        ..area
-    };
+    let border = border_of(area);
     let events = past.events.answer.as_ref().map_or(0, Vec::len);
     let panes = PANES.iter().enumerate().map(|(index, (name, pane))| {
         let name = match pane {

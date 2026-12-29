@@ -218,26 +218,31 @@ the one of the system, so the interface would use the defaults.
 |---|---|---|
 | `face` | `"default"` | The program that `pocketop` opens: the built-in interface, or the name of [another one](faces.md). The settings below are only for the built-in one |
 | `theme` | `"dark"` | `dark`, `light`, `contrast`, `catppuccin`, `gruvbox`, `terminal` or one of your own |
+| `every` | `"3s"` | How often the lists of processes change, `1s` to `60s`. They show the average of that time |
 
 ### `[ui.overview]`
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `top` | `["cpu"]` | Panels over the full width |
-| `left` | `["memory", "battery", "network"]` | Panels on the left |
-| `right` | `["disks", "gpu", "temperatures"]` | Panels on the right |
+| `row` | `["memory", "disks", "network", "hardware"]` | Panels next to each other, with a few numbers each |
+| `left` | `[]` | Panels on the left |
+| `right` | `[]` | Panels on the right |
+| `bottom` | `["processes"]` | Panels over the full width, below all others |
 | `split` | `50` | Width of the left side in percent, 20 to 80 |
 | `heights` | `{}` | Fixed heights in lines, 3 to 100, such as `{ cpu = 12 }`. The other panels share the rest |
 
-Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures` and `processes`.
-Each can be there once.
+Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures`, `hardware` and
+`processes`. Each can be there once. With `top`, `left` or `right` in the file, but neither `row` nor
+`bottom`, the defaults are those of version 0.2: `row` and `bottom` are empty, `left` is
+`["memory", "battery", "network"]` and `right` is `["disks", "gpu", "temperatures"]`.
 
 ### `[ui.themes.<name>]`
 
 | Setting | Meaning |
 |---|---|
 | `base` | The theme to start from |
-| `background`, `text`, `dim`, `border`, `accent`, `selected`, `good`, `warn`, `bad`, `down`, `up` | A color: `"#rrggbb"`, a number of the 256-color palette, or `"none"` for what the terminal uses |
+| `background`, `text`, `dim`, `border`, `accent`, `selected`, `good`, `warn`, `bad`, `down`, `up`, `cpu`, `memory`, `disk`, `gpu` | A color: `"#rrggbb"`, a number of the 256-color palette, or `"none"` for what the terminal uses |
 
 ## An example
 
