@@ -44,6 +44,10 @@ contain a version, so links stay the same:
 The version is such as `0.1.1-nightly.20261228.11`, with the number of the run at the end. The file
 `VERSION` in the release says it, and installed nightly builds ask for that file.
 
+Each build also gets a release of its own, such as `v0.1.1-nightly.20261228.11`, with the changes since
+the build before it. These stay, so that an older build can be downloaded again. Nothing asks them for
+updates. The tag rules of the repository do not allow deleting their tags.
+
 `gh workflow run nightly.yml` starts one by hand. While the repository is private, that is the only
 way: nobody else could download the result, and the macOS builds use up the free minutes.
 
