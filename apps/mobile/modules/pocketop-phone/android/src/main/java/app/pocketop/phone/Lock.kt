@@ -76,6 +76,15 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
   private var cover: Dialog? = null
   private var isRecreated = false
 
+  /** This activity came after one that went down to start anew, as for another density. */
+  private var turned = false
+
+  /** A link was handed to this activity: its page wins over those from before. */
+  var isLinked = false
+
+  /** True once after the activity was started anew. */
+  fun takeTurned() = turned.also { turned = false }
+
   /** What waits for the answer of the person. */
   private var asking: ((Boolean) -> Unit)? = null
 
@@ -174,6 +183,7 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
   override fun onActivityCreated(activity: Activity, saved: Bundle?) {
     if (activity !is ReactActivity) return
     if (!isRecreated) state.start(asks())
+    turned = isRecreated
     isRecreated = false
     publish()
     hide(activity)
@@ -195,6 +205,7 @@ internal object Lock : Application.ActivityLifecycleCallbacks {
   override fun onActivityDestroyed(activity: Activity) {
     if (activity !is ReactActivity) return
     isRecreated = activity.isChangingConfigurations
+    isLinked = false
     uncover()
     answered(false)
   }

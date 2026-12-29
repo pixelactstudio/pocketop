@@ -12,7 +12,7 @@ import ProcessPage from '@/app/machine/[id]/process';
 import ServicePage from '@/app/machine/[id]/service';
 import { TopBar } from '@/ui/bars';
 import { Segments } from '@/ui/button';
-import { useKept } from '@/ui/kept';
+import { useForget, useKept } from '@/ui/kept';
 import { ListAndPage } from '@/ui/list-page';
 import { useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
@@ -46,6 +46,12 @@ export default function Running() {
   const [search, setSearch] = useKept<string | null>('search', () => null);
   const [sort, setSort] = useKept<Sort>('sort', () => SORTS.find((one) => one.toLowerCase() === asked.sort) ?? 'CPU');
   const [tree, setTree] = useKept('tree', () => false);
+  const forget = useForget();
+  // The filter and the opened branches belong to the list that is shown.
+  const show = (next: Part) => {
+    if (next !== part) forget('filter', 'opened');
+    setPart(next);
+  };
 
   const searching = search !== null;
   useEffect(() => {
@@ -60,7 +66,7 @@ export default function Running() {
 
   const above = (
     <View style={styles.parts}>
-      <Segments label="What to show" options={PARTS} value={part} onChange={setPart} />
+      <Segments label="What to show" options={PARTS} value={part} onChange={show} />
     </View>
   );
   const list = { above, search, onSearch: () => setSearch('') };

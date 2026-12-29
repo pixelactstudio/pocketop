@@ -12,17 +12,6 @@ import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
 
-/**
- * Whether the activity was last destroyed to start anew, such as for another density on the other
- * screen of a foldable, and not because the app ended.
- */
-internal object Restart {
-  var turned = false
-
-  /** True once after it. */
-  fun take() = turned.also { turned = false }
-}
-
 /** What has to be there before JavaScript. Expo finds it by its name. */
 class PocketopPhonePackage : Package {
   override fun createApplicationLifecycleListeners(context: Context): List<ApplicationLifecycleListener> = listOf(
@@ -50,16 +39,13 @@ class PocketopPhonePackage : Package {
 
       override fun onNewIntent(intent: Intent?): Boolean {
         if (intent != null) (activityContext as? Activity)?.intent = intent
+        if (intent?.data != null) Lock.isLinked = true
         return false
       }
 
       override fun onResume(activity: Activity?) {
         Reading.opened(activityContext.applicationContext)
         Updater.opened(activityContext.applicationContext)
-      }
-
-      override fun onDestroy(activity: Activity?) {
-        Restart.turned = activity?.isChangingConfigurations == true
       }
     }
   )

@@ -21,7 +21,7 @@ import { feedWidgetsWhileOpen } from '@/phone';
 import { getSettings, useSettings } from '@/settings';
 import { reportCrash, startTelemetry } from '@/telemetry';
 import { Consent } from '@/ui/consent';
-import { useRestarted } from '@/ui/kept';
+import { kept, useStartKept } from '@/ui/kept';
 import { useReducedMotion } from '@/ui/motion';
 import { ThemeSetting, useScheme, useTheme } from '@/ui/theme';
 import { touched } from '@/ui/touched';
@@ -51,17 +51,17 @@ export default function Layout() {
     const subscription = AppState.addEventListener('change', touched);
     return () => subscription.remove();
   }, []);
-  const restarted = useRestarted();
+  useStartKept();
   return (
     <GestureHandlerRootView style={styles.fill} onTouchStart={touched}>
       <ThemeSetting value={useSettings().theme}>
-        <Pages restarted={restarted} />
+        <Pages />
       </ThemeSetting>
     </GestureHandlerRootView>
   );
 }
 
-function Pages({ restarted }: { restarted: boolean }) {
+function Pages() {
   const scheme = useScheme();
   const theme = useTheme();
   const still = useReducedMotion();
@@ -80,34 +80,37 @@ function Pages({ restarted }: { restarted: boolean }) {
           </Stack.Protected>
         </Stack>
         {/* After the pages, so that they are there to be put back. */}
-        <KeptPages back={restarted} />
+        <KeptPages />
         <Consent />
       </Lock>
     </ThemeProvider>
   );
 }
 
-/** Which pages are open, for the activity that comes after this one. */
-let pages: ReturnType<ReturnType<typeof useNavigationContainerRef>['getRootState']> | undefined;
-
 /**
  * Another density starts the activity anew, and every page with it. The JavaScript lives on, so it
  * puts the pages back. Below the lock, as they were: nothing here exists while the app starts locked.
  */
-function KeptPages({ back }: { back: boolean }) {
+function KeptPages() {
   const navigation = useNavigationContainerRef();
   useEffect(() => {
-    const kept = back ? pages : undefined;
-    // After the effects of the navigator above, which cannot be told anything before them.
-    const later = kept && setTimeout(() => navigation.reset(kept));
-    const stop = navigation.addListener('state', () => {
-      pages = navigation.getRootState();
+    const show = () => {
+      const pages = navigation.getRootState();
+      if (pages) kept.show(pages);
+    };
+    // After the effects of the navigator above, which cannot be told anything before them. By then
+    // Android has also handed over a link that was tapped, whose page stays.
+    const later = setTimeout(() => {
+      const back = kept.takePages();
+      if (back && !phone.linked()) navigation.reset(back);
+      show();
     });
+    const stop = navigation.addListener('state', show);
     return () => {
       clearTimeout(later);
       stop();
     };
-  }, [navigation, back]);
+  }, [navigation]);
   return null;
 }
 
