@@ -7,12 +7,14 @@ use std::path::Path;
 use std::process::Command;
 use std::{env, fmt};
 
-use super::{advice, confirm_purge};
+use super::{advice, confirm_purge, shortcut};
 use crate::{Result, client};
 
 const PROGRAM: &str = "/usr/local/bin/pocketop";
 /// Where packages put it. They also replace and remove it.
 const PACKAGED: &str = "/usr/bin/pocketop";
+/// Also for packages. In /usr/bin, `pacman` would refuse to install when there is another `pkt`.
+const SHORTCUT: &str = "/usr/local/bin/pkt";
 const CONFIG_DIR: &str = "/etc/pocketop";
 const STATE_DIR: &str = "/var/lib/pocketop";
 const UNIT_DIR: &str = "/etc/systemd/system";
@@ -172,6 +174,8 @@ pub fn install(helper: bool) -> Result {
          `pocketop` opens the interface, `pocketop status` shows what the agent does.",
         name_of(owner)
     );
+    let program = if packaged { PACKAGED } else { PROGRAM };
+    shortcut::add(Path::new(SHORTCUT), Path::new(program));
     Ok(())
 }
 
@@ -187,6 +191,7 @@ pub fn uninstall(purge: bool) -> Result {
     }
     let present = present(&[UNITS, HELPER_UNITS, UPDATE_UNITS].concat());
     perform(&uninstall_steps(&present, packaged, purge))?;
+    shortcut::remove(Path::new(SHORTCUT))?;
     if packaged {
         println!("\nRemove the package to delete the program as well.");
     }

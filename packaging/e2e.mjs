@@ -277,9 +277,13 @@ function install() {
   console.log(succeeds(asRoot(resolve(built), ["install"])));
   if (windows) {
     const now = searchPath();
+    const short = run("C:\\Program Files\\pocketop\\pkt.exe", ["--version"]);
+    check("pkt is short for it", short.status === 0, short.text);
     const there = now.startsWith(searchPathBefore) && now.endsWith("C:\\Program Files\\pocketop");
     return check("it is in the search path", there, now);
   }
+  const short = succeeds(run("readlink", ["/usr/local/bin/pkt"]));
+  check("pkt is short for it", short === paths.program, short);
   const owner = (path, format) => succeeds(run("sudo", ["stat", "-c", format, path]));
   const me = succeeds(run("id", ["-un"]));
   const socket = owner(paths.socket, "%U %a");
@@ -739,7 +743,7 @@ async function uninstall() {
     for (const name of ["pocketop", "pocketop-helper"]) check(`no service ${name}`, !service(name));
     const places = windows
       ? ["C:\\Program Files\\pocketop", "C:\\Users\\pocketop"]
-      : [paths.program, "/run/pocketop", "/run/pocketop-helper"];
+      : [paths.program, "/usr/local/bin/pkt", "/run/pocketop", "/run/pocketop-helper"];
     for (const place of places) check(`no ${place}`, !there(place));
   };
 

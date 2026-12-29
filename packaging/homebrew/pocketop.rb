@@ -28,6 +28,7 @@ class Pocketop < Formula
 
   def install
     bin.install "pocketop"
+    bin.install_symlink "pocketop" => "pkt"
     bash_completion.install "completions/pocketop.bash" => "pocketop"
     zsh_completion.install "completions/pocketop.zsh" => "_pocketop"
     fish_completion.install "completions/pocketop.fish"
