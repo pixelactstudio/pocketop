@@ -684,6 +684,7 @@ async fn names_are_only_for_what_a_client_has_seen() {
                 down_bytes: 1 << 20,
                 up_bytes: 0,
             }],
+            ended: Vec::new(),
         }),
     };
     agent.history.record(traffic);

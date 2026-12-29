@@ -8,7 +8,7 @@ use crate::Result;
 use crate::client::{call, clean, connect, duration, unexpected};
 
 const MINUTE: i64 = 60_000;
-/// Failed services are told for this long.
+/// Failed services and crashes are told for this long.
 const EVENTS: i64 = 60 * MINUTE;
 
 pub async fn explain() -> Result {
@@ -26,7 +26,12 @@ pub async fn explain() -> Result {
             to: now,
         },
         // Alerts are told apart from these.
-        kinds: vec![EventKind::Agent, EventKind::Service],
+        kinds: vec![
+            EventKind::Agent,
+            EventKind::Service,
+            EventKind::Crash,
+            EventKind::OutOfMemory,
+        ],
         limit: 100,
     };
     let Reply::Events(events) = call(&mut agent, events).await? else {

@@ -11,4 +11,8 @@ started: number,
 /**
  * Nothing while it still runs.
  */
-ended: number | null, cpuMs: number, memoryPeak: number, };
+ended: number | null, 
+/**
+ * Whether it ended right then. Otherwise it was seen for the last time then, and ended later.
+ */
+exact: boolean, cpuMs: number, memoryPeak: number, };

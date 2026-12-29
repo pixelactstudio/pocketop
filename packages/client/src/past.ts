@@ -68,6 +68,8 @@ export const EVENT_ICONS = {
   alertResolved: 'done',
   device: 'device',
   action: 'device',
+  crash: 'program',
+  outOfMemory: 'memory',
 } as const satisfies Record<EventKind, string>;
 
 export type Level = 1 | 2 | 3 | 4 | 5;

@@ -148,6 +148,7 @@ message is sent.
 | Disks | `/proc/mounts`, `/proc/diskstats`, `statvfs` | Volumes and their counters |
 | Network | Counters of all interfaces, over netlink | Counters of each interface |
 | Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
+| How programs end | An eBPF program in the kernel | |
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
 | Services | systemd, over the system bus. Without a bus, `systemctl` | Service control manager |
@@ -190,6 +191,35 @@ the running kernel from the kernel's own description of its data types.
 Without that right, such as in the interface without an agent, or on a kernel that does not allow it, the
 same numbers come from the files in `/proc`. Then a cheap system call asks for the CPU time of each process,
 and only the files of those that have run are read.
+
+## How programs end
+
+Between two looks at the processes, one can end without anybody seeing how. So on Linux 5.11 or newer, a third small
+eBPF program runs in the kernel whenever a process ends. It keeps two things:
+
+- **When a process ended that the agent knew**, so that the history has the exact time. Those that came and went
+  between two looks are not kept. That is why a large build with thousands of short processes costs almost
+  nothing: about half a microsecond for each.
+- **Which program crashed**, also when it ran only for a moment, with the signal, the time, the service and the
+  container.
+
+A crash is an end by one of the signals that mean an error in the program: `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`,
+`SIGFPE`, `SIGSYS` or `SIGTRAP`. When the kernel ends a program with `SIGKILL` because memory ran out, on the whole
+machine or in its container, that is an event of its own. A program that ends by itself, even with an error, or that
+somebody stops or kills, is none.
+
+A program that crashes all the time does not fill the list. Crashes between two looks at the processes are one event
+with their number. After five such events, there is only one about every hour, which says how often it was. Other
+programs still get theirs.
+
+Good to know:
+
+- When the system writes a core dump, the process ends only after that. The time is then up to some seconds after the
+  error.
+- The kernel keeps 15 bytes of a name. The agent knows the rest if it has seen the process before, and since
+  Linux 6.16 for all but scripts.
+- The service and the container are only known with cgroup v2, which all current distributions use.
+- Without the rights for eBPF, all else works as before, only without these events and exact times.
 
 ## Network use per process
 

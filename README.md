@@ -194,6 +194,7 @@ pocketop telemetry off
 | Temperatures | yes | rarely shared by the system | yes |
 | Battery | yes | yes | no |
 | Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | no |
+| Programs that crash or run out of memory | yes, Linux 5.11 or newer | no | no |
 
 On Linux, a sleeping GPU is shown as asleep and not read, because reading would wake it.
 

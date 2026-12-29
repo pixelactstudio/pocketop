@@ -33,6 +33,7 @@ struct Entry {
     started: i64,
     appeared: i64,
     ended: i64,
+    exact: bool,
 }
 
 impl Entry {
@@ -488,7 +489,7 @@ impl Store {
         // The newest entry of each process first. The numbers of the entries go up, whatever the
         // clock does.
         let mut statement = self.db.prepare_cached(
-            "SELECT id, pid, started, appeared, ended FROM session
+            "SELECT id, pid, started, appeared, ended, exact FROM session
              WHERE ended >= ?1 AND appeared < ?2 AND app IN (SELECT value FROM json_each(?3))
              ORDER BY pid, id DESC",
         )?;
@@ -500,6 +501,7 @@ impl Store {
                 started: row.get::<_, i64>(2)?.saturating_mul(1000),
                 appeared: row.get(3)?,
                 ended: row.get(4)?,
+                exact: row.get(5)?,
             })
         };
         // The entries of each run, the last one first.
@@ -565,6 +567,7 @@ impl Store {
                 started: last.started,
                 // The start is only known to the second.
                 ended: (last.ended != RUNNING).then_some(last.ended.max(last.started)),
+                exact: last.exact,
                 cpu_ms: 0,
                 memory_peak: 0,
             }

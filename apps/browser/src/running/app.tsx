@@ -19,6 +19,9 @@ import { useAsk, useWatch } from '../use.ts';
 import { AlertMe, NowFigures, SpanChoice, Tree, useEnd, UseGraphs, useLinks, usePast, useUse } from './shared.tsx';
 import './running.css';
 
+/** Whether its end is exact is not shown, and an older agent does not say it. */
+type Ran = Omit<Run, 'exact'>;
+
 const ADDRESSES = 5;
 /** The processes that are asked for at once. */
 const MOST_RUNS = 100;
@@ -48,7 +51,7 @@ function Program({ name }: { name: string }) {
       const [all, remote, runs] = await Promise.all([
         connection.usage(range),
         connection.usage(range, name),
-        older.includes('runs') ? ([] as Run[]) : connection.runs(range, name, MOST_RUNS),
+        older.includes('runs') ? ([] as Ran[]) : connection.runs(range, name, MOST_RUNS),
       ]);
       const traffic = (one: UsageTotal) => one.downBytes + one.upBytes;
       const most = remote
@@ -172,13 +175,13 @@ function Program({ name }: { name: string }) {
 }
 
 /** `Wed 02:00 to 03:40`, `Wed 08:02 to now`. */
-function ranFor({ started, ended }: Run, now: number): string {
+function ranFor({ started, ended }: Ran, now: number): string {
   const at = (time: number) => `${now - time < 6 * 86_400_000 ? weekday(time) : date(time)} ${clock(time)}`;
   if (ended === null) return `${at(started)} to now`;
   return `${at(started)} to ${ended - started < 86_400_000 ? clock(ended) : at(ended)}`;
 }
 
-function Runs({ runs }: { runs: Run[] }) {
+function Runs({ runs }: { runs: Ran[] }) {
   const { machine, now } = useScreen();
   const links = useLinks();
   const openDetail = useOpenDetail();

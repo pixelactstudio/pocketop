@@ -156,7 +156,7 @@ export function ran(events: Event[], name: string, range: TimeRange, now: RunSta
 }
 
 /** The choices of a list of events. */
-export const EVENT_FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Phones', 'Pocketop'] as const;
+export const EVENT_FILTERS = ['All', 'Warnings', 'Alerts', 'Services', 'Containers', 'Ports', 'Crashes', 'Phones', 'Pocketop'] as const;
 export type EventFilter = (typeof EVENT_FILTERS)[number];
 
 const FILTERED: Partial<Record<EventFilter, EventKind[]>> = {
@@ -164,6 +164,7 @@ const FILTERED: Partial<Record<EventFilter, EventKind[]>> = {
   Services: ['service'],
   Containers: ['container'],
   Ports: ['port'],
+  Crashes: ['crash', 'outOfMemory'],
   Phones: ['device', 'action'],
   Pocketop: ['agent'],
 };

@@ -7,11 +7,12 @@ import type { Severity } from "./Severity";
  */
 export type Event = { time: number, kind: EventKind, severity: Severity, 
 /**
- * The service, container, port, rule or device it is about.
+ * The service, container, port, rule, device or program it is about.
  */
 subject: string, message: string, 
 /**
  * For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
- * for alerts that were recorded before this was kept.
+ * for alerts that were recorded before this was kept. For a program that crashed or was
+ * killed: its container, or else its service, if it has one.
  */
 about: string | null, };

@@ -92,7 +92,7 @@ it needs, whatever is set here. Only `traffic` also turns it off on the screens.
 |---|---|---|
 | `temperatures` | `true` | All temperature sensors and fans |
 | `gpus` | `true` | Use, memory, temperature and power of graphics cards |
-| `processes` | `true` | Every process and what it used |
+| `processes` | `true` | Every process and what it used. On Linux also programs that crash |
 | `traffic` | `true` | Network use per process and remote address. Needs `processes` too |
 | `services` | `true` | Services that start, stop or fail |
 | `ports` | `true` | Ports that open or close |
@@ -111,7 +111,7 @@ What is kept, and for how long. [History](history.md) explains the three levels.
 | `minute` | `"14d"` | not shorter than `raw` | 1-minute averages |
 | `quarter_hour` | `"1y"` | not shorter than `minute`, up to 100y | 15-minute averages |
 | `max_size` | `"500MB"` | at least 10MB | The database never grows beyond this |
-| `events` | `"90d"` | up to 100y | Changes of services, containers and ports, and what paired devices did. The last part stays for at least 30 days |
+| `events` | `"90d"` | up to 100y | Changes of services, containers and ports, programs that crashed, and what paired devices did. The last part stays for at least 30 days |
 | `alerts` | `"1y"` | up to 100y | Alerts that fired and ended |
 | `commands` | `"redacted"` | `full`, `redacted`, `name` | How much of each command line is kept: everything, without values that look like a password, or only the name of the program |
 
