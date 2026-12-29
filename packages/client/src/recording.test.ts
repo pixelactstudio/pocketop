@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { RecordingValues } from '@pocketop/protocol';
 
-import { changed, clockOf, containerProblem, deletes, eveningFirst, isInFile, isQuiet, minutesAhead, quietHoursOf, recordedName, recordingProblem, shortened, sizeBytes, yearsOf } from './recording.ts';
+import { changed, choicesOf, clockOf, containerProblem, deleteQuestion, deletes, eveningFirst, isInFile, isQuiet, minutesAhead, quietHoursOf, recordedName, recordingProblem, shortened, sizeBytes, yearsOf } from './recording.ts';
 
 const values: RecordingValues = {
   history: true, temperatures: true, gpus: true, processes: true, traffic: true, services: true, ports: true, containers: false,
@@ -107,4 +107,16 @@ test('a year is recorded when the oldest value is as old as an agent keeps it', 
   const now = new Date(2026, 11, 28, 12).getTime();
   const days = (count: number) => yearsOf(now - count * 86_400_000, now);
   assert.deepEqual([yearsOf(null, now), days(363), days(364.5), days(730)], [0, 0, 1, 2]);
+});
+
+test('the choices have each amount once, the smallest first', () => {
+  const values = { keepRaw: '48h' } as RecordingValues;
+  assert.deepEqual(choicesOf('keepRaw', { values, before: { keepRaw: '3d' } as RecordingValues }), ['1d', '2d', '3d', '7d', '14d']);
+});
+
+test('the question before deleting says what is lost', () => {
+  const now = new Date(2026, 4, 20).getTime();
+  const question = deleteQuestion('keepMinute', '7d', { everySystem: '10s' } as RecordingValues, null, 'atlas', now);
+  assert.match(question.title, /7 days/);
+  assert.match(question.text, /atlas.*deleted for good/);
 });

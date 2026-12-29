@@ -1,6 +1,8 @@
 import type { Recording, RecordingValues, Status } from '@pocketop/protocol';
 
-import { listed, periodMs } from './format.ts';
+import { clean } from './check.ts';
+import { capacity, date, dateAndYear, listed, period, periodMs, size } from './format.ts';
+import type { IconName } from './icons.ts';
 
 export type Field = keyof RecordingValues;
 
@@ -152,3 +154,116 @@ const DAY = 86_400_000;
 /** How many whole years were recorded. An agent keeps a year of 365 days, so its oldest value is a little younger. */
 export const yearsOf = (oldest: number | null, now: number): number =>
   oldest === null ? 0 : Math.floor((now - oldest + DAY) / (365 * DAY));
+
+export type Kept = 'maxSize' | 'keepRaw' | 'keepMinute' | 'keepQuarterHour' | 'keepEvents' | 'keepAlerts';
+export type Amount = Kept | 'everySystem' | 'everyProcesses';
+export type Thing = (typeof THINGS)[number][0];
+
+/** What is kept, and how often it reads, in the order of the screens. */
+export const KEEPS: Kept[] = ['maxSize', 'keepRaw', 'keepMinute', 'keepQuarterHour', 'keepEvents', 'keepAlerts'];
+export const READS: Amount[] = ['everySystem', 'everyProcesses'];
+
+/** The times and sizes that are offered to choose. */
+export const STEPS: Record<Amount, string[]> = {
+  maxSize: ['200MB', '500MB', '1GB', '2GB', '5GB'],
+  keepRaw: ['1d', '2d', '7d', '14d'],
+  keepMinute: ['7d', '14d', '30d', '90d', '1y'],
+  keepQuarterHour: ['90d', '1y', '2y', '5y', '10y'],
+  keepEvents: ['30d', '90d', '1y', '2y', '5y'],
+  keepAlerts: ['30d', '90d', '1y', '2y', '5y'],
+  everySystem: ['1s', '5s', '10s', '30s', '1m'],
+  everyProcesses: ['10s', '30s', '1m', '5m'],
+};
+
+export const amountOf = (field: Amount, text: string): number | null => (field === 'maxSize' ? sizeBytes(text) : periodMs(text));
+
+/** `500 MB`, `14 days`. */
+export function amountText(field: Amount, text: string): string {
+  const bytes = field === 'maxSize' ? sizeBytes(text) : null;
+  return bytes === null ? period(clean(text)) : capacity(bytes);
+}
+
+export function amountName(field: Amount, { everySystem }: RecordingValues): string {
+  return {
+    maxSize: 'Largest size',
+    keepRaw: `Every ${period(everySystem)}`,
+    keepMinute: 'Every minute',
+    keepQuarterHour: 'Every 15 minutes',
+    keepEvents: 'Events',
+    keepAlerts: 'Alerts',
+    everySystem: 'CPU, memory, disks, network',
+    everyProcesses: 'Processes, services, ports',
+  }[field];
+}
+
+/** The limits of what can be typed, as the agent has them. */
+export function limitsOf(field: Amount, values: RecordingValues): string {
+  const { everySystem, keepRaw, keepMinute, keepQuarterHour } = values;
+  return {
+    maxSize: 'At least 10 MB',
+    keepRaw: `Up to ${period(keepMinute)} (every minute)`,
+    keepMinute: `From ${period(keepRaw)} (every ${period(everySystem)}) to ${period(keepQuarterHour)} (every 15 minutes)`,
+    keepQuarterHour: `From ${period(keepMinute)} (every minute) to 100 years`,
+    keepEvents: 'Up to 100 years',
+    keepAlerts: 'Up to 100 years',
+    everySystem: 'From 1 s to 10 min',
+    everyProcesses: 'From 1 s to 1 h',
+  }[field];
+}
+
+/** The steps, what comes with Pocketop and what is set, each amount once and the smallest first. */
+export function choicesOf(field: Amount, { values, before }: Pick<Recording, 'values' | 'before'>): string[] {
+  const choices = new Map<number, string>();
+  for (const step of [...STEPS[field], before[field], values[field]]) {
+    const amount = amountOf(field, step);
+    if (amount !== null && !choices.has(amount)) choices.set(amount, step);
+  }
+  return [...choices].sort(([a], [b]) => a - b).map(([, step]) => step);
+}
+
+export const THING_WORDS: Record<Thing, { icon: IconName; title: string; second: string }> = {
+  containers: { icon: 'container', title: 'Containers', second: 'When one starts or stops' },
+  processes: { icon: 'running', title: 'Processes', second: 'Every process and what it used' },
+  traffic: { icon: 'network', title: 'Network use per program', second: 'And with which address' },
+  services: { icon: 'service', title: 'Services', second: 'When one starts, stops or fails' },
+  ports: { icon: 'ports', title: 'Open ports', second: 'When one opens or closes' },
+  temperatures: { icon: 'heat', title: 'Temperatures', second: 'Of all sensors' },
+  gpus: { icon: 'graphics', title: 'Graphics cards', second: 'Use, memory, temperature and power' },
+};
+
+/** The question before something is deleted, with what is lost. */
+export function deleteQuestion(
+  field: Kept,
+  next: string,
+  values: RecordingValues,
+  there: Pick<Status, 'oldest' | 'databaseBytes'> | null,
+  name: string,
+  now = Date.now(),
+): { title: string; text: string; action: string } {
+  if (field === 'maxSize') {
+    return {
+      title: `At most ${amountText(field, next)}?`,
+      text: `${there?.databaseBytes ? `${name} keeps ${size(there.databaseBytes)} now. ` : ''}What does not fit is deleted for good, details first: every ${period(values.everySystem)} older than 6 hours, then every minute older than 2 days, then every 15 minutes older than 30 days. A long history stays, with less detail.`,
+      action: 'Delete what does not fit',
+    };
+  }
+  const cut = now - periodMs(next)!;
+  const day = new Date(cut).getFullYear() === new Date(now).getFullYear() ? date(cut) : dateAndYear(cut);
+  const back = there?.oldest ? `, back to ${dateAndYear(there.oldest)}` : '';
+  const older = `On ${name}, only what is from ${day} on is kept. What is older is deleted for good.`;
+  return {
+    keepRaw: {
+      title: `Keep every ${period(values.everySystem)} for ${period(next)}?`,
+      text: `On ${name}, the values of every ${period(values.everySystem)} before ${day} are deleted for good. The averages of every minute stay.`,
+      action: 'Delete older values',
+    },
+    keepMinute: {
+      title: `Keep every minute for ${period(next)}?`,
+      text: `On ${name}, the minutes before ${day} are deleted for good, and with them what each process used. The averages of 15 minutes stay${back}, with what each app used.`,
+      action: 'Delete older minutes',
+    },
+    keepQuarterHour: { title: `Keep every 15 minutes for ${period(next)}?`, text: older, action: 'Delete older averages' },
+    keepEvents: { title: `Keep events for ${period(next)}?`, text: older, action: 'Delete older events' },
+    keepAlerts: { title: `Keep alerts for ${period(next)}?`, text: older, action: 'Delete older alerts' },
+  }[field];
+}
