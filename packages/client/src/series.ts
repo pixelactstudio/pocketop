@@ -40,3 +40,27 @@ export function niceTop(value: number, base: 10 | 1024): number {
   if (base === 1024) while (unit * 10 <= value) unit *= 10;
   return unit * ([1, 2, 2.5, 5, 10].find((factor) => unit * factor >= value) ?? 10);
 }
+
+/** The usual time between two points, so that a longer one reads as a gap. */
+export function usualStep(times: readonly number[]): number {
+  const steps = times.slice(1).map((time, index) => time - times[index]!);
+  return steps.sort((a, b) => a - b)[Math.floor(steps.length / 2)] ?? 0;
+}
+
+/**
+ * The tops of the layers of a whole whose parts are given the largest first, the rest last. The
+ * first top is the sum of all, and the last one is the rest alone, at the foot.
+ */
+export function stack(parts: readonly (readonly (number | null)[])[]): (number | null)[][] {
+  const tops: (number | null)[][] = [];
+  for (let layer = parts.length - 1; layer >= 0; layer--) {
+    const below = tops[0];
+    tops.unshift(
+      parts[layer]!.map((value, i) => {
+        if (value === null || (below && below[i] === null)) return null;
+        return value + (below ? below[i]! : 0);
+      }),
+    );
+  }
+  return tops;
+}

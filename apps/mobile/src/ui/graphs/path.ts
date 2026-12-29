@@ -1,16 +1,13 @@
 // The arithmetic of the graphs. No React, so that Node tests it directly. The functions marked
 // 'worklet' also run on the UI thread, while a finger moves.
+import { usualStep } from '@pocketop/client/series.ts';
+
+export { stack, usualStep } from '@pocketop/client/series.ts';
 
 export type Point = { time: number; value: number };
 
 /** Several values of one moment: lines beside each other, or parts of a whole. */
 export type Sample = { time: number; values: readonly (number | null)[] };
-
-/** The usual time between two points, so that a longer one reads as a gap. */
-export function usualStep(times: readonly number[]): number {
-  const steps = times.slice(1).map((time, index) => time - times[index]!);
-  return steps.sort((a, b) => a - b)[Math.floor(steps.length / 2)] ?? 0;
-}
 
 /** Splits where time jumps or a value is missing. Nothing is drawn across a gap. */
 export function runs(times: readonly number[], ys: readonly (number | null)[], longest: number): number[][] {
@@ -59,24 +56,6 @@ export function paths(
     area += `M${first} ${foot}L${along}L${last} ${foot}Z`;
   }
   return { line, area };
-}
-
-/**
- * The tops of the layers of a whole whose parts are given the largest first, the rest last. The
- * first top is the sum of all, and the last one is the rest alone, at the foot.
- */
-export function stack(parts: readonly (readonly (number | null)[])[]): (number | null)[][] {
-  const tops: (number | null)[][] = [];
-  for (let layer = parts.length - 1; layer >= 0; layer--) {
-    const below = tops[0];
-    tops.unshift(
-      parts[layer]!.map((value, i) => {
-        if (value === null || (below && below[i] === null)) return null;
-        return value + (below ? below[i]! : 0);
-      }),
-    );
-  }
-  return tops;
 }
 
 /** The index of the value closest to `wanted` in a sorted list. */
