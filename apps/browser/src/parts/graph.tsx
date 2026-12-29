@@ -367,7 +367,7 @@ function Plot({
         {marks
           .filter((mark) => mark.time >= range.from && mark.time <= range.to)
           .map((mark, i) => (
-            <i key={i} className={`event ${mark.severity}`} style={{ left: `${x(mark.time) / 10}%` }} />
+            <i key={i} className={`event ${mark.severity}`} style={{ left: `clamp(3px, ${x(mark.time) / 10}%, 100% - 4px)` }} />
           ))}
         {limit ? <Grip limit={limit} at={y(limit.value)} top={top} bottom={bottom} height={height} format={format} /> : null}
         {share !== null ? (
