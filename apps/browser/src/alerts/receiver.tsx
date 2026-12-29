@@ -63,9 +63,21 @@ function One({ receiver, isOnly }: { receiver: ReceiverInfo; isOnly: boolean }) 
       {problem === null ? null : <p className="alerts-problem">Does not work: {cleanText(problem, 300)}</p>}
       {may ? (
         <div className="alerts-test">
-          <button className="button" disabled={!online} aria-disabled={test.busy} onClick={() => void send()}>
-            {test.busy ? 'Sending the test…' : 'Send a test message'}
-          </button>
+          <div className="actions">
+            <button className="button" disabled={!online} aria-disabled={test.busy} onClick={() => void send()}>
+              {test.busy ? 'Sending the test…' : 'Send a test message'}
+            </button>
+            {!inFile && known && !isReplacing ? (
+              <button className="button" disabled={!online} onClick={() => setReplacing(true)}>
+                {RECEIVERS[known].replace}
+              </button>
+            ) : null}
+            {inFile ? null : (
+              <button className="button danger" disabled={!online} onClick={remove}>
+                Remove receiver
+              </button>
+            )}
+          </div>
           <p role="status" className={test.why ? 'alerts-problem' : 'quiet'}>
             {test.sent
               ? 'The test message was sent. Look whether it has arrived.'
@@ -74,6 +86,18 @@ function One({ receiver, isOnly }: { receiver: ReceiverInfo; isOnly: boolean }) 
                 : ''}
           </p>
         </div>
+      ) : null}
+      {inFile ? (
+        <div className="note">
+          <p>This receiver is in the config file and can only be changed there. This shows where the file is:</p>
+          <Command text="pocketop config path" />
+        </div>
+      ) : !may ? (
+        <NotAllowed right="alerts" />
+      ) : isReplacing && known ? (
+        <Section title={RECEIVERS[known].replace}>
+          <ReceiverForm receiver={receiver} onDone={() => setReplacing(false)} />
+        </Section>
       ) : null}
       {takes ? (
         <Section title="Rules that send to it">
@@ -95,29 +119,6 @@ function One({ receiver, isOnly }: { receiver: ReceiverInfo; isOnly: boolean }) 
           )}
         </Section>
       ) : null}
-      {inFile ? (
-        <div className="note">
-          <p>This receiver is in the config file and can only be changed there. This shows where the file is:</p>
-          <Command text="pocketop config path" />
-        </div>
-      ) : !may ? (
-        <NotAllowed right="alerts" />
-      ) : isReplacing && known ? (
-        <Section title={RECEIVERS[known].replace}>
-          <ReceiverForm receiver={receiver} onDone={() => setReplacing(false)} />
-        </Section>
-      ) : (
-        <div className="actions">
-          {known ? (
-            <button className="button" disabled={!online} onClick={() => setReplacing(true)}>
-              {RECEIVERS[known].replace}
-            </button>
-          ) : null}
-          <button className="button danger" disabled={!online} onClick={remove}>
-            Remove receiver
-          </button>
-        </div>
-      )}
     </>
   );
 }
