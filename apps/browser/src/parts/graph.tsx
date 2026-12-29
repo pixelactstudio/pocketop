@@ -48,6 +48,8 @@ type Group = {
   time: number | null;
   hold: (time: number | null) => void;
   pick?: (time: number) => void;
+  /** A moment in words. */
+  say: (time: number) => string;
 };
 
 const GroupContext = createContext<Group | null>(null);
@@ -57,6 +59,7 @@ export function GraphGroup({
   range,
   moment = null,
   onPick,
+  when,
   children,
 }: {
   range: TimeSpan;
@@ -64,22 +67,25 @@ export function GraphGroup({
   moment?: number | null;
   /** A click, a tap or Enter on a moment. */
   onPick?: (time: number) => void;
+  /** How a moment is said, instead of by the length of the range: a day, for bars of a day. */
+  when?: (time: number) => string;
   children: ReactNode;
 }) {
   const [held, hold] = useState<number | null>(null);
   const time = held ?? moment;
+  const say = when ?? ((at: number) => timeWords(at, range.to - range.from));
   return (
-    <GroupContext value={{ range, time: time !== null && time >= range.from && time <= range.to ? time : null, hold, pick: onPick }}>
+    <GroupContext value={{ range, time: time !== null && time >= range.from && time <= range.to ? time : null, hold, pick: onPick, say }}>
       <div className="graphs">
         {children}
-        <Axis range={range} time={time} />
+        <Axis range={range} time={time} say={say} />
       </div>
     </GroupContext>
   );
 }
 
 /** The times below a graph, and the moment of the time line in a pill. */
-function Axis({ range, time }: { range: TimeSpan; time: number | null }) {
+function Axis({ range, time, say }: { range: TimeSpan; time: number | null; say?: (time: number) => string }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const span = range.to - range.from;
   const share = time === null ? null : (time - range.from) / span;
@@ -101,7 +107,7 @@ function Axis({ range, time }: { range: TimeSpan; time: number | null }) {
       </span>
       {time !== null && share !== null && share >= 0 && share <= 1 ? (
         <b className="pill" style={{ left: `clamp(48px, ${share * 100}%, 100% - 48px)` }}>
-          {timeWords(time, span)}
+          {say ? say(time) : timeWords(time, span)}
         </b>
       ) : null}
     </div>
@@ -135,16 +141,17 @@ export type GraphProps = {
   range?: TimeSpan;
   moment?: number | null;
   onPick?: (time: number) => void;
+  when?: (time: number) => string;
 };
 
 /** Room above the upper line for the word of the scale. */
 const TOP = 22;
 const LAYER_COLORS = ['var(--layer1)', 'var(--layer2)', 'var(--layer3)', 'var(--layer4)', 'var(--layer5)'];
 
-export function RecordedGraph({ range, moment, onPick, ...graph }: GraphProps) {
+export function RecordedGraph({ range, moment, onPick, when, ...graph }: GraphProps) {
   if (useContext(GroupContext) && !range) return <Plot {...graph} />;
   return (
-    <GraphGroup range={range!} moment={moment} onPick={onPick}>
+    <GraphGroup range={range!} moment={moment} onPick={onPick} when={when}>
       <Plot {...graph} />
     </GraphGroup>
   );
@@ -163,8 +170,8 @@ function Plot({
   limit,
   marks = [],
   height = 200,
-}: Omit<GraphProps, 'range' | 'moment' | 'onPick'>) {
-  const { range, time, hold, pick } = useContext(GroupContext)!;
+}: Omit<GraphProps, 'range' | 'moment' | 'onPick' | 'when'>) {
+  const { range, time, hold, pick, say } = useContext(GroupContext)!;
   const [ref, width] = useWidth<HTMLDivElement>();
   const clip = useId();
   const span = range.to - range.from;
@@ -226,7 +233,7 @@ function Plot({
       ? peaks.flatMap((found, i) =>
           found
             ? [
-                `${lines[i]!.name ? `${lines[i]!.name}: average` : 'Average'} ${format(found.average)}, peak ${format(found.peak)} at ${timeWords(found.at, span)}`,
+                `${lines[i]!.name ? `${lines[i]!.name}: average` : 'Average'} ${format(found.average)}, peak ${format(found.peak)} at ${say(found.at)}`,
               ]
             : [],
         )
@@ -294,7 +301,7 @@ function Plot({
         aria-valuemin={range.from}
         aria-valuemax={range.to}
         aria-valuenow={time ?? range.to}
-        aria-valuetext={time === null ? undefined : `${said.join(', ')} at ${timeWords(time, span)}`}
+        aria-valuetext={time === null ? undefined : `${said.join(', ')} at ${say(time)}`}
         onPointerMove={follow}
         onPointerDown={follow}
         // A finger leaves when it is lifted, and what it chose stays.
@@ -388,7 +395,7 @@ function Plot({
                 {markAt.map((mark) => (
                   <span key={mark.text}>{clean(mark.text)}</span>
                 ))}
-                <span>{timeWords(time!, span)}</span>
+                <span>{say(time!)}</span>
               </span>
             )}
           </span>
