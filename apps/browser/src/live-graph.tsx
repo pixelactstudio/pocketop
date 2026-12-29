@@ -138,8 +138,8 @@ export function LiveGraph({ name, data }: { name: string; data: GraphData }) {
               ))}
             </span>
             <span className="tip">
-              {words(at.sample.values).map((word) => (
-                <b key={word}>{word}</b>
+              {words(at.sample.values).map((word, i) => (
+                <b key={i}>{word}</b>
               ))}
               <span>{clockExactly(at.sample.time)}</span>
             </span>
