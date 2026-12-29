@@ -314,6 +314,9 @@ pub async fn run(options: Options) -> Result<(), String> {
         .port();
     let stop = stop_signal().map_err(|error| format!("cannot wait for Ctrl-C: {error}"))?;
     let api = (program.clone(), vec!["api".to_owned()]);
+    // Only in development: another program, such as the demo of the faces, gives the data.
+    #[cfg(debug_assertions)]
+    let api = env::var_os("POCKETOP_WEB_API").map_or(api, |demo| (demo.into(), Vec::new()));
     let mut server = Server::new(FILES, store, api, port, TIMES);
     server.always = options.service;
     let server = Arc::new(server);
