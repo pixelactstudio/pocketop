@@ -266,7 +266,7 @@ export default function About() {
           )}
         </Section>
         <Section title="What this browser may do">
-          {online ? <Rights permissions={permissions} name={isThis ? null : name} /> : <Nothing>Shows when the machine answers.</Nothing>}
+          {online ? <Rights permissions={permissions} name={isThis ? null : name} /> : <Nothing>Shows when the machine is back.</Nothing>}
           {!isThis && state.device ? <Facts rows={[['ID of this browser', clean(state.device)]]} /> : null}
           <ul className="items">
             <li>
