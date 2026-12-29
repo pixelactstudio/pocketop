@@ -685,6 +685,10 @@
   @container main (min-width: 700px) and (max-width: 899px) {
     .measure-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
+  /* The network goes first, so that a name is not broken in the middle. */
+  @container programs (max-width: 619px) {
+    .c-network { display: none; }
+  }
   @container programs (max-width: 519px) {
     .c-disk, .c-network { display: none; }
     .c-cpu { width: 92px; }
