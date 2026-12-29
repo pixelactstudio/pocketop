@@ -18,7 +18,7 @@ import { Command, Nothing, NotAllowed } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import type { Machine } from '../session.ts';
 import { useMachine, useNow, useStatus } from '../use.ts';
-import { TROUBLE, troubleOf, troubleSaid } from '../words.ts';
+import { type Trouble, TROUBLE, troubleOf, troubleSaid } from '../words.ts';
 import { Head } from './head.tsx';
 import './machines.css';
 import { send } from './requests.ts';
@@ -26,6 +26,13 @@ import { Rights } from './rights.tsx';
 import { addProblem } from './said.ts';
 
 const NEEDS = { cpu: true, memory: true, disks: true };
+
+/** Why the rights are not known, where "it does not answer yet" is not the reason. */
+const NO_RIGHTS: Partial<Record<Trouble, string>> = {
+  revoked: 'Nothing, until you add it again.',
+  certificate: 'Not known. Nothing is asked of it while its certificate is another.',
+  version: 'Shows after the update.',
+};
 
 /** What is left to say about a machine that was removed. `who` is null when it refuses the key. */
 type Removed = { id: string; name: string; who: string | null };
@@ -160,7 +167,7 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
 
         <div className="machines-column">
           <Section title="What this browser may do">
-            {online ? <Rights permissions={state.permissions} name={isThis ? null : name} /> : <Nothing>Shows when the machine is back.</Nothing>}
+            {online ? <Rights permissions={state.permissions} name={isThis ? null : name} /> : <Nothing>{(trouble && NO_RIGHTS[trouble]) ?? 'Shows when the machine answers.'}</Nothing>}
             {isThis ? (
               <p className="quiet">
                 <Words text="It changes this computer with your own rights, never with more than you have in a terminal. The link that you signed in with says what it may do: `pocketop web --control` makes one that may change things." />
