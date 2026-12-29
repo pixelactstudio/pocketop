@@ -133,6 +133,8 @@ export type GraphProps = {
   /** Events, as signs at the foot. */
   marks?: Mark[];
   height?: number;
+  /** For bars: how long one stands for. From the times unless given, which needs two bars. */
+  lasting?: number;
   /** Without a group around it. */
   range?: TimeSpan;
   moment?: number | null;
@@ -165,6 +167,7 @@ function Plot({
   limit,
   marks = [],
   height = 200,
+  lasting,
 }: Omit<GraphProps, 'range' | 'moment' | 'onPick'>) {
   const { range, time, hold, pick } = useContext(GroupContext)!;
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -176,7 +179,7 @@ function Plot({
     kind === 'layers'
       ? [...new Set(lines.flatMap((line) => line.points.map((point) => point.time)))].sort((a, b) => a - b)
       : (lines[0]?.points.map((point) => point.time) ?? []);
-  const step = usualStep(times) || span / 240;
+  const step = lasting ?? (usualStep(times) || span / 240);
   const valuesOf = (line: Line) => {
     if (kind !== 'layers') return line.points.map(({ time, average }) => ({ time, value: average }));
     const at = new Map(line.points.map((point) => [point.time, point.average]));
@@ -243,7 +246,10 @@ function Plot({
     const box = event.currentTarget.getBoundingClientRect();
     return (event.clientX - box.left) / box.width;
   };
-  const follow = (event: PointerEvent<HTMLDivElement>) => hold(snapped(shareOf(event)));
+  /** A bar stands from its time on, so the pointer in its right half must not take the next one. */
+  const pointed = (event: { clientX: number; currentTarget: Element }) =>
+    snapped(shareOf(event) - (kind === 'bars' ? step / span / 2 : 0));
+  const follow = (event: PointerEvent<HTMLDivElement>) => hold(pointed(event));
 
   function key(event: KeyboardEvent) {
     if (event.key === 'Escape') {
@@ -302,7 +308,7 @@ function Plot({
         // A finger leaves when it is lifted, and what it chose stays.
         onPointerLeave={(event) => event.pointerType === 'mouse' && hold(null)}
         onBlur={() => hold(null)}
-        onClick={(event) => pick?.(snapped(shareOf(event)))}
+        onClick={(event) => pick?.(pointed(event))}
         onKeyDown={key}
       >
         <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" aria-hidden="true">
