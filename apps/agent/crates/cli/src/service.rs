@@ -134,6 +134,10 @@ mod windows {
         let mut stop = Some(stop);
         let handler = move |control| match control {
             ServiceControl::Stop | ServiceControl::Shutdown => {
+                // The agent records at its next start how the machine ended.
+                if control == ServiceControl::Shutdown {
+                    pocketop_daemon::shutting_down();
+                }
                 if let Some(stop) = stop.take() {
                     let _ = stop.send(());
                 }

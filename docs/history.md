@@ -15,9 +15,26 @@ administrators can read it.
   memory, disk and network it used
 - The remote addresses that programs exchange data with, and how much
 - Events: services, containers and ports that change, programs that
-  [crash or run out of memory](how-it-works.md#how-programs-end), alerts, gaps, and what paired devices do
+  [crash or run out of memory](how-it-works.md#how-programs-end), alerts, gaps,
+  [restarts](#after-a-restart) and what paired devices do
 
 [Configuration](configuration.md#collectors) can turn off each part.
+
+## After a restart
+
+When the agent starts, the events say what happened since it last ran:
+
+| Message of the event | Severity | What happened |
+|---|---|---|
+| The machine restarted after a clean shutdown | info | A restart, or switched off and on again |
+| The machine went down without a clean shutdown | warning | Such as a power cut, a freeze or a reset. Pocketop does not know which |
+| The agent ended without being stopped, while the machine kept running | warning | The agent crashed, or something killed it |
+| The machine restarted. It is not known whether it shut down cleanly | info | The agent was stopped before the machine was, so it did not see the end |
+
+Each one goes on with how long before the start the last record was made. Records are
+[written once a minute](#when-it-is-written), so the machine can have run for a minute longer. Sleep,
+hibernation and an update of the agent add none of these. On Windows with fast startup, "Shut down" puts the
+agent to sleep with the machine, so only a restart is recorded.
 
 ## Three levels of detail
 

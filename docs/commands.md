@@ -51,8 +51,9 @@ eth0 received 8.6 MB/s. Usually it stays below 0.4 MB/s.
 
 Usual is what this machine did in the seven days before, for 95% of the time. So a busy server is not
 told that it is busy, and a quiet one is told early. The programs are those that use the most more than
-their own average of these days, at most three. Alerts that are firing, and services that failed in
-the last hour, come first. It needs the agent and at least an hour of its history.
+their own average of these days, at most three. Alerts that are firing come first, then the warnings
+of the last hour, such as a service that failed or a machine that
+[went down](history.md#after-a-restart). It needs the agent and at least an hour of its history.
 
 ## Metrics
 

@@ -725,6 +725,26 @@ impl Store {
         Ok(oldest)
     }
 
+    /// End of the measurement or scan that was recorded last, also when the clock was set back since
+    /// then. Events do not count.
+    pub fn newest(&self) -> Result<Option<i64>, Error> {
+        let waiting = self.waiting.back().map(|sample| sample.end);
+        let mut newest = waiting;
+        for kind in KINDS {
+            // Averages are only of what is older, so they count when nothing else is left.
+            for level in ["raw", "quarter"] {
+                let sql = format!("SELECT stop FROM {kind}_{level} ORDER BY id DESC LIMIT 1");
+                let mut query = self.db.prepare_cached(&sql)?;
+                let stop: Option<i64> = query.query_row([], |row| row.get(0)).optional()?;
+                if let Some(stop) = stop {
+                    newest = waiting.or(newest.max(Some(stop)));
+                    break;
+                }
+            }
+        }
+        Ok(newest)
+    }
+
     /// Calls `each` for rows that cover a range, so that every moment comes exactly once: from
     /// `tier`, or from a coarser one where that has expired. Rows that are only partly in the
     /// range are replaced by finer ones if there are any.
