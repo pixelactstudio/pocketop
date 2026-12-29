@@ -8,6 +8,7 @@ import { nearestToLimit } from '@pocketop/client/range.ts';
 import { Link } from '@tanstack/react-router';
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 
+import { useShown } from './alerts/ignored.ts';
 import { broken, nearest, paths, type Range, RANGES, snap, stepOf, ticks } from './graph.ts';
 import { Icon, RingWithDot, SystemLine, Words } from './parts.tsx';
 import type { Machine } from './session.ts';
@@ -63,7 +64,8 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
   const gap = time === null ? null : gapAt(holes, time);
   const hoverWord = hover !== null ? share(hover) : gap ? gapWords(gap, now).label : 'No data';
 
-  const alert = online ? worst(state.alerts)?.severity : undefined;
+  const alerts = useShown(machine.id, state.alerts);
+  const alert = online ? worst(alerts)?.severity : undefined;
   const isOld = trouble !== null;
   const memory = live.memory && share(percent(live.memory.used, live.memory.total));
   const disk = fullest(live);

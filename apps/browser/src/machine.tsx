@@ -13,6 +13,7 @@ import type { Alert } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useRef, useState } from 'react';
 
+import { useShown } from './alerts/ignored.ts';
 import { useScreen } from './context.ts';
 import { LiveGraph } from './live-graph.tsx';
 import { Icon } from './parts.tsx';
@@ -195,7 +196,7 @@ export default function Overview() {
   const [chosen, setChosen] = useState<Chip>('cpu');
   const headline = useRef<HTMLDivElement>(null);
 
-  const alert = worst(alerts);
+  const alert = worst(useShown(machine.id, alerts));
   const rules = useAnswer(`rules ${state.edits}`, online && !!alert, () => connection.rules(), 0, connection).data;
   const drawn = watts(live);
   const energyToday = useAnswer(

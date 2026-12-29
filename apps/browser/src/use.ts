@@ -1,6 +1,7 @@
 import { Connection, Disconnected, type Watching } from '@pocketop/client/connection.ts';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { notIgnored, useIgnored } from './alerts/ignored.ts';
 import { connectionTo } from './connections.ts';
 import { useScreen } from './context.ts';
 import { session, tokenNow } from './login.ts';
@@ -24,6 +25,7 @@ export function useMachine(id: string, needs: Watching) {
 
 /** How many machines have an alert that says more than an info, and whether one is critical. */
 export function useFiringMachines(machines: Machine[]): { count: number; critical: boolean } {
+  const ignored = useIgnored();
   const ids = machines.map((machine) => machine.id).join();
   const connections = useMemo(() => ids.split(',').filter(Boolean).map(connectionOf), [ids]);
   useEffect(() => {
@@ -43,9 +45,9 @@ export function useFiringMachines(machines: Machine[]): { count: number; critica
   );
   // A string, so that only a change of what is shown draws again.
   const found = useSyncExternalStore(subscribe, () => {
-    const worstOf = connections.map((connection) => {
+    const worstOf = connections.map((connection, index) => {
       const { status, alerts } = connection.getState();
-      return status === 'online' ? worst(alerts)?.severity : undefined;
+      return status === 'online' ? worst(notIgnored(ignored, machines[index]!.id, alerts))?.severity : undefined;
     });
     return `${worstOf.filter(Boolean).length} ${worstOf.includes('critical')}`;
   });

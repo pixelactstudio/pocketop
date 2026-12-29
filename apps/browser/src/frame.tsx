@@ -6,6 +6,7 @@ import { repeated } from '@pocketop/client/said.ts';
 import { Link, Outlet, useLocation, useMatches, useParams } from '@tanstack/react-router';
 import { Suspense, useContext, useLayoutEffect } from 'react';
 
+import { useShown } from './alerts/ignored.ts';
 import { ScreenContext, useApp } from './context.ts';
 import { NoPage } from './pages.tsx';
 import { Icon, SystemLine, Words } from './parts.tsx';
@@ -72,8 +73,9 @@ function Frame({ machine }: { machine: Machine }) {
   const gone = !!trouble && (trouble !== 'connecting' || !hasValues);
   const old = !!trouble;
   const said = trouble ? troubleSaid(trouble, machine.id === 'this' ? null : name) : null;
-  const count = online ? repeated(alerts).length : 0;
-  const isCritical = alerts.some(({ severity }) => severity === 'critical');
+  const shown = useShown(machine.id, alerts);
+  const count = online ? repeated(shown).length : 0;
+  const isCritical = shown.some(({ severity }) => severity === 'critical');
   const canRetry = !!trouble && !['connecting', 'stopped', 'login', 'unknown'].includes(trouble);
 
   return (

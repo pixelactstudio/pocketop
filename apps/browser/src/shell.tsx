@@ -5,6 +5,7 @@ import { fullest, percent } from '@pocketop/client/live.ts';
 import { Link, Outlet, useParams } from '@tanstack/react-router';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
+import { useShown } from './alerts/ignored.ts';
 import { useApp } from './context.ts';
 import { List } from './list.tsx';
 import { session } from './login.ts';
@@ -23,6 +24,7 @@ function SideItem({ machine, hidden }: { machine: Machine; hidden: boolean }) {
   const { connection, state } = useMachine(machine.id, SIDE_NEEDS);
   const online = state.status === 'online';
   const status = useStatus(connection, online);
+  const alerts = useShown(machine.id, state.alerts);
   const trouble = troubleOf(state);
   const { live } = state;
   const disk = fullest(live);
@@ -30,7 +32,7 @@ function SideItem({ machine, hidden }: { machine: Machine; hidden: boolean }) {
   return (
     <li hidden={hidden}>
       <Link to="/machines/$id" params={{ id: machine.id }} className={trouble ? 'offline' : ''}>
-        <RingWithDot value={!trouble && live.cpu ? live.cpu.usage : null} alert={online ? worst(state.alerts)?.severity : undefined} />
+        <RingWithDot value={!trouble && live.cpu ? live.cpu.usage : null} alert={online ? worst(alerts)?.severity : undefined} />
         <span className="words">
           <span className="line">
             <span className="title">{clean(machine.name)}</span>
