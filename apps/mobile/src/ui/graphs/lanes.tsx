@@ -7,6 +7,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Arrow, Icon } from '../icon.tsx';
+import { useForm } from '../panes.ts';
 import { Text } from '../text.tsx';
 import { space, useTheme } from '../theme.ts';
 import { Across, Fade, GapSign, TimeAxis, type Tick } from './frame.tsx';
@@ -70,6 +71,8 @@ function Words({
   const theme = useTheme();
   // With large system text a value in two parts needs the room of the scale and of the name column.
   const crowded = useWindowDimensions().fontScale > 1.15 && typeof value === 'object';
+  // A pane or a column can be narrower than a phone. There the value gives the scale its room.
+  const large = useForm().form !== 'phone';
   return (
     <View style={[styles.words, { height: useWordsHeight() }]}>
       <Pressable
@@ -88,7 +91,14 @@ function Words({
       {value ? (
         // Its ground hides the line of the moment behind the value.
         <View style={[styles.value, { backgroundColor: theme.stage }]} importantForAccessibility="no-hide-descendants">
-          <Text kind="textMedium" numberOfLines={1} adjustsFontSizeToFit={crowded}>
+          <Text
+            // Android does not let a shrunk text grow again.
+            key={large ? spoken(value)?.length : undefined}
+            kind="textMedium"
+            numberOfLines={1}
+            adjustsFontSizeToFit={crowded || large}
+            style={large && styles.shrinks}
+          >
             {typeof value === 'string'
               ? value
               : value.map((part, index) =>
@@ -105,7 +115,7 @@ function Words({
         </View>
       ) : null}
       {scale && !crowded ? (
-        <Text kind="small" color="textFaint" style={styles.scale}>
+        <Text kind="small" color="textFaint" style={large ? styles.after : styles.scale}>
           {scale}
         </Text>
       ) : null}
@@ -494,6 +504,8 @@ const styles = StyleSheet.create({
   value: { flexShrink: 1, minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 5, paddingRight: 6 },
   stack: { paddingTop: TOP, gap: BETWEEN },
   scale: { position: 'absolute', right: space.margin },
+  shrinks: { flexShrink: 1 },
+  after: { marginLeft: 'auto' },
   later: { position: 'absolute', left: 0, top: 1, bottom: 0, opacity: 0.6 },
   line: { position: 'absolute', left: 0, top: TOP, width: 1.5 },
   dots: { height: EVENTS },
