@@ -101,9 +101,14 @@ any other address.
   Other users of the computer can read them in the list of running programs, and whoever uses the link
   first gets the login. `pocketop web` then says `Signed in: …`, and your browser cannot use the link. Use
   `--no-open` and copy the link yourself.
-- Sign out when you are done. While `pocketop web` is not running, another user can take its port, and
-  would get the login of your browser if you open the address then. Such a login can look at this computer
-  and your paired machines, without logs, and nothing more.
+- Sign out when you are done. While `pocketop web` is not running, another user can take its port. If you
+  open the address then, that user gets the login of your browser. Such a login can look at this computer
+  and your paired machines, without logs.
+- That user can also leave a program in your browser, a service worker, which then gets your next link
+  instead of the page. With a link from `--control`, it can change things. Pocketop removes such a program
+  when you open a link, but only after that first one. So when something else than Pocketop has shown up at
+  the address, delete the data of that address in the settings of your browser before you open the next
+  link. `--always on` keeps the port while you are logged in, so that nobody else can take it.
 
 ### End all logins
 
