@@ -4,7 +4,8 @@ import type { Port, Process, UsagePoint } from '@pocketop/protocol';
 
 import { placeOf, PLACES } from './addresses.ts';
 import { cleanText } from './check.ts';
-import { MEASURES, type Branch, type Measure } from './programs.ts';
+import { branchesOf, MEASURES, type Branch, type Measure } from './programs.ts';
+import { inHeldOrder } from './running.ts';
 
 /**
  * What one step of the records says: percent of one core, bytes of memory, or bytes per second on
@@ -41,25 +42,74 @@ export function coresTop(percent: number): number {
 /** `0.1 cores`, `1 core`: how the upper line of a graph of cores is named. */
 export const topName = (cores: number): string => `${cores} ${cores === 1 ? 'core' : 'cores'}`;
 
-/** The rows of a tree, the one that uses the most first among those of one parent. */
-export function treeRows(
-  branches: Branch[],
-  measure: Measure,
-): { process: Process; level: number; /** Another one follows on its level. */ more: boolean }[] {
-  const byUse = (list: Branch[]) =>
-    [...list].sort((a, b) => MEASURES[measure](b.process) - MEASURES[measure](a.process) || a.process.pid - b.process.pid);
-  const rows: { process: Process; level: number; more: boolean }[] = [];
-  // Without recursion, because a chain of processes can be very long.
-  const push = (list: Branch[], level: number) =>
-    byUse(list)
-      .map((branch, place) => ({ branch, level, more: place < list.length - 1 }))
+/** A process in a tree, and which lines stand before it. */
+export type TreeEntry = {
+  process: Process;
+  /** 1 for one that none of the others started. */
+  level: number;
+  /** Another one follows on its level. */
+  more: boolean;
+  /** Bit `n - 1` is set when the line of level `n`, above its own, goes on past this row. */
+  through: number;
+};
+
+/** The bits of `through`. Far more than any screen draws. */
+const DEEPEST = 30;
+
+/**
+ * The rows of a tree. `by` orders those of one parent: the one that uses the most first, the oldest
+ * first so that rows stand still, or as they come in a list, which then has all of them.
+ */
+export function treeRows(branches: Branch[], by: Measure | 'started' | Process[]): TreeEntry[] {
+  const place = new Map(Array.isArray(by) ? by.map((process, index) => [process.pid, index]) : []);
+  const order = (a: Process, b: Process): number => {
+    if (Array.isArray(by)) return place.get(a.pid)! - place.get(b.pid)!;
+    return (by === 'started' ? a.started - b.started : MEASURES[by](b) - MEASURES[by](a)) || a.pid - b.pid;
+  };
+  const below = (list: Branch[], level: number, through: number) =>
+    [...list]
+      .sort((a, b) => order(a.process, b.process))
+      .map((branch, index) => ({ branch, level, more: index < list.length - 1, through }))
       .reverse();
-  const stack = push(branches, 1);
+  const rows: TreeEntry[] = [];
+  // Without recursion, because a chain of processes can be very long.
+  const stack = below(branches, 1, 0);
   for (let next = stack.pop(); next; next = stack.pop()) {
-    rows.push({ process: next.branch.process, level: next.level, more: next.more });
-    for (const child of push(next.branch.children, next.level + 1)) stack.push(child);
+    const { branch, level, more, through } = next;
+    rows.push({ process: branch.process, level, more, through });
+    const under = more && level <= DEEPEST ? through | (1 << (level - 1)) : through;
+    for (const child of below(branch.children, level + 1, under)) stack.push(child);
   }
   return rows;
+}
+
+/**
+ * The tree while a finger is on it: those of one parent keep their order, one that is gone stays,
+ * and one that is new comes last below the one that started it.
+ */
+export function inHeldTree(now: TreeEntry[], held: TreeEntry[]): TreeEntry[] {
+  const list = inHeldOrder(
+    now.map((entry) => entry.process),
+    held.map((entry) => entry.process),
+    (process) => process.pid,
+  );
+  return treeRows(branchesOf(list), list);
+}
+
+/** A line in the column of a level: `own` turns to the row, `on` goes on below it. */
+export type TreeLine = { column: number; own: boolean; on: boolean };
+
+/**
+ * What is drawn before a row when there is room for `most` columns. A row deeper than that has no
+ * line of its own: in the last column it would say that another one started it.
+ */
+export function treeLines({ level, more, through }: Omit<TreeEntry, 'process'>, most: number): TreeLine[] {
+  const lines: TreeLine[] = [];
+  for (let column = 1; column < level && column <= most; column++) {
+    if (through & (1 << (column - 1))) lines.push({ column, own: false, on: true });
+  }
+  if (level <= most) lines.push({ column: level, own: true, on: more });
+  return lines;
 }
 
 /** `None`, `8096, Tailscale`, `5432, only atlas` or `80, 443`. */
