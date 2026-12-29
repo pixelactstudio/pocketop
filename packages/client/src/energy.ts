@@ -106,6 +106,14 @@ export function wattsByPart({ cpu, gpus }: Live): [processor: number | null, gra
   return [cpu?.watts ?? null, cards.length ? sum(cards, (card) => card) : null];
 }
 
+export const CURRENCIES = ['€', '$', '£', 'CHF', 'kr'];
+
+/** The price of one kWh as typed, also with a comma. Null when it is none. */
+export function priceOf(text: string): number | null {
+  const value = text.trim().replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(value) && Number(value) > 0 && Number(value) < 1e6 ? Number(value) : null;
+}
+
 /** What it comes to in a whole day, from a part of a month. */
 export function averagePerDay(kwh: number, from: number, to: number): number {
   return to > from ? (kwh / (to - from)) * 86_400_000 : 0;

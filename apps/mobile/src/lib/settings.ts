@@ -1,3 +1,4 @@
+import { CURRENCIES, priceOf } from '@pocketop/client/energy.ts';
 import { when, type Scale } from '@pocketop/client/format.ts';
 
 export type Settings = {
@@ -45,7 +46,7 @@ export type LockAfter = (typeof LOCK_AFTER)[number];
 export const EVERY = [15, 30, 60, 180, 0] as const;
 export type Every = (typeof EVERY)[number];
 
-export const CURRENCIES = ['€', '$', '£', 'CHF', 'kr'];
+export { CURRENCIES, priceOf };
 
 export const DEFAULTS: Settings = {
   theme: 'system',
@@ -157,12 +158,6 @@ export function lockTitle(after: LockAfter): string {
 /** The line below "Lock" in the settings. */
 export function locksWhen({ lock, lockAfter }: Settings, canLock: boolean): string {
   return !canLock ? 'This phone has no screen lock' : lock ? lockTitle(lockAfter) : 'Off';
-}
-
-/** A price as typed, also with a comma. Null when it is none. */
-export function priceOf(text: string): number | null {
-  const value = text.trim().replace(',', '.');
-  return /^\d+(\.\d+)?$/.test(value) && Number(value) > 0 && Number(value) < 1e6 ? Number(value) : null;
 }
 
 /** What one kWh costs, or null while the cost is off. Then no money may be shown. */
