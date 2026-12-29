@@ -80,6 +80,18 @@ export function isQuiet(hours: string | null, time: number, ahead: number): bool
   return from <= until ? at >= from && at < until : at >= from || at < until;
 }
 
+const CENTURY = 100 * 365 * 86_400_000;
+
+/** The smallest and the largest that the agent takes, in milliseconds or bytes. */
+const LIMITS: Partial<Record<Amount, [number, number]>> = {
+  everySystem: [1_000, 600_000],
+  everyProcesses: [1_000, 3_600_000],
+  keepQuarterHour: [0, CENTURY],
+  keepEvents: [0, CENTURY],
+  keepAlerts: [0, CENTURY],
+  maxSize: [10 * 1024 ** 2, Infinity],
+};
+
 /** A string says what is wrong. The agent has the last word. */
 export function recordingProblem(values: RecordingValues): string | null {
   const times: Field[] = ['everySystem', 'everyProcesses', ...KEPT.filter((field) => field !== 'maxSize')];
@@ -88,6 +100,10 @@ export function recordingProblem(values: RecordingValues): string | null {
     if (periodMs(text) === null) return `“${text}” is no time. Write it like 30s, 5m, 2h or 1d.`;
   }
   if (sizeBytes(values.maxSize) === null) return `“${values.maxSize}” is no size. Write it like 500MB or 2GB.`;
+  for (const [field, [smallest, largest]] of Object.entries(LIMITS) as [Amount, [number, number]][]) {
+    const amount = amountOf(field, values[field])!;
+    if (amount < smallest || amount > largest) return `${amountName(field, values)}: ${limitsOf(field, values).toLowerCase()}.`;
+  }
   const [raw, minute, quarter] = [values.keepRaw, values.keepMinute, values.keepQuarterHour].map(periodMs);
   if (minute! < raw! || quarter! < minute!) return 'What has less detail must be kept at least as long.';
   const { quietHours } = values;
@@ -266,4 +282,84 @@ export function deleteQuestion(
     keepEvents: { title: `Keep events for ${period(next)}?`, text: older, action: 'Delete older events' },
     keepAlerts: { title: `Keep alerts for ${period(next)}?`, text: older, action: 'Delete older alerts' },
   }[field];
+}
+
+/** The table and the name of each value in the config file. */
+const IN_CONFIG: Record<Exclude<Field, 'quietHours'>, [table: 'sampling' | 'collectors' | 'history', key: string]> = {
+  everySystem: ['sampling', 'system'],
+  everyProcesses: ['sampling', 'processes'],
+  temperatures: ['collectors', 'temperatures'],
+  gpus: ['collectors', 'gpus'],
+  processes: ['collectors', 'processes'],
+  traffic: ['collectors', 'traffic'],
+  services: ['collectors', 'services'],
+  ports: ['collectors', 'ports'],
+  containers: ['collectors', 'containers'],
+  history: ['history', 'enabled'],
+  keepRaw: ['history', 'raw'],
+  keepMinute: ['history', 'minute'],
+  keepQuarterHour: ['history', 'quarter_hour'],
+  keepEvents: ['history', 'events'],
+  keepAlerts: ['history', 'alerts'],
+  maxSize: ['history', 'max_size'],
+};
+
+export type ConfigField = keyof typeof IN_CONFIG;
+
+const same = (field: ConfigField, a: RecordingValues, b: RecordingValues): boolean => {
+  const [one, two] = [a[field], b[field]];
+  return typeof one === 'string' ? amountOf(field as Amount, one) === amountOf(field as Amount, two as string) : one === two;
+};
+
+/**
+ * The lines of the config file that turn what a machine records into `wanted`, for where no client
+ * may send that. `wanted` has to pass `recordingProblem`. `held` are those that the file cannot set:
+ * a client chose something else, and in the file the value that comes with Pocketop counts as not
+ * set, so what the client chose stays. A choice that the file hid until then comes back the same
+ * way, and is held the next time.
+ */
+export function configLines(recording: Recording, wanted: RecordingValues): { text: string; held: ConfigField[] } {
+  const { values, before } = recording;
+  const fields = Object.keys(IN_CONFIG) as ConfigField[];
+  const changes = fields.filter((field) => !same(field, wanted, values));
+  const held = changes.filter((field) => !isInFile(recording, field) && same(field, wanted, before));
+  const lines = new Set(changes.filter((field) => !held.includes(field)));
+
+  // The agent also checks the file on its own: what has less detail is kept at least as long there
+  // too. Where it would not be, the other levels are written as well.
+  const levels = ['keepRaw', 'keepMinute', 'keepQuarterHour'] as const;
+  const [raw, minute, quarter] = levels.map((field) => periodMs((lines.has(field) ? wanted : before)[field])!);
+  if (minute! < raw! || quarter! < minute!) {
+    for (const field of levels) if (!same(field, wanted, before)) lines.add(field);
+  }
+
+  const tables = new Map<string, string[]>();
+  for (const field of fields.filter((one) => lines.has(one))) {
+    const [table, key] = IN_CONFIG[field];
+    const value = wanted[field];
+    tables.set(table, [...(tables.get(table) ?? []), `${key} = ${typeof value === 'string' ? `"${value}"` : value}`]);
+  }
+  const text = [...tables].map(([table, set]) => [`[${table}]`, ...set].join('\n')).join('\n\n');
+  return { text, held };
+}
+
+/** Where the config file of a machine is, how to open and check it, and where the agent keeps what clients changed. */
+export function configFile(system: string): { path: string; edit: string; check: string; changes: string } {
+  if (/^windows/i.test(system)) {
+    const folder = 'C:\\ProgramData\\pocketop';
+    return {
+      path: `${folder}\\config.toml`,
+      edit: `notepad ${folder}\\config.toml`,
+      check: 'pocketop config check',
+      changes: `${folder}\\state\\recording-edits.json`,
+    };
+  }
+  const isMac = /^macos/i.test(system);
+  const path = isMac ? '/usr/local/etc/pocketop/config.toml' : '/etc/pocketop/config.toml';
+  return {
+    path,
+    edit: isMac ? `sudo nano ${path}` : `sudoedit ${path}`,
+    check: 'sudo pocketop config check',
+    changes: `${isMac ? '/usr/local/var/pocketop' : '/var/lib/pocketop'}/recording-edits.json`,
+  };
 }

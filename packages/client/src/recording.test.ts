@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { RecordingValues } from '@pocketop/protocol';
+import type { Recording, RecordingValues } from '@pocketop/protocol';
 
-import { changed, choicesOf, clockOf, containerProblem, deleteQuestion, deletes, eveningFirst, isInFile, isQuiet, minutesAhead, quietHoursOf, recordedName, recordingProblem, shortened, sizeBytes, yearsOf } from './recording.ts';
+import { changed, choicesOf, clockOf, configFile, configLines, containerProblem, deleteQuestion, deletes, eveningFirst, isInFile, isQuiet, minutesAhead, quietHoursOf, recordedName, recordingProblem, shortened, sizeBytes, yearsOf } from './recording.ts';
 
 const values: RecordingValues = {
   history: true, temperatures: true, gpus: true, processes: true, traffic: true, services: true, ports: true, containers: false,
@@ -36,6 +36,10 @@ test('says what is wrong', () => {
   assert.match(problem({ maxSize: '5' })!, /no size/);
   assert.match(problem({ keepMinute: '1d' })!, /at least as long/);
   assert.match(problem({ quietHours: '25:00-07:00' })!, /22:00-07:00/);
+  // What the agent would refuse.
+  assert.match(problem({ everySystem: '100ms' })!, /from 1 s to 10 min/);
+  assert.match(problem({ maxSize: '1MB' })!, /at least 10 mb/);
+  assert.match(problem({ keepQuarterHour: '101y' })!, /100 years/);
 });
 
 test('names what is recorded', () => {
@@ -119,4 +123,40 @@ test('the question before deleting says what is lost', () => {
   const question = deleteQuestion('keepMinute', '7d', { everySystem: '10s' } as RecordingValues, null, 'atlas', now);
   assert.match(question.title, /7 days/);
   assert.match(question.text, /atlas.*deleted for good/);
+});
+
+test('writes the lines of the config file that make exactly these changes', () => {
+  const recording: Recording = { values, before: values, inFile: [] };
+  const lines = (wanted: Partial<RecordingValues>, from = recording) => configLines(from, { ...from.values, ...wanted });
+  assert.deepEqual(lines({}), { text: '', held: [] });
+  // Other words for the same are no change.
+  assert.deepEqual(lines({ keepRaw: '48h', maxSize: '0.48828125GB' }), { text: '', held: [] });
+  assert.equal(
+    lines({ containers: true, history: false, everySystem: '5s', keepEvents: '1y', maxSize: '2GB' }).text,
+    '[sampling]\nsystem = "5s"\n\n[collectors]\ncontainers = true\n\n[history]\nenabled = false\nevents = "1y"\nmax_size = "2GB"',
+  );
+  // What the file sets already can be set back there: the default then counts as not set.
+  const inFile = { values: { ...values, gpus: false, keepRaw: '5d' }, before: { ...values, gpus: false, keepRaw: '5d' }, inFile: ['gpus', 'keepRaw'] };
+  assert.deepEqual(lines({ gpus: true, keepRaw: '2d' }, inFile), { text: '[collectors]\ngpus = true\n\n[history]\nraw = "2d"', held: [] });
+});
+
+test('says what the config file cannot set back', () => {
+  // A paired device switched these, and the file has the defaults.
+  const client = { values: { ...values, ports: false, keepMinute: '30d' }, before: values, inFile: [] };
+  assert.deepEqual(configLines(client, { ...client.values, ports: true, keepMinute: '14d' }), { text: '', held: ['ports', 'keepMinute'] });
+  // Any other value wins over what the device chose.
+  assert.deepEqual(configLines(client, { ...client.values, keepMinute: '90d' }), { text: '[history]\nminute = "90d"', held: [] });
+});
+
+test('keeps the levels of the history in order in the file too', () => {
+  // A device keeps the minutes for 30 days. The file alone says 14, so 20 days of raw would break it.
+  const client = { values: { ...values, keepMinute: '30d' }, before: values, inFile: [] };
+  assert.equal(configLines(client, { ...client.values, keepRaw: '20d' }).text, '[history]\nraw = "20d"\nminute = "30d"');
+});
+
+test('knows the config file of each system', () => {
+  assert.equal(configFile('CachyOS Linux').path, '/etc/pocketop/config.toml');
+  assert.equal(configFile('macOS 15').path, '/usr/local/etc/pocketop/config.toml');
+  assert.equal(configFile('Windows 11').path, 'C:\\ProgramData\\pocketop\\config.toml');
+  assert.equal(configFile('').path, '/etc/pocketop/config.toml');
 });

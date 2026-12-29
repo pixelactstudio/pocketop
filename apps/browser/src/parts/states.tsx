@@ -78,17 +78,17 @@ export function Answer<T>({
 }
 
 /** A command to run on a computer, with a button that copies it. */
-export const Command = ({ text }: { text: string }) => (
+export const Command = ({ text, what = 'the command' }: { text: string; what?: string }) => (
   <div className="command">
     <code>{text}</code>
     <button
       className="icon-button"
-      aria-label="Copy the command"
-      title="Copy the command"
+      aria-label={`Copy ${what}`}
+      title={`Copy ${what}`}
       onClick={() =>
         navigator.clipboard.writeText(text).then(
           () => say('Copied'),
-          () => say('This browser did not copy it. Select the command and copy it.'),
+          () => say('This browser did not copy it. Select the text and copy it.'),
         )
       }
     >
