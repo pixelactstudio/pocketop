@@ -1,7 +1,7 @@
 // What both screens draw: icons, the logo, the ring of a machine, the marks of programs and systems.
 import { ICONS, type IconName } from '@pocketop/client/icons.ts';
 import { isLongterm, shortKernel } from '@pocketop/client/kernels.ts';
-import { markOf, SIGN_OF, type Kind } from '@pocketop/client/kinds.ts';
+import { markOf, SIGN_OF, type Fallback, type Kind } from '@pocketop/client/kinds.ts';
 import { Fragment, useSyncExternalStore } from 'react';
 
 export function Icon({ name, size = 20, className = '' }: { name: IconName; size?: number; className?: string }) {
@@ -107,9 +107,9 @@ const LOGO_SIZES: Record<string, number> = {
   postgresql: 24,
 };
 
-export function ProgramMark({ name, inside }: { name: string; inside: string | null }) {
+export function ProgramMark({ name, inside, kind }: { name: string; inside: string | null; kind?: Fallback }) {
   const found = useLogos();
-  const token = markOf(name, inside);
+  const token = markOf(name, inside, kind);
   return (
     <span className="mark">
       {token === 'pocketop' ? (
