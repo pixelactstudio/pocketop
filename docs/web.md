@@ -45,7 +45,7 @@ graph, or use the arrow keys, to read all machines at the same moment.
 | **Add a machine** | [Pairs another one](#add-a-machine) |
 | The bell | Shows what is firing on all machines |
 | **Find a machine**, or `/` | Filters the list, when there is more than one |
-| The settings button | **Sign out**, and the licences |
+| The settings button | Opens the [settings of this browser](#settings-of-this-browser) |
 
 With more than one machine, **Compare** shows them in a table that sorts by any column.
 
@@ -57,13 +57,11 @@ With more than one machine, **Compare** shows them in a table that sorts by any 
 | **History** | Graphs of up to a year, events, records, and who used what by app, user, service, container or address. Click a moment in a graph to see what ran then |
 | **Running** | Processes, as programs, as families or one by one, services, containers, open ports and the log |
 | **Alerts** | What is firing and why, past alerts, rules, and receivers with the quiet hours |
+| **Settings** | [The settings of that machine](#settings-of-a-machine): its name and connection, what it records, and what it is |
 
 - **Live**, at the top, opens the night watch: a black screen with the processor use and what happened
   since you opened it. It keeps the screen on, if the browser can.
-- The name of the system opens **About**: the hardware, Pocketop on that machine, and what it cannot
-  measure.
-- **What it records**, on the overview, shows what is kept, and for how long.
-- The three dots open the name, the connection, what this browser may do there, and removing.
+- The name of the system opens **About**, under **Settings**.
 - **Alert me**, on the page of a disk, a program or a service, opens a rule that is already filled in.
 
 **Alerts** has four lists: **Now**, **Past**, **Rules** and **Receivers**, where the quiet hours are
@@ -77,6 +75,25 @@ browser. The rule still fires, and receivers still get their messages. The alert
 
 The page shows alerts only while it is open, and sends no notifications. To get a message when you are
 away, add a [receiver](alerts.md#receivers).
+
+### Settings of a machine
+
+| Page | Shows |
+|---|---|
+| **General** | The name of a paired machine on this page, its connection with **Connect again**, what it sends as usage data, what this browser may do there and how to change that, and **Remove this machine**. It is there when the machine does not answer too |
+| **Recording** | What the machine records, for how long it keeps it and how often it reads. Change it here, or see [the lines for its config file](#change-the-recording-in-the-config-file) |
+| **About** | The hardware and the network, Pocketop on that machine, and what it cannot measure |
+
+### Settings of this browser
+
+The button at the top right opens them. All but the sign-in stays in this browser.
+
+| Setting | Does |
+|---|---|
+| Theme | Follows the system, or is always dark or light |
+| Temperature | Shows temperatures in °C or °F, everywhere but under **Alerts** |
+| Price of 1 kWh | Shows on the page **Power** what the energy costs. You can also set it there |
+| Sign out | Ends the login of this browser |
 
 ## Add a machine
 
@@ -115,9 +132,25 @@ The page acts with your rights, never with more:
 - It can end your own processes, not those of other users.
 - Restarting a system service usually takes an administrator, so it fails. The page then shows the
   command for a terminal.
-- Of what is recorded, it can only change the quiet hours. The rest takes an administrator: change it in
-  the [config file](configuration.md).
+- Of what is recorded, it can only change the quiet hours, under **Alerts**. The rest takes an
+  administrator, [in the config file](#change-the-recording-in-the-config-file).
 - It reads the log as you, so on Linux you may see only a part of it.
+
+### Change the recording in the config file
+
+On this computer, only an administrator may change what is recorded, and the page runs with your own
+rights. The same holds for a paired machine until this browser may change it there.
+
+1. Open the machine, click **Settings**, then **Recording**.
+2. Change the fields as you want them. Nothing is saved.
+3. Under **In the config file**, the page shows the lines that make these changes, and the command that
+   opens the file. Change the lines that are in the file already. Each table, such as `[history]`, may
+   be there only once.
+4. Check the file with the command that the page shows. Pocketop reads it by itself within seconds.
+
+The page says when lines delete older history, and when the file cannot set a value back. That is so
+when a paired device chose another value, and you want the one that comes with Pocketop: in the file,
+that value [counts as not set](configuration.md#from-the-app).
 
 ### Another machine
 
@@ -208,7 +241,7 @@ The [Android app](android.md) needs none of this. It connects to your machines i
 
 - The page listens on `127.0.0.1` only.
 - A browser signs in only with a link, which works once. This computer keeps only hashes of links and
-  logins. **Sign out**, under the settings button, ends a login.
+  logins. **Sign out**, in the settings of this browser, ends a login.
 - On a computer that you share, use `--no-open` and copy the link yourself. Otherwise others can read it
   in the list of running programs.
 - This computer keeps a key for each paired machine, in a file that only you can read.
@@ -219,7 +252,7 @@ are](security.md#what-is-kept-where).
 
 ## Remove a machine
 
-Open it, click the three dots, then **Remove this machine**. The page forgets the machine and its key, and
+Open it, click **Settings**, then **Remove this machine**. The page forgets the machine and its key, and
 shows a command: `pocketop devices revoke` with the ID of this browser. Run it on that machine. Until
 then, the machine still lets the key in.
 
@@ -255,7 +288,7 @@ then, the machine still lets the key in.
 | This link was already used or is too old | Run `pocketop web` again. If you did not use it, and the terminal says `Signed in: …`, somebody else did: [end all logins](security.md#end-all-logins) |
 | Pocketop web does not answer | Run `pocketop web` on the computer again. The page comes back by itself |
 | This browser may not … | Do what the note says: open a new link, often from `--control`, or allow it on the machine |
-| Only an administrator may change this | Change it in the config file. `pocketop config path` shows where it is |
+| Only an administrator may change this | [Change it in the config file](#change-the-recording-in-the-config-file). The page shows the lines |
 | A machine does not answer | Check that it is on, that `pocketop status` finds the agent there, and that this computer reaches it. A [firewall](install.md#paired-devices) may block TCP port 7677 |
 | A machine does not know this browser any more | Somebody revoked it, or the agent was removed with its data. Add it again |
 | Something else answers for a machine | Its certificate is not the one from pairing. That is expected after a new installation of the agent: remove the machine and add it again. Otherwise, find out why first |
