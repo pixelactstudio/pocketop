@@ -90,7 +90,7 @@ function Axis({ range, time }: { range: TimeSpan; time: number | null }) {
     <div className="graph-axis" ref={ref} aria-hidden="true">
       {/* The last time keeps clear of "Now", which stands in from the edge. */}
       {axisOf(range.from, range.to, width)
-        .filter((tick) => (1 - tick.share) * width >= 80)
+        .filter((tick) => (1 - tick.share) * width >= 96)
         .map((tick) => (
           <span key={tick.time} style={{ left: `${tick.share * 100}%`, visibility: near(tick.share) ? 'hidden' : undefined }}>
             {axisWords(tick.time, span)}

@@ -460,11 +460,13 @@
   button.measure:hover { background: var(--pressed); }
   a.measure:hover { background: var(--pressed); }
   .measure-row { display: flex; align-items: center; margin: 0 -12px; }
-  .measure-row > .measure { flex: 1; min-width: 0; margin: 0; padding-right: 8px; }
+  .measure-row > .measure { flex: 1; min-width: 0; margin: 0; padding-right: 4px; }
+  /* The arrow takes little, so that a row keeps the room for its words. */
   .measure.whole { padding-right: 0; }
-  .onward { flex: none; display: grid; place-items: center; width: 28px; height: 36px; color: var(--text-faint); }
+  .measure.whole > .onward { margin-left: -8px; }
+  .onward { flex: none; display: grid; place-items: center; width: 24px; height: 36px; color: var(--text-faint); }
   a.onward:hover { color: var(--text); }
-  .icon-button.onward { width: 28px; border-radius: 14px; }
+  .icon-button.onward { width: 24px; border-radius: 12px; }
   .circle { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); }
   .measure .words { display: block; min-width: 0; margin-right: auto; }
   .measure .title { display: block; }
@@ -632,7 +634,8 @@
   .limit-grip.critical { background: var(--badge-critical); color: var(--on-badge-critical); }
   .graph-axis { position: relative; height: 24px; margin-top: -12px; font-size: 12px; line-height: 16px; color: var(--text-faint); }
   .graph-axis > * { position: absolute; top: 4px; white-space: nowrap; transform: translateX(-50%); }
-  .graph-axis .end { right: var(--in-right, 16px); transform: none; }
+  /* Under the end of the line, which goes to the edge of the window: not at the edge of the text. */
+  .graph-axis .end { right: min(var(--in-right, 16px), 32px); transform: none; }
   .graph-axis .pill { top: 2px; z-index: 1; padding: 2px 8px; border-radius: 10px; font-weight: 600; background: var(--chosen); color: var(--on-chosen); }
   .band { height: 36px; }
   .band svg { display: block; }
