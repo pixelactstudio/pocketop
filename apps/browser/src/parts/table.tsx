@@ -17,6 +17,54 @@ export type Column<T> = {
 const compare = (a: number | string, b: number | string) =>
   typeof a === 'string' ? a.localeCompare(b as string) : a - (b as number);
 
+export type Sorting = { by: string; isDown: boolean };
+
+/** The head row, whose names sort. A column of words begins with A, as `sample` shows. */
+export function Heads<T>({
+  columns,
+  sort,
+  onSort,
+  sample,
+}: {
+  columns: Column<T>[];
+  sort: Sorting;
+  onSort: (sort: Sorting) => void;
+  sample: T | undefined;
+}) {
+  return (
+    <thead>
+      <tr>
+        {columns.map((column) => (
+          <th
+            key={column.id}
+            scope="col"
+            className={column.className}
+            aria-sort={column.id === sort.by ? (sort.isDown ? 'descending' : 'ascending') : column.by ? 'none' : undefined}
+          >
+            {column.by ? (
+              <button
+                onClick={() => {
+                  const isWord = typeof sample !== 'undefined' && typeof column.by!(sample) === 'string';
+                  onSort({ by: column.id, isDown: column.id === sort.by ? !sort.isDown : !isWord });
+                }}
+              >
+                <span>{column.name}</span>
+                {column.id === sort.by ? (
+                  <span className="way">
+                    <Icon name={sort.isDown ? 'unfold' : 'fold'} size={14} />
+                  </span>
+                ) : null}
+              </button>
+            ) : (
+              column.name
+            )}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
+
 export function Table<T>({
   label,
   columns,
@@ -74,37 +122,15 @@ export function Table<T>({
         onPointerEnter={(event) => (isOver.current = event.pointerType === 'mouse')}
         onPointerLeave={() => (isOver.current = false)}
       >
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th
-                key={column.id}
-                scope="col"
-                className={column.className}
-                aria-sort={column.id === sort.by ? (sort.isDown ? 'descending' : 'ascending') : column.by ? 'none' : undefined}
-              >
-                {column.by ? (
-                  <button
-                    onClick={() => {
-                      const isWord = typeof rows[0] !== 'undefined' && typeof column.by!(rows[0]) === 'string';
-                      setSort({ by: column.id, isDown: column.id === sort.by ? !sort.isDown : !isWord });
-                      setHeld(null);
-                    }}
-                  >
-                    <span>{column.name}</span>
-                    {column.id === sort.by ? (
-                      <span className="way">
-                        <Icon name={sort.isDown ? 'unfold' : 'fold'} size={14} />
-                      </span>
-                    ) : null}
-                  </button>
-                ) : (
-                  column.name
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
+        <Heads
+          columns={columns}
+          sort={sort}
+          onSort={(next) => {
+            setSort(next);
+            setHeld(null);
+          }}
+          sample={rows[0]}
+        />
         <tbody>{(showsAll ? found : found.slice(0, first)).map(children)}</tbody>
       </table>
       {found.length > first ? (
