@@ -834,6 +834,21 @@ async fn plain_http_through_tailscale_only_learns_where_https_is() {
         }
     }
 
+    // A proxy that says nothing, or a name that somebody made lead here.
+    for (host, status) in [
+        ("Host: atlas:7678\r\n", 307),
+        ("Host: 127.0.0.1.evil.example\r\n", 307),
+        ("Host: localhost:7678\r\n", 200),
+        ("Host: pocketop.localhost:7678\r\n", 200),
+    ] {
+        let request = format!("GET / HTTP/1.1\r\n{host}Accept-Encoding: gzip\r\n\r\n");
+        assert_eq!(
+            machine.send(request.as_bytes()).await.status,
+            status,
+            "{host}"
+        );
+    }
+
     // On this computer itself all is as before, and the code is not used up.
     assert_eq!(
         machine.get("/", &[("Accept-Encoding", "gzip")]).await.body,

@@ -166,8 +166,9 @@ A login has the same rights on every way.
 when Funnel is already on for one of the ports.
 
 Tailscale keeps passing the ports on while the page does not run, such as after a restart before you log
-in. Whatever program has the port of the page then is what your tailnet reaches. `pocketop web --tailscale
-off` and `--always off` end that.
+in. Whatever program has the port of the page then is what your tailnet reaches. If another user of the
+computer runs it, a browser that opens the page then also gives it the stored login. `pocketop web
+--tailscale off` and `--always off` end that.
 
 ## The Android app
 

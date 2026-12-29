@@ -132,8 +132,8 @@ async fn route(
     upgrade: &Upgrade,
     mut request: Request<Incoming>,
 ) -> Response<Body> {
-    // Before all else, so that nothing of the page goes over plain HTTP through Tailscale.
-    if is_plain_through_proxy(request.headers()) {
+    // Before all else, so that nothing of the page goes over plain HTTP to another device.
+    if is_plain_from_elsewhere(request.headers()) {
         return to_https(server, request.method(), request.uri());
     }
     let path = request.uri().path().to_owned();
@@ -253,14 +253,23 @@ async fn route(
     }
 }
 
-/// Whether a proxy passes the request on from plain HTTP, as for who typed the short name of this
-/// computer. Tailscale says where it passes each request on from, says `https` only after TLS, and
-/// drops what the browser said about both.
-fn is_plain_through_proxy(headers: &HeaderMap) -> bool {
-    headers.contains_key("x-forwarded-host")
-        && headers
-            .get("x-forwarded-proto")
-            .is_none_or(|scheme| scheme != "https")
+/// Whether the request comes over plain HTTP and not from this computer, as for who typed its short
+/// name. Tailscale keeps the host, says where it passes each request on from, says `https` only
+/// after TLS, and drops what the browser said about that. What is not known counts as plain.
+fn is_plain_from_elsewhere(headers: &HeaderMap) -> bool {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    let name = host.map(|host| host.split_once(':').map_or(host, |(name, _)| name));
+    let is_here = name.is_some_and(|name| {
+        name == "127.0.0.1"
+            || name.eq_ignore_ascii_case("localhost")
+            || name.to_ascii_lowercase().ends_with(".localhost")
+    }) && !headers.contains_key("x-forwarded-host");
+    let is_https = headers
+        .get("x-forwarded-proto")
+        .is_some_and(|scheme| scheme == "https");
+    !is_here && !is_https
 }
 
 /// The page is only given with HTTPS. Over plain HTTP, whoever answers for the short name while
