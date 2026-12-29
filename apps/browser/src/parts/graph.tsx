@@ -112,7 +112,7 @@ export type GraphProps = {
   /** What the graph shows, for screen readers, such as "CPU". */
   name: string;
   /** A head above the graph with this, and the value of the time line or the average and peak. */
-  title?: string;
+  title?: ReactNode;
   /**
    * One line has an area below it. A second line is darker. With `layers` they are parts of a whole,
    * the largest first; with `bars` they stand beside each other.
