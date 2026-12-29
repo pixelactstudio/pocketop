@@ -11,6 +11,7 @@ use hyper::service::service_fn;
 use hyper::upgrade::OnUpgrade;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::TcpStream;
@@ -18,12 +19,17 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::handshake::server::create_response;
 
+use crate::dial::Reason;
+use crate::link::clean;
+use crate::machines::{self, Machine, NotPaired};
 use crate::store::{self, Login};
 use crate::{Files, Server, live, say};
 
 /// Bytes of the request line and the headers together, and of a body.
 const MAX_HEAD: usize = 16 << 10;
 const MAX_BODY: usize = 4 << 10;
+/// A pairing link can have several addresses.
+const MAX_MACHINE_BODY: usize = 8 << 10;
 
 /// On every answer.
 const HEADERS: [(&str, &str); 5] = [
@@ -53,6 +59,18 @@ pub struct Hello {
 #[serde(deny_unknown_fields)]
 struct Code {
     code: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Link {
+    link: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Name {
+    name: String,
 }
 
 type Body = Full<Bytes>;
@@ -123,24 +141,26 @@ async fn route(
         };
     }
 
-    let machine = path
-        .strip_prefix("/api/machines/")
-        .and_then(|rest| rest.strip_suffix("/live"));
+    let rest = path.strip_prefix("/api/machines/");
+    let live = rest.and_then(|rest| rest.strip_suffix("/live"));
+    let one = rest.filter(|id| !id.contains('/'));
     let takes = match path.as_str() {
         "/api/login" | "/api/logout" => "POST",
-        "/api/hello" | "/api/machines" => "GET, HEAD",
-        _ if machine.is_some() => "GET, HEAD",
+        "/api/hello" => "GET, HEAD",
+        "/api/machines" => "GET, HEAD, POST",
+        _ if live.is_some() => "GET, HEAD",
+        _ if one.is_some() => "PATCH, DELETE",
         _ => return empty(StatusCode::NOT_FOUND),
     };
-    if takes == "POST" && method != Method::POST || takes != "POST" && !is_read {
+    if !takes.split(", ").any(|one| one == method.as_str()) {
         return wrong_method(takes);
     }
     // Browsers say which page sends these. Only the one from here has any business with them.
-    if (takes == "POST" || machine.is_some()) && !is_same_origin(request.headers()) {
+    if (!is_read || live.is_some()) && !is_same_origin(request.headers()) {
         return error(StatusCode::FORBIDDEN, "origin");
     }
 
-    if let Some(machine) = machine {
+    if let Some(machine) = live {
         // A browser cannot send headers with a WebSocket, so its token comes in the first message.
         let on_upgrade = hyper::upgrade::on(&mut request);
         return match create_response(&request.map(drop)) {
@@ -158,49 +178,131 @@ async fn route(
                 pocketop: env!("CARGO_PKG_VERSION").into(),
                 proof: nonce.and_then(|nonce| server.store.proof(server.port, nonce).ok()),
             };
-            json(StatusCode::OK, &hello)
+            return json(StatusCode::OK, &hello);
         }
-        "/api/login" => login(server, request).await,
-        _ => {
-            let token = request
-                .headers()
-                .get(header::AUTHORIZATION)
-                .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "));
-            let Some(token) = token else {
-                return error(StatusCode::UNAUTHORIZED, "login");
-            };
-            match server.store.knows(token) {
-                Ok(true) => {}
-                Ok(false) => return error(StatusCode::UNAUTHORIZED, "login"),
-                Err(problem) => return broken(&problem),
-            }
-            if path == "/api/machines" {
-                let rights = server.rights(token);
-                let machines = json!({
+        "/api/login" => return login(server, request).await,
+        _ => {}
+    }
+
+    let token = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "));
+    let Some(token) = token else {
+        return error(StatusCode::UNAUTHORIZED, "login");
+    };
+    match server.store.knows(token) {
+        Ok(true) => {}
+        Ok(false) => return error(StatusCode::UNAUTHORIZED, "login"),
+        Err(problem) => return broken(&problem),
+    }
+    let rights = server.rights(token);
+    if path == "/api/logout" {
+        server.fresh.lock().unwrap().remove(&store::hash(token));
+        if let Err(problem) = server.store.logout(token) {
+            return broken(&problem);
+        }
+        // Its connections look again whether they may stay.
+        server.changed.send_modify(|_| {});
+        return empty(StatusCode::NO_CONTENT);
+    }
+    if is_read {
+        return match server.store.machines() {
+            Ok(others) => {
+                let mut machines = vec![json!({ "id": live::THIS, "name": server.host_name })];
+                machines.extend(others.iter().map(Machine::public));
+                let body = json!({
                     "fresh": rights.fresh,
                     "control": rights.control,
-                    "machines": [{ "id": live::THIS, "name": server.host_name }],
+                    "machines": machines,
                 });
-                return json(StatusCode::OK, &machines);
+                json(StatusCode::OK, &body)
             }
-            server.fresh.lock().unwrap().remove(&store::hash(token));
-            if let Err(problem) = server.store.logout(token) {
-                return broken(&problem);
-            }
+            Err(problem) => broken(&problem),
+        };
+    }
+    // What is left changes which machines the page has.
+    if !rights.fresh {
+        return error(StatusCode::FORBIDDEN, "old");
+    }
+    match one {
+        None => add(server, request).await,
+        Some(id) if method == Method::PATCH => {
+            let id = id.to_owned();
+            rename(server, request, &id).await
+        }
+        Some(id) => remove(server, id),
+    }
+}
+
+async fn add(server: &Server, request: Request<Incoming>) -> Response<Body> {
+    let Link { link } = match body(request, MAX_MACHINE_BODY).await {
+        Ok(link) => link,
+        Err(problem) => return problem,
+    };
+    match machines::pair(server, &link).await {
+        Ok(machine) => json(StatusCode::OK, &machine.public()),
+        Err(NotPaired::Own) => {
+            let machine = json!({ "id": live::THIS, "name": server.host_name });
+            let body = json!({ "error": "known", "machine": machine });
+            json(StatusCode::CONFLICT, &body)
+        }
+        Err(NotPaired::Refused(reason)) => {
+            let status = if reason == Reason::Link {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            json(status, &json!({ "error": reason }))
+        }
+        Err(NotPaired::State(problem)) => broken(&problem),
+    }
+}
+
+async fn rename(server: &Server, request: Request<Incoming>, id: &str) -> Response<Body> {
+    let Name { name } = match body(request, MAX_MACHINE_BODY).await {
+        Ok(name) => name,
+        Err(problem) => return problem,
+    };
+    let name = clean(&name);
+    if name.is_empty() {
+        return error(StatusCode::BAD_REQUEST, "name");
+    }
+    match server.store.rename_machine(id, &name) {
+        Ok(true) => empty(StatusCode::NO_CONTENT),
+        Ok(false) => error(StatusCode::NOT_FOUND, "unknown"),
+        Err(problem) => broken(&problem),
+    }
+}
+
+fn remove(server: &Server, id: &str) -> Response<Body> {
+    match server.store.forget_machine(id) {
+        Ok(true) => {
             // Its connections look again whether they may stay.
             server.changed.send_modify(|_| {});
             empty(StatusCode::NO_CONTENT)
         }
+        Ok(false) => error(StatusCode::NOT_FOUND, "unknown"),
+        Err(problem) => broken(&problem),
     }
+}
+
+/// The JSON of a request, or the answer that says what is wrong with it.
+async fn body<T: DeserializeOwned>(
+    request: Request<Incoming>,
+    most: usize,
+) -> Result<T, Response<Body>> {
+    let Ok(body) = Limited::new(request.into_body(), most).collect().await else {
+        return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "size"));
+    };
+    serde_json::from_slice(&body.to_bytes()).map_err(|_| error(StatusCode::BAD_REQUEST, "request"))
 }
 
 async fn login(server: &Server, request: Request<Incoming>) -> Response<Body> {
     let browser = browser(request.headers());
-    let Ok(body) = Limited::new(request.into_body(), MAX_BODY).collect().await else {
-        return error(StatusCode::PAYLOAD_TOO_LARGE, "size");
-    };
-    let Ok(Code { code }) = serde_json::from_slice(&body.to_bytes()) else {
-        return error(StatusCode::BAD_REQUEST, "request");
+    let Code { code } = match body(request, MAX_BODY).await {
+        Ok(code) => code,
+        Err(problem) => return problem,
     };
     match server.store.login(&code, server.times.code) {
         Ok(Some(Login { token, control })) => {

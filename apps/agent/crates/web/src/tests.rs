@@ -28,10 +28,10 @@ use crate::store::{self, MAX_LOGINS, Store};
 use crate::{Files, MAX_CONNECTIONS, Server, Times, hand_over, serve};
 
 /// A directory that is gone after the test.
-struct Directory(PathBuf);
+pub struct Directory(pub PathBuf);
 
 impl Directory {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let path = std::env::temp_dir().join(format!("pocketop-web-{}", store::random::<8>()));
         fs::create_dir(&path).unwrap();
         Self(path)
@@ -58,18 +58,19 @@ const PAGE: Files = &[
     ("/index.html", "text/html; charset=utf-8", b"page"),
 ];
 /// So long that a busy machine does not matter.
-const LONG: Duration = Duration::from_secs(120);
-const SHORT: Duration = Duration::from_secs(1);
-const PATIENT: Times = Times {
+pub const LONG: Duration = Duration::from_secs(120);
+pub const SHORT: Duration = Duration::from_secs(1);
+pub const PATIENT: Times = Times {
     request: LONG,
     hello: LONG,
     ping: LONG,
     silence: LONG,
     send: LONG,
     code: LONG,
+    dial: LONG,
 };
 /// Says who it is, then returns every line, and ends at a request for `why`.
-const ECHO: &str = r#"
+pub const ECHO: &str = r#"
 echo "{\"pid\":$$}"
 while IFS= read -r line; do
   case $line in
@@ -79,10 +80,10 @@ while IFS= read -r line; do
 done
 "#;
 
-struct Machine {
+pub struct Machine {
     address: SocketAddr,
-    server: Arc<Server>,
-    dir: Directory,
+    pub server: Arc<Server>,
+    pub dir: Directory,
     /// The server stops when this is dropped.
     #[cfg_attr(not(unix), expect(dead_code))]
     stop: Option<oneshot::Sender<()>>,
@@ -90,10 +91,10 @@ struct Machine {
     task: JoinHandle<()>,
 }
 
-struct Answer {
-    status: u16,
+pub struct Answer {
+    pub status: u16,
     head: String,
-    body: String,
+    pub body: String,
 }
 
 impl Answer {
@@ -104,17 +105,17 @@ impl Answer {
         })
     }
 
-    fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap()
     }
 }
 
 impl Machine {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         Self::with(PATIENT, ECHO).await
     }
 
-    async fn with(times: Times, script: &str) -> Self {
+    pub async fn with(times: Times, script: &str) -> Self {
         let api = (
             PathBuf::from("sh"),
             vec!["-c".to_owned(), script.to_owned()],
@@ -155,7 +156,7 @@ impl Machine {
         }
     }
 
-    async fn request(
+    pub async fn request(
         &self,
         method: &str,
         path: &str,
@@ -177,18 +178,18 @@ impl Machine {
         self.request("GET", path, headers, "").await
     }
 
-    fn origin(&self) -> String {
+    pub fn origin(&self) -> String {
         format!("http://{}", self.address)
     }
 
-    async fn post(&self, path: &str, token: &str, body: &str) -> Answer {
+    pub async fn post(&self, path: &str, token: &str, body: &str) -> Answer {
         let origin = self.origin();
         let bearer = format!("Bearer {token}");
         let headers = [("Origin", origin.as_str()), ("Authorization", &bearer)];
         self.request("POST", path, &headers, body).await
     }
 
-    async fn try_login(&self, code: &str) -> Answer {
+    pub async fn try_login(&self, code: &str) -> Answer {
         let body = json!({ "code": code }).to_string();
         self.post("/api/login", "", &body).await
     }
@@ -200,7 +201,7 @@ impl Machine {
             .unwrap()
     }
 
-    async fn login(&self) -> String {
+    pub async fn login(&self) -> String {
         let answer = self.try_login(&self.code()).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.json()["token"].as_str().unwrap().to_owned()
@@ -220,7 +221,7 @@ impl Machine {
     }
 
     /// A socket to a machine, and the answer to the hello.
-    async fn welcome(&self, token: &str, machine: &str) -> (Socket, Value) {
+    pub async fn welcome(&self, token: &str, machine: &str) -> (Socket, Value) {
         let mut socket = self.socket(machine).await;
         say(&mut socket, &hello(token)).await;
         let answer = read(&mut socket).await.expect("welcome or denied");
@@ -265,7 +266,7 @@ impl Machine {
         Ok(socket)
     }
 
-    async fn socket(&self, machine: &str) -> Socket {
+    pub async fn socket(&self, machine: &str) -> Socket {
         self.open(machine, Some(&self.origin())).await.unwrap()
     }
 
@@ -281,22 +282,22 @@ impl Machine {
     }
 }
 
-type Socket = WebSocketStream<TcpStream>;
+pub type Socket = WebSocketStream<TcpStream>;
 
-fn hello(token: &str) -> String {
+pub fn hello(token: &str) -> String {
     json!({ "type": "hello", "token": token }).to_string()
 }
 
-fn denied(reason: &str) -> Option<Value> {
+pub fn denied(reason: &str) -> Option<Value> {
     Some(json!({ "type": "denied", "reason": reason }))
 }
 
-async fn say(socket: &mut Socket, text: &str) {
+pub async fn say(socket: &mut Socket, text: &str) {
     socket.send(Frame::text(text)).await.unwrap();
 }
 
 /// The next text. Nothing if the server hangs up.
-async fn read_text(socket: &mut Socket) -> Option<String> {
+pub async fn read_text(socket: &mut Socket) -> Option<String> {
     loop {
         let next = timeout(Duration::from_secs(30), socket.next()).await;
         match next.expect("something or the end")?.ok()? {
@@ -307,7 +308,7 @@ async fn read_text(socket: &mut Socket) -> Option<String> {
     }
 }
 
-async fn read(socket: &mut Socket) -> Option<Value> {
+pub async fn read(socket: &mut Socket) -> Option<Value> {
     read_text(socket)
         .await
         .map(|text| serde_json::from_str(&text).unwrap())

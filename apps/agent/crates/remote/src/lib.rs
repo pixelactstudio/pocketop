@@ -30,6 +30,7 @@ use tokio::time::{interval, sleep};
 
 use connection::{TIMES, Times};
 use gate::Gate;
+pub use gate::signed_bytes;
 use identity::Identity;
 use interface::Interface;
 pub use interface::addresses;

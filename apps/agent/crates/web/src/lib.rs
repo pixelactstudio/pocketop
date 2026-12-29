@@ -1,12 +1,18 @@
-//! `pocketop web`: a page in the browser that shows this computer. The server gives out the page,
-//! checks the login, and passes messages between the browser and `pocketop api`. It listens on
-//! this computer only. What a login may do is in docs/security.md.
+//! `pocketop web`: a page in the browser that shows this computer and paired machines. The server
+//! gives out the page, checks the login, and passes messages between the browser and
+//! `pocketop api` or a machine. It listens on this computer only. What a login may do is in
+//! docs/security.md.
 
+mod dial;
 mod http;
+mod link;
 mod live;
+mod machines;
 mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_of_machines;
 
 use std::collections::HashMap;
 use std::env;
@@ -37,6 +43,8 @@ const FILES: Files = include!(concat!(env!("OUT_DIR"), "/files.rs"));
 const MAX_CONNECTIONS: usize = 64;
 /// WebSockets that are logged in.
 const MAX_LIVE: usize = 16;
+/// Those of them to one other machine. It would push out the oldest one itself at one more.
+const MAX_PER_MACHINE: usize = 4;
 
 pub struct Options {
     pub port: u16,
@@ -81,6 +89,9 @@ struct Times {
     send: Duration,
     /// How long a login code works.
     code: Duration,
+    /// To get to `welcome` of another machine, with all its addresses. Less than `request`, so
+    /// that pairing still gets its answer.
+    dial: Duration,
 }
 
 const TIMES: Times = Times {
@@ -90,6 +101,7 @@ const TIMES: Times = Times {
     silence: Duration::from_secs(60),
     send: Duration::from_secs(30),
     code: Duration::from_secs(5 * 60),
+    dial: Duration::from_secs(8),
 };
 
 struct Server {
@@ -103,11 +115,13 @@ struct Server {
     times: Times,
     /// Places for WebSockets that are logged in.
     live: Semaphore,
+    /// Places for those to each other machine, by its ID.
+    per_machine: Mutex<HashMap<String, Arc<Semaphore>>>,
     /// The logins that were made while this server runs, by the hash of the token, and whether
     /// each may change things. Never written anywhere, so a restart takes these rights away.
     fresh: Mutex<HashMap<String, bool>>,
-    /// True once the server stops. It also counts as changed after a logout, so that connections
-    /// look again whether they may stay.
+    /// True once the server stops. It also counts as changed after a logout or a removed machine,
+    /// so that connections look again whether they may stay.
     changed: watch::Sender<bool>,
 }
 
@@ -127,6 +141,7 @@ impl Server {
             port,
             times,
             live: Semaphore::new(MAX_LIVE),
+            per_machine: Mutex::default(),
             fresh: Mutex::default(),
             changed: watch::Sender::new(false),
         }
