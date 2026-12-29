@@ -6,6 +6,7 @@ import { same, testsOf, unitsOf, WATCHED } from './condition.ts';
 import { gaps, ran, type RunState } from './events.ts';
 import type { Firing, Track } from './fired.ts';
 import { count, diskName, type Scale } from './format.ts';
+import { passesOnACrash } from './health.ts';
 import type { Live } from './live.ts';
 import { batteryName } from './measures.ts';
 import { valuesOf, type Value } from './readings.ts';
@@ -66,7 +67,7 @@ export function optionValue(live: Live, what: string, which: string, scale: Scal
     case 'process stopped':
       return undefined;
     case 'service failed':
-      return live.services.length > 0 ? `${count(live.services.filter(({ state }) => state === 'failed').length)} now` : undefined;
+      return live.services.length > 0 ? `${count(live.services.filter(({ name, state }) => state === 'failed' && !passesOnACrash(name)).length)} now` : undefined;
     case 'service stopped':
       return of(live.services.filter(({ state }) => state !== 'running').length, live.services.length);
     case 'container stopped':

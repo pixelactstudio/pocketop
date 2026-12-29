@@ -66,7 +66,7 @@ impl Changes {
             pid: None,
             restarts: None,
         };
-        for service in services {
+        for service in services.iter().filter(|one| !one.passes_on_a_crash()) {
             let old = before
                 .as_ref()
                 .map(|before| before.get(&service.name).copied().unwrap_or(absent));
@@ -783,6 +783,19 @@ mod tests {
         let services = [service("nginx", ServiceState::Failed, 0)];
         let events = messages(changes.services(2_880 * SCAN, &services));
         assert_eq!(events, ["nginx failed"]);
+    }
+
+    #[test]
+    fn what_passes_on_a_crash_makes_no_events() {
+        let mut changes = Changes::default();
+        changes.services(0, &[]);
+        let crash = "drkonqi-coredump-processor@410-37161-385616_363610-0.service";
+        let services = [
+            service(crash, ServiceState::Failed, 0),
+            service("systemd-coredumpd.service", ServiceState::Failed, 0),
+        ];
+        let events = messages(changes.services(SCAN, &services));
+        assert_eq!(events, ["systemd-coredumpd.service failed"]);
     }
 
     #[test]

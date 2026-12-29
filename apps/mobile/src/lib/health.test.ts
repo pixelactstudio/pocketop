@@ -24,7 +24,11 @@ const live = {
   temperatures: [{ label: 'Processor', celsius: 61, critical: null }, { label: 'Nothing', celsius: 127, critical: null }],
   batteries: [{ percent: 5, state: 'charging' as const, watts: null, secondsLeft: null }],
   processes: [process('ffmpeg', 610, 6), process('ollama', 90, 22)],
-  services: [{ name: 'ssh.service', state: 'running' } as Service],
+  services: [
+    { name: 'ssh.service', state: 'running' } as Service,
+    // Only passes on the crash of another program, so it counts for no rule about failed services.
+    { name: 'systemd-coredump@1-2-0.service', state: 'failed' } as Service,
+  ],
 };
 const alert: Alert = { rule: 'media disk', subject: '/srv/media', severity: 'warning', message: '', since: 5 };
 

@@ -1,5 +1,23 @@
 //! Services: systemd units on Linux, the service control manager on Windows.
 
+/// What systemd, DrKonqi and Apport start for one crash of another program.
+const CRASH_HANDLERS: [&str; 4] = [
+    "systemd-coredump@",
+    "drkonqi-coredump-processor@",
+    "apport-coredump-hook@",
+    "apport-forward@",
+];
+
+impl Service {
+    /// Whether this only passes on the crash of another program. Each crash gets one of its own,
+    /// with a name that never comes back, so when it fails, no service of this machine does.
+    pub fn passes_on_a_crash(&self) -> bool {
+        CRASH_HANDLERS
+            .iter()
+            .any(|handler| self.name.starts_with(handler))
+    }
+}
+
 #[cfg(any(target_os = "linux", windows))]
 use std::{collections::HashMap, time::Instant};
 
