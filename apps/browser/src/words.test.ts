@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { TROUBLE, troubleOf, troubleSaid, type Trouble } from './words.ts';
+import { linkCommand, TROUBLE, troubleOf, troubleSaid, type Trouble } from './words.ts';
 
 const tried = (reason: string) => [{ host: 'here', reason }];
 
@@ -32,4 +32,9 @@ test('why another machine is not reached has its words, with its name', () => {
   assert.equal(troubleSaid('offline', null).title, 'This computer does not answer');
   assert.equal(troubleSaid('failed', null).title, 'Pocketop could not open this computer');
   for (const trouble of Object.keys(TROUBLE) as Trouble[]) assert.doesNotMatch(troubleSaid(trouble, 'a').title, /[{}]/);
+});
+
+test('the command for a new link fits the device', () => {
+  for (const here of ['127.0.0.1', 'localhost', 'pocketop.localhost']) assert.equal(linkCommand(here), 'pocketop web');
+  assert.equal(linkCommand('atlas.tail1234.ts.net'), 'pocketop web --tailscale on');
 });

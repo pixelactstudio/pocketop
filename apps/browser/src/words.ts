@@ -2,6 +2,15 @@
 // the phone.
 import type { State } from '@pocketop/client/connection.ts';
 
+/**
+ * What gives a new link for a page at `host`. On another device that is Tailscale's way: a link from
+ * plain `pocketop web` only opens on the computer itself.
+ */
+export const linkCommand = (host = '127.0.0.1'): string =>
+  host === '127.0.0.1' || host === 'localhost' || host.endsWith('.localhost') ? 'pocketop web' : 'pocketop web --tailscale on';
+
+export const LINK_COMMAND = linkCommand(globalThis.location?.hostname);
+
 export type Trouble =
   | 'connecting'
   | 'stopped'
@@ -33,7 +42,7 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
   stopped: {
     short: 'Offline',
     title: 'Pocketop web does not answer',
-    help: 'Run `pocketop web` on the computer again. This page comes back by itself.',
+    help: `Run \`${LINK_COMMAND}\` on the computer again. This page comes back by itself.`,
   },
   failed: {
     short: 'No answer',
@@ -46,7 +55,7 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
     help: 'Close other Pocketop tabs. This page tries again in a minute.',
   },
   unknown: { short: 'Unknown', title: 'There is no machine with this name', help: '' },
-  login: { short: 'Signed out', title: 'You are signed out', help: 'Run `pocketop web` on the computer and open the new link.' },
+  login: { short: 'Signed out', title: 'You are signed out', help: `Run \`${LINK_COMMAND}\` on the computer and open the new link.` },
   offline: {
     short: 'Offline',
     title: '{name} does not answer',

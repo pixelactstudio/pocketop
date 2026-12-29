@@ -22,7 +22,7 @@ import { Answer, Command, Nothing, NotAllowed, useMay } from '../parts/states.ts
 import { say } from '../parts/toast.tsx';
 import type { Machine } from '../session.ts';
 import { useAsk, useStatus } from '../use.ts';
-import { type Trouble, troubleOf } from '../words.ts';
+import { LINK_COMMAND, type Trouble, troubleOf } from '../words.ts';
 import '../machines/machines.css';
 import { SettingsNav } from './nav.tsx';
 
@@ -109,7 +109,7 @@ export default function General() {
             )}
             {isThis ? (
               <p className="quiet">
-                <Words text="It changes this computer with your own rights, never with more than you have in a terminal. The link that you signed in with says what it may do: `pocketop web --control` makes one that may change things." />
+                <Words text={`It changes this computer with your own rights, never with more than you have in a terminal. The link that you signed in with says what it may do: \`${LINK_COMMAND} --control\` makes one that may change things.`} />
               </p>
             ) : trouble === 'revoked' || trouble === 'certificate' ? null : (
               <>

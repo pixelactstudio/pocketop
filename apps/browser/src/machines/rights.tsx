@@ -6,6 +6,7 @@ import { useApp } from '../context.ts';
 import { Words } from '../parts.tsx';
 import { Facts } from '../parts/rows.tsx';
 import { RIGHTS } from './said.ts';
+import { LINK_COMMAND } from '../words.ts';
 
 export function Rights({ permissions, name }: { permissions: Permissions; name: string | null }) {
   const { fresh, control } = useApp();
@@ -33,7 +34,7 @@ export function Rights({ permissions, name }: { permissions: Permissions; name: 
       {name !== null && !control ? (
         <p className="quiet">
           <Words
-            text={`This sign-in may not change anything, so what ${name} allows cannot be seen here. Open a link from \`pocketop web --control\` to see and use it.`}
+            text={`This sign-in may not change anything, so what ${name} allows cannot be seen here. Open a link from \`${LINK_COMMAND} --control\` to see and use it.`}
           />
         </p>
       ) : null}

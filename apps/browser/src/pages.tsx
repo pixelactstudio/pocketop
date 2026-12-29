@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { LogoMark, Words } from './parts.tsx';
 import type { Session } from './session.ts';
 import { useTitle } from './use.ts';
+import { LINK_COMMAND } from './words.ts';
 
 export const Message = ({ title, text, children }: { title: string; text?: string; children?: ReactNode }) => (
   <div className="sheet flex flex-col items-start gap-3 px-4 py-10 min-[600px]:px-8">
@@ -56,7 +57,7 @@ const TITLES: Record<Why, string> = {
 
 export const Welcome = ({ why }: { why: Why }) => (
   <Bare>
-    <Message title={TITLES[why]} text={why === 'checking' ? undefined : 'Run `pocketop web` on the computer and open the new link.'} />
+    <Message title={TITLES[why]} text={why === 'checking' ? undefined : `Run \`${LINK_COMMAND}\` on the computer and open the new link.`} />
   </Bare>
 );
 

@@ -11,6 +11,7 @@ import { Icon, Words } from '../parts.tsx';
 import { type Asked, useStatus } from '../use.ts';
 import { Facts } from './rows.tsx';
 import { say } from './toast.tsx';
+import { LINK_COMMAND } from '../words.ts';
 
 /** What has not come yet, as high as what comes, so that nothing jumps. */
 export const Waiting = ({ rows = 5, height }: { rows?: number; height?: number }) => (
@@ -142,7 +143,7 @@ export function NotAllowed({ right }: { right: Right }) {
   const login = !fresh ? (isChange ? '--control' : '') : isChange && !control ? '--control' : null;
   let why: ReactNode;
   if (login !== null) {
-    why = <Words text={`Run \`pocketop web${login && ` ${login}`}\` on the computer that serves this page and open the new link.`} />;
+    why = <Words text={`Run \`${LINK_COMMAND}${login && ` ${login}`}\` on the computer that serves this page and open the new link.`} />;
   } else {
     if (!screen || right === 'machines') return null;
     const device = deviceWord(screen.state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);

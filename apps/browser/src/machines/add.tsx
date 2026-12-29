@@ -13,7 +13,7 @@ import { Facts } from '../parts/rows.tsx';
 import { Command, NotAllowed } from '../parts/states.tsx';
 import type { Machine } from '../session.ts';
 import { connectionOf, useMachine, useStatus } from '../use.ts';
-import { troubleOf, troubleSaid } from '../words.ts';
+import { LINK_COMMAND, troubleOf, troubleSaid } from '../words.ts';
 import { Head } from './head.tsx';
 import './machines.css';
 import { send } from './requests.ts';
@@ -69,7 +69,7 @@ export default function Add() {
               {needsControl ? (
                 <>
                   {' '}
-                  <Words text="This sign-in may not change anything. To use these rights in this page, open a link from `pocketop web --control`." />
+                  <Words text={`This sign-in may not change anything. To use these rights in this page, open a link from \`${LINK_COMMAND} --control\`.`} />
                 </>
               ) : null}
             </p>

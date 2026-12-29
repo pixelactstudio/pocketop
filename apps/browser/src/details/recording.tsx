@@ -39,6 +39,7 @@ import { SettingsNav } from '../settings/nav.tsx';
 import '../settings/settings.css';
 import { useAsk } from '../use.ts';
 import './details.css';
+import { LINK_COMMAND } from '../words.ts';
 
 const ANOTHER = 'another';
 const CONFLICT =
@@ -281,7 +282,7 @@ function Form({ found, there, reload }: { found: Recording; there: Status | null
           </p>
           {permissions.settings || isRefused ? null : (
             <p className="quiet">
-              This link only looks. One from <code>pocketop web --control</code> may change things, such as alerts and quiet hours.
+              This link only looks. One from <code>{LINK_COMMAND} --control</code> may change things, such as alerts and quiet hours.
             </p>
           )}
         </div>

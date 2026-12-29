@@ -14,6 +14,7 @@ import { Command } from '../parts/states.tsx';
 import { type Scale, setScale, setTheme, type Theme, usePrice, useScale, useTheme } from '../prefs.ts';
 import { useMachine, useStatus } from '../use.ts';
 import './settings.css';
+import { LINK_COMMAND } from '../words.ts';
 
 const THEMES: Record<Theme, string> = { system: 'As the system', dark: 'Dark', light: 'Light' };
 const SCALES: Record<Scale, string> = { C: '°C', F: '°F' };
@@ -59,7 +60,7 @@ export default function BrowserSettings() {
         <div className="settings-column">
           <Section title="Sign-in">
             <p className="quiet">Signing out takes the access of this browser away. To come back, open a new link from this command:</p>
-            <Command text="pocketop web" />
+            <Command text={LINK_COMMAND} />
             <div className="actions">
               <button className="button" onClick={() => void session.signOut()}>
                 Sign out
