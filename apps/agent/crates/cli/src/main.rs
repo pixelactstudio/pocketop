@@ -69,8 +69,8 @@ enum Command {
     /// Write a file for a bug report, with status, config and log. Without names, addresses and
     /// passwords, and nothing is sent
     Report,
-    /// Pair an Android device: asks how it connects and what it may do, and shows a code that works
-    /// once, for five minutes
+    /// Pair an Android device, or the page of `pocketop web` on another computer: asks how it
+    /// connects and what it may do, and shows a code that works once, for five minutes
     Pair {
         /// Connect through Tailscale. Does not ask
         #[arg(long, conflicts_with = "lan")]
@@ -121,8 +121,9 @@ enum Command {
         /// Only print the link, and open no browser
         #[arg(long)]
         no_open: bool,
-        /// Let the link change things: end processes, restart services, alert rules and what is
-        /// recorded. For 12 hours after the sign-in, and only while this `pocketop web` runs
+        /// Let the link change things: end processes, restart services, alert rules, and on other
+        /// machines also what is recorded, as far as the machine allows it. For 12 hours after the
+        /// sign-in, and only while this `pocketop web` runs
         #[arg(long)]
         control: bool,
         /// Give the link this address in place of 127.0.0.1, for a proxy in front such as

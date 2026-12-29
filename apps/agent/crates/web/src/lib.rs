@@ -386,8 +386,8 @@ async fn serve(server: Arc<Server>, listener: TcpListener, stop: impl Future<Out
 /// What the link may do, in one line.
 fn may(control: bool) -> &'static str {
     if control {
-        "This link may also change things: end processes, restart services, alert rules and what \
-         is recorded. That right ends 12 hours after the sign-in."
+        "This link may also change what the machine allows: end processes, restart services, change \
+         alert rules and more. That right ends 12 hours after the sign-in."
     } else {
         "This link may look, read logs and add machines. To change things, use `pocketop web \
          --control`."
