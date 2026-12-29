@@ -342,7 +342,7 @@ function Plot({
                 ))
               : drawn.map((path, i) => (
                   <g key={i}>
-                    {i === 0 ? <path className="area" d={path.area} /> : null}
+                    {i === 0 && !lines[0]!.tone ? <path className="area" d={path.area} /> : null}
                     <path className={`line ${lines[i]!.tone ?? (i ? 'second' : '')}`} d={path.line} />
                   </g>
                 ))}
