@@ -9,8 +9,9 @@ import { useIsHeld } from '../held.ts';
 import { useAwake } from './awake.ts';
 import { Icon, type IconName } from './icon.tsx';
 import { EASE, useReducedMotion } from './motion.ts';
+import { RAIL } from './panes.ts';
 import { Text } from './text.tsx';
-import { type, useTheme } from './theme.ts';
+import { space, type, useTheme } from './theme.ts';
 import { isAway } from './touched.ts';
 
 export type Live = 'live' | 'connecting' | 'offline' | 'refused' | 'paused' | 'recorded';
@@ -249,20 +250,26 @@ export function Tabs({
   value,
   alerts,
   onChange,
+  rail = false,
 }: {
   value: Tab;
+  /** One above the other at the left, where the window is low. */
+  rail?: boolean;
   /** How many fire, and whether one of them is critical. */
   alerts?: { count: number; critical: boolean };
   onChange: (tab: Tab) => void;
 }) {
   const theme = useTheme();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left } = useSafeAreaInsets();
   return (
     <View
       accessibilityRole="tablist"
-      style={[styles.tabs, { backgroundColor: theme.sheet, paddingBottom: bottom }]}
+      style={[
+        rail ? [styles.rail, { width: RAIL + left, paddingLeft: left }] : [styles.tabs, { paddingBottom: bottom }],
+        { backgroundColor: theme.sheet },
+      ]}
     >
-      <View style={[styles.edge, { backgroundColor: theme.line }]} />
+      <View style={[rail ? styles.side : styles.edge, { backgroundColor: theme.line }]} />
       {TABS.map((tab) => {
         const chosen = tab.value === value;
         const fire = tab.value === 'alerts' && alerts?.count ? alerts : undefined;
@@ -275,7 +282,7 @@ export function Tabs({
               fire ? `${tab.label}, ${fire.count} firing${fire.critical ? ', one is critical' : ''}` : tab.label
             }
             onPress={() => onChange(tab.value as Tab)}
-            style={styles.tab}
+            style={rail ? styles.below : styles.tab}
           >
             <View style={styles.sign}>
               <Icon name={tab.icon} size={24} color={chosen ? 'text' : 'textFaint'} />
@@ -319,6 +326,9 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', paddingHorizontal: 8, minHeight: 80 },
   edge: { position: 'absolute', left: 0, right: 0, top: 0, height: 1 },
   tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  rail: { justifyContent: 'center', gap: space.mark },
+  side: { position: 'absolute', top: 0, bottom: 0, right: 0, width: 1 },
+  below: { minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 4 },
   sign: { width: 32, height: 24, alignItems: 'center' },
   badge: { position: 'absolute', left: 18, top: -3 },
 });

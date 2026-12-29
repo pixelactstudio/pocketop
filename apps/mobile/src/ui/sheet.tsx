@@ -1,6 +1,6 @@
 // The lighter sheet that holds the lists, and the sheet that opens over a page.
-import { useEffect, useState, type PropsWithChildren } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { use, useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView as Pane, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView, ScrollView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,10 +9,14 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useLocked } from '../locking.ts';
 import { Button } from './button.tsx';
 import { EASE, MS, useReducedMotion } from './motion.ts';
+import { Panes, PaneWidth, Rail } from './panes.ts';
 import { Text } from './text.tsx';
 import { radius, space, useTheme } from './theme.ts';
 
-/** Holds the lists and reaches to the lower edge. Groups in it stand 32 apart. */
+/**
+ * Holds the lists and reaches to the lower edge. Groups in it stand 32 apart. Beside a stage, or below
+ * the fold of one, it scrolls by itself.
+ */
 export function Sheet({
   tabs = false,
   style,
@@ -20,15 +24,52 @@ export function Sheet({
 }: PropsWithChildren<{ /** Leaves room for the tabs that lie over it. */ tabs?: boolean; style?: StyleProp<ViewStyle> }>) {
   const theme = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const rail = use(Rail);
+  const page = use(Panes);
+  const split = page?.split ?? null;
+  const scrolls = page?.scrolls === true;
+  const room = use(PaneWidth);
+  // What is about its content moves with that into the scroll view.
+  const {
+    gap = space.groups,
+    paddingTop = 12,
+    paddingBottom = tabs && !rail ? 88 + bottom : Math.max(space.stage, bottom),
+    ...box
+  } = StyleSheet.flatten(style) ?? {};
+  const inside = { gap, paddingTop, paddingBottom };
   return (
     <View
       style={[
         styles.sheet,
-        { backgroundColor: theme.sheet, paddingBottom: tabs ? 88 + bottom : Math.max(space.stage, bottom) },
-        style,
+        { backgroundColor: theme.sheet },
+        box,
+        !scrolls && inside,
+        split && (split.table ? styles.below : [styles.beside, { left: split.at }]),
       ]}
     >
-      {children}
+      {scrolls ? (
+        // There on one page too, so that nothing in it starts anew when the phone is unfolded.
+        <Pane
+          scrollEnabled={split !== null}
+          nestedScrollEnabled={split !== null}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.grow, inside]}
+        >
+          <PaneWidth value={split ? (split.table ? split.width : split.right) : room}>{children}</PaneWidth>
+        </Pane>
+      ) : (
+        children
+      )}
+    </View>
+  );
+}
+
+/** Two columns, for a sheet that is as wide as two pages. */
+export function Halves({ left, right }: { left: ReactNode; right: ReactNode }) {
+  return (
+    <View style={styles.halves}>
+      <View style={styles.half}>{left}</View>
+      <View style={styles.half}>{right}</View>
     </View>
   );
 }
@@ -196,7 +237,12 @@ export function Question({
 }
 
 const styles = StyleSheet.create({
-  sheet: { flexGrow: 1, minHeight: 120, paddingTop: 12, gap: space.groups, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
+  sheet: { flexGrow: 1, minHeight: 120, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
+  grow: { flexGrow: 1 },
+  beside: { position: 'absolute', top: 0, right: 0, bottom: 0, marginTop: 0, overflow: 'hidden' },
+  below: { flex: 1, marginTop: 0, overflow: 'hidden' },
+  halves: { flexDirection: 'row' },
+  half: { flex: 1, gap: space.groups },
   fill: { flex: 1 },
   end: { flex: 1, justifyContent: 'flex-end' },
   over: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },

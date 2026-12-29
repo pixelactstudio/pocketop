@@ -15,6 +15,7 @@ import { Button } from './button.tsx';
 import { FoldingScroll } from './fold.tsx';
 import { useAnswer, useEntry, useNightWatch } from './machine.tsx';
 import { NotAllowed, Toast, TooOld } from './notes.tsx';
+import { Panes, Rail, usePanes } from './panes.ts';
 import { Pull, usePull } from './pull.tsx';
 import { Sheet } from './sheet.tsx';
 import { Text } from './text.tsx';
@@ -30,7 +31,10 @@ const systemSays = ({ text }: Said) => text === 'Copied' && Number(Platform.Vers
 /** Says for a moment that something worked, on the page around it. */
 export const useSay = () => use(Say);
 
-/** The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. */
+/**
+ * The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. On two
+ * pages, a stage and a sheet stand beside each other or above and below the fold.
+ */
 export function Page({
   top,
   over,
@@ -49,16 +53,25 @@ export function Page({
 }>) {
   const theme = useTheme();
   const [said, setSaid] = useState<Said | null>(null);
+  const { panes, onTop } = usePanes(scrolls);
+  const { split } = panes;
+  const rail = use(Rail);
   return (
     <Say value={(next) => (systemSays(next) ? undefined : setSaid(next))}>
       <View style={[styles.fill, { backgroundColor: theme.stage }]}>
-        {top}
+        <View onLayout={onTop}>{top}</View>
         <Pull value={pull}>
           {scrolls ? (
             // The window does not shrink for the keyboard, so the page must.
             <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-              <FoldingScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
-                {children}
+              <FoldingScroll
+                keyboardShouldPersistTaps="handled"
+                // So that a pull in a pane only refreshes once that pane is at its top.
+                nestedScrollEnabled={split !== null}
+                // The first page ends before the fold, and the sheet lies beyond it.
+                contentContainerStyle={[styles.grow, split && !split.table && { paddingRight: split.right + split.at - split.left }]}
+              >
+                <Panes value={panes}>{children}</Panes>
               </FoldingScroll>
             </KeyboardAvoidingView>
           ) : (
@@ -66,7 +79,7 @@ export function Page({
           )}
         </Pull>
         {over}
-        {said ? <Toast {...said} bottom={toastBottom} onDone={() => setSaid(null)} /> : null}
+        {said ? <Toast {...said} bottom={rail ? undefined : toastBottom} onDone={() => setSaid(null)} /> : null}
       </View>
     </Say>
   );

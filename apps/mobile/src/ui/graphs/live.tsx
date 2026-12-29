@@ -1,6 +1,6 @@
 // The graph on the stage: one value a second, moving evenly to the left, empty at first. It moves by
 // about 18 pixels a second, so it is only drawn when it is one further, and not with every frame.
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { PixelRatio, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedProps, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
@@ -9,6 +9,7 @@ import Svg, { Path, type PathProps } from 'react-native-svg';
 
 import { useScrolledOff } from '../fold.tsx';
 import { MS, useReducedMotion } from '../motion.ts';
+import { Grows } from '../panes.ts';
 import { Text } from '../text.tsx';
 import { LAYERS, space, useTheme } from '../theme.ts';
 import { isAway } from '../touched.ts';
@@ -138,8 +139,10 @@ export function LiveGraph({
 }) {
   const still = useReducedMotion();
   const [width, setWidth] = useState(0);
-  const height = tall ? 264 : 176;
   const upper = 22;
+  const grows = use(Grows);
+  const [room, setRoom] = useState(0);
+  const height = grows === null ? (tall ? 264 : 176) : Math.max(grows, room - upper);
 
   const drawn = useMemo(() => {
     const last = samples.at(-1)?.time ?? 0;
@@ -235,9 +238,14 @@ export function LiveGraph({
       accessibilityRole="image"
       accessibilityLabel={label}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      style={grows !== null && styles.grow}
     >
       <GestureDetector gesture={gesture}>
-        <View style={{ height: upper + height }} collapsable={false}>
+        <View
+          style={grows === null ? { height: upper + height } : [styles.grow, { minHeight: upper + grows }]}
+          onLayout={grows === null ? undefined : ({ nativeEvent }) => setRoom(nativeEvent.layout.height)}
+          collapsable={false}
+        >
           <Across y={upper} />
           {tall ? null : <Across y={upper + height / 2} />}
           {tall ? null : <Across y={upper + height - 1} />}
@@ -322,6 +330,7 @@ function Reading({
 }
 
 const styles = StyleSheet.create({
+  grow: { flexGrow: 1 },
   later: { position: 'absolute', right: 0, opacity: 0.6 },
   line: { position: 'absolute', top: 22, width: 1.5 },
   dot: { position: 'absolute', width: 12, height: 12, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },

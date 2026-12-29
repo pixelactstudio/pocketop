@@ -10,19 +10,21 @@ import { Chips } from './button.tsx';
 import { ROW_NEEDS, useGlance, useListed } from './glance.ts';
 import { Spark } from './graphs/spark.tsx';
 import { useEntry } from './machine.tsx';
-import { MachineRowSmall, type Move } from './machine-row.tsx';
+import { MachineRowSmall, type Beside, type Move } from './machine-row.tsx';
 import { SheetOverPage } from './sheet.tsx';
 
 /** A machine where many stand below each other. */
 export function SmallRow({
   entry,
   chosen = false,
+  beside,
   onPress,
   onLongPress,
   onMove,
 }: {
   entry: Entry;
   chosen?: boolean;
+  beside?: Beside;
   onPress: () => void;
   onLongPress?: () => void;
   onMove?: Move;
@@ -39,7 +41,8 @@ export function SmallRow({
       alert={at.alert}
       chosen={chosen}
       summary={at.front?.message ?? at.words ?? (live ? values : 'Connecting')}
-      graph={<Spark points={at.points} range={at.range} width={72} height={36} />}
+      beside={beside}
+      graph={<Spark points={at.points} range={at.range} width={beside?.width ?? 72} height={36} />}
       onPress={onPress}
       onLongPress={onLongPress}
       onMove={onMove}

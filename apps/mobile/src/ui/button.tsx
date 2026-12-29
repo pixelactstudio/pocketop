@@ -1,9 +1,10 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { use, type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Icon, Spinner, type IconName } from './icon.tsx';
 import { MS } from './motion.ts';
+import { PaneWidth } from './panes.ts';
 import { Text } from './text.tsx';
 import { useTheme, type Color } from './theme.ts';
 
@@ -132,6 +133,8 @@ export function Chip({
 }) {
   const theme = useTheme();
   const words = chosen ? 'onChosen' : 'textQuiet';
+  // A page of an unfolded phone is narrower than a phone, and the five of the overview stay in sight.
+  const pane = use(PaneWidth);
   return (
     <Pressable
       accessibilityRole={more ? 'button' : check ? 'checkbox' : 'radio'}
@@ -144,6 +147,7 @@ export function Chip({
         <Animated.View
           style={[
             styles.chip,
+            pane !== null && pane < 400 && styles.nearer,
             {
               backgroundColor: chosen ? theme.chosen : pressed ? theme.raised : 'transparent',
               opacity: chosen && pressed ? 0.85 : 1,
@@ -308,6 +312,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
+  nearer: { paddingHorizontal: 7 },
   chips: { paddingHorizontal: 16, gap: 3, flexGrow: 1 },
   stay: { flexGrow: 0, flexShrink: 0 },
   end: { flexGrow: 1, flexDirection: 'row', justifyContent: 'flex-end' },
