@@ -114,9 +114,10 @@ enum Command {
     /// Open Pocketop in the browser: a page on this computer only, which shows it and your paired
     /// machines live. Runs until Ctrl-C, or with `--always on` from your login on
     Web {
-        /// Listen on this port of 127.0.0.1
-        #[arg(long, default_value_t = 7678)]
-        port: u16,
+        /// Listen on this port of 127.0.0.1. Without it 7678, or the port of the page that
+        /// `--always on` started
+        #[arg(long)]
+        port: Option<u16>,
         /// Only print the link, and open no browser
         #[arg(long)]
         no_open: bool,

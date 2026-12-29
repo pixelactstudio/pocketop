@@ -16,6 +16,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub const FILE: &str = "web.json";
+/// The port and the process of the server that starts with the login.
+pub const ALWAYS: &str = "web-always";
 pub const MAX_LOGINS: usize = 50;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -100,6 +102,22 @@ impl Store {
         let file = options.open(self.dir.join("web.lock"))?;
         file.lock()?;
         Ok(file)
+    }
+
+    /// Says where the server that starts with the login is. It stays behind when that one is
+    /// killed, so whoever reads it asks who has the port.
+    pub fn note_always(&self, port: u16) {
+        let note = format!("{port} {}", std::process::id());
+        if let Err(error) = fs::write(self.dir.join(ALWAYS), note) {
+            eprintln!("pocketop: cannot write {ALWAYS}: {error}");
+        }
+    }
+
+    /// The port and the process, as [`Store::note_always`] wrote them.
+    pub fn noted_always(&self) -> Option<(u16, u32)> {
+        let note = fs::read_to_string(self.dir.join(ALWAYS)).ok()?;
+        let (port, process) = note.split_once(' ')?;
+        Some((port.parse().ok()?, process.parse().ok()?))
     }
 
     /// A new code, which works once. With `control`, its login may change things.

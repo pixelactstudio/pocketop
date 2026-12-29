@@ -15,7 +15,7 @@ use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::{Options, TIMES, hand_over, may, open_browser, ours, prepare, say};
+use crate::{Options, TIMES, chosen_port, hand_over, may, open_browser, ours, prepare, say, store};
 
 #[cfg(target_os = "linux")]
 use self::linux as system;
@@ -33,7 +33,8 @@ const AGAIN: u32 = 15;
 /// Lets the page start with the login, starts it now, and gives a link for it.
 pub async fn turn_on(options: Options) -> Result<(), String> {
     let store = prepare()?;
-    let port = options.port;
+    // Without `--port`, the one that runs keeps its port.
+    let port = chosen_port(&store, options.port).await;
     if port == 0 {
         return Err("`--always on` needs a port that stays the same, not `--port 0`".into());
     }
@@ -90,7 +91,12 @@ pub async fn turn_on(options: Options) -> Result<(), String> {
 /// none, as for `pocketop uninstall`.
 pub fn turn_off(quiet: bool) -> Result<(), String> {
     crate::refuse_root()?;
-    if system::turn_off()? {
+    let was_on = system::turn_off()?;
+    if let Some(state) = crate::state_dir() {
+        // Only now: Windows reads the process from it.
+        let _ = fs::remove_file(state.join(store::ALWAYS));
+    }
+    if was_on {
         say(
             "Stopped the page, and it no longer starts with your login. `pocketop web` still \
              shows it when you run it.",
@@ -99,12 +105,6 @@ pub fn turn_off(quiet: bool) -> Result<(), String> {
         say("The page does not start with your login. Nothing was changed.");
     }
     Ok(())
-}
-
-/// Windows has no supervisor that could stop the server, so it says which process it is.
-#[cfg(windows)]
-pub fn note_process(state: &Path) {
-    let _ = fs::write(state.join(windows::PID), std::process::id().to_string());
 }
 
 /// Package managers keep each version in a folder of its own. This gives the path that leads to
@@ -551,8 +551,6 @@ mod windows {
     /// Programs in this list start with the login of the user. It needs no administrator.
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     const NAME: &str = "Pocketop web";
-    /// In the state folder: which process to end.
-    pub const PID: &str = "web-always.pid";
     pub const LOG: &str = "none on Windows. Run `pocketop web` to see what is wrong";
 
     pub fn check() -> Result<(), String> {
@@ -595,23 +593,19 @@ mod windows {
     }
 
     /// Ends the one that runs, if it is still a Pocketop: the number can be another one by now.
+    /// Windows has no supervisor that could do it.
     fn stop(program: &Path) -> Result<(), String> {
-        let Some(file) = crate::state_dir().map(|state| state.join(PID)) else {
-            return Ok(());
-        };
-        let Some(id) = fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| text.parse::<u32>().ok())
-        else {
+        let noted = crate::state_dir()
+            .and_then(|state| store::Store::open(state).ok())
+            .and_then(|store| store.noted_always());
+        let Some((_, id)) = noted else {
             return Ok(());
         };
         let image = program.file_name().unwrap_or_default().to_string_lossy();
         run(
             system_folder().join("taskkill.exe"),
             &["/F", "/IM", &image, "/FI", &format!("PID eq {id}")],
-        )?;
-        let _ = fs::remove_file(file);
-        Ok(())
+        )
     }
 
     /// Without a window, and it goes on when the terminal closes.

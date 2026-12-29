@@ -41,6 +41,7 @@ use store::Store;
 type Files = &'static [(&'static str, &'static str, &'static [u8])];
 const FILES: Files = include!(concat!(env!("OUT_DIR"), "/files.rs"));
 
+const PORT: u16 = 7678;
 /// Connections at once, HTTP and WebSocket together. Far more than the browsers of one user need.
 const MAX_CONNECTIONS: usize = 64;
 /// WebSockets that are logged in.
@@ -51,7 +52,8 @@ const MAX_PER_MACHINE: usize = 4;
 const TAKEN: Duration = Duration::from_secs(30);
 
 pub struct Options {
-    pub port: u16,
+    /// Without one, that of the server that starts with the login, or else [`PORT`].
+    pub port: Option<u16>,
     /// Open the link in the browser.
     pub open: bool,
     /// The link may change things: end processes, restart services, alert rules and what is
@@ -244,6 +246,18 @@ fn prepare() -> Result<Store, String> {
     Store::open(state_dir().ok_or("cannot tell where your home folder is")?)
 }
 
+/// The port that was asked for. Without one, that of the server that starts with the login, if it
+/// answers there.
+async fn chosen_port(store: &Store, asked: Option<u16>) -> u16 {
+    if let Some(port) = asked {
+        return port;
+    }
+    match store.noted_always() {
+        Some((port, _)) if matches!(ours(store, port).await, Ok(true)) => port,
+        _ => PORT,
+    }
+}
+
 /// Serves the page until Ctrl-C. When a `pocketop web` of this user already has the port, it only
 /// gets a new link for that one.
 pub async fn run(options: Options) -> Result<(), String> {
@@ -253,14 +267,15 @@ pub async fn run(options: Options) -> Result<(), String> {
     let mut program = env::current_exe().map_err(|error| format!("cannot find itself: {error}"))?;
     if options.service {
         program = always::stable(program);
-        #[cfg(windows)]
-        always::note_process(&state_dir().ok_or("cannot tell where your home folder is")?);
     }
     // Looked at first, so that an update while this starts is not missed.
     let own = always::mark(&program);
     let url = options.url.as_deref();
 
-    let port = options.port;
+    let port = chosen_port(&store, options.port).await;
+    if options.service {
+        store.note_always(port);
+    }
     let mut has_waited = false;
     let listener = loop {
         match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {

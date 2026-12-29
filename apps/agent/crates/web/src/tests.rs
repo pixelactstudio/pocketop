@@ -25,7 +25,7 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 #[cfg(unix)]
 use crate::MAX_LIVE;
 use crate::store::{self, MAX_LOGINS, Store};
-use crate::{Files, MAX_CONNECTIONS, Server, Times, address, hand_over, serve};
+use crate::{Files, MAX_CONNECTIONS, PORT, Server, Times, address, chosen_port, hand_over, serve};
 
 /// A directory that is gone after the test.
 pub struct Directory(pub PathBuf);
@@ -121,14 +121,22 @@ impl Machine {
             PathBuf::from("sh"),
             vec!["-c".to_owned(), script.to_owned()],
         );
-        Self::running(times, api).await
+        Self::running(times, api, false).await
     }
 
-    async fn running(times: Times, api: (PathBuf, Vec<String>)) -> Self {
+    /// One that says it starts with the login.
+    async fn always() -> Self {
+        let api = (PathBuf::from("sh"), vec!["-c".to_owned(), ECHO.to_owned()]);
+        Self::running(PATIENT, api, true).await
+    }
+
+    async fn running(times: Times, api: (PathBuf, Vec<String>), always: bool) -> Self {
         let dir = Directory::new();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = Arc::new(Server::new(PAGE, dir.store(), api, address.port(), times));
+        let mut server = Server::new(PAGE, dir.store(), api, address.port(), times);
+        server.always = always;
+        let server = Arc::new(server);
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(serve(server.clone(), listener, async {
             let _ = stopped.await;
@@ -602,6 +610,33 @@ async fn a_second_command_hands_a_code_to_the_server() {
 }
 
 #[tokio::test]
+async fn without_a_port_finds_the_server_that_starts_with_the_login() {
+    let machine = Machine::always().await;
+    let store = machine.dir.store();
+    let port = machine.address.port();
+    assert_eq!(chosen_port(&store, None).await, PORT);
+    store.note_always(port);
+    assert_eq!(store.noted_always(), Some((port, std::process::id())));
+    assert_eq!(chosen_port(&store, None).await, port);
+    assert_eq!(chosen_port(&store, Some(9)).await, 9);
+
+    // What is noted can be old: nobody has the port, or the `pocketop web` of another user, or
+    // one that was started in a terminal.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gone = listener.local_addr().unwrap().port();
+    drop(listener);
+    let other = Machine::always().await;
+    for port in [gone, other.address.port()] {
+        store.note_always(port);
+        assert_eq!(chosen_port(&store, None).await, PORT, "{port}");
+    }
+    let terminal = Machine::new().await;
+    let store = terminal.dir.store();
+    store.note_always(terminal.address.port());
+    assert_eq!(chosen_port(&store, None).await, PORT);
+}
+
+#[tokio::test]
 async fn tokens_and_logout() {
     let machine = Machine::new().await;
     let (token, other) = (machine.login().await, machine.login().await);
@@ -763,7 +798,7 @@ async fn a_socket_needs_a_token_and_a_machine() {
     assert_eq!(read(&mut socket).await, denied("unknown"));
 
     let api = (PathBuf::from("/nonexistent/pocketop"), Vec::new());
-    let machine = Machine::running(PATIENT, api).await;
+    let machine = Machine::running(PATIENT, api, false).await;
     let token = machine.login().await;
     let mut socket = machine.socket("this").await;
     say(&mut socket, &hello(&token)).await;
