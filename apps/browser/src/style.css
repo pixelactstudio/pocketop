@@ -165,7 +165,8 @@
   .button:has(> .icon:first-child) { padding-left: 12px; }
   .button.primary { background: var(--chosen); color: var(--on-chosen); }
   .button.danger { background: var(--badge-critical); color: var(--on-badge-critical); }
-  .button.primary:hover, .button.danger:hover { background-image: linear-gradient(var(--pressed), var(--pressed)); }
+  /* Thinner under the pointer: `--pressed` is opaque and would cover the words. */
+  .button.primary:hover:not(:disabled), .button.danger:hover:not(:disabled) { opacity: 0.85; }
   .button:disabled { opacity: 0.5; cursor: default; }
   .button[aria-disabled='true'] { cursor: progress; }
   .menu { position: fixed; inset: 60px 16px auto auto; min-width: 232px; margin: 0; padding: 8px; border: 0; border-radius: 20px; background: var(--sheet); color: inherit; box-shadow: 0 0 0 1px var(--line), 0 16px 48px var(--veil); }
