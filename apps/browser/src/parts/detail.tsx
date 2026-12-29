@@ -1,0 +1,116 @@
+// A list with the details of one of its entries: beside it from 1200 px, a page of its own below
+// that, at the same address. Escape closes, and the focus goes in and comes back.
+import { clean } from '@pocketop/client/check.ts';
+import { type LinkProps, Outlet, useChildMatches, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
+import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef } from 'react';
+
+import { useScreen } from '../context.ts';
+import { Icon } from '../parts.tsx';
+import { useTitle } from '../use.ts';
+import type { Head } from './page.tsx';
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** The list is one step back. */
+    fromList?: boolean;
+  }
+}
+
+const CloseContext = createContext<() => void>(() => {});
+
+/**
+ * The props of a link in a list that opens a detail: `<Link {...open} to=…>`. A detail after
+ * another one takes its place in the history of the browser.
+ */
+export function useOpenDetail() {
+  const isOpen = useChildMatches({ select: (matches) => matches.some((match) => match.staticData.detail) });
+  const fromList = useLocation({ select: (location) => location.state.fromList ?? false });
+  return { replace: isOpen, resetScroll: false, state: { fromList: isOpen ? fromList : true } };
+}
+
+export function ListDetail({
+  back,
+  children,
+}: {
+  /** The address of the list, for a detail that was opened by its own address. */
+  back: LinkProps;
+  /** The list. */
+  children: ReactNode;
+}) {
+  const isOpen = useChildMatches({ select: (matches) => matches.some((match) => match.staticData.detail) });
+  const href = useLocation({ select: (location) => location.pathname + location.searchStr });
+  const router = useRouter();
+  const navigate = useNavigate();
+  const list = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const opened = useRef<string | null>(null);
+
+  const close = () => {
+    if (router.history.location.state.fromList) router.history.back();
+    else void navigate({ ...back, replace: true } as Parameters<typeof navigate>[0]);
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      opened.current = href;
+      // Where the detail takes the place of the list, it begins at the top.
+      if (!matchMedia('(min-width: 1200px)').matches) scrollTo(0, 0);
+      panel.current?.focus({ preventScroll: true });
+    } else if (opened.current) {
+      list.current?.querySelector<HTMLElement>(`a[href="${CSS.escape(opened.current)}"]`)?.focus({ preventScroll: true });
+      opened.current = null;
+    }
+  }, [isOpen, href]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // Escape belongs to a field, a question or a menu first.
+      if ((event.target as Element).closest('input, select, textarea') || document.querySelector('dialog[open], :popover-open')) return;
+      close();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+
+  return (
+    <div className={isOpen ? 'sheet split open' : 'sheet split'}>
+      <div className="split-list" ref={list}>
+        {children}
+      </div>
+      {isOpen ? (
+        <aside className="split-detail" aria-label="Details" tabIndex={-1} ref={panel}>
+          <CloseContext value={close}>
+            <Suspense fallback={null}>
+              <Outlet />
+            </Suspense>
+          </CloseContext>
+        </aside>
+      ) : null}
+    </div>
+  );
+}
+
+/** The head of the detail that stands beside a list. */
+export function DetailHead({ title, second, actions, mark }: Head & { mark?: ReactNode }) {
+  const close = useContext(CloseContext);
+  const { machine } = useScreen();
+  useTitle(`${title} · ${clean(machine.name)}`);
+  return (
+    <header className="detail-head">
+      <button className="icon-button detail-back" aria-label="Back to the list" onClick={close}>
+        <Icon name="back" />
+      </button>
+      {mark}
+      <div className="words">
+        <h2>{title}</h2>
+        {second ? <p className="quiet">{second}</p> : null}
+      </div>
+      <button className="icon-button detail-close" aria-label="Close the details" onClick={close}>
+        <Icon name="close" />
+      </button>
+      {actions ? <div className="actions">{actions}</div> : null}
+    </header>
+  );
+}

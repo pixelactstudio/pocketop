@@ -1,8 +1,11 @@
 import { Connection, Disconnected, type Watching } from '@pocketop/client/connection.ts';
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { connectionTo } from './connections.ts';
+import { useScreen } from './context.ts';
 import { session, tokenNow } from './login.ts';
+import type { Machine } from './session.ts';
+import { worst } from './words.ts';
 
 export const connectionOf = (id: string): Connection => connectionTo(id, tokenNow, session.ended);
 
@@ -19,9 +22,74 @@ export function useMachine(id: string, needs: Watching) {
   return { connection, state: useSyncExternalStore(connection.subscribe, connection.getState) };
 }
 
-/** Asks the machine while it is online, and again every `every` milliseconds. */
-export function useAnswer<T>(key: string, online: boolean, ask: () => Promise<T>, every = 0) {
+/** How many machines have an alert that says more than an info, and whether one is critical. */
+export function useFiringMachines(machines: Machine[]): { count: number; critical: boolean } {
+  const ids = machines.map((machine) => machine.id).join();
+  const connections = useMemo(() => ids.split(',').filter(Boolean).map(connectionOf), [ids]);
+  useEffect(() => {
+    const offs = connections.map((connection) => {
+      if (document.visibilityState === 'visible') connection.start();
+      // Alerts come with every update, whatever is watched.
+      return connection.watch({});
+    });
+    return () => offs.forEach((off) => off());
+  }, [connections]);
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      const offs = connections.map((connection) => connection.subscribe(changed));
+      return () => offs.forEach((off) => off());
+    },
+    [connections],
+  );
+  // A string, so that only a change of what is shown draws again.
+  const found = useSyncExternalStore(subscribe, () => {
+    const worstOf = connections.map((connection) => {
+      const { status, alerts } = connection.getState();
+      return status === 'online' ? worst(alerts)?.severity : undefined;
+    });
+    return `${worstOf.filter(Boolean).length} ${worstOf.includes('critical')}`;
+  });
+  const [count, critical] = found.split(' ');
+  return { count: Number(count), critical: critical === 'true' };
+}
+
+// The answers of each machine stay, so that going back shows them at once. Bounded, as a history
+// is large.
+const kept = new WeakMap<object, Map<string, unknown>>();
+const MOST_KEPT = 40;
+
+function keep(of: object, key: string, data: unknown): void {
+  let answers = kept.get(of);
+  if (!answers) kept.set(of, (answers = new Map()));
+  answers.delete(key);
+  answers.set(key, data);
+  if (answers.size > MOST_KEPT) answers.delete(answers.keys().next().value!);
+}
+
+export type Asked<T> = {
+  /** Undefined until the first answer. */
+  data: T | undefined;
+  /** Why the latest try failed, or null. */
+  failed: string | null;
+  /** Asks again. */
+  reload: () => void;
+};
+
+/**
+ * Asks the machine while it is online, and again every `every` milliseconds. `key` names what is
+ * asked, not when. A new `version` asks again and keeps what is shown. With `of`, answers stay for
+ * the next screen that asks the same.
+ */
+export function useAnswer<T>(
+  key: string,
+  online: boolean,
+  ask: () => Promise<T>,
+  every = 0,
+  of?: object,
+  version = 0,
+): Asked<T> {
   const [answer, setAnswer] = useState<{ key: string; data?: T; failed: string | null }>({ key, failed: null });
+  const [turn, setTurn] = useState(0);
   const latest = useRef(ask);
   latest.current = ask;
   useEffect(() => {
@@ -32,7 +100,10 @@ export function useAnswer<T>(key: string, online: boolean, ask: () => Promise<T>
       latest
         .current()
         .then(
-          (data) => isGone || setAnswer({ key, data, failed: null }),
+          (data) => {
+            if (of) keep(of, key, data);
+            if (!isGone) setAnswer({ key, data, failed: null });
+          },
           (error: unknown) => {
             if (isGone || error instanceof Disconnected) return;
             const failed = error instanceof Error ? error.message : String(error);
@@ -47,18 +118,30 @@ export function useAnswer<T>(key: string, online: boolean, ask: () => Promise<T>
       isGone = true;
       clearTimeout(timer);
     };
-  }, [key, online, every]);
-  return answer.key === key ? answer : { key, data: undefined, failed: null };
+  }, [key, online, every, version, turn]);
+  const reload = useCallback(() => {
+    setAnswer((before) => ({ ...before, failed: null }));
+    setTurn((before) => before + 1);
+  }, []);
+  const isThis = answer.key === key;
+  const data = isThis && answer.data !== undefined ? answer.data : (of && (kept.get(of)?.get(key) as T | undefined));
+  return { data, failed: isThis ? answer.failed : null, reload };
 }
 
-// The system and kernel stay true while the server is away, also on a screen that opens then.
-const statuses = new WeakMap<Connection, Awaited<ReturnType<Connection['status']>>>();
-
-export function useStatus(connection: Connection, online: boolean) {
-  const { data } = useAnswer('status', online, () => connection.status());
-  if (data) statuses.set(connection, data);
-  return data ?? statuses.get(connection);
+/** A one-time question about the machine of this screen, such as `useAsk('services', ...)`. */
+export function useAsk<T>(key: string, ask: () => Promise<T>, { every = 0, version = 0 } = {}): Asked<T> {
+  const { connection, online } = useScreen();
+  return useAnswer(key, online, ask, every, connection, version);
 }
+
+/** Streams more than the frame does while this screen is there. */
+export function useWatch(needs: Watching): void {
+  const { connection } = useScreen();
+  useEffect(() => connection.watch(needs), [connection, JSON.stringify(needs)]);
+}
+
+export const useStatus = (connection: Connection, online: boolean) =>
+  useAnswer('status', online, () => connection.status(), 0, connection).data;
 
 /** The time of this computer, anew every `every` milliseconds. */
 export function useNow(every: number): number {

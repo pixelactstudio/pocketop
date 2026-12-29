@@ -1,8 +1,10 @@
 // The pages that are not about a machine: without a login, without a page, after a mistake.
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import { LogoMark, Words } from './parts.tsx';
 import type { Session } from './session.ts';
+import { useTitle } from './use.ts';
 
 export const Message = ({ title, text, children }: { title: string; text?: string; children?: ReactNode }) => (
   <div className="sheet flex flex-col items-start gap-3 px-4 py-10 min-[600px]:px-8">
@@ -15,6 +17,18 @@ export const Message = ({ title, text, children }: { title: string; text?: strin
     {children}
   </div>
 );
+
+/** An address that leads nowhere. */
+export function NoPage({ title }: { title: string }) {
+  useTitle(title);
+  return (
+    <Message title={title}>
+      <Link to="/" className="button">
+        All machines
+      </Link>
+    </Message>
+  );
+}
 
 /** A page with only the name on top, where there is no machine to show. */
 export const Bare = ({ children }: { children?: ReactNode }) => (

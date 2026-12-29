@@ -2,7 +2,20 @@
 // the phone.
 import type { State } from '@pocketop/client/connection.ts';
 
-export type Trouble = 'connecting' | 'stopped' | 'failed' | 'limit' | 'unknown' | 'login';
+export type Trouble =
+  | 'connecting'
+  | 'stopped'
+  | 'failed'
+  | 'limit'
+  | 'unknown'
+  | 'login'
+  | 'offline'
+  | 'revoked'
+  | 'certificate'
+  | 'version';
+
+/** What the server says in `denied` or the socket, when the page has words for it. */
+const REASONS = ['limit', 'unknown', 'login', 'offline', 'revoked', 'certificate', 'version'];
 
 /** Null while the values are live. */
 export function troubleOf({ status, tried, ahead }: Pick<State, 'status' | 'tried' | 'ahead'>): Trouble | null {
@@ -11,9 +24,10 @@ export function troubleOf({ status, tried, ahead }: Pick<State, 'status' | 'trie
   if (status !== 'offline' && status !== 'refused') return 'connecting';
   const reason = tried.at(-1)?.reason;
   if (reason === 'network') return 'stopped';
-  return reason === 'limit' || reason === 'unknown' || reason === 'login' ? reason : 'failed';
+  return reason !== undefined && REASONS.includes(reason) ? (reason as Trouble) : 'failed';
 }
 
+/** `{name}` stands for the machine, see `troubleSaid`. */
 export const TROUBLE: Record<Trouble, { short: string; title: string; help: string }> = {
   connecting: { short: 'Connecting', title: 'Connecting', help: '' },
   stopped: {
@@ -33,7 +47,37 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
   },
   unknown: { short: 'Unknown', title: 'There is no machine with this name', help: '' },
   login: { short: 'Signed out', title: 'You are signed out', help: 'Run `pocketop web` on the computer and open the new link.' },
+  offline: {
+    short: 'Offline',
+    title: '{name} does not answer',
+    help: 'Check that it is on, that Pocketop runs on it, and that this computer reaches it, for example over Tailscale. This page tries again by itself.',
+  },
+  revoked: {
+    short: 'Not paired',
+    title: '{name} does not know this browser any more',
+    help: 'Run `pocketop pair` on it and add it again.',
+  },
+  certificate: {
+    short: 'Other certificate',
+    title: 'Something else answers for {name}',
+    help: 'The certificate is not the one from pairing. If Pocketop was installed there again, remove the machine here and add it again.',
+  },
+  version: {
+    short: 'Update needed',
+    title: '{name} and this page do not speak the same version',
+    help: 'Update Pocketop on both computers. Then try again.',
+  },
 };
+
+/** The words of a trouble about one machine. `name` is null for this computer. */
+export function troubleSaid(trouble: Trouble, name: string | null) {
+  const { short, title, help } = TROUBLE[trouble];
+  const named = (text: string) => {
+    const at = text.replace('{name}', () => name ?? 'this computer');
+    return at.charAt(0).toUpperCase() + at.slice(1);
+  };
+  return { short, title: named(title), help: named(help) };
+}
 
 /** The alert that a machine shows: the worst one that says more than an info. */
 export const worst = <T extends { severity: string }>(alerts: readonly T[]) =>

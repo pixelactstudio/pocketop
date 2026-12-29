@@ -59,6 +59,12 @@ export function connectionTo(id: string, token: () => string, refused: (token: s
   return made;
 }
 
+/** A machine that was removed: its connection ends. */
+export function forget(id: string): void {
+  connections.get(id)?.stop();
+  connections.delete(id);
+}
+
 export const startAll = (): void => connections.forEach((connection) => connection.start());
 export const stopAll = (): void => connections.forEach((connection) => connection.stop());
 

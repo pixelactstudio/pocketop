@@ -2,8 +2,10 @@
 import { clean } from '@pocketop/client/check.ts';
 import { coresParts, count, sizeParts, speedParts, type Amount } from '@pocketop/client/format.ts';
 import type { Program } from '@pocketop/protocol';
+import { Link } from '@tanstack/react-router';
 import { Fragment, memo, useEffect, useRef, useState } from 'react';
 
+import { useScreen } from './context.ts';
 import { Icon, ProgramMark } from './parts.tsx';
 
 const COLUMNS = { name: 'Name', cpu: 'CPU', memory: 'Memory', disk: 'Disk', network: 'Network' };
@@ -46,6 +48,7 @@ const breakable = (text: string) =>
   ));
 
 type RowProps = {
+  id: string;
   name: string;
   second: string;
   inside: string | null;
@@ -57,17 +60,17 @@ type RowProps = {
 };
 
 // Its own component, so that a row that did not change is not drawn again each second.
-const Row = memo(function Row({ name, second, inside, cpu, memory, disk, down, hasNetwork }: RowProps) {
+const Row = memo(function Row({ id, name, second, inside, cpu, memory, disk, down, hasNetwork }: RowProps) {
   return (
     <tr>
       <th scope="row">
-        <span className="program">
+        <Link to="/machines/$id/running/app/$name" params={{ id, name }} className="program">
           <ProgramMark name={name} inside={inside} />
           <span className="words">
             <span className="title">{clean(name)}</span>
             <span className="second">{breakable(second)}</span>
           </span>
-        </span>
+        </Link>
       </th>
       <td className="c-cpu">
         <Value of={coresParts(cpu)} />
@@ -94,6 +97,7 @@ export function Programs({ programs, processes, title }: { programs: Program[]; 
   const [showsAll, setShowsAll] = useState(false);
   const isOver = useRef(false);
   const sortedAt = useRef(0);
+  const { id } = useScreen().machine;
 
   const { by, isDown } = sort;
   const sorted = [...programs].sort(
@@ -170,6 +174,7 @@ export function Programs({ programs, processes, title }: { programs: Program[]; 
           {shown.map((program) => (
             <Row
               key={keyOf(program)}
+              id={id}
               name={program.name}
               second={ofWhom(program)}
               inside={program.container ?? program.service}
