@@ -564,8 +564,8 @@
   .item .title, .item .second { display: block; }
   .item .value { flex: none; text-align: right; }
   .more { margin: 16px auto 0; }
-  .facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 24px; row-gap: 12px; align-self: stretch; }
-  .facts dt { color: var(--text-quiet); }
+  .facts { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); column-gap: 24px; row-gap: 12px; align-self: stretch; }
+  .facts dt { color: var(--text-quiet); overflow-wrap: anywhere; }
   .facts dd { text-align: right; overflow-wrap: anywhere; }
 
   /* ---- Instead of a list or a graph */
