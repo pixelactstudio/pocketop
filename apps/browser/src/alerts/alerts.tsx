@@ -91,7 +91,7 @@ function IgnoredList() {
         {ignored.map((one) => (
           <li key={`${one.rule} ${one.subject}`} className="item">
             <span className="words">
-              <span className="title">{capital(cleanText(saidOf(one.message).line, 200))}</span>
+              <span className="title">{cleanText(saidOf(one.message).line, 200)}</span>
               <span className="second">{capital(clean(one.rule))}</span>
             </span>
             <button className="button" onClick={() => bringBack(machine.id, one)}>

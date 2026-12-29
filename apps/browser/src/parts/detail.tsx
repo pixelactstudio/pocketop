@@ -117,10 +117,11 @@ export function DetailHead({ title, second, actions, mark }: Head & { mark?: Rea
         <h2>{title}</h2>
         {second ? <p className="quiet">{second}</p> : null}
       </div>
+      {actions ? <div className="actions">{actions}</div> : null}
+      {/* Always the last on the right, so that it stands at one place on every detail. */}
       <button className="icon-button detail-close" aria-label="Close the details" onClick={close}>
         <Icon name="close" />
       </button>
-      {actions ? <div className="actions">{actions}</div> : null}
     </header>
   );
 }

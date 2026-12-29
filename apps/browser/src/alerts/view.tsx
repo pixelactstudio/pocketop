@@ -53,17 +53,16 @@ export const stamp = (time: number, now: number) =>
 function useLine() {
   const { state } = useScreen();
   const rules = useRules().data;
+  // As it is: it may begin with the name of a service or a file.
   return (alert: PastAlert) =>
-    capital(
-      saidOf(
-        cleanText(
-          alert.to === null
-            ? presentText(alert, rules?.find(({ settings }) => settings.name === alert.rule), state.live, 'C')
-            : alert.message,
-          200,
-        ),
-      ).line,
-    );
+    saidOf(
+      cleanText(
+        alert.to === null
+          ? presentText(alert, rules?.find(({ settings }) => settings.name === alert.rule), state.live, 'C')
+          : alert.message,
+        200,
+      ),
+    ).line;
 }
 
 export function AlertRow({ alert, value, second }: { alert: PastAlert; value: string; second?: string }) {
