@@ -38,7 +38,7 @@ export const FEATURES: { name: string; can: Record<(typeof TOOLS)[number], Can> 
   },
   {
     name: "A web page",
-    can: { Pocketop: false, btop: false, Glances: true, atop: false, Beszel: true, Netdata: true },
+    can: { Pocketop: true, btop: false, Glances: true, atop: false, Beszel: true, Netdata: true },
   },
 ];
 
