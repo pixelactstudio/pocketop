@@ -96,7 +96,7 @@ const mainTests = ({ tests }: Tests): Test[] =>
 export function ruleLine({ settings, source }: AlertRule, alert: Alert | null, now: number, scale: Scale): string {
   const { when, lasting } = settings;
   const condition = testsOf(when);
-  const parts = condition ? [conditionLine(condition, scale)] : [when];
+  const parts = condition ? [conditionLine(condition, scale)] : [when === 'port opened' ? 'Any port' : when];
   if (alert) parts.push(since(alert.since, now));
   else if (lasting) parts.push(`for ${period(lasting)}`);
   if (source === 'changed') parts.push('changed');

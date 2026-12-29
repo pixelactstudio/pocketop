@@ -42,7 +42,10 @@ const OTHER = '\u0001';
 /** The rule in one sentence, as the app reads it back. */
 const readBack = (form: RuleForm) => {
   const words = sentenceOf(form, 'C')
-    .map(({ text, part }) => (part === 'severity' ? `${text} message` : text))
+    // What is not filled in yet is left open, and does not read as a word of the sentence.
+    .map(({ text, part }) =>
+      (part === 'number' && text === 'number') || (part === 'which' && text === 'name') ? '…' : part === 'severity' ? `${text} message` : text,
+    )
     .join(' ')
     .replace(/ send (an?) /, ', send $1 ');
   // A written condition has no words of its own.
