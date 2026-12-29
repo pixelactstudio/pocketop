@@ -5,6 +5,12 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
+ * An update of the app that is on its way, or the last one that did not happen. [from] is the version
+ * before it, and [problem] why it ended.
+ */
+internal data class Update(val from: String, val to: String, val problem: String? = null)
+
+/**
  * The few things that Kotlin has to know while JavaScript does not run. JavaScript says its settings
  * again at every start, so that they cannot differ from its own files for long.
  */
@@ -86,6 +92,17 @@ internal class Prefs(context: Context) {
   var hides: Boolean
     get() = prefs.getBoolean("hides", true)
     set(value) = prefs.edit(commit = true) { putBoolean("hides", value) }
+
+  /** Written at once: the installation ends the app. */
+  var update: Update?
+    get() = prefs.getString("update to", null)?.let {
+      Update(prefs.getString("update from", null).orEmpty(), it, prefs.getString("update problem", null))
+    }
+    set(value) = prefs.edit(commit = true) {
+      putString("update from", value?.from)
+      putString("update to", value?.to)
+      putString("update problem", value?.problem)
+    }
 
   /** Android was asked for the permission to show messages. That happens once. */
   var asked: Boolean

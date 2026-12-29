@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkUpdate, isDue, isNewer, lookUp, offered, pageOf, RELEASES, versionFrom, versionIn } from './update.ts';
+import type { Updating } from '../../modules/pocketop-phone/index.ts';
+import { checkUpdate, isDue, isNewer, isUpdated, lineOf, lookUp, offered, pageOf, RELEASES, versionFrom, versionIn } from './update.ts';
 
 const HOUR = 3_600_000;
 
@@ -80,5 +81,39 @@ test('asks once a day, and an hour after a failure at the earliest', async () =>
 });
 
 test('what was kept in another form counts for nothing', () => {
-  assert.deepEqual(checkUpdate({ next: 'soon', found: '../x', dismissed: 3 }), { next: 0, found: null, dismissed: null });
+  assert.deepEqual(checkUpdate({ next: 'soon', found: '../x', dismissed: 3 }), {
+    next: 0,
+    found: null,
+    dismissed: null,
+    installed: null,
+    wanted: null,
+  });
+});
+
+test('knows that the app was updated', () => {
+  const kept = checkUpdate(null);
+  assert.ok(!isUpdated(kept, '0.2.0'), 'just installed');
+  assert.ok(isUpdated({ ...kept, next: 5 }, '0.2.0'), 'from a version that did not keep its own');
+  assert.ok(isUpdated({ ...kept, installed: '0.1.0' }, '0.2.0'));
+  assert.ok(!isUpdated({ ...kept, next: 5, installed: '0.2.0' }, '0.2.0'));
+});
+
+test('the first screen says what becomes of an update', () => {
+  const idle: Updating = { step: 'idle', version: null, done: 0, total: 0, problem: null };
+  const kept = { ...checkUpdate(null), installed: '0.2.0' };
+  const says = (updating: Partial<Updating>, change = {}, newer: string | null = '0.3.0') =>
+    lineOf({ ...idle, version: '0.3.0', ...updating }, newer, { ...kept, ...change }, '0.2.0')?.text;
+
+  assert.equal(says({}), 'Version 0.3.0 is out');
+  assert.equal(says({}, { dismissed: '0.3.0' }), undefined);
+  assert.equal(says({}, {}, null), undefined);
+  assert.equal(says({ step: 'downloading' }), 'Downloading 0.3.0');
+  assert.equal(says({ step: 'downloading', done: 199, total: 400 }), 'Downloading 0.3.0, 49%');
+  assert.equal(says({ step: 'downloading', done: 5, total: 5 }, { dismissed: '0.3.0' }, null), 'Downloading 0.3.0, 100%');
+  assert.equal(says({ step: 'installing' }), 'Preparing 0.3.0');
+  assert.equal(says({ step: 'confirm' }), 'Version 0.3.0 is ready to install');
+  assert.equal(says({ problem: 'cancelled' }), 'The update to 0.3.0 was cancelled');
+  assert.equal(says({ problem: 'network' }), 'The update to 0.3.0 did not work');
+  assert.equal(says({ problem: 'network' }, {}, '0.4.0'), 'Version 0.4.0 is out');
+  assert.equal(says({}, { installed: '0.1.0' }, null), 'Updated to 0.2.0');
 });

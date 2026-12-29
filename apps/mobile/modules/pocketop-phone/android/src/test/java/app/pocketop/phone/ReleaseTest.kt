@@ -48,6 +48,7 @@ class ReleaseTest {
   fun `names what went wrong`() {
     assertNull(Release.problemOf(PackageInstaller.STATUS_SUCCESS))
     assertEquals("cancelled", Release.problemOf(PackageInstaller.STATUS_FAILURE_ABORTED))
+    assertEquals("blocked", Release.problemOf(PackageInstaller.STATUS_FAILURE_BLOCKED))
     assertEquals("signature", Release.problemOf(PackageInstaller.STATUS_FAILURE_CONFLICT))
     assertEquals("space", Release.problemOf(PackageInstaller.STATUS_FAILURE_STORAGE))
     assertEquals("failed", Release.problemOf(PackageInstaller.STATUS_FAILURE_INVALID))

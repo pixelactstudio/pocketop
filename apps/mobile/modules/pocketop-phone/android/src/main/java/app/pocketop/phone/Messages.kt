@@ -37,6 +37,10 @@ internal object Messages {
   /** All have the same number and differ in their tag, which is the `id` of the message. */
   private const val NUMBER = 1
   private const val KIND = "pocketop.kind"
+
+  /** The one about an update of the app has no tag. */
+  private const val UPDATE_NUMBER = 2
+  private const val UPDATE = "update"
   private const val FIRING = "firing"
 
   private class Channel(val id: String, val name: String, val importance: Int)
@@ -60,9 +64,9 @@ internal object Messages {
   private fun isPermitted(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-  /** The channels that the person has turned off in Android. */
+  /** The channels for alerts that the person has turned off in Android. */
   fun blocked(context: Context): List<String> = NotificationManagerCompat.from(context).notificationChannelsCompat
-    .filter { it.importance == NotificationManagerCompat.IMPORTANCE_NONE }
+    .filter { it.importance == NotificationManagerCompat.IMPORTANCE_NONE && it.id != UPDATE }
     .map { it.id }
 
   /** The page of Android for the messages of this app, or for one channel. */
@@ -125,6 +129,43 @@ internal object Messages {
   }
 
   fun hide(context: Context, id: String) = NotificationManagerCompat.from(context).cancel(id, NUMBER)
+
+  /**
+   * About an update of the app itself, in place of the one before. The words are here, because
+   * JavaScript does not run right after an installation. [percent] is null when nothing is under way,
+   * and below zero when nobody knows how far it is.
+   */
+  fun showUpdate(context: Context, title: String, text: String?, percent: Int? = null) {
+    if (!isPermitted(context)) return
+    val manager = NotificationManagerCompat.from(context)
+    // Without a sound. JavaScript, which makes the other channels, may not have run yet.
+    manager.createNotificationChannel(
+      NotificationChannelCompat.Builder(UPDATE, NotificationManagerCompat.IMPORTANCE_LOW).setName("Updates of the app").build()
+    )
+    val builder = NotificationCompat.Builder(context, UPDATE)
+      .setSmallIcon(R.drawable.pocketop_sign)
+      .setColor(ContextCompat.getColor(context, R.color.pocketop_accent))
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setContentTitle(title)
+      .setContentText(text)
+      .setContentIntent(Links.open(context, "pocketop:///settings/update"))
+      .setAutoCancel(percent == null)
+      .setOnlyAlertOnce(true)
+    if (percent != null) {
+      builder.setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        .setProgress(100, maxOf(percent, 0), percent < 0)
+        // Goes away by itself when Android ends the app, and nothing says any more how far it is.
+        .setTimeoutAfter(60_000)
+    }
+    try {
+      @Suppress("MissingPermission") // Lint does not see through isPermitted.
+      manager.notify(UPDATE_NUMBER, builder.build())
+    } catch (error: RuntimeException) {
+      Log.w("Pocketop", "message", error)
+    }
+  }
+
+  fun hideUpdate(context: Context) = NotificationManagerCompat.from(context).cancel(UPDATE_NUMBER)
 
   /** Takes away all but these. A key is the kind and the id, as `messageKey` in messages.ts writes it. */
   fun keep(context: Context, keys: Set<String>) {

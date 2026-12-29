@@ -8,7 +8,11 @@
   <application>
     <receiver android:name=".IgnoreReceiver" android:exported="false" />
     <receiver android:name=".ReadAgainReceiver" android:exported="false" />
-    <receiver android:name=".UpdateReceiver" android:exported="false" />
+    <receiver android:name=".UpdateReceiver" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
 
     <receiver android:name=".widgets.AllMachinesWidget" android:exported="false" android:label="@string/pocketop_all_machines">
       <intent-filter>

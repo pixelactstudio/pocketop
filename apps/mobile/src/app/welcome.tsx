@@ -1,108 +1,49 @@
 // The first run: three pictures of the app above a sheet whose words change with them.
 import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, {
-  useAnimatedReaction,
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
+import { StyleSheet, View } from 'react-native';
 
 import { changeSettings } from '@/settings';
 import { LiveMark } from '@/ui/bars';
-import { Button, Chips } from '@/ui/button';
-import { PageDots } from '@/ui/first-run';
+import { Chips } from '@/ui/button';
+import { Carousel } from '@/ui/carousel';
 import { Lanes } from '@/ui/graphs/lanes';
 import { LiveGraph } from '@/ui/graphs/live';
 import { Spark } from '@/ui/graphs/spark';
 import { MachineRowSmall } from '@/ui/machine-row';
 import { ProcessRow, SectionTitle } from '@/ui/rows';
-import { Sheet } from '@/ui/sheet';
 import { Headline, Legend } from '@/ui/stage';
 import { Text } from '@/ui/text';
-import { space, useTheme } from '@/ui/theme';
+import { space } from '@/ui/theme';
 
-const WORDS = [
-  ['See what your computers do.', 'Live, with the programs behind it.'],
-  ['And what they did at 03:12.', 'Every machine keeps a year of its own.'],
-  ['Nothing in between.', 'No account and no server in between. The code is open source, so you can check.'],
-] as const;
+const SLIDES = [
+  {
+    title: 'See what your computers do.',
+    text: 'Live, with the programs behind it.',
+    picture: <Now />,
+    label: 'A picture of the memory of a machine, with the programs that use it',
+  },
+  {
+    title: 'And what they did at 03:12.',
+    text: 'Every machine keeps a year of its own.',
+    picture: <Then />,
+    label: 'A picture of the history of a machine at 03:12, with what ran then',
+  },
+  {
+    title: 'Nothing in between.',
+    text: 'No account and no server in between. The code is open source, so you can check.',
+    picture: <Direct />,
+    label: 'A picture of the list of machines, each connected directly',
+  },
+];
 
 export default function Welcome() {
   const router = useRouter();
-  const theme = useTheme();
-  const { top, bottom } = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const [at, setAt] = useState(0);
-  /** Between two pages while a finger moves. */
-  const page = useSharedValue(0);
-  const scroll = useAnimatedScrollHandler((event) => {
-    page.set(event.contentOffset.x / event.layoutMeasurement.width);
-  });
-  useAnimatedReaction(
-    () => Math.round(page.value),
-    (now, before) => {
-      if (now !== before) scheduleOnRN(setAt, Math.min(2, Math.max(0, now)));
-    },
-  );
-
   const add = () => {
     changeSettings({ welcomed: true });
     router.replace('/');
     router.push('/add');
   };
-
-  return (
-    <View style={[styles.fill, { backgroundColor: theme.stage, paddingTop: top }]}>
-      <Animated.ScrollView
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onScroll={scroll}
-        scrollEventThrottle={16}
-        style={styles.fill}
-      >
-        {[<Now key="now" />, <Then key="then" />, <Direct key="direct" />].map((picture, index) => (
-          <Picture key={picture.key} width={width} label={PICTURES[index]!}>
-            {picture}
-          </Picture>
-        ))}
-      </Animated.ScrollView>
-      <Sheet style={[styles.sheet, { paddingBottom: bottom + 12 }]}>
-        <View style={styles.words} accessibilityLiveRegion="polite">
-          <Text kind="welcome" accessibilityRole="header" style={styles.title}>
-            {WORDS[at]![0]}
-          </Text>
-          <Text kind="paragraph" color="textQuiet" style={styles.say}>
-            {WORDS[at]![1]}
-          </Text>
-          <PageDots page={page} />
-          <View style={styles.add}>
-            <Button label="Add a machine" onPress={add} />
-          </View>
-        </View>
-      </Sheet>
-    </View>
-  );
-}
-
-const PICTURES = [
-  'A picture of the memory of a machine, with the programs that use it',
-  'A picture of the history of a machine at 03:12, with what ran then',
-  'A picture of the list of machines, each connected directly',
-];
-
-/** Cut off at the sheet. Only to look at. */
-function Picture({ width, label, children }: { width: number; label: string; children: ReactNode }) {
-  return (
-    <View accessible accessibilityLabel={label} style={{ width }}>
-      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.picture}>
-        {children}
-      </View>
-    </View>
-  );
+  return <Carousel slides={SLIDES} action={{ label: 'Add a machine', onPress: add }} />;
 }
 
 // The sample machines of the design. The phone connects to nothing before a machine was added.
@@ -222,14 +163,6 @@ function Direct() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  picture: { flex: 1, overflow: 'hidden', width: '100%', maxWidth: 600, alignSelf: 'center' },
-  sheet: { flexGrow: 0, gap: 0, paddingTop: 24 },
-  words: { paddingHorizontal: space.margin, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  // Two lines for each, so that the sheet keeps its height.
-  title: { minHeight: 76 },
-  say: { minHeight: 48, marginTop: 12, marginBottom: 16 },
-  add: { marginTop: 24 },
   legend: { width: 140 },
   machines: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: space.margin },
 });

@@ -171,7 +171,7 @@ internal object Reading {
    * is down, and others only through a VPN. There has to be a condition: only for a work that asks for
    * a network does Android open it while the app is idle. Before Android 9 there is none.
    */
-  private fun anyNetwork(): Constraints {
+  fun anyNetwork(): Constraints {
     val network = NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
     return Constraints.Builder().setRequiredNetworkRequest(network, NetworkType.NOT_REQUIRED).build()
   }

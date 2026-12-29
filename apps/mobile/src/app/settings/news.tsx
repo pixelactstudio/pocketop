@@ -1,4 +1,4 @@
-// What is new. Opens once by itself after an update, and from the settings.
+// All that was new, as a list. What has a picture opens it.
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
@@ -22,7 +22,14 @@ export default function WhatIsNew() {
           <View key={day}>
             <SectionTitle title={date(timeOf(day))} note={index === 0 && isNightly(INSTALLED) ? 'nightly' : undefined} />
             {items.map((item) => (
-              <ListRow key={item.title} {...item} lines={2} />
+              <ListRow
+                key={item.title}
+                icon={item.icon}
+                title={item.title}
+                second={item.second}
+                lines={2}
+                onPress={item.picture && (() => router.push({ pathname: '/news', params: { at: item.picture } }))}
+              />
             ))}
           </View>
         ))}
