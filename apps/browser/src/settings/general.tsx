@@ -33,19 +33,17 @@ const NO_RIGHTS: Partial<Record<Trouble, string>> = {
 };
 
 export default function General() {
-  const { machine, connection, state, online, now } = useScreen();
+  const { machine, connection, state, online } = useScreen();
   const { machines, fresh } = useApp();
   const status = useStatus(connection, online);
   const trouble = troubleOf(state);
   const isThis = machine.id === 'this';
   const name = clean(machine.name);
-  const { live } = state;
   // How the machine lists this browser: by its ID, and until it was reached once, by its name.
   const who = deviceWord(state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
   const system = status?.system ?? '';
   const isOld = trouble === 'version' || (online && state.tooOldFor.length > 0);
   const update = status ? [system.startsWith('Windows') ? UPDATE.windows : UPDATE.unix] : [UPDATE.unix, UPDATE.windows];
-  const isLive = online && !trouble;
 
   return (
     <div className="sheet page">
@@ -73,29 +71,26 @@ export default function General() {
               <NotAllowed right="machines" />
             </Section>
           )}
-          <Section title="Connection">
-            <Facts
-              rows={[
-                ['State', isLive ? 'Live' : trouble === 'connecting' || !trouble ? 'Connecting' : 'Not connected'],
-                ['Last seen', isLive ? 'Now' : live.time ? when(live.time, now) : 'Not since this page was opened'],
-                !!machine.hosts && [machine.hosts.length > 1 ? 'Addresses' : 'Address', machine.hosts.join(', ')],
-              ]}
-            />
-            {/* Where nothing comes, the frame has "Try again" above. */}
-            {online ? (
-              <div className="actions">
-                <button
-                  className="button"
-                  onClick={() => {
-                    connection.stop();
-                    connection.start();
-                  }}
-                >
-                  Connect again
-                </button>
-              </div>
-            ) : null}
-          </Section>
+          {/* How it is doing is said by the head of the frame. */}
+          {isThis ? null : (
+            <Section title="Connection">
+              <Facts rows={[!!machine.hosts && [machine.hosts.length > 1 ? 'Addresses' : 'Address', machine.hosts.join(', ')]]} />
+              {/* Where nothing comes, the frame has "Try again" above. */}
+              {online ? (
+                <div className="actions">
+                  <button
+                    className="button"
+                    onClick={() => {
+                      connection.stop();
+                      connection.start();
+                    }}
+                  >
+                    Connect again
+                  </button>
+                </div>
+              ) : null}
+            </Section>
+          )}
           <Usage />
         </div>
 
