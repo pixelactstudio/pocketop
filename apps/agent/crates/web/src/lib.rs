@@ -43,9 +43,9 @@ const FILES: Files = include!(concat!(env!("OUT_DIR"), "/files.rs"));
 
 const PORT: u16 = 7678;
 /// Connections at once, HTTP and WebSocket together. Far more than the browsers of one user need.
-const MAX_CONNECTIONS: usize = 64;
-/// WebSockets that are logged in.
-const MAX_LIVE: usize = 16;
+const MAX_CONNECTIONS: usize = 192;
+/// WebSockets that are logged in: one per machine in each open tab.
+const MAX_LIVE: usize = 128;
 /// Those of them to one other machine. It would push out the oldest one itself at one more.
 const MAX_PER_MACHINE: usize = 4;
 /// Between two tries of the server that starts with the login, when its port is taken.
