@@ -208,6 +208,7 @@ impl Machine {
     }
 
     /// Whether the login is fresh and may change things, as `GET /api/machines` says.
+    #[cfg(unix)]
     async fn rights(&self, token: &str) -> (bool, bool) {
         let bearer = format!("Bearer {token}");
         let answer = self
