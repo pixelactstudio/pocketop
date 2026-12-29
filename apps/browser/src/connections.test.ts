@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Connection } from '@pocketop/client/connection.ts';
 
-import { HIDDEN_MS, pauseWhenHidden, socketTransport } from './connections.ts';
+import { HIDDEN_MS, LOST_MS, pauseWhenHidden, QUIET_MS, socketTransport } from './connections.ts';
 
 class FakeSocket {
   readyState = 0;
@@ -81,5 +81,28 @@ test('a refusal of a machine speaks of the browser, not of a phone', async () =>
   const { id } = JSON.parse(socket.sent.at(-1)!) as { id: number };
   socket.onmessage({ data: JSON.stringify({ type: 'reply', id, reply: { type: 'denied' } }) });
   await assert.rejects(done, /does not permit this browser/);
+  connection.stop();
+});
+
+test('a server that stops answering is lost, and one that answers is not', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const socket = new FakeSocket();
+  const transport = socketTransport('/live', () => 'token', () => socket as unknown as WebSocket);
+  const connection = new Connection(transport, { hosts: ['this'], fingerprint: '', key: '', device: '' });
+  connection.start();
+  socket.open();
+  const answer = (message: object) => socket.onmessage({ data: JSON.stringify(message) });
+  answer({ type: 'welcome', device: 'd', permissions: { kill: false, services: false }, hostName: 'box', level: 5 });
+
+  t.mock.timers.tick(QUIET_MS);
+  assert.equal(socket.sent.at(-1), '{"id":0,"request":{"type":"alerts"}}');
+  answer({ type: 'reply', id: 0, reply: { type: 'alerts', value: [] } });
+  t.mock.timers.tick(LOST_MS);
+  assert.equal(connection.state.status, 'online');
+
+  t.mock.timers.tick(QUIET_MS);
+  t.mock.timers.tick(LOST_MS);
+  assert.equal(socket.isClosed, true);
+  assert.equal(connection.state.status, 'connecting');
   connection.stop();
 });
