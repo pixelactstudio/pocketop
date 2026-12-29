@@ -52,13 +52,6 @@
   @media (max-width: 1199px) {
     .machine:has(.split.open) .details-disks-top { display: none; }
   }
-  /* Five ranges do not fit in a narrow pane beside the list at their usual width. */
-  .machine:has(.details-disks-top) .split-detail { container: details-pane / inline-size; }
-  @container details-pane (max-width: 399px) {
-    .split-detail .section-head .segment button { padding: 0 6px; }
-  }
-  /* A long command inside a sentence breaks instead of widening a phone. */
-  .note:has(.command) p code { white-space: pre-wrap; overflow-wrap: anywhere; }
   .details-alert { margin: 0; padding: 0; width: fit-content; max-width: 100%; }
   /* How full one disk is, and the limit of its rule. */
   .details-full { position: relative; flex: none; height: 10px; border-radius: 5px; background: var(--track); }
@@ -82,7 +75,4 @@
   .details-sensor { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding-block: 8px; border-radius: 8px; text-align: left; font-size: 15px; font-weight: 500; }
   .details-sensor span:last-child { min-width: 0; overflow-wrap: anywhere; }
   .details-sensor:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
-  tbody tr:has(.details-sensor[aria-pressed='true']) > * { background: var(--raised); }
-  tbody tr:has(.details-sensor[aria-pressed='true']) > :first-child { box-shadow: -10px 0 0 var(--raised); }
-  tbody tr:has(.details-sensor[aria-pressed='true']) > :last-child { box-shadow: 10px 0 0 var(--raised); }
 }

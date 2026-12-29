@@ -295,14 +295,12 @@ function Records({ name, children }: { name: string; children?: ReactNode }) {
   if (!use.knows) return null;
   return (
     // A name can be longer than a heading has room for.
-    <div className="running-records">
-      <Section title={`Recorded for every ${clean(program)}`}>
-        <SpanChoice past={past} />
-        <Answer of={use} height={560}>
-          {(data) => <UseGraphs name={clean(program)} use={data} />}
-        </Answer>
-        {children}
-      </Section>
-    </div>
+    <Section title={`Recorded for every ${clean(program)}`}>
+      <SpanChoice past={past} />
+      <Answer of={use} height={560}>
+        {(data) => <UseGraphs name={clean(program)} use={data} />}
+      </Answer>
+      {children}
+    </Section>
   );
 }

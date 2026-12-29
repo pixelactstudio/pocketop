@@ -7,8 +7,6 @@
   .machines-head > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .machines-wrap > .sheet { --ground: var(--sheet); padding: 24px var(--in) 32px; }
   /* A command in a sentence breaks where it does not fit, also in a dialog, which is outside the page. */
-  .machines-wrap code,
-  .machines-code { white-space: normal; overflow-wrap: anywhere; }
 
   /* One column, and two where each has room for a command. */
   .machines-add,
@@ -21,8 +19,7 @@
 
   .machines-rights { border: 0; margin: 0; padding: 0; min-width: 0; }
   .machines-rights legend { padding: 0 0 4px; font-weight: 500; }
-  .machines-rights .form-field { padding: 6px 0; gap: 0; }
-  .machines-rights .switch-line { min-height: 24px; }
+  .machines-rights .form-field { padding: 6px 0; }
 
   /* A field, a message and its command are one column, narrower than a wide window gives. */
   .machines-paste > *,
@@ -62,7 +59,8 @@
 
   /* ---- Tables of all machines and of their alerts */
   .machines-table { container: machines / inline-size; }
-  .machines-table thead th { position: sticky; top: 56px; z-index: 1; background: var(--sheet); }
+  .machines-table thead th,
+  .machines-table thead tr::after { position: sticky; top: 56px; z-index: 1; background: var(--sheet); }
   .machines-table tbody tr { height: 60px; }
   .machines-table tbody td { font-size: 14px; }
   .machines-row { cursor: pointer; }
