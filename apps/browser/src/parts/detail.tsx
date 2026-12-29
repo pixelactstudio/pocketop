@@ -43,6 +43,7 @@ export function ListDetail({
   const navigate = useNavigate();
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
+  /** The link of the list that was last followed. The focus goes back to it. */
   const opened = useRef<string | null>(null);
 
   const close = () => {
@@ -50,15 +51,17 @@ export function ListDetail({
     else void navigate({ ...back, replace: true } as Parameters<typeof navigate>[0]);
   };
 
+  const wasOpen = useRef(false);
+
   useEffect(() => {
     if (isOpen) {
-      opened.current = href;
+      wasOpen.current = true;
       // Where the detail takes the place of the list, it begins at the top.
       if (!matchMedia('(min-width: 1200px)').matches) scrollTo(0, 0);
       panel.current?.focus({ preventScroll: true });
-    } else if (opened.current) {
-      list.current?.querySelector<HTMLElement>(`a[href="${CSS.escape(opened.current)}"]`)?.focus({ preventScroll: true });
-      opened.current = null;
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      if (opened.current) list.current?.querySelector<HTMLElement>(`a[href="${CSS.escape(opened.current)}"]`)?.focus({ preventScroll: true });
     }
   }, [isOpen, href]);
 
@@ -76,7 +79,14 @@ export function ListDetail({
 
   return (
     <div className={isOpen ? 'sheet split open' : 'sheet split'}>
-      <div className="split-list" ref={list}>
+      <div
+        className="split-list"
+        ref={list}
+        onClickCapture={(event) => {
+          const link = (event.target as Element).closest('a');
+          if (link) opened.current = link.getAttribute('href');
+        }}
+      >
         {children}
       </div>
       {isOpen ? (
