@@ -530,6 +530,9 @@ The journal on Linux and the event log on Windows, oldest first:
 | `severity` | Only lines that are at least this severe: `warning`, or `critical` for errors |
 | `search` | Only lines with this text in `message` or `source`. Upper and lower case are the same |
 
+On Linux, a very long `message`, such as the report of a crash, is cut after 4 KB and ends with `…`. A
+search looks at its first 16 KB.
+
 A service that does not exist has no lines, and that is no mistake.
 
 All errors about a time-out:

@@ -484,6 +484,18 @@ fn services_match_with_and_without_their_ending() {
 }
 
 #[test]
+fn what_passes_on_a_crash_fires_only_when_a_rule_names_it() {
+    let crash = "systemd-coredump@7-24639-0.service";
+    let mut run = Simulation::new(&rule("when = 'service failed'"));
+    run.services(MINUTE, &[(crash, ServiceState::Failed)]);
+    assert_eq!(run.sent(), []);
+    let named = format!("when = 'service[\"{crash}\"] failed'");
+    let mut run = Simulation::new(&rule(&named));
+    run.services(MINUTE, &[(crash, ServiceState::Failed)]);
+    assert_eq!(run.sent().len(), 1);
+}
+
+#[test]
 fn processes_are_found_by_name_and_program_and_judged_one_by_one() {
     let process = |name: &str, command: &str, cpu, memory| Process {
         name: name.into(),

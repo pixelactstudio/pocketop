@@ -88,7 +88,9 @@ function nearest(rule: AlertRule, live: Live, alerts: Alert[]): Nearness {
 
 function stateOf(state: string, which: string, live: Live, counts: (name: string) => boolean) {
   if (state === 'service failed') {
-    const known = live.services.filter(({ name }) => counts(name) && (!which || same(name, which)));
+    const known = live.services.filter(
+      ({ name }) => counts(name) && (which ? same(name, which) : !passesOnACrash(name)),
+    );
     const failed = known.filter((service) => service.state === 'failed');
     return {
       name: failed[0]?.name ?? which,
@@ -110,6 +112,11 @@ function stateOf(state: string, which: string, live: Live, counts: (name: string
   const stopped = runs ? 0 : 1;
   return { name: which, value: known ? stopped : null, near: known ? stopped : 0 };
 }
+
+/** As the agent: what only passes on the crash of another program fails for no rule that names none. */
+const CRASH_HANDLER = /^(systemd-coredump|drkonqi-coredump-processor|apport-coredump-hook|apport-forward)@/;
+
+export const passesOnACrash = (name: string): boolean => CRASH_HANDLER.test(name);
 
 const isCalled = (process: Process, name: string): boolean =>
   same(process.name, name) || same(programOf(process), name);

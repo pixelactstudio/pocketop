@@ -39,6 +39,9 @@ wire! {
 
 /// More lines than anyone reads, and few enough to keep in memory.
 const MOST_LINES: usize = 10_000;
+/// What is kept of one text while the journal is read. A search looks at this much.
+#[cfg(any(target_os = "linux", test))]
+const LONGEST_READ: usize = 16 * 1024;
 /// How often to look whether somebody still waits for the answer.
 #[cfg(target_os = "linux")]
 const LOOK: Duration = Duration::from_millis(50);
@@ -56,7 +59,12 @@ const OWN: Reader = Reader {
     show: &str::to_owned,
     is_wanted: &|| true,
     patience: Duration::from_secs(60),
-    longest_message: usize::MAX,
+    // journalctl has no use for more in JSON either, unless it is asked for everything.
+    longest_message: if cfg!(target_os = "linux") {
+        4096
+    } else {
+        usize::MAX
+    },
     most_bytes: usize::MAX,
     advice: None,
 };
@@ -226,7 +234,11 @@ impl<'a> Collected<'a> {
 fn read(reader: &Reader, query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
     let fields = "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_COMM";
     let mut collected = Collected::new(reader, query, limit);
-    let end = lines_of(journal(query, fields), reader, |line| {
+    let mut command = journal(query, fields);
+    // Without this, a message of more than a few thousand letters is missing, such as the report of
+    // a crash. `read_line` keeps only the start of it.
+    command.arg("--all");
+    let end = lines_of(command, reader, |line| {
         parse_line(line).is_none_or(|line| collected.add(line))
     })?;
     // Someone who follows the log gets nothing new most of the time.
@@ -298,7 +310,7 @@ fn lines_of(
     reader: &Reader,
     mut each: impl FnMut(&[u8]) -> bool + Send,
 ) -> Result<End, String> {
-    use std::io::{BufRead, BufReader, Read};
+    use std::io::{BufReader, Read};
     use std::process::Stdio;
     use std::sync::mpsc::{RecvTimeoutError, channel};
     use std::thread;
@@ -319,11 +331,10 @@ fn lines_of(
     let read = move || {
         let mut lines = BufReader::new(output.into_iter().next()?);
         let mut line = Vec::new();
-        while lines.read_until(b'\n', &mut line).ok()? > 0 {
+        while read_line(&mut lines, &mut line).ok()? {
             if !each(&line) {
                 return None;
             }
-            line.clear();
         }
         done.send(()).ok()
     };
@@ -369,6 +380,87 @@ fn lines_of(
         in_time: result != Err(RecvTimeoutError::Timeout),
         is_partial,
     })
+}
+
+/// Reads the next line of JSON into `line`. Of a very long text, or list of bytes, only the start
+/// is kept, so that the line stays small whatever a program writes. False at the end.
+#[cfg(any(target_os = "linux", test))]
+fn read_line(input: &mut impl std::io::BufRead, line: &mut Vec<u8>) -> std::io::Result<bool> {
+    use std::io::{BufRead, Read};
+
+    line.clear();
+    let most = LONGEST_READ as u64;
+    if input.by_ref().take(most).read_until(b'\n', line)? < LONGEST_READ || line.ends_with(b"\n") {
+        return Ok(!line.is_empty());
+    }
+    let mut cut = Cut::default();
+    for byte in std::mem::take(line) {
+        cut.add(byte, line);
+    }
+    loop {
+        let bytes = input.fill_buf()?;
+        if bytes.is_empty() {
+            return Ok(true);
+        }
+        let end = bytes.iter().position(|byte| *byte == b'\n');
+        let used = end.map_or(bytes.len(), |end| end + 1);
+        for &byte in &bytes[..used] {
+            cut.add(byte, line);
+        }
+        input.consume(used);
+        if end.is_some() {
+            return Ok(true);
+        }
+    }
+}
+
+/// Where in the JSON of a long line we are.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Default)]
+struct Cut {
+    in_text: bool,
+    /// How many bytes still belong to a `\` in a text.
+    escaped: u8,
+    /// Bytes of the text, or numbers in a list of them, which are bytes too.
+    length: usize,
+    skips: bool,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl Cut {
+    fn add(&mut self, byte: u8, line: &mut Vec<u8>) {
+        if self.in_text {
+            if self.escaped > 0 {
+                self.escaped = if byte == b'u' { 4 } else { self.escaped - 1 };
+            } else if byte == b'"' {
+                (self.in_text, self.skips, self.length) = (false, false, 0);
+            } else {
+                // Only in front of a letter, so no letter and no `\` is cut in two.
+                if !self.skips && byte & 0xc0 != 0x80 && self.length >= LONGEST_READ {
+                    self.skips = true;
+                    line.extend_from_slice("…".as_bytes());
+                }
+                self.escaped = u8::from(byte == b'\\');
+            }
+            self.length += 1;
+        } else {
+            match byte {
+                b'0'..=b'9' => {}
+                // In front of a number, so that the list still ends as it should.
+                b',' => {
+                    self.length += 1;
+                    self.skips = self.length >= LONGEST_READ;
+                }
+                _ => {
+                    (self.skips, self.length) = (false, 0);
+                    self.in_text = byte == b'"';
+                }
+            }
+        }
+        if !self.skips {
+            line.push(byte);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1017,6 +1109,40 @@ mod tests {
         );
         let error = lines_of(shell("echo Oops >&2; exit 1"), &reader(&|| true), |_| true);
         assert!(error.err().unwrap().ends_with("Oops"));
+    }
+
+    #[test]
+    fn a_very_long_value_keeps_only_its_start() {
+        let text = format!(
+            r#"Process 1 dumped core.\n{}"#,
+            r#"é\"\u001b\\"#.repeat(20_000)
+        );
+        let bytes = vec!["200"; 40_000].join(",");
+        let journal = format!(
+            "{{\"MESSAGE\":\"{text}\",\"PRIORITY\":\"2\"}}\n\
+             {{\"MESSAGE\":[[{bytes}],[{bytes}]],\"PRIORITY\":\"3\"}}\n\
+             {{\"PRIORITY\":\"4\"}}\n"
+        );
+        // A small buffer, so that the cuts fall between two reads.
+        let mut input = std::io::BufReader::with_capacity(7, journal.as_bytes());
+        let mut line = Vec::new();
+        let mut next = || {
+            read_line(&mut input, &mut line).unwrap().then(|| {
+                // A list of bytes takes four letters for each.
+                assert!(line.len() < 9 * LONGEST_READ, "{}", line.len());
+                serde_json::from_slice::<serde_json::Value>(&line).unwrap()
+            })
+        };
+        let first = next().unwrap();
+        let message = first["MESSAGE"].as_str().unwrap();
+        assert!(message.starts_with("Process 1 dumped core.\né\"\u{1b}\\"));
+        assert!(message.len() <= LONGEST_READ + 3 && message.ends_with('…'));
+        assert_eq!(first["PRIORITY"], "2", "what follows it stays");
+        let second = next().unwrap();
+        assert_eq!(second["MESSAGE"][1].as_array().unwrap().len(), LONGEST_READ);
+        assert_eq!(second["PRIORITY"], "3");
+        assert_eq!(next().unwrap()["PRIORITY"], "4");
+        assert_eq!(next(), None);
     }
 
     #[cfg(target_os = "linux")]

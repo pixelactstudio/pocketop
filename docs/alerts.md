@@ -139,6 +139,11 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `
   the process, service or container was not running when the agent started, it gets at least five
   minutes to start. After that the alert fires, because you asked for it by name.
 - A service that failed also counts as stopped.
+- `service failed` leaves out `systemd-coredump@…`, `drkonqi-coredump-processor@…`,
+  `apport-coredump-hook@…` and `apport-forward@…`, and so do the events. The system starts one of these
+  for each crash of another program, with a name that never comes back, so when one fails, no service of
+  yours did. They are still in the list of services, and a rule that names one watches it. The crash
+  itself is [recorded as an event](how-it-works.md#how-programs-end).
 - A container that does not exist counts as stopped, and so do all of them when Docker or Podman stops
   while the agent runs. The agent needs [access to it](install.md#linux). Without that, such a rule
   waits, and `pocketop status` says so. The rule works whatever is set under `[collectors]`.
