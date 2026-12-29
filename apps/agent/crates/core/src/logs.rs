@@ -69,6 +69,27 @@ const OWN: Reader = Reader {
     advice: None,
 };
 
+/// What to do when this user may only read their own lines of the log, so that [`logs`] leaves out
+/// the rest without a word.
+pub fn log_limit() -> Option<&'static str> {
+    #[cfg(target_os = "linux")]
+    {
+        let whole = Reader {
+            advice: Some(ONLY_OWN),
+            ..OWN
+        };
+        let newest = whole.logs(&LogQuery {
+            limit: 1,
+            ..LogQuery::default()
+        });
+        newest
+            .err()
+            .and_then(|problem| (problem == ONLY_OWN).then_some(ONLY_OWN))
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 /// Oldest first. Slow, so call it from a thread that may wait.
 pub fn logs(query: &LogQuery) -> Result<Vec<LogLine>, String> {
     OWN.logs(query)

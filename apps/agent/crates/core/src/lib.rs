@@ -50,7 +50,7 @@ pub use collector::Collector;
 pub use details::{Connection, ProcessDetails, process_details, process_details_as};
 pub use gpu::{Gpu, GpuProgram};
 pub use history::*;
-pub use logs::{LogLine, LogQuery, Reader, log_activity, logs};
+pub use logs::{LogLine, LogQuery, Reader, log_activity, log_limit, logs};
 pub use metric::{Metric, Reading};
 pub use names::host_name_of;
 pub use number::ByNumber;

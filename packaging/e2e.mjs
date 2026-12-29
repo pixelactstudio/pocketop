@@ -472,6 +472,9 @@ async function records() {
     const series = await ask({ type: "history", query });
     return metrics.every((metric) => series.some((s) => s.metric === metric && s.points.length > 1));
   });
+  const clock = new Date();
+  const look = pocketop("why", "--at", `${clock.getHours()}:${clock.getMinutes()}`);
+  check("what happened a moment ago", look.text.includes("Each line is a fact"), look.text);
 }
 
 /** The test opens the interface in a real terminal, and finds the agent by itself. */
@@ -538,6 +541,8 @@ async function closeLook(device) {
   check("a close look at a process", isRight, JSON.stringify(details));
   const other = await device.call({ ...look, started: own.started - 100 });
   check("but not at one that is gone", other.type === "failed", JSON.stringify(other));
+  const around = await device.call({ type: "whyAt", time: Date.now() });
+  check("and at what happened", around.type === "whyAt", JSON.stringify(around));
 
   // The file with the names of this machine knows it, on most machines.
   const names = await device.call({ type: "names", addresses: ["127.0.0.1", "other", "192.0.2.1"] });

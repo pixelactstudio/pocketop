@@ -11,6 +11,7 @@ mod redact;
 mod tests;
 mod write;
 
+pub use query::{Gap, Lived};
 pub use write::app_name;
 
 use std::collections::VecDeque;
