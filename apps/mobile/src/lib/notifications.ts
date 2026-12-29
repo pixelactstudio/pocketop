@@ -3,10 +3,12 @@
 import type { Alert, Event, EventKind, Severity } from '@pocketop/protocol';
 import { isAlert } from '@pocketop/client/check.ts';
 import { pastAlerts, thingOf } from '@pocketop/client/events.ts';
+import { broughtBack, ignoring, isIgnored, isWorse, stillIgnored, type How, type Ignored } from '@pocketop/client/ignored.ts';
 import type { Mark } from '@pocketop/client/order.ts';
-import { unitName } from '@pocketop/client/said.ts';
 
 import type { Tell } from './settings.ts';
+
+export { isIgnored, type Ignored };
 
 const DAY = 86_400_000;
 /** How long an alert that has ended stays in the list. */
@@ -30,12 +32,6 @@ export type Note = Alert & {
   decided: Severity | null;
   /** The phone did tell it, and not its end yet. */
   told: boolean;
-};
-
-export type Ignored = Alert & {
-  machine: string;
-  /** Until this moment, until it ends or gets worse, or always. */
-  until: number | 'change' | 'always';
 };
 
 export type Notifications = {
@@ -68,13 +64,7 @@ export const idOf = ({ machine, rule, subject }: Key): string => JSON.stringify(
 const isOne = (a: Key, b: Key) =>
   a.machine === b.machine && a.rule === b.rule && a.subject === b.subject;
 
-/** Also another run of the same service, which systemd gives a name of its own. */
-const isAlike = (a: Key, b: Key) =>
-  a.machine === b.machine && a.rule === b.rule && unitName(a.subject) === unitName(b.subject);
-
 const RANK: Record<string, number> = { info: 0, warning: 1, critical: 2 };
-const isWorse = (now: Severity, before: Severity | null) =>
-  (RANK[now] ?? 0) > (before === null ? -1 : (RANK[before] ?? 0));
 
 /** The kinds that a report needs. */
 export const ALERT_EVENTS: EventKind[] = ['alertFiring', 'alertResolved'];
@@ -203,16 +193,6 @@ function tidy(notes: Note[], now: number): Note[] {
   return [...notes.filter((note) => note.ended === null), ...ended];
 }
 
-export function isIgnored(ignored: Ignored[], note: Note, now: number): boolean {
-  return ignored.some((one) => {
-    if (!isAlike(one, note)) return false;
-    if (one.until === 'always') return true;
-    // Those before it stand in the same row, so they go with it.
-    if (one.until === 'change') return note.since <= one.since && !isWorse(note.severity, one.severity);
-    return now < one.until;
-  });
-}
-
 const shown = ({ notes, ignored }: Notifications, now: number): Note[] =>
   notes.filter((note) => !isIgnored(ignored, note, now));
 
@@ -275,27 +255,18 @@ export function setInFront(state: Notifications, note: Note, inFront: boolean): 
   return { ...state, notes: state.notes.map(change) };
 }
 
-/** `day` is 24 hours from now. What has ended can only be ignored always. */
-export function ignore(
-  state: Notifications,
-  note: Note,
-  how: 'change' | 'day' | 'always',
-  now: number,
-): Notifications {
-  const { machine, rule, subject, severity, message, since } = note;
-  const until = how === 'day' ? now + DAY : note.ended === null ? how : 'always';
-  const one = { machine, rule, subject, severity, message, since, until };
-  return { ...state, ignored: [one, ...state.ignored.filter((other) => !isAlike(other, note))] };
+export function ignore(state: Notifications, note: Note, how: How, now: number): Notifications {
+  return { ...state, ignored: ignoring(state.ignored, note, how, now) };
 }
 
 /** For "Bring back", and to undo `ignore`. */
 export function bringBack(state: Notifications, note: Key): Notifications {
-  return { ...state, ignored: state.ignored.filter((one) => !isAlike(one, note)) };
+  return { ...state, ignored: broughtBack(state.ignored, note) };
 }
 
 /** For the page Ignored and its number. */
 export function ignoredNow({ ignored }: Notifications, now: number): Ignored[] {
-  return ignored.filter(({ until }) => typeof until !== 'number' || until > now);
+  return stillIgnored(ignored, now);
 }
 
 /** When a machine is removed. */

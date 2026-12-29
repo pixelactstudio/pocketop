@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
+import { firedParts, rangeOf } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { same, testsOf } from '@pocketop/client/condition.ts';
 import { thingOf, type PastAlert } from '@pocketop/client/events.ts';
@@ -26,15 +27,7 @@ import { space, useTheme } from './theme.ts';
 import { usePick, useWatch } from './use-live.ts';
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const POINTS = 240;
-
-/** The time that the graph shows: the last day, or more around an alert that is longer ago. */
-function rangeOf({ from, to }: PastAlert, now: number) {
-  const end = to === null ? now : Math.min(now, Math.round(to + (to - from) / 4 + HOUR));
-  const length = end - from < 20 * HOUR ? DAY : Math.max(7 * DAY, Math.round((end - from) * 1.2));
-  return { from: end - length, to: end };
-}
 
 const spanName = ({ from, to }: { from: number; to: number }) => (to - from > 36 * HOUR ? 'Week' : 'Day');
 
@@ -225,16 +218,7 @@ export function FiredStrip({
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const bad = severity === 'critical' ? 'critical' : severity === 'warning' ? 'warningFill' : 'accent';
-  const parts: { from: number; to: number; state: 'running' | 'failed' }[] = [];
-  let end = range.from;
-  for (const one of [...fired].sort((a, b) => a.from - b.from)) {
-    const [from, to] = [Math.max(one.from, end), Math.min(one.to ?? range.to, range.to)];
-    if (to <= from) continue;
-    if (from > end) parts.push({ from: end, to: from, state: 'running' });
-    parts.push({ from, to, state: 'failed' });
-    end = to;
-  }
-  if (range.to > end) parts.push({ from: end, to: range.to, state: 'running' });
+  const parts = firedParts(fired, range);
   const times = parts.filter(({ state }) => state === 'failed').length;
   const x = mark === undefined ? 0 : ((mark - range.from) / (range.to - range.from)) * width;
   const pill = (children: ReactNode) => (

@@ -3,8 +3,9 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule, Metric } from '@pocketop/protocol';
+import { SOURCES, startsOf, targetOf, type Target } from '@pocketop/client/alerting.ts';
 import { clean } from '@pocketop/client/check.ts';
-import { limitOf, problemOf, same, testsOf, type Compare } from '@pocketop/client/condition.ts';
+import { same, testsOf } from '@pocketop/client/condition.ts';
 import type { State } from '@pocketop/client/connection.ts';
 import { pastAlerts } from '@pocketop/client/events.ts';
 import { inSteps, MINUTE, tracksOf, wouldHaveFired } from '@pocketop/client/fired.ts';
@@ -42,35 +43,10 @@ const DAYS = 7;
 const DRAWN = 400;
 const MOST_EVENTS = 4000;
 
-type Watched = {
-  what: string;
-  which: string;
-  compare: Compare;
-  /** Null for a state, and while the number is missing. */
-  limit: number | null;
-};
-
-/** What the rule of a form watches. Null for a condition that this app does not understand. */
-function watchedOf({ simple, when }: RuleForm): Watched | null {
-  if (simple) {
-    const { what, which, compare } = simple;
-    const limit = what.includes(' ') || problemOf(simple) ? null : limitOf(simple);
-    return { what, which: which.trim(), compare, limit };
-  }
-  const condition = testsOf(when);
-  if (!condition) return null;
-  const first = condition.tests[0];
-  const what = condition.state ?? first!.what;
-  return { what, which: condition.which, compare: first?.compare ?? '>', limit: first?.limit ?? null };
-}
-
-const kindOf = (what: string | undefined) =>
-  what?.startsWith('container ') ? 'containers' : what?.startsWith('service ') ? 'services' : null;
-
 /** Whether the machine records when what this rule watches starts and stops. */
 export function useRecorded(form: RuleForm, state: State): boolean {
   const { connection } = useEntry();
-  const kind = kindOf(watchedOf(form)?.what);
+  const kind = startsOf(targetOf(form)?.what);
   const { data } = useAnswer(
     kind && !state.tooOldFor.includes('recording') ? 'recording' : null,
     state.status === 'online',
@@ -91,19 +67,12 @@ type Props = {
 };
 
 export function RuleStage(props: Props) {
-  const watched = watchedOf(props.form);
+  const watched = targetOf(props.form);
   if (!watched) return null;
-  if (kindOf(watched.what)) return <Starts {...props} watched={watched} />;
+  if (startsOf(watched.what)) return <Starts {...props} watched={watched} />;
   if (watched.what.startsWith('process')) return props.rule ? <Fired rule={props.rule} /> : null;
   return <Numbers {...props} watched={watched} />;
 }
-
-const SOURCES: Record<string, string> = {
-  preset: 'Comes with Pocketop',
-  changed: 'Comes with Pocketop, changed',
-  own: 'Your own rule',
-  file: 'In the config file',
-};
 
 /** `Your own rule, fires since 05:20`. */
 function useSaid(rule: AlertRule | null): string | undefined {
@@ -119,7 +88,7 @@ function useSaid(rule: AlertRule | null): string | undefined {
 
 const times = (count: number, days: number) => `${count === 1 ? 'time' : 'times'} in ${plural(days, 'day')}`;
 
-function Numbers({ form, rule, watched, onLimit, onHold }: Props & { watched: Watched }) {
+function Numbers({ form, rule, watched, onLimit, onHold }: Props & { watched: Target }) {
   const { connection } = useEntry();
   const { scale } = useSettings();
   const now = useNow();
@@ -225,7 +194,7 @@ const SERVICES = { services: true };
 const CONTAINERS = { containers: true };
 
 /** A rule about a service or a container that failed or stopped, from the starts and stops. */
-function Starts({ form, rule, recorded, watched }: Props & { watched: Watched }) {
+function Starts({ form, rule, recorded, watched }: Props & { watched: Target }) {
   const { connection } = useEntry();
   const now = useNow();
   const said = useSaid(rule);

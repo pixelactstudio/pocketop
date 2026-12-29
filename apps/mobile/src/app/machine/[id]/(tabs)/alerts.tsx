@@ -4,23 +4,23 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AlertRule, Metric } from '@pocketop/protocol';
+import { lastAlertText, nearest, onOffText, quietText, RANK, together } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { same, testsOf } from '@pocketop/client/condition.ts';
 import type { State } from '@pocketop/client/connection.ts';
 import { pastAlerts } from '@pocketop/client/events.ts';
-import { clock, dateAndYear, day, midnight, since } from '@pocketop/client/format.ts';
-import { health, type Nearness } from '@pocketop/client/health.ts';
+import { since } from '@pocketop/client/format.ts';
 import { ticksOf } from '@pocketop/client/measures.ts';
 import { needsOf, valuesOf } from '@pocketop/client/readings.ts';
-import { repeated, saidOf, severalText } from '@pocketop/client/said.ts';
+import { repeated } from '@pocketop/client/said.ts';
 import { nowText, valueText } from '@pocketop/client/sentence.ts';
-import { lately, laneName, metricOf } from '@pocketop/client/watching.ts';
+import { lately, laneName } from '@pocketop/client/watching.ts';
 
 import { ALERT_EVENTS } from '@/lib/notifications';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
 import { AlertStage, Lasted } from '@/ui/alert-stage';
-import { AlertRows, RANK, useOpenAlerts, WhenFired } from '@/ui/fired-list';
+import { AlertRows, useOpenAlerts, WhenFired } from '@/ui/fired-list';
 import { Stage } from '@/ui/fold';
 import { TimeAxis } from '@/ui/graphs/frame';
 import { Lane } from '@/ui/graphs/lanes';
@@ -30,7 +30,7 @@ import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
 import { liveOf, LostLine, Page } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
-import { quietText, QuietHours } from '@/ui/quiet-hours';
+import { QuietHours } from '@/ui/quiet-hours';
 import { usePull } from '@/ui/pull';
 import { ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
@@ -91,26 +91,21 @@ function Contents({ frame }: { frame: State }) {
   const before = past.filter(({ to }) => to !== null && to > week.from);
   const ended = repeated(before);
   const openAlerts = useOpenAlerts();
-  // Several services that failed are said as one: "2 services failed".
-  const alike = worst ? firingNow.filter(([one]) => one.rule === worst.rule && saidOf(one.message).what === saidOf(worst.message).what) : [];
-  const together = alike.length > 1 ? severalText(worst!.message, alike.length) : null;
-  const oldest = alike.flat().reduce((oldest, one) => (one.from < oldest.from ? one : oldest), worst!);
+  const several = worst ? together(firingNow, worst) : null;
 
-  const on = rules.data?.filter((rule) => rule.on).length ?? 0;
-  const off = (rules.data?.length ?? 0) - on;
   const names = receivers.data?.map(({ name }) => clean(name)) ?? null;
   const broken = receivers.data?.some(({ problem }) => problem !== null) ?? false;
 
   return (
     <>
       <Stage>
-        {worst && together ? (
+        {worst && several ? (
           <StateWord
             state={worst.severity === 'critical' ? 'failed' : worst.severity}
-            word={together}
-            second={since(oldest.from, now)}
+            word={several.word}
+            second={since(several.since, now)}
           >
-            <Lasted alert={oldest} />
+            <Lasted alert={{ ...worst, from: several.since }} />
           </StateWord>
         ) : worst ? (
           // The rule says what to draw.
@@ -160,7 +155,7 @@ function Contents({ frame }: { frame: State }) {
           <ListRow
             icon="rules"
             title="Rules"
-            second={rules.data ? [`${on} on`, off > 0 && `${off} off`].filter(Boolean).join(', ') : undefined}
+            second={rules.data ? onOffText(rules.data) : undefined}
             onPress={() => open('rules')}
           />
           <ListRow
@@ -201,15 +196,7 @@ function Calm({ online, rules }: { online: boolean; rules: AlertRule[] | null })
     const events = await connection.events({ from: 0, to: Date.now() }, 1, ['alertFiring']);
     return events.sort((a, b) => b.time - a.time)[0] ?? null;
   });
-  let second: string | undefined;
-  if (last) {
-    const sameYear = new Date(last.time).getFullYear() === new Date(now).getFullYear();
-    const at =
-      midnight(last.time) === midnight(now)
-        ? `at ${clock(last.time)}`
-        : `on ${sameYear ? day(last.time) : dateAndYear(last.time)}`;
-    second = `The last one was ${at}, ${saidOf(cleanText(last.message, 200)).thing}`;
-  }
+  const second = last ? lastAlertText(last, now) : undefined;
   return (
     <View>
       <StateWord state="fine" word="No alert" second={second} />
@@ -227,15 +214,7 @@ function Nearest({ rules }: { rules: AlertRule[] }) {
   useWatch(connection, needsOf(rules.filter(({ on }) => on).map(({ settings }) => testsOf(settings.when))));
   const state = useMachineState(connection);
 
-  // Two rules can watch the same thing: the nearer one counts.
-  const near: Nearness[] = [];
-  for (const one of health(rules, state.live, [])) {
-    const what = one.test?.what;
-    if (!what || one.value === null || !metricOf(what) || what === 'battery.discharging') continue;
-    if (near.some((other) => other.test!.what === what && same(other.name, one.name))) continue;
-    near.push(one);
-    if (near.length === 3) break;
-  }
+  const near = nearest(rules, state.live);
   const metrics = [...new Set(near.map((one) => one.test!.what as Metric))].sort();
   const { data } = useAnswer(
     metrics.length > 0 ? `nearest ${metrics.join()} ${Math.floor(now / 300_000)}` : null,

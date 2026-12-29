@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { ReceiverInfo } from '@pocketop/protocol';
+import { rulesTo } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import type { State } from '@pocketop/client/connection.ts';
 import { plural } from '@pocketop/client/format.ts';
@@ -57,7 +58,7 @@ function List({ state }: { state: State }) {
   const items: Item[] = data ? [...data.map((receiver) => ({ receiver })), { end: true }] : [];
 
   const row = ({ name, kind, inFile, problem }: ReceiverInfo) => {
-    const takes = rules.data?.filter(({ on, goesTo }) => on && goesTo.includes(name)).length;
+    const takes = rules.data ? rulesTo(rules.data, name).length : undefined;
     return (
       <ReceiverRow
         name={kind}

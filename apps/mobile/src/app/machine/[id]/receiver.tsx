@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { ReceiverInfo } from '@pocketop/protocol';
+import { rulesTo } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import type { State } from '@pocketop/client/connection.ts';
 import { plural } from '@pocketop/client/format.ts';
@@ -134,7 +135,7 @@ function One({ receiver, only, state }: { receiver: ReceiverInfo; only: boolean;
   const removal = useAct();
   const [sent, setSent] = useState(false);
   const [asking, setAsking] = useState(false);
-  const takes = rules.data?.filter(({ on, goesTo }) => on && goesTo.includes(name)).length;
+  const takes = rules.data ? rulesTo(rules.data, name).length : undefined;
   const known = knownKind(kind);
 
   const send = async () => {

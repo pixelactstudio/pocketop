@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Needs } from '@pocketop/protocol';
+import { SEVERITIES } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import {
   COMPARE,
@@ -284,12 +285,6 @@ function Lasting({ form, onChange, onClose }: Props) {
     </View>
   );
 }
-
-const SEVERITIES = [
-  ['info', 'Listed last, waits for the end of the quiet hours'],
-  ['warning', 'The usual one, waits for the end of the quiet hours'],
-  ['critical', 'Listed first, is sent during the quiet hours too'],
-] as const;
 
 function HowBad({ form, onChange, onClose }: Props) {
   return SEVERITIES.map(([severity, second]) => (

@@ -3,14 +3,15 @@
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule, Event, ReceiverInfo } from '@pocketop/protocol';
+import { byOf, toldAt, toldText, waited as hasWaited } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { testsOf } from '@pocketop/client/condition.ts';
 import type { State } from '@pocketop/client/connection.ts';
-import { pastAlerts, thingOf, type PastAlert } from '@pocketop/client/events.ts';
+import { pastAlerts, type PastAlert } from '@pocketop/client/events.ts';
 import { clock, clockExactly, date, dateAndYear, day, midnight, weekday } from '@pocketop/client/format.ts';
 import { topApps, type By } from '@pocketop/client/measures.ts';
 import { kindLabel } from '@pocketop/client/receivers.ts';
-import { isQuiet, minutesAhead } from '@pocketop/client/recording.ts';
+import { minutesAhead } from '@pocketop/client/recording.ts';
 import { shortService } from '@pocketop/client/running.ts';
 import { capital, thingKey } from '@pocketop/client/said.ts';
 import { ruleShort } from '@pocketop/client/sentence.ts';
@@ -140,13 +141,6 @@ function Shown({
   );
 }
 
-/** What "What ran at …" names first. */
-function byOf(what: string | null): By {
-  const area = what?.split('.')[0];
-  if (area === 'memory' || area === 'swap') return 'memory';
-  return area === 'disk' || area === 'network' ? area : 'cpu';
-}
-
 /** The last lines of a service around the moment it failed. */
 function Said({ alert, state }: { alert: PastAlert; state: State }) {
   const { connection } = useEntry();
@@ -230,26 +224,12 @@ function MessageTo({
     connection.recording(),
   );
   const status = useAnswer('status', online, () => connection.status());
-  // The alert began before the rule fired, when the rule waits for a while.
-  const told = events
-    .filter(
-      (event) =>
-        event.kind === 'alertFiring' &&
-        event.subject === alert.rule &&
-        (event.about ?? thingOf(event.message)) === (alert.subject || thingOf(alert.message)) &&
-        event.time >= alert.from &&
-        event.time <= (alert.to ?? now),
-    )
-    .reduce((first, event) => Math.min(first, event.time), Infinity);
-  const time = told === Infinity ? alert.from : told;
-  // What is not critical waits for the end of the quiet hours, so this was not the time. They follow
-  // the clock on the wall of the machine. Where one of the two is unknown, no time stands here.
+  const time = toldAt(events, alert, now);
+  // What is not critical waits for the end of the quiet hours, so this was not the time.
   const hours = recording.data?.values.quietHours;
   const ahead = minutesAhead(status.data?.utcOffset, now);
-  const waited =
-    alert.severity !== 'critical' &&
-    (hours === undefined || (hours !== null && (ahead === null || isQuiet(hours, time, ahead))));
-  const near = midnight(time) === midnight(now) ? clock(time) : `${time > midnight(now, -6) ? weekday(time) : date(time)} ${clock(time)}`;
+  const waited = hasWaited(alert.severity, hours, time, ahead);
+  const near = toldText(time, now);
   const known = (name: string): ReceiverInfo | undefined => receivers.data?.find((one) => one.name === name);
 
   return (

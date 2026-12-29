@@ -1,8 +1,8 @@
 // The alert rules of a machine, grouped by where they come from, each with its switch.
 import { useState } from 'react';
 import type { AlertRule } from '@pocketop/protocol';
+import { RULE_GROUPS, signOf } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
-import { testsOf } from '@pocketop/client/condition.ts';
 import type { State } from '@pocketop/client/connection.ts';
 import { capital } from '@pocketop/client/said.ts';
 import { ruleLine } from '@pocketop/client/sentence.ts';
@@ -11,7 +11,6 @@ import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
 import { Result, RuleRow } from '@/ui/alerts';
 import { IconButton } from '@/ui/button';
-import type { IconName } from '@/ui/icon';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
@@ -20,34 +19,6 @@ import { SectionTitle, WaitingRow } from '@/ui/rows';
 import { SheetList } from '@/ui/sheet-list';
 import { useFrame } from '@/ui/use-live';
 import { Says } from '@/ui/waiting';
-
-const GROUPS = [
-  { title: 'Your own', sources: ['own'] },
-  { title: 'Come with Pocketop', sources: ['preset', 'changed'] },
-  { title: 'In the config file', sources: ['file'] },
-];
-
-/** The sign of what a rule watches, by the first word of its condition. */
-const SIGNS: Record<string, IconName> = {
-  cpu: 'processor',
-  memory: 'memory',
-  swap: 'memory',
-  disk: 'disk',
-  network: 'network',
-  temperature: 'heat',
-  fan: 'heat',
-  gpu: 'graphics',
-  battery: 'battery',
-  process: 'running',
-  service: 'service',
-  container: 'container',
-};
-
-function signOf(when: string): IconName {
-  const condition = testsOf(when);
-  const word = (condition?.state ?? condition?.tests[0]?.what)?.split(/[. ]/)[0];
-  return (word && SIGNS[word]) || 'rules';
-}
 
 type Item = { title: string } | { rule: AlertRule } | { end: true };
 
@@ -79,7 +50,7 @@ function List({ state }: { state: State }) {
   const pending = asked.of === rules.data ? asked.on : {};
 
   const data = rules.data ?? [];
-  const groups: Item[] = GROUPS.flatMap(({ title, sources }) => {
+  const groups: Item[] = RULE_GROUPS.flatMap(({ title, sources }) => {
     const own = data.filter(({ source }) => sources.includes(source));
     return own.length > 0 ? [{ title }, ...own.map((rule) => ({ rule }))] : [];
   });
