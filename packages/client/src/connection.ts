@@ -111,7 +111,14 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
     setTelemetry: 3,
     why: 5,
   },
-  metrics: { 'cpu.watts': 2, 'fan.rpm': 2, 'disk.busy_percent': 3, 'disk.inodes_used_percent': 3 },
+  metrics: {
+    'cpu.watts': 2,
+    'fan.rpm': 2,
+    'disk.busy_percent': 3,
+    'disk.inodes_used_percent': 3,
+    'disk.failing': 7,
+    'disk.wear_percent': 7,
+  },
 };
 const NEEDS_SINCE: Partial<Record<keyof Needs, number>> = { fans: 2, busiest: 2 };
 /** The agent asks its resolver for no more at once. */

@@ -124,6 +124,7 @@ fn live_numbers_fit() {
         "ioWait",
         "steal",
         "inodesUsedPercent",
+        "health",
         "addresses",
     ];
     assert_fits::<Snapshot>(snapshot(), &left_out);

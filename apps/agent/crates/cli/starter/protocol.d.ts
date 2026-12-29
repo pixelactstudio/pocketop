@@ -141,6 +141,33 @@ export type Disk = {
    * where there is no fixed number.
    */
   inodesUsedPercent?: number | null;
+  /**
+   * What the drives below say about themselves. Missing when it is not known, which does not
+   * mean that they are well.
+   */
+  health?: DiskHealth | null;
+};
+
+/** The health of the drives that a disk is on (SMART). */
+export type DiskHealth = {
+  /**
+   * What the system calls the drives that the values are about, such as `nvme0n1`: those that
+   * fail, or all when none does.
+   */
+  drives: Array<string>;
+  /** A drive says that it is failing, or about to. */
+  failing: boolean;
+  /**
+   * Percent of the life of an SSD that is used, as its maker counts it. It can pass 100. The
+   * highest one of several drives.
+   */
+  wearPercent?: number | null;
+  /** Hours in use. The most of several drives. */
+  hours?: number | null;
+  /** How often an NVMe drive could not read data that it had stored. */
+  mediaErrors?: number | null;
+  /** Sectors of a SATA drive that are broken or could not be read. */
+  badSectors?: number | null;
 };
 
 /** Something that happened, as opposed to something that was measured. */
@@ -315,6 +342,8 @@ export type Metric =
   | "disk.write_rate"
   | "disk.busy_percent"
   | "disk.inodes_used_percent"
+  | "disk.failing"
+  | "disk.wear_percent"
   | "network.down_rate"
   | "network.up_rate"
   | "temperature.celsius"

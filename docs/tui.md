@@ -30,7 +30,8 @@ which programs keep it busy.
   system does not say is left out. On the lower border are disk wait and steal, from 1% on and only on
   Linux. In a small window only the cores stay.
 - `Disks` says how full each one is, and what is left where there is room. If not all fit, the fullest
-  ones are there.
+  ones are there. One that says it is `failing` has that in red. In a larger window there is also its
+  [health](calculations.md#disk-health), such as how worn it is.
 - `Network` has what all real interfaces receive and send now, and the addresses of this computer.
   Those of container bridges are left out.
 - `Hardware` has the hottest sensor of each part, the battery, how busy the graphics card is, and the

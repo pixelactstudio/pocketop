@@ -43,6 +43,8 @@ export const WATCHED: readonly Watched[] = [
   { area: 'Disk', label: 'Writing', name: 'disk.write_rate', thing: 'disk' },
   { area: 'Disk', label: 'Busy', name: 'disk.busy_percent', thing: 'disk', level: 4 },
   { area: 'Disk', label: 'Used inodes', name: 'disk.inodes_used_percent', thing: 'disk', level: 4 },
+  { area: 'Disk', label: 'Failing, 1 or 0', name: 'disk.failing', thing: 'disk', level: 7 },
+  { area: 'Disk', label: 'Wear', name: 'disk.wear_percent', thing: 'disk', level: 7 },
   { area: 'Network', label: 'Download', name: 'network.down_rate', thing: 'network' },
   { area: 'Network', label: 'Upload', name: 'network.up_rate', thing: 'network' },
   { area: 'Heat', label: 'Temperature', name: 'temperature.celsius', thing: 'sensor' },

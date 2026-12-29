@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { AlertRule, Program } from '@pocketop/protocol';
+import type { AlertRule, DiskHealth, Program } from '@pocketop/protocol';
 
 import { testsOf } from './condition.ts';
 import {
@@ -10,6 +10,7 @@ import {
   batteryWords,
   diskLimit,
   diskWords,
+  healthFacts,
   holes,
   inUnit,
   kernelName,
@@ -176,6 +177,25 @@ test('the short texts of a disk', () => {
   // Where busy is not known, the speeds stay.
   assert.equal(diskWords(disk).brief, '60.0 of 100 GB free, 3.0 MB/s read');
   assert.equal(diskWords({ ...disk, readRate: 0, busy: 0.2 }).activity, 'Idle');
+  assert.equal(diskWords({ ...disk, readRate: 0, health: { drives: ['sda'], failing: true } }).brief, 'Failing');
+});
+
+test('the health of a disk, which is never good when it is not known', () => {
+  const facts = (health: DiskHealth | null, level = 7) => healthFacts(health, level).map(({ name, value }) => `${name}: ${value}`);
+  assert.deepEqual(facts({ drives: ['nvme0n1'], failing: false, wearPercent: 8, hours: 17793, mediaErrors: 0 }), [
+    'State: No failure reported',
+    'Data errors: 0',
+    'Worn: 8%',
+    'In use: 17,793 hours',
+  ]);
+  assert.deepEqual(facts({ drives: ['sda'], failing: true, hours: 1, badSectors: 24 }), [
+    'State: Failing',
+    'Bad sectors: 24',
+    'In use: 1 hour',
+  ]);
+  assert.deepEqual(facts(null), ['State: Not known']);
+  assert.match(healthFacts(undefined, 6)[0]!.second!, /Update Pocketop/);
+  assert.doesNotMatch(healthFacts(undefined, 7)[0]!.second!, /Update/);
 });
 
 test('the first address, and how many more there are', () => {

@@ -27,6 +27,8 @@ const OFFERS: &[(&str, &str)] = &[
         "Disk: how many inodes are used",
         "disk.inodes_used_percent > 90",
     ),
+    ("Disk: a drive says that it fails", "disk.failing > 0"),
+    ("Disk: how worn an SSD is", "disk.wear_percent > 90"),
     ("Service: is not running", "service[\"\"] stopped"),
     ("Service: any of them failed", "service failed"),
     ("Process: is not running", "process[\"\"] stopped"),

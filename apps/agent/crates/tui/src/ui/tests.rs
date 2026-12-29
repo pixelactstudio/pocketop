@@ -3,8 +3,8 @@ use std::mem::take;
 
 use pocketop_config::{Config, Ui};
 use pocketop_core::{
-    Battery, BatteryState, Cpu, Disk, Fan, Gpu, GpuProgram, Memory, Network, Process, Snapshot,
-    Temperature,
+    Battery, BatteryState, Cpu, Disk, DiskHealth, Fan, Gpu, GpuProgram, Memory, Network, Process,
+    Snapshot, Temperature,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -53,6 +53,7 @@ fn snapshot(cores: usize) -> Snapshot {
                 write_rate: 0.0,
                 busy: None,
                 inodes_used_percent: None,
+                health: None,
             })
             .collect(),
         networks: vec![Network {
@@ -533,6 +534,54 @@ fn a_disk_says_how_busy_it_is_and_when_its_inodes_run_out() {
 }
 
 #[test]
+fn a_disk_says_that_its_drive_fails_and_never_calls_an_unknown_one_ok() {
+    let mut app = two_sides(4);
+    let mut machine = snapshot(4);
+    let worn = DiskHealth {
+        drives: vec!["sda".into()],
+        wear_percent: Some(8),
+        hours: Some(17_793),
+        media_errors: Some(0),
+        ..Default::default()
+    };
+    machine.disks[0].health = Some(worn.clone());
+    machine.disks[1].health = Some(DiskHealth {
+        failing: true,
+        bad_sectors: Some(24),
+        ..worn
+    });
+    let failing = machine.clone();
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 60);
+    assert_shows(
+        &screen,
+        &[
+            "health ok  8% worn  17793 hours in use",
+            "health failing  24 bad sectors  8% worn",
+            "health not known",
+        ],
+    );
+    assert!(!screen.contains("0 errors"), "{screen}");
+    // In a smaller window it shares a line with what is read and written.
+    let screen = render(&mut app, 120, 40);
+    assert_shows(
+        &screen,
+        &[
+            "health ok",
+            "health failing",
+            "health not known",
+            "read 2.0K/s",
+        ],
+    );
+    // Also where there is one line for each disk.
+    assert_shows(&render(&mut app, 80, 24), &["failing"]);
+    // And in the narrow box of the layout from the start.
+    let mut app = self::app(4);
+    app.on_snapshot(app.needs(), failing);
+    assert_shows(&render(&mut app, 120, 40), &["failing"]);
+}
+
+#[test]
 fn fans_keep_a_place_below_the_temperatures() {
     let mut app = two_sides(4);
     let mut machine = snapshot(4);
@@ -656,7 +705,7 @@ fn every_tab_shows_what_it_is_for() {
                 "/backup",
                 "Firing 2",
                 "History",
-                "Rules 10",
+                "Rules 11",
                 "Receivers 2",
             ],
         ),

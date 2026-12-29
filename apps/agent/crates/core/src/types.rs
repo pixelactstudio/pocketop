@@ -144,6 +144,33 @@ wire! {
         /// where there is no fixed number.
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         pub inodes_used_percent: Option<f32>,
+        /// What the drives below say about themselves. Missing when it is not known, which does not
+        /// mean that they are well.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub health: Option<DiskHealth>,
+    }
+
+    /// The health of the drives that a disk is on (SMART).
+    #[derive(Default)]
+    pub struct DiskHealth {
+        /// What the system calls the drives that the values are about, such as `nvme0n1`: those that
+        /// fail, or all when none does.
+        pub drives: Vec<String>,
+        /// A drive says that it is failing, or about to.
+        pub failing: bool,
+        /// Percent of the life of an SSD that is used, as its maker counts it. It can pass 100. The
+        /// highest one of several drives.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub wear_percent: Option<u8>,
+        /// Hours in use. The most of several drives.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub hours: Option<u64>,
+        /// How often an NVMe drive could not read data that it had stored.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub media_errors: Option<u64>,
+        /// Sectors of a SATA drive that are broken or could not be read.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        pub bad_sectors: Option<u64>,
     }
 
     #[derive(Default)]

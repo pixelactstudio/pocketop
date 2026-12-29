@@ -508,7 +508,7 @@ pub fn snapshot(time: i64) -> Snapshot {
             down_total: down,
             up_total: up,
         };
-    let disk = |mount: &str, total, used, read, write| Disk {
+    let disk = |mount: &str, total, used, read, write, health| Disk {
         mount: mount.into(),
         total: total * GB,
         used: used * GB,
@@ -516,6 +516,20 @@ pub fn snapshot(time: i64) -> Snapshot {
         write_rate: write,
         busy: Some(((read + write) / 5.0e6).min(100.0) as f32),
         inodes_used_percent: None,
+        health: Some(health),
+    };
+    let nvme = DiskHealth {
+        drives: vec!["nvme0n1".into()],
+        wear_percent: Some(14),
+        hours: Some(9_140),
+        media_errors: Some(0),
+        ..Default::default()
+    };
+    let hard_disk = |name: &str, hours| DiskHealth {
+        drives: vec![name.into()],
+        hours: Some(hours),
+        bad_sectors: Some(0),
+        ..Default::default()
     };
     let sensor = |label: &str, celsius: f64, critical| Temperature {
         label: label.into(),
@@ -555,9 +569,10 @@ pub fn snapshot(time: i64) -> Snapshot {
                 412,
                 value(Metric::DiskRead, time),
                 value(Metric::DiskWrite, time),
+                nvme,
             ),
-            disk("/backup", 3_726, 3_521, 0.0, 0.0),
-            disk("/media", 7_452, 4_980, 0.0, 0.0),
+            disk("/backup", 3_726, 3_521, 0.0, 0.0, hard_disk("sda", 38_400)),
+            disk("/media", 7_452, 4_980, 0.0, 0.0, hard_disk("sdb", 21_050)),
         ],
         networks: vec![
             network(
@@ -1006,6 +1021,7 @@ fn rules() -> Vec<AlertRule> {
             Preset,
             BOTH,
         ),
+        ("disk failing", "disk.failing > 0", Critical, Preset, BOTH),
         (
             "memory almost full",
             "memory.used_percent > 95",

@@ -19,6 +19,16 @@ severity = "critical"
 except = ["/boot", "/boot/efi", "/efi"]
 
 [[alerts]]
+name = "disk failing"
+# Only what the drive says about itself: a SATA drive that expects to fail, or an NVMe drive that runs
+# out of spare blocks, is degraded or can only be read. Each knows its own limits, so there are none
+# here. Wear, age and single bad sectors are no reason: many drives work for years with them.
+when = "disk.failing > 0"
+for = "1m"
+cooldown = "1d"
+severity = "critical"
+
+[[alerts]]
 name = "memory almost full"
 when = "memory.used_percent > 95"
 for = "10m"

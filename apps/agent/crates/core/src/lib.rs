@@ -15,6 +15,7 @@ mod cpu;
 mod details;
 mod disks;
 mod gpu;
+mod health;
 mod history;
 #[cfg(target_os = "linux")]
 mod interfaces;

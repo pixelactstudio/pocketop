@@ -108,7 +108,8 @@ function Rule({ nearness }: { nearness: Nearness }) {
   const { rule, test, value, near, alert } = nearness;
   const { name, when } = rule.settings;
   const { title, which } = watchedWords(nearness);
-  const limit = test && limitText(test, null, scale);
+  // That a disk is failing is true or not, which has no limit.
+  const limit = test && test.what !== 'disk.failing' && limitText(test, null, scale);
   const state = testsOf(when)?.state ?? null;
   return (
     <BarRow

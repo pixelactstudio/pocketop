@@ -803,6 +803,14 @@ fn healthy_machine() -> pocketop_core::Snapshot {
         mount: mount.into(),
         total,
         used,
+        // Old and worn, but it works. The others do not say.
+        health: (mount == "/srv").then(|| DiskHealth {
+            wear_percent: Some(104),
+            hours: Some(80_000),
+            media_errors: Some(3),
+            bad_sectors: Some(8),
+            ..DiskHealth::default()
+        }),
         ..Disk::default()
     };
     let sensor = |label: &str, celsius| Temperature {
@@ -876,6 +884,7 @@ fn presets_find_what_is_wrong() {
     let memory = machine.memory.as_mut().unwrap();
     memory.used = memory.total - memory.total / 50;
     machine.disks[0].used = machine.disks[0].total - (1 << 30);
+    machine.disks[3].health.as_mut().unwrap().failing = true;
     machine.temperatures[0].celsius = 99.0;
     machine.gpus.push(Gpu {
         name: "GPU".into(),

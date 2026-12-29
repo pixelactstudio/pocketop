@@ -1,10 +1,10 @@
 // What the pages of one measurement add up and put into words: the times below a graph, the parts
 // of a whole, the apps of a moment and the holes in the records.
-import type { AlertRule, Battery, Cpu, Disk, Needs, Point, ProcessUsage, Program, TimeRange, UsageTotal } from '@pocketop/protocol';
+import type { AlertRule, Battery, Cpu, Disk, DiskHealth, Needs, Point, ProcessUsage, Program, TimeRange, UsageTotal } from '@pocketop/protocol';
 
 import { same, testsOf } from './condition.ts';
 import type { Gap } from './events.ts';
-import { clock, date, diskUse, free, month, share, span, weekday } from './format.ts';
+import { clock, count, date, diskUse, free, month, plural, share, span, weekday } from './format.ts';
 import type { Nearness } from './health.ts';
 import { shortKernel } from './kernels.ts';
 import { told, type Live, type Moment } from './live.ts';
@@ -284,10 +284,10 @@ export function processorFacts({ clockMhz, ioWait, steal }: Cpu): { name: string
   ];
 }
 
-/** The short texts of a disk in a list. Inodes that run out say more than the free space. */
-export function diskWords({ used, total, readRate, writeRate, busy, inodesUsedPercent }: Disk) {
+/** The short texts of a disk in a list. That it is failing or that inodes run out say more than the free space. */
+export function diskWords({ used, total, readRate, writeRate, busy, inodesUsedPercent, health }: Disk) {
   const inodes = inodesUsedPercent ?? 0;
-  const fill = inodes >= 80 ? `Inodes ${share(inodes)} used` : free(used, total);
+  const fill = health?.failing ? 'Failing' : inodes >= 80 ? `Inodes ${share(inodes)} used` : free(used, total);
   const load = (busy ?? 0) >= 1 ? `${share(busy!)} busy` : null;
   const use = diskUse(readRate, writeRate);
   return {
@@ -296,6 +296,27 @@ export function diskWords({ used, total, readRate, writeRate, busy, inodesUsedPe
     /** One line, where there are many disks: how busy in place of how fast, where that is known. */
     brief: [fill, typeof busy === 'number' ? load : use !== 'Idle' && use].filter(Boolean).join(', '),
   };
+}
+
+type Fact = { name: string; value: string; second?: string };
+
+/** What the drives below a disk say about themselves. What is not known never looks like good news. */
+export function healthFacts(health: DiskHealth | null | undefined, level: number): Fact[] {
+  if (!health) {
+    const second = level < 7 ? 'Update Pocketop on this machine to see it' : 'The machine does not tell what the drive reports';
+    return [{ name: 'State', value: 'Not known', second }];
+  }
+  const { failing, badSectors, mediaErrors, wearPercent, hours } = health;
+  const state: Fact = failing
+    ? { name: 'State', value: 'Failing', second: 'Copy what you need from it' }
+    : { name: 'State', value: 'No failure reported' };
+  return [
+    state,
+    badSectors != null && { name: 'Bad sectors', value: count(badSectors) },
+    mediaErrors != null && { name: 'Data errors', value: count(mediaErrors) },
+    wearPercent != null && { name: 'Worn', value: `${count(wearPercent)}%` },
+    hours != null && { name: 'In use', value: plural(hours, 'hour') },
+  ].filter((fact) => fact !== false);
 }
 
 /** The first address of an interface, which is an IPv4 one where there is one. */

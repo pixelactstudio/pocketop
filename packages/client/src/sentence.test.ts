@@ -36,6 +36,8 @@ test('a rule as one line', () => {
     ['process.memory_percent > 50 and memory.used_percent > 90', '15m', 'Above 50%, when 90% is in use, for 15 min'],
     ['battery.percent < 10 and battery.discharging > 0', '2m', 'Below 10%, while it runs down, for 2 min'],
     ['disk.used_percent["/srv/media"] > 90', null, '/srv/media above 90%'],
+    ['disk.failing > 0', '1m', 'Says that it is failing, for 1 min'],
+    ['disk.wear_percent > 90', null, 'Above 90% worn'],
     ['service["nginx.service"] stopped', '1m', 'nginx stopped, for 1 min'],
     ['container["shop"] stopped', null, 'shop stopped'],
     ['something from later', '1m', 'something from later, for 1 min'],
@@ -50,6 +52,10 @@ test('a rule as one line', () => {
 });
 
 test('a rule as a sentence', () => {
+  assert.equal(
+    ruleSentence(rule('disk.failing > 0', { lasting: '1m', severity: 'critical' }), 'C'),
+    'When a disk says that it is failing for 1 min, send a critical message to phone and family.',
+  );
   const full = rule('disk.used_percent > 97 and disk.free_bytes < 2GB', { lasting: '1m', severity: 'critical' }, { goesTo: ['phone'] });
   assert.equal(
     ruleSentence(full, 'C'),

@@ -13,6 +13,7 @@ export type * from "./CrashImage";
 export type * from "./Culprit";
 export type * from "./Device";
 export type * from "./Disk";
+export type * from "./DiskHealth";
 export type * from "./Event";
 export type * from "./EventKind";
 export type * from "./Fan";

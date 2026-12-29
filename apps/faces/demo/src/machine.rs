@@ -546,6 +546,7 @@ impl Machine {
                     "mount": mount, "total": *size as u64,
                     "used": (size * get("disk.used_percent", mount) / 100.0) as u64,
                     "readRate": get("disk.read_rate", mount), "writeRate": get("disk.write_rate", mount),
+                    "health": {"drives": ["nvme0n1"], "failing": false, "wearPercent": 6, "hours": 9_140, "mediaErrors": 0},
                 })
             })
             .collect();

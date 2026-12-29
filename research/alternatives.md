@@ -63,7 +63,7 @@ managers.
 | Read and write rate | yes; ZFS on Linux†[^p-disks] | yes[^bt-cfg] | yes, all disks together[^ht-disk] | yes[^bm-disk] | yes[^gl-disk] | yes[^nd-procp] | yes[^bz-sys] | yes[^at-man] |
 | Busy time of a disk | yes†, Linux[^p-disks] | yes[^bt-cfg] | yes, all disks together[^ht-disk] | no[^bm-src] | partly: latency, no busy share[^gl-disk] | yes[^nd-procp] | yes[^bz-sys] | yes[^at-man] |
 | Operations per second | no[^p-types] | no[^bt-src] | no[^ht-disk] | no[^bm-disk] | yes[^gl-disk] | yes[^nd-procp] | no[^bz-sys] | yes[^at-man] |
-| SMART disk health | no[^p-src] | no[^bt-src] | no[^ht-src] | no[^bm-src] | yes, off by default, needs root[^gl-smart] | yes[^nd-smart] | yes[^bz-readme] | no[^at-src] |
+| SMART disk health | yes†, with an alert; needs UDisks2 on Linux, and only NVMe on Windows[^p-calc] | no[^bt-src] | no[^ht-src] | no[^bm-src] | yes, off by default, needs root[^gl-smart] | yes[^nd-smart] | yes[^bz-readme] | no[^at-src] |
 | Inodes | yes†, Linux, with alerts; the terminal shows them above 80%[^p-disks][^p-tui] | no[^bt-src] | no[^ht-src] | no[^bm-disk] | no[^gl-src] | yes[^nd-space] | no[^bz-src] | no[^at-man] |
 | Health of RAID or ZFS pools | no[^p-src] | no[^bt-src] | no[^ht-src] | no[^bm-src] | partly: software RAID, off by default[^gl-raid] | yes[^nd-procp][^nd-zfspool] | yes[^bz-readme] | no[^at-man] |
 
@@ -211,7 +211,7 @@ managers.
 
 These were gaps when this comparison began, and are built since: the rate of each interface, fan
 speeds, the control group and GPU memory per program in the terminal; cache and free memory, with the
-cache of ZFS apart from used memory; busy time and inodes of disks; clock speed, disk wait and steal;
+cache of ZFS apart from used memory; busy time, inodes and health of disks; clock speed, disk wait and steal;
 IP addresses; a key that pauses the display; a choice of signals; Prometheus text for a textfile
 collector; "or" and "not" in the filter; and the priority of a process.
 
@@ -242,7 +242,6 @@ line count leaves out. Paths are under `apps/agent/crates/`.
 | Missing | Who has it | Missed | Where |
 |---|---|---|---|
 | Intel GPU on Linux | btop, bottom, Glances, Netdata, Beszel | Medium-high: Intel graphics are very common in laptops | `core/src/gpu.rs` |
-| SMART disk health | Glances, Netdata, Beszel | Medium-high on servers: a dying disk is the alert people most want. Needs raw disk rights or `smartctl`, so a new permission or dependency | `core/`, the service's capabilities, `alerts/` |
 | Group processes by program in the live list | bottom, Glances, Netdata, atop | Medium: browsers with many processes | `tui/src/table.rs`, `tui/src/processes.rs` |
 | Container logs | Beszel | Medium for Docker users | `core/src/containers.rs`, `tui/src/logs.rs`, protocol, app |
 | Health of RAID and ZFS pools | Glances (RAID), Netdata, Beszel | Medium on a NAS | `core/`, `alerts/`; `/proc/mdstat` alone would be small |

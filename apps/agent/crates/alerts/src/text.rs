@@ -82,13 +82,13 @@ pub fn thing(group: Option<&str>, area: &str, subject: &str) -> String {
 
 /// A value with what it means, such as `93% used`.
 pub fn amount(quantity: Quantity, value: f64) -> String {
-    if quantity == Quantity::Metric(Metric::BatteryDischarging) {
-        let text = if value > 0.0 {
-            "discharging"
-        } else {
-            "not discharging"
-        };
-        return text.into();
+    let state = match quantity {
+        Quantity::Metric(Metric::BatteryDischarging) => Some(["not discharging", "discharging"]),
+        Quantity::Metric(Metric::DiskFailing) => Some(["not failing", "failing"]),
+        _ => None,
+    };
+    if let Some(state) = state {
+        return state[usize::from(value > 0.0)].into();
     }
     let number = match quantity.unit() {
         // Rounded down, so a disk with space left is never 100% full.
@@ -108,6 +108,7 @@ pub fn amount(quantity: Quantity, value: f64) -> String {
             Metric::DiskWrite => " written",
             Metric::DiskBusy => " busy",
             Metric::DiskInodesUsed => " of inodes used",
+            Metric::DiskWear => " worn",
             Metric::NetworkDown => " down",
             Metric::NetworkUp => " up",
             Metric::GpuMemoryUsed => " of its memory used",
@@ -184,6 +185,9 @@ mod tests {
         assert_eq!(amount(Metric::DiskUsed, 99.9), "99% used");
         assert_eq!(amount(Metric::DiskBusy, 97.0), "97% busy");
         assert_eq!(amount(Metric::DiskInodesUsed, 91.0), "91% of inodes used");
+        assert_eq!(amount(Metric::DiskWear, 91.0), "91% worn");
+        assert_eq!(amount(Metric::DiskFailing, 1.0), "failing");
+        assert_eq!(amount(Metric::DiskFailing, 0.0), "not failing");
         assert_eq!(
             amount(Metric::DiskFree, 4.25 * 1024_f64.powi(3)),
             "4.2 GB free"
