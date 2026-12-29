@@ -1,6 +1,6 @@
 // A list and, on an unfolded phone or a tablet, the page of the chosen row beside it. The list keeps
 // its place in the tree, so folding does not start it anew.
-import { use, useState, type ReactNode } from 'react';
+import { use, useCallback, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Beside, Choosing, type Chosen } from './choosing.ts';
@@ -29,6 +29,11 @@ export function ListAndPage({
   const [choices, setChoices] = useState<Record<string, { chosen: Chosen; round: number }>>({});
   const [{ seen, drafts }] = useState(() => ({ seen: new Set<string>(), drafts: new Map<string, unknown>() }));
   const { chosen, round } = choices[list] ?? { chosen: null, round: 0 };
+  const [held, setHeld] = useState(0);
+  const hold = useCallback(() => {
+    setHeld((count) => count + 1);
+    return () => setHeld((count) => count - 1);
+  }, []);
 
   const choose = (next: Chosen) => setChoices((all) => ({ ...all, [list]: { chosen: next, round: 0 } }));
   // A new round starts the page anew. Not if another row was chosen in the meantime.
@@ -44,11 +49,15 @@ export function ListAndPage({
           <PaneWidth value={two ? from - rail : null}>{children}</PaneWidth>
         </Choosing>
       </View>
-      {two ? (
-        <View style={{ marginLeft: to - from, width: width - to }}>
+      {/* Folded, the page stays out of sight while a sheet of it is open: the sheet is still seen. */}
+      {two || held > 0 ? (
+        <View
+          style={two ? { marginLeft: to - from, width: width - to } : styles.away}
+          importantForAccessibility={two ? 'auto' : 'no-hide-descendants'}
+        >
           {chosen ? (
-            <PaneWidth value={width - to}>
-              <Beside key={`${JSON.stringify(chosen)} ${round}`} value={{ params: chosen.params, done, drafts }}>
+            <PaneWidth value={two ? width - to : width}>
+              <Beside key={`${JSON.stringify(chosen)} ${round}`} value={{ params: chosen.params, done, drafts, hold }}>
                 {render(chosen)}
               </Beside>
             </PaneWidth>
@@ -59,4 +68,9 @@ export function ListAndPage({
   );
 }
 
-const styles = StyleSheet.create({ row: { flex: 1, flexDirection: 'row' }, fill: { flex: 1 } });
+const styles = StyleSheet.create({
+  row: { flex: 1, flexDirection: 'row' },
+  fill: { flex: 1 },
+  // Beyond the edge and not `display: 'none'`: its sheet is only laid out while the page is.
+  away: { position: 'absolute', left: '100%', top: 0, bottom: 0, width: '100%' },
+});

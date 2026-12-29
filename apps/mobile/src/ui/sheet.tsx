@@ -83,7 +83,7 @@ export function Halves({ left, right }: { left: ReactNode; right: ReactNode }) {
  * Null for the whole of it. The tabs stay outside.
  */
 function useSheetBox(first: boolean) {
-  const { from, to, width, height } = useForm();
+  const { form, from, to, width, height } = useForm();
   const rail = use(Rail);
   const bottom = use(Covered);
   const split = use(Panes)?.split ?? null;
@@ -92,7 +92,8 @@ function useSheetBox(first: boolean) {
   const left = { left: rail, width: from - rail, top: 0, bottom };
   const right = { left: to, width: width - to, top: 0, bottom };
   if (choosing) return left;
-  if (beside) return right;
+  // Folded, its page is out of sight, and the sheet has the screen.
+  if (beside) return form === 'open' || form === 'wide' ? right : null;
   if (!split) return null;
   if (!split.table) return first ? left : right;
   return first ? { left: 0, width, top: 0, bottom: height - from } : { left: 0, width, top: to, bottom };
@@ -118,6 +119,8 @@ export function SheetOverPage({
   onClose: () => void;
 }>) {
   const box = useSheetBox(first);
+  const hold = use(Beside)?.hold;
+  useEffect(() => (visible ? hold?.() : undefined), [visible, hold]);
   // One that opens by itself waits until the app is unlocked, because it would lie above the lock.
   const locked = useLocked();
   // Stays until it has left the screen.

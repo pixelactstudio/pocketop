@@ -20,6 +20,8 @@ export const Beside = createContext<{
   done: (next?: Chosen) => void;
   /** What was typed and not saved, by what it is about. */
   drafts: Map<string, unknown>;
+  /** A sheet is open over the page: it stays when the phone is folded. Call what comes back when it closes. */
+  hold: () => () => void;
 } | null>(null);
 
 /** What a page is about: from beside its list, else from its route. */
