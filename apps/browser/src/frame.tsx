@@ -55,6 +55,7 @@ function Frame({ machine }: { machine: Machine }) {
   const trouble = troubleOf(state);
   const { live, alerts, permissions } = state;
   const name = clean(machine.name);
+  const manage = machine.id === 'this' ? 'What this browser may do here' : `Name, rights and removing of ${name}`;
 
   const page = useMatches({ select: (matches) => matches.at(-1)!.staticData });
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -115,6 +116,15 @@ function Frame({ machine }: { machine: Machine }) {
               </Link>
             </>
           )}
+          <Link
+            to="/machines/$id/edit"
+            params={{ id: machine.id }}
+            className="icon-button manage"
+            aria-label={manage}
+            title={manage}
+          >
+            <Icon name="more" />
+          </Link>
         </div>
 
         <nav className="tabs" aria-label={`Pages of ${name}`}>

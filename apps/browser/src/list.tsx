@@ -271,6 +271,11 @@ export function List({ machines, search }: { machines: Machine[]; search: string
       <div className="list-head">
         <h1>{plural(machines.length, 'machine')}</h1>
         <span className="caption quiet">CPU, {words}</span>
+        {machines.length > 1 ? (
+          <Link to="/all" className="button">
+            Compare
+          </Link>
+        ) : null}
         <div className="segment" role="group" aria-label="Time shown">
           {(['1h', '24h', '7d'] as const).map((one) => (
             <button
@@ -352,6 +357,17 @@ export function List({ machines, search }: { machines: Machine[]; search: string
             ) : null}
           </span>
         </div>
+        {machines.length === 1 ? (
+          <div className="add-first">
+            <h2>Add another machine</h2>
+            <p className="quiet">
+              <Words text="Run `pocketop pair` on it and paste its link here." />
+            </p>
+            <Link to="/add" className="button">
+              Add a machine
+            </Link>
+          </div>
+        ) : null}
         <p id="keys-hint" className="sr">
           Left and right arrow keys move a time line through all machines.
         </p>

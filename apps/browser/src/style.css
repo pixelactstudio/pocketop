@@ -295,6 +295,7 @@
   .gap.said { width: max-content; max-width: 90%; white-space: normal; text-align: center; }
 
   .axis { height: 36px; }
+  .add-first { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 16px 16px 0; padding-top: 24px; border-top: 1px solid var(--line); }
   .axis-in { position: relative; display: block; font-size: 12px; line-height: 16px; color: var(--text-faint); }
   .ticks > span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; }
   .ticks > span.last { right: 0; transform: none; }
@@ -361,6 +362,7 @@
   a.status, a.about { border-radius: 6px; }
   a.status:hover, a.about:hover { text-decoration: underline; text-underline-offset: 3px; }
   a.about { display: flex; }
+  .m-head .manage { align-self: center; margin: -6px -8px -6px -4px; }
 
   .tabs { display: flex; gap: 28px; margin: 0 var(--pad); border-bottom: 1px solid var(--line); }
   .tabs a { display: flex; align-items: center; gap: 8px; height: 40px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-weight: 500; color: var(--text-quiet); white-space: nowrap; }
