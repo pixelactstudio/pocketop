@@ -533,10 +533,11 @@
   .split.open > .split-list { display: none; }
   .detail-close { display: none; }
   @media (min-width: 1200px) {
-    .split.open { grid-template-columns: minmax(0, 1fr) clamp(360px, 38%, 540px); }
-    .split.open > .split-list { display: block; container: list / inline-size; }
+    /* The line between the two is the list's, which is as tall as the sheet. */
+    .split.open { grid-template-columns: minmax(0, 1fr) clamp(360px, 38%, 540px); align-content: stretch; }
+    .split.open > .split-list { display: block; container: list / inline-size; border-right: 1px solid var(--line); }
     .split.open > .split-list > .page { --in-left: 32px; --in-right: 24px; }
-    .split.open > .split-detail { --in-left: 24px; --in-right: 32px; position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; border-left: 1px solid var(--line); }
+    .split.open > .split-detail { --in-left: 24px; --in-right: 32px; position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; }
     .detail-back { display: none; }
     .detail-close { display: grid; margin-right: -8px; }
   }
@@ -700,6 +701,9 @@
     .number, .on-line { font-size: 48px; line-height: 56px; }
     .chips { flex-wrap: nowrap; gap: 0; padding-inline: 12px; }
     .chips :is(button, a) { flex: 1 0 auto; justify-content: center; padding: 0 6px; font-size: 13px; }
+    /* Only the chips of a graph spread over the width. Filters stay as wide as their words. */
+    .page .chips, .split-detail .chips { flex-wrap: wrap; gap: 4px; }
+    .page .chips :is(button, a), .split-detail .chips :is(button, a) { flex: none; padding: 0 14px; }
     .columns { padding-top: 16px; }
     .tabs { gap: 0; justify-content: space-between; }
     .page { gap: 20px; }
