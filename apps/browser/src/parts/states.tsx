@@ -1,6 +1,6 @@
 // What a screen shows instead of its content: not there yet, nothing there, failed, not allowed,
 // too old.
-import { allowCommand, asAdministrator, NEEDED, UPDATE } from '@pocketop/client/admin.ts';
+import { allowCommand, asAdministrator, deviceWord, NEEDED, UPDATE } from '@pocketop/client/admin.ts';
 import { clean } from '@pocketop/client/check.ts';
 import { readable } from '@pocketop/client/rules.ts';
 import type { Permissions } from '@pocketop/protocol';
@@ -122,7 +122,7 @@ export function useMay(right: Right): boolean {
 
 /** Why this browser may not, and what to do about it. Stands where the buttons would. */
 export function NotAllowed({ right }: { right: Right }) {
-  const { fresh, control } = useApp();
+  const { fresh, control, machines } = useApp();
   const screen = useContext(ScreenContext);
   const status = useStatus(screen?.connection ?? null, !!screen?.online);
   // Reading logs and managing machines need no more than a new link.
@@ -133,7 +133,7 @@ export function NotAllowed({ right }: { right: Right }) {
     why = <Words text={`Run \`pocketop web${login && ` ${login}`}\` on the computer that serves this page and open the new link.`} />;
   } else {
     if (!screen || right === 'machines') return null;
-    const device = screen.state.device || `"${clean(screen.machine.name)}, browser"`;
+    const device = deviceWord(screen.state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
     const { where, command } = asAdministrator(allowCommand(device, screen.permissions, right), status?.system ?? '');
     return (
       <div className="note">

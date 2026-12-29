@@ -172,7 +172,14 @@ function Running({ process }: { process: Process }) {
 
       {(found?.command || process.command) && (
         <Section title="Command">
-          <Command text={cleanText(found?.command || process.command, 4000)} />
+          {/* What another machine says is not offered to be copied with one click. */}
+          {machine.id === 'this' ? (
+            <Command text={cleanText(found?.command || process.command, 4000)} />
+          ) : (
+            <div className="command">
+              <code>{cleanText(found?.command || process.command, 4000)}</code>
+            </div>
+          )}
         </Section>
       )}
 

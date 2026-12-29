@@ -1,6 +1,6 @@
 // One machine in this page: its name here, what this browser may do there, how it is reached, and
 // removing it.
-import { asAdministrator, UPDATE } from '@pocketop/client/admin.ts';
+import { asAdministrator, deviceWord, UPDATE } from '@pocketop/client/admin.ts';
 import { clean } from '@pocketop/client/check.ts';
 import { uptime, when } from '@pocketop/client/format.ts';
 import { Link, useParams } from '@tanstack/react-router';
@@ -81,7 +81,7 @@ function Editor({ machine, onRemoved }: { machine: Machine; onRemoved: (removed:
   const { live } = state;
   const said = trouble ? troubleSaid(trouble, isThis ? null : name) : null;
   // How the machine lists this browser: by its ID, and until it was reached once, by its name.
-  const who = state.device || `"${clean(machines[0]!.name).slice(0, 55)}, browser"`;
+  const who = deviceWord(state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
   const system = status?.system ?? '';
   const isOld = trouble === 'version' || (online && state.tooOldFor.length > 0);
   const update = status ? [system.startsWith('Windows') ? UPDATE.windows : UPDATE.unix] : [UPDATE.unix, UPDATE.windows];

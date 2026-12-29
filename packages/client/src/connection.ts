@@ -33,6 +33,7 @@ import type {
 } from '@pocketop/protocol';
 
 import {
+  cleanText,
   clean,
   cleanLines,
   isAlert,
@@ -771,7 +772,7 @@ export class Connection {
       case 'denied':
         throw new Error('The machine does not permit this phone to do that.');
       case 'failed':
-        throw new MachineSaid(String(reply.value).slice(0, 500));
+        throw new MachineSaid(cleanText(String(reply.value), 500));
       default:
         throw new Error(explain('protocol'));
     }

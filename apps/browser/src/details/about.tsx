@@ -49,7 +49,7 @@ const Address = ({ text }: { text: string }) => (
   </div>
 );
 
-/** What a sentence of the agent says to run. */
+/** What a sentence of the agent says to run. Only of this computer: another machine says what it likes. */
 const commandsIn = (text: string) => text.split('`').filter((part, i) => i % 2 && /^(sudo|pocketop) /.test(part));
 
 export default function About() {
@@ -100,14 +100,14 @@ export default function About() {
   const cannot = found ? (
     <Section title="Cannot be measured">
       {problems.length === 0 ? <Nothing>Nothing. Pocketop can read everything on {name}.</Nothing> : null}
-      {problems.map((problem) => (
-        <div className="note" key={problem}>
+      {problems.map((problem, i) => (
+        <div className="note" key={`${i} ${problem}`}>
           <p>
             <Words text={problem} />
           </p>
-          {commandsIn(problem).map((command) => (
-            <Command key={command} text={command} />
-          ))}
+          {isThis
+            ? commandsIn(problem).map((command, j) => <Command key={j} text={command} />)
+            : null}
         </div>
       ))}
       {hasContainerProblem ? (

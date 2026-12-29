@@ -9,6 +9,19 @@ export const UPDATE = {
 /** The first version that knows all that the faces can show. */
 export const NEEDED = '0.2.0';
 
+/**
+ * A name of a machine as one word of a command that somebody copies. A machine chooses its names, so
+ * no shell may read any of one as more than a name. PowerShell also takes curly quotes as quotes.
+ */
+export const shellWord = (name: string): string =>
+  /^[\w@.:-]+$/.test(name) ? name : `'${name.replace(/['\u2018-\u201b\u0000-\u001f]/g, '')}'`;
+
+/**
+ * How a command names this device: by its ID, and until the machine was reached once, by the name
+ * that it was paired with. In double quotes, which every shell knows, without what one would read.
+ */
+export const deviceWord = (id: string, name: string): string => id || `"${name.replace(/[^\p{L}\p{N} .,_-]/gu, '')}"`;
+
 /** How to run a command that only an administrator may run. `system` is what the machine calls itself. */
 export function asAdministrator(command: string, system: string): { where: string; command: string } {
   return system.startsWith('Windows')

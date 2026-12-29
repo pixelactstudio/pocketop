@@ -1,5 +1,6 @@
 // Ending and restarting: what goes with it, in which order, and what to do when the machine does
 // not do it.
+import { shellWord } from '@pocketop/client/admin.ts';
 import { clean } from '@pocketop/client/check.ts';
 import { plural } from '@pocketop/client/format.ts';
 import { shortService } from '@pocketop/client/running.ts';
@@ -131,7 +132,7 @@ export function notEnded({ failed, left, unseen }: Ended, count: number, machine
 export function notRestarted(why: string, name: string, system: string, byMachine: boolean, machine: string): string {
   if (byMachine && NOT_ALLOWED.test(why)) {
     const windows = system.startsWith('Windows');
-    const command = windows ? `Restart-Service ${name}` : `sudo systemctl restart ${name}`;
+    const command = windows ? `Restart-Service ${shellWord(name)}` : `sudo systemctl restart ${shellWord(name)}`;
     const where = windows ? 'an administrator PowerShell' : 'a terminal';
     return `${inBrowser(why)} Only an administrator may. In ${where} on ${machine}, run: ${command}`;
   }
