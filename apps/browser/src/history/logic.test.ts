@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { curvesOf } from '@pocketop/client/past.ts';
 import type { Event, EventKind } from '@pocketop/protocol';
 
-import { again, leadsTo, peaksOf, perStep, runningNow, stepped } from './logic.ts';
+import { again, leadsTo, peaksOf, perStep, runningNow, sinceOpened, stepped } from './logic.ts';
 
 const HOUR = 3_600_000;
 
@@ -79,4 +79,8 @@ test('what runs now comes only from a reading made with the processes watched', 
   assert.equal(runningNow(state(100, true), 100), null);
   assert.equal(runningNow(state(101, false), 100), null);
   assert.deepEqual(runningNow(state(101, true), 100), new Set(['7 3']));
+});
+
+test('the night watch goes on until now, also after a day', () => {
+  assert.deepEqual(sinceOpened(1000, 1000 + 30 * HOUR, 5), { from: 1005, to: 1005 + 30 * HOUR + 60_000 });
 });

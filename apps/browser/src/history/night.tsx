@@ -13,9 +13,9 @@ import { graphOf } from '../parts/live-data.ts';
 import { useAnswer, useNow, useWatch } from '../use.ts';
 import { worst } from '../words.ts';
 import './history.css';
+import { sinceOpened } from './logic.ts';
 
 const MINUTE = 60_000;
-const DAY = 1440 * MINUTE;
 
 /** Keeps the screen on while this is there, where the browser can. */
 function useAwake() {
@@ -57,11 +57,7 @@ export default function Night() {
   const events = useAnswer(
     `night ${machine.id}`,
     online,
-    () => {
-      // By the clock of the machine, which the times of its events are of.
-      const from = opened + (connection.state.ahead ?? 0);
-      return connection.events({ from, to: from + DAY }, 100);
-    },
+    () => connection.events(sinceOpened(opened, Date.now(), connection.state.ahead), 100),
     MINUTE,
   );
 

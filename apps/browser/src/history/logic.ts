@@ -11,6 +11,12 @@ import type { Event, Point, TimeRange } from '@pocketop/protocol';
 
 const DAY = 86_400_000;
 
+/** From when the night watch was opened until now, by the clock of the machine, however long that is. */
+export const sinceOpened = (opened: number, now: number, ahead: number | null): TimeRange => ({
+  from: opened + (ahead ?? 0),
+  to: now + (ahead ?? 0) + 60_000,
+});
+
 /**
  * What runs now, from a reading that came after `opened` with the processes watched. Null until
  * then: the list from before the watch is old.
