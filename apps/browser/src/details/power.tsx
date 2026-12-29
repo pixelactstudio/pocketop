@@ -35,9 +35,9 @@ import { programsOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Figure, Figures, Head } from '../parts/stage.tsx';
-import { Answer, Nothing, Waiting } from '../parts/states.tsx';
+import { Answer, Nothing } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { ALL_RANGES, Detail, Using } from './shared.tsx';
+import { ALL_RANGES, Detail, NotYet, Using, useCame } from './shared.tsx';
 
 const NEEDS = { cpu: true, gpus: true, processes: true };
 const NOTHING = {};
@@ -84,14 +84,15 @@ function usePrice() {
 export default function Power() {
   const { machine, state } = useScreen();
   useWatch(NEEDS);
+  const came = useCame('gpus');
   const { live, recent, tooOldFor } = state;
   const price = usePrice();
   const [processor, graphics] = wattsByPart(live);
 
-  if (!live.time) {
+  if (!live.time || (processor === null && graphics === null && !came)) {
     return (
       <Detail title="Power">
-        <Waiting />
+        <NotYet />
       </Detail>
     );
   }

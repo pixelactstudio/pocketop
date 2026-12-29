@@ -18,9 +18,9 @@ import { type Line, RecordedGraph } from '../parts/graph.tsx';
 import { GpuHead } from '../parts/heads.tsx';
 import { Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
-import { Nothing, Waiting } from '../parts/states.tsx';
+import { Nothing } from '../parts/states.tsx';
 import { useWatch } from '../use.ts';
-import { Detail, Recorded } from './shared.tsx';
+import { Detail, NotYet, Recorded, useCame } from './shared.tsx';
 
 const NEEDS = { gpus: true, temperatures: true };
 /** Sensors that are about a graphics card, to know its limit. */
@@ -37,15 +37,16 @@ const READ: Record<Shown, (gpu: Gpu) => number | null> = {
 export default function Graphics() {
   const { machine, connection, state, online, now } = useScreen();
   useWatch(NEEDS);
+  const came = useCame('gpus');
   const [chosen, setChosen] = useState(0);
   const [shown, setShown] = useState<Shown>('use');
   const { live, recent, alerts } = state;
   const { gpus } = live;
 
-  if (!live.time) {
+  if (!live.time || (gpus.length === 0 && !came)) {
     return (
       <Detail title="Graphics card">
-        <Waiting />
+        <NotYet />
       </Detail>
     );
   }

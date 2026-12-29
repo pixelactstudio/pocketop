@@ -18,24 +18,25 @@ import { SpeedHead } from '../parts/heads.tsx';
 import { graphOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Answer, Nothing, Waiting } from '../parts/states.tsx';
+import { Answer, Nothing } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { say } from '../parts/toast.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { dataFigures, DataSpans, rangeOf, type DataSpan } from './data-span.tsx';
-import { Detail, Recorded, UsingRates } from './shared.tsx';
+import { Detail, NotYet, Recorded, UsingRates, useCame } from './shared.tsx';
 
 const NEEDS = { networks: true, busiest: true };
 
 export default function NetworkPage() {
   const { connection, state, online, now } = useScreen();
   useWatch(NEEDS);
+  const came = useCame('networks');
   const { live, recent, alerts } = state;
 
-  if (!live.time) {
+  if (!live.time || (live.networks.length === 0 && !came)) {
     return (
       <Detail title="Network">
-        <Waiting />
+        <NotYet />
       </Detail>
     );
   }

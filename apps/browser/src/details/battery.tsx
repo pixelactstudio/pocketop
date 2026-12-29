@@ -16,9 +16,9 @@ import { RecordedGraph } from '../parts/graph.tsx';
 import { programsOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
 import { Beside, Figure, Head } from '../parts/stage.tsx';
-import { Nothing, Waiting } from '../parts/states.tsx';
+import { Nothing } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
-import { Detail, Recorded, Using } from './shared.tsx';
+import { Detail, NotYet, Recorded, Using, useCame } from './shared.tsx';
 
 const NEEDS = { batteries: true, processes: true };
 const DAY = 86_400_000;
@@ -29,6 +29,7 @@ const iconOf = (battery: Cell) => (battery.state === 'charging' ? 'charging' : '
 export default function Battery() {
   const { connection, state } = useScreen();
   useWatch(NEEDS);
+  const came = useCame('batteries');
   const { live, recent } = state;
   const [chosen, setChosen] = useState(0);
   const at = chosen < live.batteries.length ? chosen : 0;
@@ -46,10 +47,10 @@ export default function Battery() {
     { every: 5 * 60_000 },
   ).data;
 
-  if (!live.time) {
+  if (!live.time || (live.batteries.length === 0 && !came)) {
     return (
       <Detail title="Battery">
-        <Waiting />
+        <NotYet />
       </Detail>
     );
   }

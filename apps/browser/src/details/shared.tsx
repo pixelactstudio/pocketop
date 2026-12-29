@@ -4,7 +4,7 @@ import { clean } from '@pocketop/client/check.ts';
 import { count, speed } from '@pocketop/client/format.ts';
 import { topApps, topTotals, type By } from '@pocketop/client/measures.ts';
 import { summary } from '@pocketop/client/range.ts';
-import type { Metric, Point, Program } from '@pocketop/protocol';
+import type { Metric, Needs, Point, Program } from '@pocketop/protocol';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 
@@ -17,7 +17,7 @@ import { type Also, type Recorded as Data, useRecorded } from '../parts/history.
 import { PageHead, Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
-import { Answer } from '../parts/states.tsx';
+import { Answer, Nothing, Waiting } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useAsk } from '../use.ts';
 import './details.css';
@@ -47,6 +47,18 @@ export function Detail({
       <div className="sheet page">{children}</div>
     </>
   );
+}
+
+/**
+ * Whether a reading with these values has come. Until then an empty list says nothing about the
+ * machine: it may only not have been asked yet, or the machine went away before it answered.
+ */
+export function useCame(need: keyof Needs): boolean {
+  return useScreen().state.recent.at(-1)?.watched[need] === true;
+}
+
+export function NotYet() {
+  return useScreen().online ? <Waiting /> : <Nothing>Shows when the machine is back.</Nothing>;
 }
 
 /** The programs that take the most of one thing now. */

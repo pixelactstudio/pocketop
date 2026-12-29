@@ -13,11 +13,11 @@ import { Sign } from '../parts/heads.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
 import { Beside, Figure, Head } from '../parts/stage.tsx';
-import { Nothing, Waiting } from '../parts/states.tsx';
+import { Nothing } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { around } from './sensors.ts';
-import { Detail, Recorded } from './shared.tsx';
+import { Detail, NotYet, Recorded, useCame } from './shared.tsx';
 
 const NEEDS = { temperatures: true, fans: true };
 const DAY = 86_400_000;
@@ -25,6 +25,7 @@ const DAY = 86_400_000;
 export default function Heat() {
   const { connection, machine, state } = useScreen();
   useWatch(NEEDS);
+  const came = useCame('temperatures');
   const { live, recent, alerts, tooOldFor } = state;
   const [chosen, setChosen] = useState<string | null>(null);
   // For the highest value of each sensor in the last day.
@@ -34,10 +35,10 @@ export default function Heat() {
     { every: 5 * 60_000 },
   ).data;
 
-  if (!live.time) {
+  if (!live.time || (live.temperatures.length === 0 && live.fans.length === 0 && !came)) {
     return (
       <Detail title="Heat">
-        <Waiting />
+        <NotYet />
       </Detail>
     );
   }
