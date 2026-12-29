@@ -88,6 +88,7 @@ pub async fn talk(
     server: &Server,
     stream: impl AsyncRead + AsyncWrite + Unpin,
     machine: &str,
+    is_owner: bool,
 ) -> Result<(), Problem> {
     let times = &server.times;
     // Before the token is looked at, so that no logout is missed.
@@ -118,7 +119,7 @@ pub async fn talk(
     let Ok(_place) = server.live.try_acquire() else {
         return deny(socket, Reason::Limit).await;
     };
-    let login = server.rights(&token);
+    let login = server.rights(&token, is_owner);
     // Until the server stops, the login is gone, the machine is removed, or the time to change
     // things is up: the page connects again, and is welcomed without that right.
     let gone = async {

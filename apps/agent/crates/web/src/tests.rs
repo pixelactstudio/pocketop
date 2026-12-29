@@ -2,6 +2,7 @@
 //! must not work. The tests that start the script are only for Unix.
 
 use std::fs;
+use std::iter;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
@@ -24,7 +25,7 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 
 #[cfg(unix)]
 use crate::MAX_LIVE;
-use crate::store::{self, MAX_LOGINS, Store};
+use crate::store::{self, MAX_LOGINS, Store, Tailnet};
 use crate::{Files, MAX_CONNECTIONS, PORT, Server, Times, chosen_port, hand_over, serve};
 
 /// A directory that is gone after the test.
@@ -81,10 +82,15 @@ while IFS= read -r line; do
 done
 "#;
 
+/// As a proxy says it: the request is not the owner's, also on this computer.
+pub const PASSED_ON: (&str, &str) = ("x-forwarded-for", "192.0.2.7");
+
 pub struct Machine {
     address: SocketAddr,
     pub server: Arc<Server>,
     pub dir: Directory,
+    /// On every request and socket, in the place of those with the same name. Lower case.
+    pub headers: Vec<(&'static str, &'static str)>,
     /// The server stops when this is dropped.
     #[cfg_attr(not(unix), expect(dead_code))]
     stop: Option<oneshot::Sender<()>>,
@@ -145,6 +151,7 @@ impl Machine {
             address,
             server,
             dir,
+            headers: Vec::new(),
             stop: Some(stop),
             task,
         }
@@ -173,11 +180,17 @@ impl Machine {
         body: &str,
     ) -> Answer {
         let mut request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\n",
-            self.address,
+            "{method} {path} HTTP/1.1\r\nContent-Length: {}\r\n",
             body.len()
         );
-        for (name, value) in headers {
+        let replaced = |name: &str| {
+            let mut own = self.headers.iter();
+            own.any(|(other, _)| other.eq_ignore_ascii_case(name))
+        };
+        let host = self.address.to_string();
+        let given = iter::once(("Host", host.as_str())).chain(headers.iter().copied());
+        let given = given.filter(|(name, _)| !replaced(name));
+        for (name, value) in given.chain(self.headers.iter().copied()) {
             request += &format!("{name}: {value}\r\n");
         }
         self.send(format!("{request}\r\n{body}").as_bytes()).await
@@ -256,6 +269,7 @@ impl Machine {
             address,
             server,
             dir: old.dir,
+            headers: old.headers,
             stop: Some(stop),
             task,
         }
@@ -268,6 +282,10 @@ impl Machine {
             request
                 .headers_mut()
                 .insert("origin", origin.parse().unwrap());
+        }
+        for &(name, value) in &self.headers {
+            let headers = request.headers_mut();
+            headers.insert(name, value.parse().unwrap());
         }
         let stream = TcpStream::connect(self.address).await.unwrap();
         let (socket, response) = client_async(request, stream).await?;
@@ -420,7 +438,7 @@ async fn every_answer_has_the_headers() {
         (200, "HEAD", "/api/hello", &[], ""),
         (200, "GET", "/api/machines", &[bearer], ""),
         (200, "POST", "/api/login", &[origin], &code),
-        (400, "POST", "/api/login", &[origin], "{}"),
+        (400, "POST", "/api/login", &[origin], r#"{"token":"a"}"#),
         (
             400,
             "POST",
@@ -447,6 +465,7 @@ async fn every_answer_has_the_headers() {
         (401, "POST", "/api/logout", &[origin], ""),
         (403, "POST", "/api/login", &[origin], r#"{"code":"no"}"#),
         (403, "POST", "/api/login", &[], r#"{"code":"no"}"#),
+        (403, "POST", "/api/login", &[], "{}"),
         (403, "GET", "/api/machines/this/live", &[], ""),
         (404, "GET", "/assets/no", &[GZIP], ""),
         (404, "GET", "/api/no", &[], ""),
@@ -674,6 +693,7 @@ async fn tokens_and_logout() {
         json!({
             "fresh": true,
             "control": false,
+            "owner": cfg!(target_os = "linux"),
             "machines": [{ "id": "this", "name": pocketop_core::host_name() }]
         })
     );
@@ -763,7 +783,6 @@ async fn gets_in_behind_a_proxy_that_passes_the_host_on() {
 /// What `tailscale serve` passes on from plain HTTP, as for who typed the short name.
 #[tokio::test]
 async fn plain_http_through_tailscale_only_learns_where_https_is() {
-    const HTTPS: &str = "https://atlas.tail1234.ts.net:7679";
     let machine = Machine::new().await;
     let token = machine.login().await;
     let bearer = format!("Bearer {token}");
@@ -778,7 +797,7 @@ async fn plain_http_through_tailscale_only_learns_where_https_is() {
     assert_eq!(answer.status, 404);
     assert!(answer.body.contains("--tailscale on"), "{}", answer.body);
 
-    machine.server.store.note_address(HTTPS).unwrap();
+    note(&machine, None);
     for (path, there) in [
         ("/", "/"),
         ("/?new=a", "/?new=a"),
@@ -855,6 +874,185 @@ async fn plain_http_through_tailscale_only_learns_where_https_is() {
         "page"
     );
     assert_eq!(machine.try_login(&code).await.status, 200);
+}
+
+const HTTPS: &str = "https://atlas.tail1234.ts.net:7679";
+const OWNER: &str = "dana@example.com";
+/// As `tailscale serve` passes on what a device of the owner asks.
+const FROM_OWNER: [(&str, &str); 6] = [
+    ("host", "atlas.tail1234.ts.net:7679"),
+    ("origin", "https://atlas.tail1234.ts.net:7679"),
+    ("x-forwarded-host", "atlas.tail1234.ts.net:7679"),
+    ("x-forwarded-proto", "https"),
+    ("x-forwarded-for", "192.0.2.7"),
+    ("tailscale-user-login", OWNER),
+];
+
+/// As `--tailscale on` does.
+fn note(machine: &Machine, owner: Option<&str>) {
+    let tailnet = Tailnet {
+        address: HTTPS.to_owned(),
+        owner: owner.map(str::to_owned),
+    };
+    machine.server.store.note_tailnet(&tailnet).unwrap();
+}
+
+/// [`FROM_OWNER`] with these in the place of those of the same name.
+fn from_owner_but(changes: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    let kept = FROM_OWNER
+        .iter()
+        .filter(|(name, _)| !changes.iter().any(|(other, _)| other == name));
+    kept.chain(changes).copied().collect()
+}
+
+impl Machine {
+    /// Asks for a login without a code.
+    async fn sign_in(&self) -> Answer {
+        let origin = self.origin();
+        self.request("POST", "/api/login", &[("origin", &origin)], "{}")
+            .await
+    }
+
+    /// What `GET /api/machines` says of this login and this request.
+    async fn says(&self, token: &str) -> (bool, bool, bool) {
+        let bearer = format!("Bearer {token}");
+        let answer = self
+            .get("/api/machines", &[("Authorization", &bearer)])
+            .await;
+        let body = answer.json();
+        let is = |name: &str| body[name].as_bool().unwrap();
+        (is("fresh"), is("control"), is("owner"))
+    }
+}
+
+#[tokio::test]
+async fn a_device_of_the_owner_needs_no_code_through_tailscale() {
+    let mut machine = Machine::new().await;
+    note(&machine, Some(OWNER));
+
+    let without = |name| {
+        let mut headers = from_owner_but(&[]);
+        headers.retain(|(other, _)| *other != name);
+        headers
+    };
+    let and = |header| {
+        let mut headers = from_owner_but(&[]);
+        headers.push(header);
+        headers
+    };
+    let at = |host, origin| from_owner_but(&[("host", host), ("origin", origin)]);
+    for (what, headers) in [
+        (
+            "another user",
+            from_owner_but(&[("tailscale-user-login", "eve@example.com")]),
+        ),
+        ("no login", without("tailscale-user-login")),
+        ("two logins", and(("tailscale-user-login", OWNER))),
+        ("funnel", and(("tailscale-funnel-request", "?1"))),
+        (
+            "another name",
+            at("evil.example:7679", "https://evil.example:7679"),
+        ),
+        (
+            "another port",
+            at("atlas.tail1234.ts.net", "https://atlas.tail1234.ts.net"),
+        ),
+        ("no scheme", without("x-forwarded-proto")),
+        ("plain", from_owner_but(&[("x-forwarded-proto", "http")])),
+        (
+            "another page",
+            from_owner_but(&[("origin", "https://evil.example")]),
+        ),
+    ] {
+        machine.headers = headers;
+        let answer = machine.sign_in().await;
+        assert_eq!(answer.status, 403, "{what}: {}", answer.body);
+    }
+
+    machine.headers = from_owner_but(&[]);
+    // A tagged computer, and a note from before.
+    note(&machine, None);
+    assert_eq!(machine.sign_in().await.status, 403);
+    fs::write(machine.dir.0.join(store::ADDRESS), HTTPS).unwrap();
+    assert_eq!(machine.sign_in().await.status, 403);
+
+    note(&machine, Some(OWNER));
+    // Names take no notice of case.
+    machine.headers = at(
+        "Atlas.tail1234.ts.net:7679",
+        "https://atlas.tail1234.ts.net:7679",
+    );
+    let answer = machine.sign_in().await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let token = answer.json()["token"].as_str().unwrap().to_owned();
+    assert_eq!(machine.says(&token).await, (true, false, true));
+    machine.headers = vec![PASSED_ON];
+    assert_eq!(machine.says(&token).await, (true, false, false));
+}
+
+/// On Linux, the programs of the same user. The tests are those.
+#[tokio::test]
+async fn the_owner_needs_no_code_on_this_computer() {
+    let mut machine = Machine::new().await;
+    for header in [
+        PASSED_ON,
+        ("x-forwarded-host", "127.0.0.1"),
+        ("x-forwarded-proto", "https"),
+        ("forwarded", "for=192.0.2.7"),
+        ("origin", "http://evil.example"),
+    ] {
+        machine.headers = vec![header];
+        assert_eq!(machine.sign_in().await.status, 403, "{header:?}");
+    }
+    machine.headers.clear();
+    let answer = machine.sign_in().await;
+    if !cfg!(target_os = "linux") {
+        assert_eq!(answer.status, 403);
+        return;
+    }
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let token = answer.json()["token"].as_str().unwrap().to_owned();
+    assert_eq!(machine.says(&token).await, (true, false, true));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_login_from_before_reads_logs_for_the_owner_and_changes_nothing() {
+    let mut machine = Machine::new().await;
+    note(&machine, Some(OWNER));
+    let port = machine.address.port();
+    let link = hand_over(&machine.dir.store(), port, LONG, true, None)
+        .await
+        .unwrap();
+    let (_, code) = link.split_once("#login=").unwrap();
+    let answer = machine.try_login(code).await;
+    let control = answer.json()["token"].as_str().unwrap().to_owned();
+    let plain = machine.login().await;
+
+    // Being the owner neither takes the right to change things nor gives it.
+    machine.headers = from_owner_but(&[]);
+    assert_eq!(machine.says(&control).await, (true, true, true));
+    assert_eq!(machine.says(&plain).await, (true, false, true));
+    let (_socket, welcome) = machine.welcome(&control, "this").await;
+    assert_eq!(welcome["permissions"]["kill"], true);
+
+    let mut machine = Machine::reopen(machine).await;
+    let logs = json!({
+        "kill": false, "services": false, "alerts": false, "logs": true, "settings": false
+    });
+    for token in [&control, &plain] {
+        machine.headers = vec![PASSED_ON];
+        assert_eq!(machine.says(token).await, (false, false, false));
+        machine.headers = from_owner_but(&[]);
+        let (_socket, welcome) = machine.welcome(token, "this").await;
+        assert_eq!(welcome["permissions"], logs);
+        assert_eq!(machine.says(token).await, (true, false, true));
+        // Who else has the token gets nothing by that.
+        machine.headers = vec![PASSED_ON];
+        assert_eq!(machine.says(token).await, (false, false, false));
+        let (_socket, welcome) = machine.welcome(token, "this").await;
+        assert_eq!(welcome["permissions"]["logs"], false);
+    }
 }
 
 #[tokio::test]
@@ -964,7 +1162,8 @@ async fn only_a_new_login_reads_logs_and_only_a_control_link_changes_things() {
     }
 
     // A restart takes the rights away, and the logins stay.
-    let machine = Machine::reopen(machine).await;
+    let mut machine = Machine::reopen(machine).await;
+    machine.headers = vec![PASSED_ON];
     for token in [&old, &control] {
         assert_eq!(machine.rights(token).await, (false, false));
         assert_eq!(machine.welcome(token, "this").await.1["permissions"], none);

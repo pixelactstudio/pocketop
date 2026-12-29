@@ -273,7 +273,9 @@ async fn pairs_with_a_real_machine_and_passes_messages() {
 #[tokio::test]
 async fn the_permissions_are_those_of_the_machine_that_the_login_has_too() {
     let far = Far::new().await;
-    let machine = Machine::new().await;
+    let mut machine = Machine::new().await;
+    // Or the old login would be the owner's.
+    machine.headers = vec![PASSED_ON];
     let old = machine.old_token();
     let (fresh, control) = (machine.login().await, machine.control().await);
     for (of_machine, token, expected) in [
@@ -630,7 +632,9 @@ async fn a_connection_that_is_still_dialing_ends_at_once() {
 #[tokio::test]
 async fn only_a_fresh_login_changes_which_machines_there_are() {
     let far = Far::new().await;
-    let machine = Machine::new().await;
+    let mut machine = Machine::new().await;
+    // Or the old login would be the owner's.
+    machine.headers = vec![PASSED_ON];
     let (old, fresh) = (machine.old_token(), machine.login().await);
     let id = machine.pair(&fresh, &far, NONE).await;
     let path = format!("/api/machines/{id}");

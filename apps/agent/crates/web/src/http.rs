@@ -1,6 +1,7 @@
 //! One HTTP connection: the files of the page, the login, and the way to the WebSocket.
 
 use std::convert::Infallible;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use http_body_util::{BodyExt, Full, Limited};
@@ -22,7 +23,7 @@ use tokio_tungstenite::tungstenite::handshake::server::create_response;
 use crate::dial::Reason;
 use crate::link::clean;
 use crate::machines::{self, Machine, NotPaired};
-use crate::store::{self, Login};
+use crate::store::{self, Login, Tailnet};
 use crate::{Files, Server, live, say, since_boot};
 
 /// Bytes of the request line and the headers together, and of a body.
@@ -58,10 +59,11 @@ pub struct Hello {
     pub always: bool,
 }
 
+/// Without a code, only for the owner.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Code {
-    code: String,
+    code: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -77,16 +79,21 @@ struct Name {
 }
 
 type Body = Full<Bytes>;
-/// A WebSocket that is about to start, and the machine it asks for.
-type Upgrade = Mutex<Option<(OnUpgrade, String)>>;
+/// A WebSocket that is about to start, the machine it asks for, and whether the owner asks.
+type Upgrade = Mutex<Option<(OnUpgrade, String, bool)>>;
 
 /// The connection keeps its place until it ends, also as a WebSocket.
-pub async fn connection(server: Arc<Server>, stream: TcpStream, _place: OwnedSemaphorePermit) {
+pub async fn connection(
+    server: Arc<Server>,
+    stream: TcpStream,
+    peer: SocketAddr,
+    _place: OwnedSemaphorePermit,
+) {
     let _ = stream.set_nodelay(true);
     let upgrade = Upgrade::default();
     let (shared, wanted) = (&*server, &upgrade);
     let service = service_fn(move |request| async move {
-        Ok::<_, Infallible>(answer(shared, wanted, request).await)
+        Ok::<_, Infallible>(answer(shared, wanted, peer, request).await)
     });
     let served = http1::Builder::new()
         .max_buf_size(MAX_HEAD)
@@ -103,15 +110,20 @@ pub async fn connection(server: Arc<Server>, stream: TcpStream, _place: OwnedSem
         () = server.stopped() => return,
     }
     let upgrade = upgrade.lock().unwrap().take();
-    if let Some((upgrade, machine)) = upgrade
+    if let Some((upgrade, machine, is_owner)) = upgrade
         && let Ok(stream) = upgrade.await
     {
-        let _ = live::talk(&server, TokioIo::new(stream), &machine).await;
+        let _ = live::talk(&server, TokioIo::new(stream), &machine, is_owner).await;
     }
 }
 
-async fn answer(server: &Server, upgrade: &Upgrade, request: Request<Incoming>) -> Response<Body> {
-    let mut response = route(server, upgrade, request).await;
+async fn answer(
+    server: &Server,
+    upgrade: &Upgrade,
+    peer: SocketAddr,
+    request: Request<Incoming>,
+) -> Response<Body> {
+    let mut response = route(server, upgrade, peer, request).await;
     let status = response.status();
     let headers = response.headers_mut();
     for (name, value) in HEADERS {
@@ -130,6 +142,7 @@ async fn answer(server: &Server, upgrade: &Upgrade, request: Request<Incoming>) 
 async fn route(
     server: &Server,
     upgrade: &Upgrade,
+    peer: SocketAddr,
     mut request: Request<Incoming>,
 ) -> Response<Body> {
     // Before all else, so that nothing of the page goes over plain HTTP to another device.
@@ -179,10 +192,11 @@ async fn route(
 
     if let Some(machine) = live {
         // A browser cannot send headers with a WebSocket, so its token comes in the first message.
+        let is_owner = is_owner(server, request.headers(), peer);
         let on_upgrade = hyper::upgrade::on(&mut request);
         return match create_response(&request.map(drop)) {
             Ok(response) => {
-                *upgrade.lock().unwrap() = Some((on_upgrade, machine.to_owned()));
+                *upgrade.lock().unwrap() = Some((on_upgrade, machine.to_owned(), is_owner));
                 response.map(|()| Body::default())
             }
             Err(_) => error(StatusCode::BAD_REQUEST, "request"),
@@ -198,7 +212,7 @@ async fn route(
             };
             return json(StatusCode::OK, &hello);
         }
-        "/api/login" => return login(server, request).await,
+        "/api/login" => return login(server, peer, request).await,
         _ => {}
     }
 
@@ -214,7 +228,6 @@ async fn route(
         Ok(false) => return error(StatusCode::UNAUTHORIZED, "login"),
         Err(problem) => return broken(&problem),
     }
-    let rights = server.rights(token);
     if path == "/api/logout" {
         server.fresh.lock().unwrap().remove(&store::hash(token));
         if let Err(problem) = server.store.logout(token) {
@@ -224,6 +237,10 @@ async fn route(
         server.changed.send_modify(|_| {});
         return empty(StatusCode::NO_CONTENT);
     }
+    // Only looked up where it matters: for the list, which says it, and for a login from before.
+    let is_owner = (is_read || !server.rights(token, false).fresh)
+        && is_owner(server, request.headers(), peer);
+    let rights = server.rights(token, is_owner);
     if is_read {
         return match server.store.machines() {
             Ok(others) => {
@@ -232,6 +249,7 @@ async fn route(
                 let body = json!({
                     "fresh": rights.fresh,
                     "control": rights.control.is_some(),
+                    "owner": is_owner,
                     "machines": machines,
                 });
                 json(StatusCode::OK, &body)
@@ -257,19 +275,99 @@ async fn route(
 /// name. Tailscale keeps the host, says where it passes each request on from, says `https` only
 /// after TLS, and drops what the browser said about that. What is not known counts as plain.
 fn is_plain_from_elsewhere(headers: &HeaderMap) -> bool {
+    let is_https = headers
+        .get("x-forwarded-proto")
+        .is_some_and(|scheme| scheme == "https");
+    !is_here(headers) && !is_https
+}
+
+/// Whether the request is for a name of this computer, and nothing says that it passed it on.
+fn is_here(headers: &HeaderMap) -> bool {
     let host = headers
         .get(header::HOST)
         .and_then(|host| host.to_str().ok());
     let name = host.map(|host| host.split_once(':').map_or(host, |(name, _)| name));
-    let is_here = name.is_some_and(|name| {
+    name.is_some_and(|name| {
         name == "127.0.0.1"
             || name.eq_ignore_ascii_case("localhost")
             || name.to_ascii_lowercase().ends_with(".localhost")
-    }) && !headers.contains_key("x-forwarded-host");
-    let is_https = headers
-        .get("x-forwarded-proto")
-        .is_some_and(|scheme| scheme == "https");
-    !is_here && !is_https
+    }) && !headers.contains_key("x-forwarded-host")
+}
+
+/// Whether the request is the owner's, who needs no sign-in: from another of their devices through
+/// Tailscale, or from their own user on this computer. See docs/security.md.
+fn is_owner(server: &Server, headers: &HeaderMap, peer: SocketAddr) -> bool {
+    if is_here(headers) {
+        let passed_on = ["x-forwarded-for", "x-forwarded-proto", "forwarded"];
+        return !passed_on.iter().any(|name| headers.contains_key(*name))
+            && runs_as(peer, server.port, &[]) == Some(true);
+    }
+    is_from_owner_in_tailnet(server, headers)
+}
+
+/// Whether `tailscale serve` passes this on with HTTPS from a device of the owner. It drops what a
+/// client says in the headers of Tailscale, and names the user of the device. A device with tags
+/// has none.
+fn is_from_owner_in_tailnet(server: &Server, headers: &HeaderMap) -> bool {
+    let Some(Tailnet {
+        address,
+        owner: Some(owner),
+    }) = server.store.tailnet()
+    else {
+        return false;
+    };
+    // Another proxy that was put in front may pass on what a client made up.
+    let is_for_there = only(headers, "host")
+        .zip(address.strip_prefix("https://"))
+        .is_some_and(|(asked, noted)| asked.eq_ignore_ascii_case(noted));
+    is_for_there
+        && only(headers, "x-forwarded-proto") == Some("https")
+        && only(headers, "tailscale-user-login") == Some(owner.as_str())
+        && !headers.contains_key("tailscale-funnel-request")
+}
+
+/// Whether the program at the other end of the connection runs as the user of this server, or as
+/// one of `others`. Only Linux says whose a connection is.
+fn runs_as(peer: SocketAddr, port: u16, others: &[u32]) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        let user = std::fs::read_to_string("/proc/net/tcp")
+            .ok()
+            .and_then(|table| user_in(&table, peer, port));
+        // SAFETY: geteuid cannot fail and touches no memory.
+        let own = unsafe { libc::geteuid() };
+        Some(user.is_some_and(|user| user == own || others.contains(&user)))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (peer, port, others);
+        None
+    }
+}
+
+/// The user of the other end of a connection from `peer` to `port` of 127.0.0.1, from the text of
+/// `/proc/net/tcp`. The line of that end has the two in this order. The line of the server has them
+/// the other way round.
+#[cfg(any(target_os = "linux", test))]
+fn user_in(table: &str, peer: SocketAddr, port: u16) -> Option<u32> {
+    use std::net::Ipv4Addr;
+
+    // The table writes an address as the number that its bytes are in memory.
+    let written =
+        |ip: Ipv4Addr, port: u16| format!("{:08X}:{port:04X}", u32::from_ne_bytes(ip.octets()));
+    let SocketAddr::V4(peer) = peer else {
+        return None;
+    };
+    let from = written(*peer.ip(), peer.port());
+    let to = written(Ipv4Addr::LOCALHOST, port);
+    table.lines().find_map(|line| {
+        let mut fields = line.split_ascii_whitespace().skip(1);
+        if fields.next()? != from || fields.next()? != to {
+            return None;
+        }
+        // The state, the queues, the timer and the retransmits stand before it.
+        fields.nth(4)?.parse().ok()
+    })
 }
 
 /// The page is only given with HTTPS. Over plain HTTP, whoever answers for the short name while
@@ -284,8 +382,8 @@ fn to_https(server: &Server, method: &Method, uri: &Uri) -> Response<Body> {
     let path = path.filter(|path| path.starts_with('/')).unwrap_or("/");
     let location = server
         .store
-        .noted_address()
-        .and_then(|address| HeaderValue::from_str(&format!("{address}{path}")).ok());
+        .tailnet()
+        .and_then(|tailnet| HeaderValue::from_str(&format!("{}{path}", tailnet.address)).ok());
     let Some(location) = location else {
         let sentence = "Run `pocketop web --tailscale on` on the computer of this page.";
         return text(StatusCode::NOT_FOUND, sentence);
@@ -359,13 +457,25 @@ async fn body<T: DeserializeOwned>(
     serde_json::from_slice(&body.to_bytes()).map_err(|_| error(StatusCode::BAD_REQUEST, "request"))
 }
 
-async fn login(server: &Server, request: Request<Incoming>) -> Response<Body> {
-    let browser = browser(request.headers());
+async fn login(server: &Server, peer: SocketAddr, request: Request<Incoming>) -> Response<Body> {
+    let headers = request.headers().clone();
+    let browser = browser(&headers);
     let Code { code } = match body(request, MAX_BODY).await {
         Ok(code) => code,
         Err(problem) => return problem,
     };
-    match server.store.login(&code, server.times.code) {
+    let found = match code {
+        Some(code) => server.store.login(&code, server.times.code),
+        // As from a code without `--control`.
+        None if is_owner(server, &headers, peer) => server.store.sign_in().map(|token| {
+            Some(Login {
+                token,
+                control: false,
+            })
+        }),
+        None => Ok(None),
+    };
+    match found {
         Ok(Some(Login { token, control })) => {
             let until = control.then(|| since_boot() + server.times.control);
             let mut fresh = server.fresh.lock().unwrap();
@@ -379,15 +489,17 @@ async fn login(server: &Server, request: Request<Incoming>) -> Response<Body> {
     }
 }
 
+/// The value of a header that comes once.
+fn only<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    values.next().is_none().then_some(value)
+}
+
 /// Whether the request comes from the page that is served here: browsers say in `Origin` where
 /// it comes from.
 fn is_same_origin(headers: &HeaderMap) -> bool {
-    let only = |name| {
-        let mut values = headers.get_all(name).iter();
-        let value = values.next()?.to_str().ok()?;
-        values.next().is_none().then_some(value)
-    };
-    let (Some(origin), Some(host)) = (only(header::ORIGIN), only(header::HOST)) else {
+    let (Some(origin), Some(host)) = (only(headers, "origin"), only(headers, "host")) else {
         return false;
     };
     origin
@@ -536,4 +648,30 @@ fn wrong_method(allowed: &'static str) -> Response<Body> {
 fn broken(problem: &str) -> Response<Body> {
     eprintln!("pocketop: {problem}");
     error(StatusCode::INTERNAL_SERVER_ERROR, "state")
+}
+
+#[cfg(all(test, target_endian = "little"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_user_of_the_other_end() {
+        // Port 7678 is 1DFE and 50000 is C350. The server is of user 1000, who asks of user 1001.
+        let server =
+            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid
+   0: 0100007F:1DFE 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1
+   1: 0100007F:1DFE 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 2
+";
+        let both = format!(
+            "{server}   2: 0100007F:C350 0100007F:1DFE 01 00000000:00000000 02:00000A6D 00000000  1001        0 3\n"
+        );
+        let user = |table: &str, peer: &str, port| user_in(table, peer.parse().unwrap(), port);
+        assert_eq!(user(&both, "127.0.0.1:50000", 7678), Some(1001));
+        // The line of the server has the two the other way round.
+        assert_eq!(user(server, "127.0.0.1:50000", 7678), None);
+        assert_eq!(user(&both, "127.0.0.1:50001", 7678), None);
+        assert_eq!(user(&both, "127.0.0.2:50000", 7678), None);
+        assert_eq!(user(&both, "127.0.0.1:50000", 7679), None);
+        assert_eq!(user(&both, "[::1]:50000", 7678), None);
+    }
 }

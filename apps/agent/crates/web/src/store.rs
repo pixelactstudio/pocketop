@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 pub const FILE: &str = "web.json";
 /// The port and the process of the server that starts with the login.
 pub const ALWAYS: &str = "web-always";
-/// Where Tailscale passes the page on with HTTPS.
+/// What [`Tailnet`] holds, a line each.
 pub const ADDRESS: &str = "web-tailscale";
 pub const MAX_LOGINS: usize = 50;
 
@@ -41,10 +41,28 @@ struct Code {
     control: bool,
 }
 
+impl Data {
+    /// The login that was used the longest ago goes when there are too many.
+    fn keep(&mut self, token: &str) {
+        self.logins.push(hash(token));
+        if self.logins.len() > MAX_LOGINS {
+            self.logins.remove(0);
+        }
+    }
+}
+
 /// What a code is traded for.
 pub struct Login {
     pub token: String,
     pub control: bool,
+}
+
+/// What `--tailscale on` notes for the server.
+pub struct Tailnet {
+    /// Where Tailscale passes the page on with HTTPS.
+    pub address: String,
+    /// The login in Tailscale of the owner, who needs no sign-in. A computer with tags has none.
+    pub owner: Option<String>,
 }
 
 pub struct Store {
@@ -122,16 +140,24 @@ impl Store {
         Some((port.parse().ok()?, process.parse().ok()?))
     }
 
-    pub fn note_address(&self, address: &str) -> Result<(), String> {
+    pub fn note_tailnet(&self, tailnet: &Tailnet) -> Result<(), String> {
         let file = self.dir.join(ADDRESS);
-        private::write(&file, address.as_bytes())
+        let owner = tailnet.owner.as_deref().unwrap_or_default();
+        let note = format!("{}\n{owner}\n", tailnet.address);
+        private::write(&file, note.as_bytes())
             .map_err(|error| format!("cannot write {}: {error}", file.display()))
     }
 
-    /// As [`Store::note_address`] wrote it. Only HTTPS, whatever is in the file.
-    pub fn noted_address(&self) -> Option<String> {
-        let address = fs::read_to_string(self.dir.join(ADDRESS)).ok()?;
-        address.starts_with("https://").then_some(address)
+    /// As [`Store::note_tailnet`] wrote it. Only HTTPS, whatever is in the file.
+    pub fn tailnet(&self) -> Option<Tailnet> {
+        let note = fs::read_to_string(self.dir.join(ADDRESS)).ok()?;
+        let mut lines = note.lines();
+        let address = lines.next().filter(|line| line.starts_with("https://"))?;
+        let owner = lines.next().filter(|line| !line.is_empty());
+        Some(Tailnet {
+            address: address.to_owned(),
+            owner: owner.map(str::to_owned),
+        })
     }
 
     /// A new code, which works once. With `control`, its login may change things.
@@ -161,13 +187,17 @@ impl Store {
                 .iter()
                 .position(|other| other.hash == code && open.contains(&other.expires));
             let control = data.codes.remove(found?).control;
-            data.logins.push(hash(&token));
-            if data.logins.len() > MAX_LOGINS {
-                data.logins.remove(0);
-            }
+            data.keep(&token);
             Some(control)
         })?;
         Ok(control.map(|control| Login { token, control }))
+    }
+
+    /// A token without a code, for who needs none. It is a login like the others.
+    pub fn sign_in(&self) -> Result<String, String> {
+        let token = random::<32>();
+        self.logins(|data| data.keep(&token))?;
+        Ok(token)
     }
 
     /// Whether the token works. If so, it is the last one that has to go.

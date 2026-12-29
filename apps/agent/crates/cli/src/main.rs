@@ -135,8 +135,9 @@ enum Command {
         #[arg(long, value_name = "ON OR OFF")]
         always: Option<Switch>,
         /// Let your other devices reach the page through Tailscale, which also does what
-        /// `--always on` does (on), or stop passing it on (off). Tailscale takes the port of the
-        /// page and the one after it
+        /// `--always on` does (on), or stop passing it on (off). Your devices that are signed in to
+        /// Tailscale as you then need no sign-in. Tailscale takes the port of the page and the one
+        /// after it
         #[arg(long, value_name = "ON OR OFF", conflicts_with_all = ["always", "service"])]
         tailscale: Option<Switch>,
         /// What the system starts after `--always on`

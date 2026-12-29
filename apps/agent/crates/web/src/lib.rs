@@ -69,8 +69,8 @@ pub struct Options {
 /// What a login may do on top of looking.
 #[derive(Clone, Copy, Default)]
 struct Rights {
-    /// Made while this server runs. A token from before can have been read by another user of the
-    /// computer who took the port while the server was off.
+    /// Made while this server runs, or used by the owner. A token from before can have been read
+    /// by another user of the computer who took the port while the server was off.
     fresh: bool,
     /// Until when it may change things, as [`since_boot`] counts.
     control: Option<Duration>,
@@ -193,10 +193,13 @@ impl Server {
         }
     }
 
-    fn rights(&self, token: &str) -> Rights {
+    /// The rights of a request with this token, which the server knows. For the owner, a login
+    /// from before counts as new. Only for their own requests: another user can have the token
+    /// too, see [`Rights::fresh`].
+    fn rights(&self, token: &str, is_owner: bool) -> Rights {
         let found = self.fresh.lock().unwrap().get(&store::hash(token)).copied();
         Rights {
-            fresh: found.is_some(),
+            fresh: is_owner || found.is_some(),
             control: found.flatten().filter(|&until| since_boot() < until),
         }
     }
@@ -339,7 +342,8 @@ async fn serve(server: Arc<Server>, listener: TcpListener, stop: impl Future<Out
     let accept = || async {
         let place = places.clone().acquire_owned().await;
         let place = place.expect("it is never closed");
-        listener.accept().await.map(|(stream, _)| (stream, place))
+        let accepted = listener.accept().await;
+        accepted.map(|(stream, peer)| (stream, peer, place))
     };
     // Ends them all when this ends.
     let mut connections = JoinSet::new();
@@ -348,8 +352,8 @@ async fn serve(server: Arc<Server>, listener: TcpListener, stop: impl Future<Out
         tokio::select! {
             () = &mut stop => break,
             accepted = accept() => match accepted {
-                Ok((stream, place)) => {
-                    connections.spawn(http::connection(server.clone(), stream, place));
+                Ok((stream, peer, place)) => {
+                    connections.spawn(http::connection(server.clone(), stream, peer, place));
                 }
                 // Such as too many open files. Trying again at once would keep the CPU busy.
                 Err(_) => sleep(Duration::from_millis(100)).await,

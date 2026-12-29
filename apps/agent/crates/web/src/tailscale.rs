@@ -14,15 +14,17 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::{Options, PORT, TIMES, always, hand_over, may, prepare, refuse_root, say, store};
+use crate::store::{self, Tailnet};
+use crate::{Options, PORT, TIMES, always, hand_over, may, prepare, refuse_root, say};
 
 /// For `status`, which only asks the Tailscale of this computer.
 const QUICK: Duration = Duration::from_secs(10);
 const NEEDED: &str = "this needs Tailscale, which is not installed here: \
                       https://tailscale.com/download. Nothing was changed.";
 
-/// `--tailscale on`: the page starts with the login, and Tailscale passes it on. Gives the link
-/// for the other device, unless the page only starts with the next login.
+/// `--tailscale on`: the page starts with the login, and Tailscale passes it on. Gives the link to
+/// also show as a code to scan. None when the owner's devices need no link, and when the page only
+/// starts with the next login.
 pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
     let store = prepare()?;
     let port = always::lasting_port(&store, options.port, "--tailscale").await?;
@@ -37,8 +39,11 @@ pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
     let missing = node.check(port)?;
     let runs = always::start(&store, port, true).await?;
     let address = node.address(port);
-    // Before plain HTTP is passed on: the server sends it there.
-    store.note_address(&address)?;
+    // Before anything is passed on: the server sends plain HTTP there, and lets the owner in.
+    store.note_tailnet(&Tailnet {
+        address: address.clone(),
+        owner: node.owner.clone(),
+    })?;
     node.add(&missing, io::stdin().is_terminal())
         .map_err(|error| {
             format!(
@@ -46,13 +51,22 @@ pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
                  on` again for a link."
             )
         })?;
-    say(&format!(
-        "On your other devices, type this address: {}\n\
-         It opens {address}. Tailscale has to be on there.\n\
-         The page starts with your login. `pocketop web --tailscale on` gives a new link at any \
-         time, and `pocketop web --tailscale off` turns this off.",
-        node.typed(port)
-    ));
+    let typed = node.typed(port);
+    match &node.owner {
+        Some(owner) => say(&format!(
+            "On your other devices, open this address: {typed}\n\
+             It opens {address}. Tailscale has to be on there.\n\
+             Every device that is signed in to Tailscale as you ({owner}) gets in, without a \
+             sign-in.\n\
+             The page starts with your login. `pocketop web --tailscale off` turns this off."
+        )),
+        None => say(&format!(
+            "On your other devices, type this address: {typed}\n\
+             It opens {address}. Tailscale has to be on there.\n\
+             The page starts with your login. `pocketop web --tailscale on` gives a new link at \
+             any time, and `pocketop web --tailscale off` turns this off."
+        )),
+    }
     if cfg!(target_os = "linux") {
         say("On a server, `loginctl enable-linger` keeps it running without a login.");
     }
@@ -60,6 +74,14 @@ pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let link = hand_over(&store, port, TIMES.code, options.control, Some(&address)).await?;
+    if node.owner.is_some() && !options.control {
+        // The owner needs no link, so it is not shown as a code to scan either.
+        say(&format!(
+            "\nFor a device of somebody else, this link signs in once, within 5 minutes. It may \
+             look, read logs and add machines:\n\n    {link}"
+        ));
+        return Ok(None);
+    }
     say(&format!(
         "\nOpen this link on the other device. It works once, for 5 minutes:\n\n    {link}\n\n{}",
         may(options.control, "pocketop web --tailscale on")
@@ -212,6 +234,19 @@ fn short(stderr: &[u8]) -> String {
         .to_owned()
 }
 
+/// Whose this computer is, as Tailscale names that user in the requests it passes on. A computer
+/// with tags is nobody's. It writes other than ASCII in a way of its own, so such a login is not
+/// taken.
+fn owner(status: &Value) -> Option<String> {
+    let own = &status["Self"];
+    if own["Tags"].as_array().is_some_and(|tags| !tags.is_empty()) {
+        return None;
+    }
+    let login = status["User"][own["UserID"].as_u64()?.to_string()]["LoginName"].as_str()?;
+    let is_plain = !login.is_empty() && login.bytes().all(|byte| byte.is_ascii_graphic());
+    is_plain.then(|| login.to_owned())
+}
+
 /// What Tailscale passes a port on to.
 fn target(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
@@ -315,6 +350,8 @@ struct Node {
     name: String,
     /// Whether HTTPS is on for the tailnet.
     has_https: bool,
+    /// The login whose devices need no sign-in, see [`owner`].
+    owner: Option<String>,
 }
 
 impl Node {
@@ -348,6 +385,7 @@ impl Node {
             program,
             name: name.to_owned(),
             has_https: certificates.is_some_and(|names| !names.is_empty()),
+            owner: owner(status),
         })
     }
 
@@ -622,6 +660,29 @@ mod tests {
         let mut secure = status.clone();
         secure["CertDomains"] = json!([NAME]);
         assert!(read(secure).unwrap().has_https);
+
+        // Whose it is.
+        let mut owned = status.clone();
+        owned["Self"]["UserID"] = json!(12);
+        owned["User"] = json!({ "12": { "LoginName": "dana@example.com" } });
+        let owner = read(owned.clone()).unwrap().owner;
+        assert_eq!(owner.as_deref(), Some("dana@example.com"));
+        assert_eq!(node.owner, None);
+        for (part, value) in [
+            (
+                "Self",
+                json!({ "DNSName": NAME, "UserID": 12, "Tags": ["tag:server"] }),
+            ),
+            ("Self", json!({ "DNSName": NAME, "UserID": 13 })),
+            (
+                "User",
+                json!({ "12": { "LoginName": "d\u{e4}na@example.com" } }),
+            ),
+        ] {
+            let mut status = owned.clone();
+            status[part] = value;
+            assert_eq!(read(status).unwrap().owner, None);
+        }
 
         for (field, value, said) in [
             ("BackendState", json!("Stopped"), "tailscale up"),
