@@ -32,7 +32,8 @@ export default function App() {
 
 function Program({ name }: { name: string }) {
   const { connection, state, online } = useScreen();
-  useWatch({ processes: true, cpu: true, memory: true });
+  // The question before ending names the services that stop with it.
+  useWatch({ processes: true, cpu: true, memory: true, services: true });
   const links = useLinks();
   const mayKill = useMay('kill');
   const end = useEnd();
