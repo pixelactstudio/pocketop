@@ -157,12 +157,18 @@ function Contents({ frame }: { frame: State }) {
               <WhenFired alerts={beside ? [...firing, ...before] : before} range={week} axis="Week" />
               <AlertRows groups={beside ? [...firingNow, ...ended.slice(0, MOST_ROWS)] : ended.slice(0, MOST_ROWS)} />
             </>
-          ) : events.error ? (
-            <Says text={cleanText(events.error, 300)} onRetry={events.reload} />
-          ) : !online && frame.status !== 'connecting' ? (
-            <Says text="Shown when the machine answers again." />
           ) : (
-            <WaitingRow />
+            <>
+              {/* Beside the page of an alert, what fires has its row here, also without the events. */}
+              {beside ? <AlertRows groups={firingNow} /> : null}
+              {events.error ? (
+                <Says text={cleanText(events.error, 300)} onRetry={events.reload} />
+              ) : !online && frame.status !== 'connecting' ? (
+                <Says text="Shown when the machine answers again." />
+              ) : (
+                <WaitingRow />
+              )}
+            </>
           )}
         </View>
         <View>
