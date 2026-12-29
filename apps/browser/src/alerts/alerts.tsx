@@ -156,6 +156,8 @@ function Overview() {
   const several = worst ? together(repeated(firing), worst) : null;
   const last = events.data?.find(({ kind }) => kind === 'alertFiring');
   const hasRules = rules.data !== undefined;
+  // An agent that answers neither may have alerts that nobody hears of.
+  const unknown = online && events.failed && rules.failed;
 
   return (
     <>
@@ -167,9 +169,9 @@ function Overview() {
         <div className="headline alerts-calm">
           <div className="main-figure">
             <h2 className="what">{clean(machine.name)}</h2>
-            <p className="state">{online ? 'No alert' : 'No alert when it was last there'}</p>
+            <p className="state">{!online ? 'No alert when it was last there' : unknown ? 'Alerts are not known' : 'No alert'}</p>
             <p className="below">
-              {last ? lastAlertText(last, now) : events.data ? 'There was none in the last 30 days.' : ' '}
+              {unknown ? said(unknown) : last ? lastAlertText(last, now) : events.data ? 'There was none in the last 30 days.' : ' '}
             </p>
           </div>
         </div>
@@ -197,7 +199,9 @@ function Overview() {
               <Health rules={rules.data} />
             </>
           ) : rules.failed ? (
-            <Failed text={said(rules.failed)} onRetry={rules.reload} />
+            <Section title="Health">
+              <Failed text={said(rules.failed)} onRetry={rules.reload} />
+            </Section>
           ) : online ? (
             <Section title="Health">
               <Waiting />
