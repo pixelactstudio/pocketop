@@ -13,7 +13,6 @@ import {
   kwhPer,
   monthOf,
   POWER,
-  priceOf,
   wattsByPart,
 } from '@pocketop/client/energy.ts';
 import { inSteps } from '@pocketop/client/fired.ts';
@@ -36,6 +35,7 @@ import { Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Figure, Figures, Head } from '../parts/stage.tsx';
 import { Answer, Nothing, NotYet, useCame } from '../parts/states.tsx';
+import { usePrice } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
 import { ALL_RANGES, Detail, Using } from './shared.tsx';
 
@@ -50,36 +50,7 @@ const EACH: Record<Range, string> = {
   '30d': 'Energy each day',
   '1y': 'Energy each month',
 };
-const PRICE_KEY = 'pocketop-price';
-
-type Price = { text: string; currency: string };
-type Cost = { price: number; currency: string } | null;
-
-/** The price of electricity stays in this browser, as it stays in the phone with the app. */
-function usePrice() {
-  const [price, setPrice] = useState<Price>(() => {
-    try {
-      const { text, currency } = JSON.parse(localStorage.getItem(PRICE_KEY) ?? '{}') as Partial<Price>;
-      return {
-        text: typeof text === 'string' ? text.slice(0, 12) : '',
-        currency: CURRENCIES.find((one) => one === currency) ?? CURRENCIES[0]!,
-      };
-    } catch {
-      return { text: '', currency: CURRENCIES[0]! };
-    }
-  });
-  const keep = (next: Price) => {
-    setPrice(next);
-    try {
-      localStorage.setItem(PRICE_KEY, JSON.stringify(next));
-    } catch {
-      // Without storage it holds until the page is left.
-    }
-  };
-  const value = priceOf(price.text);
-  const cost: Cost = value === null ? null : { price: value, currency: price.currency };
-  return { price, keep, cost };
-}
+type Cost = ReturnType<typeof usePrice>['cost'];
 
 export default function Power() {
   const { machine, state } = useScreen();
@@ -173,7 +144,7 @@ export default function Power() {
           <form className="form" onSubmit={(event) => event.preventDefault()}>
             <NumberField
               label="Price of 1 kWh"
-              hint="Stays in this browser. Without it, no cost is shown."
+              hint="Also in the settings of this browser. Without it, no cost is shown."
               error={price.price.text && !price.cost ? 'Write a price such as 0.30.' : null}
               maxLength={12}
               value={price.price.text}

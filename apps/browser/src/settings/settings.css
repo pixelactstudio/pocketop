@@ -14,4 +14,13 @@
     .settings-recording.with-file { grid-template-areas: 'what times' 'file times'; grid-template-rows: auto 1fr; }
   }
   .settings-warning { color: var(--critical); }
+  .settings-link { text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+
+  /* The settings of this browser: two columns where there is room. */
+  .settings-browser { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; align-items: start; gap: 32px 56px; }
+  .settings-column { display: flex; flex-direction: column; gap: 32px; min-width: 0; max-width: 34rem; }
+  @container main (min-width: 900px) {
+    .settings-browser { grid-template-columns: repeat(2, minmax(0, 34rem)); }
+  }
+  .settings-choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; }
 }

@@ -14,6 +14,7 @@ import { graphOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
 import { Waiting } from '../parts/states.tsx';
+import { useScale } from '../prefs.ts';
 import { useWatch } from '../use.ts';
 import { processorHeat } from './sensors.ts';
 import { Detail, figuresOf, Recorded, Using } from './shared.tsx';
@@ -21,6 +22,7 @@ import { Detail, figuresOf, Recorded, Using } from './shared.tsx';
 const NEEDS = { cpu: true, busiest: true, temperatures: true };
 
 export default function Cpu() {
+  const scale = useScale();
   const { machine, connection, state, online, now } = useScreen();
   useWatch(NEEDS);
   const { live, recent, alerts } = state;
@@ -47,7 +49,7 @@ export default function Cpu() {
               [
                 'Temperature',
                 <Link to="/machines/$id/heat" {...there}>
-                  {heat(hot, 'C')}
+                  {heat(hot, scale)}
                 </Link>,
               ] as const,
             ]),

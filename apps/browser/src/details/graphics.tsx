@@ -19,6 +19,7 @@ import { GpuHead } from '../parts/heads.tsx';
 import { Section } from '../parts/page.tsx';
 import { Fold, LinkItem } from '../parts/rows.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
+import { type Scale, useScale } from '../prefs.ts';
 import { useWatch } from '../use.ts';
 import { Detail, Recorded } from './shared.tsx';
 
@@ -35,6 +36,7 @@ const READ: Record<Shown, (gpu: Gpu) => number | null> = {
 };
 
 export default function Graphics() {
+  const scale = useScale();
   const { machine, connection, state, online, now } = useScreen();
   useWatch(NEEDS);
   const came = useCame('gpus');
@@ -68,7 +70,7 @@ export default function Graphics() {
   const limit = live.temperatures.find(({ label, critical }) => critical !== null && SENSOR.test(label))?.critical;
   const top =
     graph === 'use' ? 100 : graph === 'heat' ? (limit ?? 100) : niceTop(Math.max(1, ...dots.map(({ value }) => value)), 10);
-  const words = (value: number) => (graph === 'use' ? share(value) : graph === 'heat' ? heat(value, 'C') : power(value));
+  const words = (value: number) => (graph === 'use' ? share(value) : graph === 'heat' ? heat(value, scale) : power(value));
   const programs = gpu.programs ?? [];
   const { memoryUsed, memoryTotal } = gpu;
 
@@ -130,7 +132,7 @@ export default function Graphics() {
                       <span className="second">
                         {[
                           one.memoryUsed !== null && one.memoryTotal !== null && partOf(one.memoryUsed, one.memoryTotal),
-                          one.celsius !== null && heat(one.celsius, 'C'),
+                          one.celsius !== null && heat(one.celsius, scale),
                           one.watts !== null && power(one.watts),
                         ]
                           .filter(Boolean)
@@ -180,20 +182,21 @@ export default function Graphics() {
   );
 }
 
-const METRICS: { metric: Metric; name: string; format: (value: number) => string; top?: number }[] = [
+const metricsOf = (scale: Scale): { metric: Metric; name: string; format: (value: number) => string; top?: number }[] => [
   { metric: 'gpu.used_percent', name: 'Use', format: share, top: 100 },
   { metric: 'gpu.memory_used_percent', name: 'Memory', format: share, top: 100 },
-  { metric: 'gpu.celsius', name: 'Heat', format: (value) => heat(value, 'C') },
+  { metric: 'gpu.celsius', name: 'Heat', format: (value) => heat(value, scale) },
   { metric: 'gpu.watts', name: 'Power', format: power },
 ];
 
 function CardRecorded({ name, asleep }: { name: string; asleep: boolean }) {
+  const metrics = metricsOf(useScale());
   return (
     <Recorded
-      metrics={METRICS.map(({ metric }) => metric)}
+      metrics={metrics.map(({ metric }) => metric)}
       by="cpu"
       draw={({ series, events, range }) => {
-        const found = METRICS.map((one) => ({
+        const found = metrics.map((one) => ({
           ...one,
           points: series.find((each) => each.metric === one.metric && each.label === name)?.points ?? [],
         })).filter(({ points }) => points.length > 0);

@@ -10,89 +10,50 @@
 }
 
 :root {
-  color-scheme: dark;
-  --stage: #141414;
-  --sheet: #1f1f1f;
-  --raised: #2d2d2d;
-  --pressed: #282828;
-  --track: #353535;
-  --line: #2a2a2a;
-  --grid: #232323;
-  --veil: #00000099;
-  --text: #fafafa;
-  --text-quiet: #a9a9a9;
-  --text-faint: #939393;
-  --mark: #d2d2d2;
-  --chosen: #fafafa;
-  --on-chosen: #151515;
-  --accent: #58a0f2;
-  --accent-second: #c7dff8;
-  --fade-from: #58a0f24d;
-  --fade-to: #58a0f200;
-  --old: #7c7c7c;
-  --layer1: #6cadf7;
-  --layer2: #4f91df;
-  --layer3: #3a78c1;
-  --layer4: #2d63a1;
-  --layer5: #234e7f;
-  --layer-rest: #1c385a;
-  --logo1: #c4d9f9;
-  --logo2: #6cadf7;
-  --logo3: #3179db;
-  --warning: #f0b23c;
-  --warning-fill: #f0b23c;
-  --critical: #fb756b;
-  --live: #46c97f;
-  --on-badge-critical: #171614;
-  --badge-warning: #f0b23c;
+  color-scheme: light dark;
+  --stage: light-dark(#f2f2f2, #141414);
+  --sheet: light-dark(#ffffff, #1f1f1f);
+  --raised: light-dark(#e2e2e2, #2d2d2d);
+  --pressed: light-dark(#e9e9e9, #282828);
+  --track: light-dark(#d6d6d6, #353535);
+  --line: light-dark(#e5e5e5, #2a2a2a);
+  --grid: light-dark(#eeeeee, #232323);
+  --veil: light-dark(#00000073, #00000099);
+  --text: light-dark(#161616, #fafafa);
+  --text-quiet: light-dark(#5f5f5f, #a9a9a9);
+  --text-faint: light-dark(#6a6a6a, #939393);
+  --mark: light-dark(#3c3c3c, #d2d2d2);
+  --chosen: light-dark(#161616, #fafafa);
+  --on-chosen: light-dark(#ffffff, #151515);
+  --accent: light-dark(#1c69d0, #58a0f2);
+  --accent-second: light-dark(#0f3f80, #c7dff8);
+  --fade-from: light-dark(#1f6fdb4d, #58a0f24d);
+  --fade-to: light-dark(#1f6fdb00, #58a0f200);
+  --old: light-dark(#8e8e8e, #7c7c7c);
+  --layer1: light-dark(#1564c7, #6cadf7);
+  --layer2: light-dark(#3179db, #4f91df);
+  --layer3: light-dark(#5591e4, #3a78c1);
+  --layer4: light-dark(#76a8ed, #2d63a1);
+  --layer5: light-dark(#99c0f5, #234e7f);
+  --layer-rest: light-dark(#c4d9f9, #1c385a);
+  --logo1: light-dark(#99c0f5, #c4d9f9);
+  --logo2: light-dark(#5591e4, #6cadf7);
+  --logo3: light-dark(#1564c7, #3179db);
+  --warning: light-dark(#8a5600, #f0b23c);
+  --warning-fill: light-dark(#ac6800, #f0b23c);
+  --critical: light-dark(#b82c23, #fb756b);
+  --live: light-dark(#178347, #46c97f);
+  --on-badge-critical: light-dark(#ffffff, #171614);
+  --badge-warning: light-dark(#f5b83d, #f0b23c);
   --on-badge-warning: #171614;
-  --badge-critical: #fb756b;
-  --charging: #46c97f;
+  --badge-critical: light-dark(#b82c23, #fb756b);
+  --charging: light-dark(#178347, #46c97f);
   /* What is read stays this narrow. Graphs and the sheet go on to the edges of the window. */
   --wide: 1600px;
 }
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --stage: #f2f2f2;
-    --sheet: #ffffff;
-    --raised: #e2e2e2;
-    --pressed: #e9e9e9;
-    --track: #d6d6d6;
-    --line: #e5e5e5;
-    --grid: #eeeeee;
-    --veil: #00000073;
-    --text: #161616;
-    --text-quiet: #5f5f5f;
-    --text-faint: #6a6a6a;
-    --mark: #3c3c3c;
-    --chosen: #161616;
-    --on-chosen: #ffffff;
-    --accent: #1c69d0;
-    --accent-second: #0f3f80;
-    --fade-from: #1f6fdb4d;
-    --fade-to: #1f6fdb00;
-    --old: #8e8e8e;
-    --layer1: #1564c7;
-    --layer2: #3179db;
-    --layer3: #5591e4;
-    --layer4: #76a8ed;
-    --layer5: #99c0f5;
-    --layer-rest: #c4d9f9;
-    --logo1: #99c0f5;
-    --logo2: #5591e4;
-    --logo3: #1564c7;
-    --warning: #8a5600;
-    --warning-fill: #ac6800;
-    --critical: #b82c23;
-    --live: #178347;
-    --on-badge-critical: #ffffff;
-    --badge-warning: #f5b83d;
-    --on-badge-warning: #171614;
-    --badge-critical: #b82c23;
-    --charging: #178347;
-  }
-}
+/* As chosen on the page Settings of this browser, see `public/theme.js`. Else as the system. */
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 
 /* A length and not only its text: `cqw` in it is then of `main`, also for what stands in a narrower
    container further in. */
@@ -179,10 +140,6 @@
   .button.primary:hover:not(:disabled), .button.danger:hover:not(:disabled) { opacity: 0.85; }
   .button:disabled { opacity: 0.5; cursor: default; }
   .button[aria-disabled='true'] { cursor: progress; }
-  .menu { position: fixed; inset: 60px 16px auto auto; min-width: 232px; margin: 0; padding: 8px; border: 0; border-radius: 20px; background: var(--sheet); color: inherit; box-shadow: 0 0 0 1px var(--line), 0 16px 48px var(--veil); }
-  .menu > * { display: block; width: 100%; padding: 10px 12px; border-radius: 12px; font-weight: 500; text-align: left; }
-  .menu > *:hover { background: var(--pressed); }
-  .menu span { display: block; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--text-quiet); }
   .find-open, .back, .switch { display: none; }
   .toast { position: fixed; z-index: 40; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 16px; background: var(--chosen); color: var(--on-chosen); font-weight: 500; }
 

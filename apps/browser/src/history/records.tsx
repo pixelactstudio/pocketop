@@ -16,6 +16,7 @@ import { RecordedGraph } from '../parts/graph.tsx';
 import { PageHead, Section } from '../parts/page.tsx';
 import { Facts, LinkItem } from '../parts/rows.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
+import { type Scale, useScale } from '../prefs.ts';
 import { useAnswer, useAsk, useStatus } from '../use.ts';
 import { peaksOf } from './logic.ts';
 import { Peaks, spanOf, TimeBar, useLook } from './shared.tsx';
@@ -27,14 +28,15 @@ const DAY = 86_400_000;
 type Kind = { metrics: Metric[]; how: 'average' | 'sum'; words: (value: number) => string };
 
 /** What the days can show. Watts added up over time are joules. */
-const KINDS = {
-  CPU: { metrics: ['cpu.used_percent'], how: 'average', words: share },
-  Memory: { metrics: ['memory.used_percent'], how: 'average', words: share },
-  Data: { metrics: ['network.down_rate', 'network.up_rate'], how: 'sum', words: size },
-  Power: { metrics: ['cpu.watts', 'gpu.watts'], how: 'sum', words: (joules) => energy(joules / 3.6e6) },
-  Heat: { metrics: ['temperature.celsius'], how: 'average', words: (value) => heat(value, 'C') },
-} satisfies Record<string, Kind>;
-type Shown = keyof typeof KINDS;
+const kindsOf = (scale: Scale) =>
+  ({
+    CPU: { metrics: ['cpu.used_percent'], how: 'average', words: share },
+    Memory: { metrics: ['memory.used_percent'], how: 'average', words: share },
+    Data: { metrics: ['network.down_rate', 'network.up_rate'], how: 'sum', words: size },
+    Power: { metrics: ['cpu.watts', 'gpu.watts'], how: 'sum', words: (joules) => energy(joules / 3.6e6) },
+    Heat: { metrics: ['temperature.celsius'], how: 'average', words: (value) => heat(value, scale) },
+  }) satisfies Record<string, Kind>;
+type Shown = keyof ReturnType<typeof kindsOf>;
 
 const SAYS: Record<Shown, string> = {
   CPU: 'CPU, average of each day',
@@ -45,6 +47,7 @@ const SAYS: Record<Shown, string> = {
 };
 
 export default function Records() {
+  const scale = useScale();
   const { connection } = useScreen();
   const { range, end, set } = useLook(SHOWN, '7d');
   const past = useAsk(
@@ -67,7 +70,7 @@ export default function Records() {
             {(data) => {
               const curves = curvesOf(data.series);
               const step = usualStep(curves.cpu.map((point) => point.time)) || RANGES[range].span / RANGES[range].points;
-              return <Peaks peaks={peaksOf(curves, allPower(data.series))} range={data.range} step={step} />;
+              return <Peaks peaks={peaksOf(curves, allPower(data.series), scale)} range={data.range} step={step} />;
             }}
           </Answer>
         </Section>
@@ -85,8 +88,9 @@ function Days({ range, end }: { range: Range; end: number | null }) {
   const { machine, connection, online, now } = useScreen();
   const { show, set } = useLook(SHOWN, '7d');
   const navigate = useNavigate();
-  const shown: Shown = show && show in KINDS ? (show as Shown) : 'CPU';
-  const kind: Kind = KINDS[shown];
+  const kinds = kindsOf(useScale());
+  const shown: Shown = show && show in kinds ? (show as Shown) : 'CPU';
+  const kind: Kind = kinds[shown];
   // A year in the steps of the app is nine questions.
   const step = range === '1y' ? YEAR_STEP : RANGES['1h'].span / 2;
   const key = `days ${shown} ${range} ${end ?? 'now'}`;

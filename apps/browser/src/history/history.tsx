@@ -20,6 +20,7 @@ import { Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Answer, Command, NotAllowed, Nothing, useMay } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
+import { useScale } from '../prefs.ts';
 import { type Asked, useAnswer, useAsk, useStatus } from '../use.ts';
 import { peaksOf } from './logic.ts';
 import { EventRow, lastLook, MOST_EVENTS, Peaks, percentOf, spanOf, TimeBar, useLook } from './shared.tsx';
@@ -110,6 +111,7 @@ function Graphs({
   young: boolean;
   oldest: number | null;
 }) {
+  const scale = useScale();
   const { machine } = useScreen();
   const navigate = useNavigate();
   const curves = curvesOf(series);
@@ -130,7 +132,7 @@ function Graphs({
     ['Network', [{ name: 'Down', points: curves.received }, { name: 'Up', points: curves.sent }], { format: speed, base: 1024 }],
     ['Disk', [{ name: 'Read', points: curves.read }, { name: 'Written', points: curves.written }], { format: speed, base: 1024 }],
     ['Graphics card', [{ points: curves.graphics }], { format: share, top: 100 }],
-    ['Heat', [{ points: curves.heat }], { format: (value) => heat(value, 'C'), top: hottest }],
+    ['Heat', [{ points: curves.heat }], { format: (value) => heat(value, scale), top: hottest }],
     ['Power', [{ points: watts }], { format: (value) => power(value) }],
     ['Battery', [{ points: curves.battery }], { format: share, top: 100 }],
   ];
@@ -271,6 +273,7 @@ function Happened({ of, range, end, keptFor }: { of: Asked<Event[]>; range: Rang
 const NAMES = { cpu: 'CPU', received: 'Received', sent: 'Sent', read: 'Read', written: 'Written', graphics: 'Graphics card' };
 
 function Records({ range, end, past }: { range: Range; end: number | null; past: { range: TimeRange; series: Series[] } }) {
+  const scale = useScale();
   const { machine } = useScreen();
   const curves = curvesOf(past.series);
   const shown = busiestMoments(curves).map(({ what }) => NAMES[what]);
@@ -289,7 +292,7 @@ function Records({ range, end, past }: { range: Range; end: number | null; past:
         </Link>
       }
     >
-      <Peaks peaks={peaksOf(curves).filter((peak) => shown.includes(peak.name))} range={past.range} step={step} />
+      <Peaks peaks={peaksOf(curves, [], scale).filter((peak) => shown.includes(peak.name))} range={past.range} step={step} />
     </Section>
   );
 }

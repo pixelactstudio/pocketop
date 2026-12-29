@@ -8,6 +8,7 @@ import { highestToday } from '@pocketop/client/range.ts';
 import type { Alert } from '@pocketop/protocol';
 
 import { Icon } from '../parts.tsx';
+import { useScale } from '../prefs.ts';
 import { useAnswer } from '../use.ts';
 import { CHIPS, type Chip, fullestFirst, gpuOf, largestOf, layerColors, speeds } from './live-data.ts';
 import { Beside, Figure, Head } from './stage.tsx';
@@ -145,6 +146,7 @@ export const Sign = ({ of }: { of: Alert | undefined }) =>
   ) : null;
 
 export function GpuHead({ live }: Stage) {
+  const scale = useScale();
   const gpu = gpuOf(live);
   if (!gpu) return null;
   if (gpu.asleep) {
@@ -163,7 +165,7 @@ export function GpuHead({ live }: Stage) {
     <Head name="Graphics card" beside={figure ? <Beside name="Memory" figure={figure} after={after.join(' ')} /> : null}>
       <Figure number={gpu.usage === null ? '–' : share(gpu.usage)} />
       <div className="below">
-        {[gpu.celsius !== null && heat(gpu.celsius, 'C'), gpu.watts !== null && power(gpu.watts)].filter(Boolean).join(', ') ||
+        {[gpu.celsius !== null && heat(gpu.celsius, scale), gpu.watts !== null && power(gpu.watts)].filter(Boolean).join(', ') ||
           clean(gpu.name)}
       </div>
     </Head>

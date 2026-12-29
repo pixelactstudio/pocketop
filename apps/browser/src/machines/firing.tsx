@@ -16,6 +16,7 @@ import { Section } from '../parts/page.tsx';
 import { Item, LinkItem } from '../parts/rows.tsx';
 import { Nothing, Waiting } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
+import { useScale } from '../prefs.ts';
 import type { Machine } from '../session.ts';
 import { ShellContext } from '../shell.tsx';
 import { useAnswer } from '../use.ts';
@@ -45,12 +46,13 @@ const COLUMNS: Column<Firing>[] = [
 ];
 
 function FiringRow({ machine, connection, state, alert, times, isQuiet, now }: Firing & { now: number }) {
+  const scale = useScale();
   const navigate = useNavigate();
   const online = state.status === 'online';
   // A rule of one value says what it is now, as on the page of the machine.
   const rules = useAnswer(`rules ${state.edits}`, online, () => connection.rules(), 0, connection).data;
   const rule = rules?.find((one) => one.settings.name === alert.rule);
-  const said = saidOf(cleanText(presentText(alert, rule, state.live, 'C'), 200)).line;
+  const said = saidOf(cleanText(presentText(alert, rule, state.live, scale), 200)).line;
   const name = clean(machine.name);
   const to = { to: '/machines/$id/alerts', params: { id: machine.id } } as const;
   return (

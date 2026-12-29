@@ -8,7 +8,6 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useShown } from './alerts/ignored.ts';
 import { useApp } from './context.ts';
 import { List } from './list.tsx';
-import { session } from './login.ts';
 import { Icon, LogoMark, RingWithDot, SystemSign } from './parts.tsx';
 import { ConfirmHost } from './parts/dialog.tsx';
 import { Toasts } from './parts/toast.tsx';
@@ -161,16 +160,9 @@ export function Shell() {
             <span>Add a machine</span>
           </Link>
           <Bell machines={machines} />
-          <button className="icon-button" popoverTarget="menu" aria-label="Settings">
+          <Link to="/settings" className="icon-button" aria-label="Settings">
             <Icon name="settings" />
-          </button>
-          <div id="menu" popover="auto" className="menu">
-            <button onClick={() => void session.signOut()}>Sign out</button>
-            <a href="/licenses.txt" target="_blank" rel="noreferrer">
-              Licences
-              <span>Simple Icons, Lucide, Geist</span>
-            </a>
-          </div>
+          </Link>
         </header>
         <div className="shell">
           {isMachine ? (

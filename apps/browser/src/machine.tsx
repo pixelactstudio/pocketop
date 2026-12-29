@@ -19,6 +19,7 @@ import { LiveGraph } from './live-graph.tsx';
 import { Icon } from './parts.tsx';
 import { Headline, Sign } from './parts/heads.tsx';
 import { CHIPS, type Chip, fullestFirst, gpuOf, graphOf, physicalOf, programsOf, speeds } from './parts/live-data.ts';
+import { type Scale, useScale } from './prefs.ts';
 import { Programs } from './programs.tsx';
 import { useAnswer, useWatch } from './use.ts';
 import { worst } from './words.ts';
@@ -61,7 +62,7 @@ const value = (number: string, unit?: string, sign?: ReactNode) => (
   </>
 );
 
-function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | undefined): Measure[] {
+function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | undefined, scale: Scale): Measure[] {
   const { cpu, memory, disks, temperatures, batteries } = live;
   const physical = physicalOf(live);
   const [down, up] = speeds(live, 'network');
@@ -115,7 +116,7 @@ function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | un
         ? undefined
         : [
             gpu.memoryUsed !== null && gpu.memoryTotal !== null && partOf(gpu.memoryUsed, gpu.memoryTotal),
-            gpu.celsius !== null && heat(gpu.celsius, 'C'),
+            gpu.celsius !== null && heat(gpu.celsius, scale),
             gpu.watts !== null && power(gpu.watts),
           ]
             .filter(Boolean)
@@ -126,8 +127,8 @@ function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | un
       page: 'heat',
       icon: 'heat',
       title: 'Heat',
-      second: [clean(sensor.label), sensor.critical !== null && `limit ${heat(sensor.critical, 'C')}`].filter(Boolean).join(', '),
-      value: value(heat(sensor.celsius, 'C')),
+      second: [clean(sensor.label), sensor.critical !== null && `limit ${heat(sensor.critical, scale)}`].filter(Boolean).join(', '),
+      value: value(heat(sensor.celsius, scale)),
     },
     drawn !== null && {
       page: 'power',
@@ -193,6 +194,7 @@ function Measures({ rows, choose }: { rows: Measure[]; choose?: (chip: Chip) => 
 // ---- The screen.
 
 export default function Overview() {
+  const scale = useScale();
   const { machine, connection, state, online, gone, now } = useScreen();
   useWatch(NEEDS);
   const { live, recent, alerts } = state;
@@ -223,7 +225,7 @@ export default function Overview() {
   };
   const chip = has[chosen] ? chosen : 'cpu';
   const at = live.time ? clock(live.time) : '';
-  const rows = measuresOf(live, alerts, energyToday);
+  const rows = measuresOf(live, alerts, energyToday, scale);
   const programs = programsOf(live.processes);
   const stage = { live, recent, alerts, connection, online, now };
 
@@ -251,7 +253,7 @@ export default function Overview() {
           <Link to="/machines/$id/alerts" params={{ id: machine.id }} className={`alert-line ${alert.severity}`}>
             <Icon name={alert.severity} />
             <span className="said">
-              {saidOf(cleanText(presentText(alert, rules?.find((rule) => rule.settings.name === alert.rule), live, 'C'), 200)).line}
+              {saidOf(cleanText(presentText(alert, rules?.find((rule) => rule.settings.name === alert.rule), live, scale), 200)).line}
             </span>
             <span className="since quiet">{since(alert.since, now)}</span>
             <Icon name="next" size={16} />

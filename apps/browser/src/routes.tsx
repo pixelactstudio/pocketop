@@ -253,6 +253,7 @@ const routeTree = root.addChildren([
   top('/add', () => import('./machines/add.tsx')),
   top('/alerts', () => import('./machines/firing.tsx')),
   top('/all', () => import('./machines/all.tsx')),
+  top('/settings', () => import('./settings/browser.tsx')),
   // All the pages that show the parts, only while the page is being worked on.
   ...(import.meta.env.DEV ? [top('/dev/parts', () => import('./dev/parts.tsx'))] : []),
   machine.addChildren([

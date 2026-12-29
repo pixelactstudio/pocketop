@@ -15,6 +15,7 @@ import { Facts } from '../parts/rows.tsx';
 import { Beside, Figure, Head } from '../parts/stage.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
+import { useScale } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
 import { around } from './sensors.ts';
 import { Detail, Recorded } from './shared.tsx';
@@ -23,6 +24,7 @@ const NEEDS = { temperatures: true, fans: true };
 const DAY = 86_400_000;
 
 export default function Heat() {
+  const scale = useScale();
   const { connection, machine, state } = useScreen();
   useWatch(NEEDS);
   const came = useCame('temperatures');
@@ -79,18 +81,18 @@ export default function Heat() {
                   sensor.left === null || sensor.at === null ? null : (
                     <Beside
                       name="Closest in 24 hours"
-                      figure={degrees(Math.abs(sensor.left), 'C')}
+                      figure={degrees(Math.abs(sensor.left), scale)}
                       after={`${sensor.left < 0 ? 'over' : 'left'} at ${clock(sensor.at)}`}
                     />
                   )
                 }
               >
-                <Figure {...heatParts(sensor.celsius, 'C')} />
+                <Figure {...heatParts(sensor.celsius, scale)} />
                 <div className="below">
                   {clean(sensor.label)}
                   {limit !== null ? (
                     <span>
-                      {degrees(Math.abs(limit - sensor.celsius), 'C')} {sensor.celsius > limit ? 'above' : 'below'} its limit
+                      {degrees(Math.abs(limit - sensor.celsius), scale)} {sensor.celsius > limit ? 'above' : 'below'} its limit
                     </span>
                   ) : null}
                 </div>
@@ -102,8 +104,8 @@ export default function Heat() {
               data={{
                 samples: dots.map(({ time, value }) => ({ time, values: [value] })),
                 top,
-                words: ([value = 0]) => [heat(value, 'C')],
-                scale: [heat(top, 'C'), heat(top / 2, 'C')],
+                words: ([value = 0]) => [heat(value, scale)],
+                scale: [heat(top, scale), heat(top / 2, scale)],
               }}
             />
           </>
@@ -137,11 +139,11 @@ export default function Heat() {
                     </button>
                   </th>
                   <td className="details-degrees">
-                    <b>{heat(one.celsius, 'C')}</b>
+                    <b>{heat(one.celsius, scale)}</b>
                   </td>
-                  <td className="details-degrees details-wide">{heat(one.highest, 'C')}</td>
+                  <td className="details-degrees details-wide">{heat(one.highest, scale)}</td>
                   <td className="details-degrees">
-                    {one.critical === null ? <span className="dash">–</span> : heat(one.critical, 'C')}
+                    {one.critical === null ? <span className="dash">–</span> : heat(one.critical, scale)}
                   </td>
                 </tr>
               )}
@@ -170,8 +172,8 @@ export default function Heat() {
           return {
             figures: figures
               ? [
-                  { name: 'Average', value: heat(figures.average, 'C') },
-                  { name: 'Highest', value: heat(figures.peak, 'C') },
+                  { name: 'Average', value: heat(figures.average, scale) },
+                  { name: 'Highest', value: heat(figures.peak, scale) },
                 ]
               : [],
             main: points,
@@ -182,11 +184,11 @@ export default function Heat() {
                     name={`${clean(sensor.label)} over time`}
                     title={clean(sensor.label)}
                     lines={[{ points }]}
-                    format={(value) => heat(value, 'C')}
+                    format={(value) => heat(value, scale)}
                     top={values.top}
                     bottom={values.bottom}
                     gaps={off}
-                    limit={limit === null ? undefined : { value: limit, label: `Limit, ${heat(limit, 'C')}` }}
+                    limit={limit === null ? undefined : { value: limit, label: `Limit, ${heat(limit, scale)}` }}
                   />
                 ) : null}
                 {fans.map((fan) => (

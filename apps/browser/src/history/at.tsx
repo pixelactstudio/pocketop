@@ -32,6 +32,7 @@ import { Fold } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
+import { useScale } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
 import { EventRow, lastLook } from './shared.tsx';
 import './history.css';
@@ -45,6 +46,7 @@ const DAY = 1440 * MINUTE;
 const LEAST_RATE = 1024;
 
 export default function At() {
+  const scale = useScale();
   const { machine, connection, now } = useScreen();
   const navigate = useNavigate();
   const time = Number(useParams({ strict: false }).time);
@@ -104,7 +106,7 @@ export default function At() {
     figure('Read', curves.read, speedParts),
     figure('Written', curves.written, speedParts),
     figure('Graphics card', curves.graphics, percent),
-    figure('Heat', curves.heat, (value) => heatParts(value, 'C')),
+    figure('Heat', curves.heat, (value) => heatParts(value, scale)),
     figure('Power', watts, (value) => ({ number: value.toFixed(0), unit: 'W' })),
     figure('Battery', curves.battery, percent),
   ].filter((one) => one !== null);

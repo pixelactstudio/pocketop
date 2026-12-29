@@ -11,6 +11,7 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } fr
 import { useShown } from './alerts/ignored.ts';
 import { broken, nearest, paths, type Range, RANGES, snap, stepOf, ticks } from './graph.ts';
 import { Icon, RingWithDot, SystemLine, Words } from './parts.tsx';
+import { useScale } from './prefs.ts';
 import type { Machine } from './session.ts';
 import { useAnswer, useMachine, useNow, useStatus, useTitle, useWidth } from './use.ts';
 import { TROUBLE, troubleOf, troubleSaid, worst } from './words.ts';
@@ -25,6 +26,7 @@ const chosenWords = (range: Range, time: number) =>
 type Shared = { range: Range; now: number; time: number | null; width: number };
 
 function Row({ machine, hidden, range, now, time, width }: Shared & { machine: Machine; hidden: boolean }) {
+  const scale = useScale();
   const { connection, state } = useMachine(machine.id, NEEDS);
   const online = state.status === 'online';
   const trouble = troubleOf(state);
@@ -86,7 +88,7 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
     !isOld && memory && `memory ${memory}`,
     !isOld && disk && `${diskName} ${share(disk.percent)} full`,
     !isOld && physical.length > 0 && `${down!.number} ${down!.unit} down, ${up!.number} ${up!.unit} up`,
-    !isOld && sensor && heat(sensor.celsius, 'C'),
+    !isOld && sensor && heat(sensor.celsius, scale),
     !isOld && hasValues && `up ${uptime(live.uptimeSecs)}`,
   ];
 
@@ -194,7 +196,7 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
           </span>
           <span className="v heat">
             {sensor ? (
-              <b>{heat(sensor.celsius, 'C')}</b>
+              <b>{heat(sensor.celsius, scale)}</b>
             ) : (
               <span className="dash" title="No sensor">
                 –

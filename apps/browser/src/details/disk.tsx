@@ -21,6 +21,7 @@ import { RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { Figures } from '../parts/stage.tsx';
+import { useScale } from '../prefs.ts';
 import { AlertMe } from '../running/shared.tsx';
 import { useAsk, useWatch } from '../use.ts';
 import { Recorded } from './shared.tsx';
@@ -37,6 +38,7 @@ const AGO: Record<Range, string> = {
 };
 
 export default function Disk() {
+  const scale = useScale();
   const { connection, state, gone, now, machine } = useScreen();
   const { mount = '' } = useParams({ strict: false });
   useWatch(NEEDS);
@@ -62,7 +64,7 @@ export default function Disk() {
         >
           <Icon name={alert.severity} />
           <span className="said">
-            {saidOf(cleanText(presentText(alert, rules?.find((rule) => rule.settings.name === alert.rule), live, 'C'), 200)).line}
+            {saidOf(cleanText(presentText(alert, rules?.find((rule) => rule.settings.name === alert.rule), live, scale), 200)).line}
           </span>
           <span className="since quiet">{since(alert.since, now)}</span>
         </Link>

@@ -1,7 +1,7 @@
 // What the pages of the history add up and put into words.
 import type { State } from '@pocketop/client/connection.ts';
 import { hourOf } from '@pocketop/client/energy.ts';
-import { heat, midnight, power, share, speed } from '@pocketop/client/format.ts';
+import { heat, midnight, power, type Scale, share, speed } from '@pocketop/client/format.ts';
 import type { IconName } from '@pocketop/client/icons.ts';
 import type { By } from '@pocketop/client/measures.ts';
 import type { Curves } from '@pocketop/client/past.ts';
@@ -95,7 +95,7 @@ export type Peak = {
 };
 
 /** The highest value of each measurement, those that were never above zero left out. */
-export function peaksOf(curves: Curves, watts: Point[] = []): Peak[] {
+export function peaksOf(curves: Curves, watts: Point[] = [], scale: Scale = 'C'): Peak[] {
   const all: (Omit<Peak, 'value' | 'time'> & { points: Point[]; words: (value: number) => string })[] = [
     { name: 'CPU', icon: 'processor', points: curves.cpu, words: share, by: 'cpu' },
     { name: 'Memory', icon: 'memory', points: curves.memory, words: share, by: 'memory' },
@@ -104,7 +104,7 @@ export function peaksOf(curves: Curves, watts: Point[] = []): Peak[] {
     { name: 'Read', icon: 'disk', points: curves.read, words: speed, by: 'disk' },
     { name: 'Written', icon: 'disk', points: curves.written, words: speed, by: 'disk' },
     { name: 'Graphics card', icon: 'graphics', points: curves.graphics, words: share },
-    { name: 'Heat', icon: 'heat', points: curves.heat, words: (value) => heat(value, 'C') },
+    { name: 'Heat', icon: 'heat', points: curves.heat, words: (value) => heat(value, scale) },
     { name: 'Power', icon: 'power', points: watts, words: power },
   ];
   return all.flatMap(({ points, words, ...of }) => {
