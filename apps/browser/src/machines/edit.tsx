@@ -303,7 +303,7 @@ function Remove({
                 ) : (
                   <>
                     This page forgets {name} and the key for it. {name} is not changed and still lets this key in, until you run{' '}
-                    <code>{command}</code> there.
+                    <code className="machines-code">{command}</code> there.
                   </>
                 ),
                 action: 'Remove',

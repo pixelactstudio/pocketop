@@ -6,7 +6,9 @@
   .machines-head > .icon-button { margin-left: -8px; }
   .machines-head > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .machines-wrap > .sheet { --ground: var(--sheet); padding: 24px var(--in) 32px; }
-  .machines-wrap code { white-space: normal; overflow-wrap: anywhere; }
+  /* A command in a sentence breaks where it does not fit, also in a dialog, which is outside the page. */
+  .machines-wrap code,
+  .machines-code { white-space: normal; overflow-wrap: anywhere; }
 
   /* One column, and two where each has room for a command. */
   .machines-add,
