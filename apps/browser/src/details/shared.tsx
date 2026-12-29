@@ -1,0 +1,183 @@
+// What the pages of one measurement have in common: the live part on the dark stage, what uses it
+// now, and below that what was recorded.
+import { clean } from '@pocketop/client/check.ts';
+import { count } from '@pocketop/client/format.ts';
+import { topApps, topTotals, type By } from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import type { Metric, Point, Program } from '@pocketop/protocol';
+import { useNavigate } from '@tanstack/react-router';
+import { type ReactNode, useState } from 'react';
+
+import { useScreen } from '../context.ts';
+import { RANGES, type Range, timeWords } from '../graph.ts';
+import { Icon, ProgramMark } from '../parts.tsx';
+import { Ranges } from '../parts/controls.tsx';
+import { GraphGroup } from '../parts/graph.tsx';
+import { type Also, type Recorded as Data, useRecorded } from '../parts/history.ts';
+import { PageHead, Section } from '../parts/page.tsx';
+import { Fold, LinkItem } from '../parts/rows.tsx';
+import { Figures } from '../parts/stage.tsx';
+import { Answer, Nothing } from '../parts/states.tsx';
+import { useAsk } from '../use.ts';
+import './details.css';
+
+/** The head of a page, the live part on the dark stage, and the sheet below. */
+export function Detail({
+  title,
+  second,
+  actions,
+  stage,
+  children,
+}: {
+  title: string;
+  second?: ReactNode;
+  actions?: ReactNode;
+  /** The large number and the live graph. Left out while the machine is gone. */
+  stage?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { gone } = useScreen();
+  return (
+    <>
+      <div className="details-top">
+        <PageHead title={title} second={second} actions={actions} />
+      </div>
+      {stage && !gone ? <div className="details-stage">{stage}</div> : null}
+      <div className="sheet page">{children}</div>
+    </>
+  );
+}
+
+/** A page about something that the machine does not have or cannot tell. */
+export const Missing = ({ title, says }: { title: string; says: string }) => (
+  <Detail title={title}>
+    <Nothing>{says}</Nothing>
+  </Detail>
+);
+
+/** The programs that take the most of one thing now. */
+export function Using({
+  programs,
+  value,
+  processes,
+}: {
+  /** The largest first, and only those that take anything. */
+  programs: readonly Program[];
+  value: (program: Program) => ReactNode;
+  /** How many processes there are in all. */
+  processes: number;
+}) {
+  const { machine } = useScreen();
+  if (programs.length === 0) return null;
+  return (
+    <Section
+      title="Using it now"
+      aside={
+        <LinkItem to="/machines/$id/running" params={{ id: machine.id }} name={`All ${count(processes)} processes`} className="details-all" />
+      }
+    >
+      <Fold items={programs} keyOf={(one) => JSON.stringify([one.name, one.user, one.service, one.container])} label="Programs">
+        {(program) => (
+          <LinkItem
+            to="/machines/$id/running/app/$name"
+            params={{ id: machine.id, name: program.name }}
+            mark={<ProgramMark name={program.name} inside={program.container ?? program.service} />}
+            name={clean(program.name)}
+            second={clean(program.container ?? program.service ?? program.user)}
+            value={value(program)}
+          />
+        )}
+      </Fold>
+    </Section>
+  );
+}
+
+/** The average and the peak of one curve. */
+export function figuresOf(points: readonly Point[], text: (value: number) => string) {
+  const found = summary([...points]);
+  if (!found) return [];
+  return [
+    { name: 'Average', value: text(found.average) },
+    { name: 'Peak', value: text(found.peak) },
+  ];
+}
+
+const HOUR = 3_600_000;
+const ALL: Range[] = ['1h', '24h', '7d', '30d', '1y'];
+
+/** What the machine recorded, over an hour to a year. */
+export function Recorded<A = undefined>({
+  metrics,
+  also,
+  by,
+  initial = '24h',
+  draw,
+}: {
+  metrics: Metric[];
+  /** What to ask for besides the metrics, over the same time. */
+  also?: Also<A>;
+  /** What the row "What ran" names first. Without it there is no such row. */
+  by?: By;
+  initial?: Range;
+  draw: (data: Data & { also: A }) => {
+    figures?: { name: string; value: string; unit?: string }[];
+    /** Stands above the graphs, such as which colour is which. */
+    above?: ReactNode;
+    graphs: ReactNode;
+    /** The curve whose peak the row "What ran" is about. */
+    main?: readonly Point[];
+  };
+}) {
+  const { machine } = useScreen();
+  const navigate = useNavigate();
+  const [range, setRange] = useState<Range>(initial);
+  const recorded = useRecorded(range, metrics, also);
+  const pick = (time: number) =>
+    void navigate({ to: '/machines/$id/history/at/$time', params: { id: machine.id, time: String(Math.round(time)) } });
+
+  return (
+    <Section title="Recorded" aside={<Ranges ranges={ALL} value={range} onChange={setRange} />}>
+      <Answer of={recorded} height={264}>
+        {(data) => {
+          const { figures, above, graphs, main } = draw(data);
+          const peak = main ? summary([...main]) : null;
+          return (
+            <>
+              {figures?.length ? <Figures figures={figures} /> : null}
+              {above}
+              <GraphGroup range={data.range} onPick={pick}>
+                {graphs}
+              </GraphGroup>
+              {by && peak && peak.peak > 0 ? (
+                <WhatRan time={peak.at} range={range} by={by} />
+              ) : null}
+            </>
+          );
+        }}
+      </Answer>
+    </Section>
+  );
+}
+
+/** What used the most at the highest moment. It opens that moment in the history. */
+function WhatRan({ time, range, by }: { time: number; range: Range; by: By }) {
+  const { machine, connection } = useScreen();
+  const { span, points } = RANGES[range];
+  // A point that stands for hours holds too much for one reading of the processes.
+  const covers = span / points >= 6 * HOUR ? span / points : 0;
+  const ran = useAsk(`ran ${by} ${time} ${covers}`, async () =>
+    covers
+      ? topTotals(await connection.usage({ from: time, to: time + covers }), by)
+      : topApps((await connection.processesAt(time)).processes, by),
+  );
+  return (
+    <LinkItem
+      to="/machines/$id/history/at/$time"
+      params={{ id: machine.id, time: String(Math.round(time)) }}
+      icon="history"
+      name={`What ran at the peak, ${timeWords(time, span)}`}
+      second={ran.data ? clean(ran.data.join(', ')) || 'Nothing used it' : undefined}
+      value={<Icon name="next" size={16} />}
+    />
+  );
+}
