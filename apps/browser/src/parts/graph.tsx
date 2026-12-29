@@ -38,6 +38,8 @@ export type Limit = {
   severity?: 'warning' | 'critical';
   /** With this, the line can be moved. */
   onChange?: (value: number) => void;
+  /** By how much one press of a key moves it. A hundredth of the graph unless given. */
+  step?: number;
 };
 
 export type Mark = { time: number; severity: 'info' | 'warning' | 'critical'; text: string };
@@ -423,7 +425,7 @@ function Grip({
       </span>
     );
   }
-  const step = (top - bottom) / 100;
+  const step = limit.step ?? (top - bottom) / 100;
   const clamp = (value: number) => Math.min(top, Math.max(bottom, Math.round(value / step) * step));
   const drag = (event: PointerEvent<HTMLButtonElement>) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
