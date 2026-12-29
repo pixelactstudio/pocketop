@@ -305,10 +305,11 @@ On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there
 `/usr/local/bin/pkt`, also with the package.
 
 `uninstall` also turns off [`pocketop web --always on`](web.md#keep-it-on) of the user who runs it
-through `sudo`, and stops [Tailscale passing it on](web.md#from-a-phone-or-another-computer). If Tailscale
-needs an administrator for that, `uninstall` prints the command and does not run it. Other users run
-`pocketop web --always off` themselves, and so does whoever removes only the program. The logins and machines of the page stay in [your own folder](security.md#what-is-kept-where),
-also with `--purge`.
+through `sudo`, and stops [Tailscale passing it on](web.md#from-a-phone-or-another-computer). If
+Tailscale needs an administrator for that, `uninstall` prints the command and does not run it. Other
+users run `pocketop web --always off` themselves, and so does whoever removes only the program. The
+logins and machines of the page stay in [your own folder](security.md#what-is-kept-where), also with
+`--purge`.
 
 For packages, remove the package. `apt purge` also deletes config and history. With `dnf`,
 `zypper` and `pacman`, run `sudo pocketop uninstall --purge` before that to delete them.

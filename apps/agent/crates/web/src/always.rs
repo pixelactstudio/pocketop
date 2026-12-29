@@ -51,7 +51,7 @@ pub async fn turn_on(options: Options) -> Result<(), String> {
     let link = hand_over(&store, port, TIMES.code, options.control, None).await?;
     say(&format!(
         "\nOpen this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n{}",
-        may(options.control)
+        may(options.control, "pocketop web")
     ));
     if options.open {
         open_browser(&link);

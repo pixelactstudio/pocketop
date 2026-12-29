@@ -277,7 +277,7 @@ pub async fn run(options: Options) -> Result<(), String> {
                 say(&format!(
                     "`pocketop web` already runs. Open this link in your browser. It works once, \
                      for 5 minutes:\n\n    {link}\n\n{}\n",
-                    may(options.control)
+                    may(options.control, "pocketop web")
                 ));
                 if options.open {
                     open_browser(&link);
@@ -310,7 +310,7 @@ pub async fn run(options: Options) -> Result<(), String> {
         say(&format!(
             "Open this link in your browser. It works once, for 5 minutes:\n\n    {link}\n\n\
              {}\nPress Ctrl-C to stop.",
-            may(options.control)
+            may(options.control, "pocketop web")
         ));
         if options.open {
             open_browser(&link);
@@ -362,14 +362,17 @@ async fn serve(server: Arc<Server>, listener: TcpListener, stop: impl Future<Out
     while connections.join_next().await.is_some() {}
 }
 
-/// What the link may do, in one line.
-fn may(control: bool) -> &'static str {
+/// What the link may do, in one line. `command` is what gave it.
+fn may(control: bool, command: &str) -> String {
     if control {
         "This link may also change what the machine allows: end processes, restart services, change \
          alert rules and more. That right ends 12 hours after the sign-in."
+            .into()
     } else {
-        "This link may look, read logs and add machines. To change things, use `pocketop web \
-         --control`."
+        format!(
+            "This link may look, read logs and add machines. To change things, use `{command} \
+             --control`."
+        )
     }
 }
 

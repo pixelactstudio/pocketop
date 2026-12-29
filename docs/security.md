@@ -115,8 +115,8 @@ any other address.
 
 Stop `pocketop web`, delete `web.json` from [the folder below](#what-is-kept-where) and start it again.
 With `--always on` or `--tailscale on`, run `pocketop web --always off` first, and the command that you
-used again after it. Every browser then
-needs a new link. Do this when somebody else used one of your links.
+used again after it. Every browser then needs a new link. Do this when somebody else used one of your
+links.
 
 ### What is kept where
 

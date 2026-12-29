@@ -51,7 +51,7 @@ pub async fn turn_on(options: Options) -> Result<Option<String>, String> {
     let link = hand_over(&store, port, TIMES.code, options.control, Some(&address)).await?;
     say(&format!(
         "\nOpen this link on the other device. It works once, for 5 minutes:\n\n    {link}\n\n{}",
-        may(options.control)
+        may(options.control, "pocketop web --tailscale on")
     ));
     Ok(Some(link))
 }
@@ -75,11 +75,23 @@ pub fn turn_off(port: Option<u16>) -> Result<(), String> {
 }
 
 /// Takes back a port that the page leaves, for `--always off` and another `--port`: whatever takes
-/// it later must not be passed on to the tailnet. Silent without Tailscale, when it is not
-/// connected, and when it does not pass the page on there. True when it did.
+/// it later must not be passed on to the tailnet. Silent without Tailscale, and when it does not
+/// pass the page on there. True when it did.
 pub fn leave(port: u16, can_ask: bool) -> bool {
-    let Some(node) = find().and_then(|program| Node::find(program).ok()) else {
+    let Some(program) = find() else {
         return false;
+    };
+    let Ok(node) = Node::find(program.clone()) else {
+        // Not connected, it changes nothing, but goes on with it later.
+        let still = json(&program, &["serve", "status", "--json"])
+            .is_ok_and(|config| is_kept(&config, port));
+        if still {
+            say(&format!(
+                "Tailscale is not connected, so it could not be told to stop passing port {port} \
+                 on. Once it is connected again, run `tailscale serve --https={port} off`."
+            ));
+        }
+        return still;
     };
     match node.remove(port, can_ask) {
         Ok(false) => return false,
@@ -212,6 +224,15 @@ fn is_ours(config: &Value, name: &str, port: u16) -> bool {
                 .get("/")
                 .is_some_and(|handler| handler["Proxy"] == target(port))
     })
+}
+
+/// Whether the page is what is passed on at the port, when Tailscale does not say the name of this
+/// computer.
+fn is_kept(config: &Value, port: u16) -> bool {
+    let hosts = config["Web"].as_object().into_iter().flatten();
+    hosts
+        .filter_map(|(host, _)| host.strip_suffix(&format!(":{port}")))
+        .any(|name| is_ours(config, name, port))
 }
 
 /// This computer in its tailnet, through the `tailscale` program.
@@ -397,6 +418,9 @@ mod tests {
             assert_eq!(entry(&nothing, NAME, 9000), Entry::Free, "{nothing}");
         }
         assert_eq!(entry(&ours, NAME, 9000), Entry::Ours);
+        // Also without the name of this computer.
+        assert!(is_kept(&ours, 9000));
+        assert!(!is_kept(&ours, 900) && !is_kept(&json!(null), 9000));
 
         let mut more = ours.clone();
         more["Web"][format!("{NAME}:9000")]["Handlers"]["/api"] = json!({ "Proxy": "x" });
