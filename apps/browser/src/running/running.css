@@ -16,6 +16,18 @@
   .running-c-user { width: 120px; overflow: hidden; text-overflow: ellipsis; }
   .running-table tbody td.running-c-user { padding-left: 12px; }
   .running-gap:hover > * { background: var(--ground); box-shadow: none; }
+  /* Two by two where the panel is narrow, and not three and one. */
+  .running-figures .figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 24px; }
+  .running-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-faint); border-radius: 4px; }
+  .running-link:hover { text-decoration-color: currentColor; }
+  .item.running-branch { padding-left: calc(12px + var(--depth) * 16px); }
+  .running-span { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .running-span > span:nth-child(2) { display: flex; }
+  .running-span button:disabled { opacity: 0.35; cursor: default; }
+  .running-span > .quiet { margin-left: auto; }
+  /* The live graph goes from edge to edge of the page or panel that it stands in. */
+  .running-live { --stage: var(--sheet); --pad: var(--in-left); margin: 0 calc(-1 * var(--in-right)) 0 calc(-1 * var(--in-left)); }
+  .running-live > .chips { padding: 12px var(--in-right) 0 var(--in-left); }
   .running-gone { opacity: 0.5; }
   .running-table tbody tr:has(a[aria-current]) > * { background: var(--raised); }
   .running-table tbody tr:has(a[aria-current]) > :first-child { box-shadow: -10px 0 0 var(--raised); }
