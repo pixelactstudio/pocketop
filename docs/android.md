@@ -116,6 +116,9 @@ thing already, it opens that one. This needs the right to change alert rules.
   order. New machines go to the end.
 - **Hold a machine** and let go to rename it, change its tags, connect again or remove it. Once you have
   your own order, **Sort by alerts and name** there brings the automatic one back.
+- **Pin a graphics card** when a machine has several: open the graphics card from the overview, choose a card
+  and tap the pin at the top. The overview then always shows that card, also while it is asleep. Tap the
+  pin again and it shows the first card that is awake. A sign marks the card that is on the overview.
 - **Hold a live graph** and it stops. Move the finger to read a value. It goes on when you let go.
 - **Keep the screen on** in the settings holds the screen on while you watch live values.
 - **What is new** opens once by itself after an update that has something to show, with moving pictures.
