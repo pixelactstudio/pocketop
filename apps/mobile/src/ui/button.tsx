@@ -201,13 +201,15 @@ export function Chips<T extends string>({
   /** Such as the chip that says by what is counted. It stands at the right when there is room. */
   end?: ReactNode;
 }>) {
+  const pane = use(PaneWidth);
+  const narrow = pane !== null && pane < 400;
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
-      contentContainerStyle={[styles.chips, { paddingTop: top, paddingBottom: bottom }]}
+      contentContainerStyle={[styles.chips, narrow && styles.close, { paddingTop: top, paddingBottom: bottom }]}
       // A row of chips is as high as its chips, not as high as the room it gets.
       style={styles.stay}
     >
@@ -312,8 +314,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
-  nearer: { paddingHorizontal: 7 },
+  nearer: { paddingHorizontal: 6 },
   chips: { paddingHorizontal: 16, gap: 3, flexGrow: 1 },
+  close: { gap: 1 },
   stay: { flexGrow: 0, flexShrink: 0 },
   end: { flexGrow: 1, flexDirection: 'row', justifyContent: 'flex-end' },
   segments: { flexDirection: 'row', borderRadius: 22, padding: 4 },

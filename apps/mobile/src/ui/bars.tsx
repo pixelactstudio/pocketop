@@ -1,6 +1,6 @@
 // The top of every screen, the tabs of a machine, and what belongs to them.
 import { useIsFocused } from 'expo-router';
-import { useEffect, type ReactNode } from 'react';
+import { use, useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { useIsHeld } from '../held.ts';
 import { useAwake } from './awake.ts';
 import { Icon, type IconName } from './icon.tsx';
 import { EASE, useReducedMotion } from './motion.ts';
-import { RAIL } from './panes.ts';
+import { PaneWidth, RAIL } from './panes.ts';
 import { Text } from './text.tsx';
 import { space, type, useTheme } from './theme.ts';
 import { isAway } from './touched.ts';
@@ -130,6 +130,7 @@ export function TopBar({
 }) {
   const theme = useTheme();
   const { top } = useSafeAreaInsets();
+  const pane = use(PaneWidth);
   const titleKind = start ? 'title' : 'bar';
   // With large system text a title takes one more line and the machine stands below it, uncut.
   const large = useWindowDimensions().fontScale > 1.15;
@@ -140,7 +141,8 @@ export function TopBar({
         style={[
           styles.bar,
           (start || search) && styles.tall,
-          { paddingLeft: start || !onBack ? 16 : 4, paddingRight: actions ? 12 : 16 },
+          // A pane can end at the fold, which nothing to tap comes closer to than 16.
+          { paddingLeft: start || !onBack ? 16 : 4, paddingRight: actions && pane === null ? 12 : 16 },
           search && styles.searching,
         ]}
       >
