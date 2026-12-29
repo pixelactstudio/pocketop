@@ -22,6 +22,12 @@
   .running-c-count { width: 80px; }
   .running-c-status { width: 200px; overflow: hidden; text-overflow: ellipsis; }
   .running-table tbody td.running-c-status { padding-left: 12px; }
+  /* Every number is to be read, so a long list of them breaks. */
+  .running-c-ports { width: 144px; white-space: normal; }
+  .running-c-place { width: 152px; overflow: hidden; text-overflow: ellipsis; }
+  .running-c-address { width: 184px; overflow: hidden; text-overflow: ellipsis; }
+  .running-table tbody td.running-c-place, .running-table tbody td.running-c-address { padding-left: 12px; }
+  .running-narrow { display: none; }
   .running-gap:hover > * { background: var(--ground); box-shadow: none; }
   /* Two by two where the panel is narrow, and not three and one. */
   .running-figures .figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 24px; }
@@ -62,7 +68,7 @@
   }
 
   @container running (max-width: 899px) {
-    .running-c-count { display: none; }
+    .running-c-count, .running-c-address { display: none; }
     .running-c-status { width: 160px; }
   }
   @container running (max-width: 759px) {
@@ -75,6 +81,9 @@
     .running-table .c-cpu { width: 88px; }
     .running-table .c-memory { width: 76px; }
     .running-c-state { width: 72px; }
+    .running-c-place, .running-wide { display: none; }
+    .running-narrow { display: inline; }
+    .running-c-ports { width: 96px; }
     .running-c-status, .running-table .running-c-spare { display: none; }
     .running-member { padding-left: calc(22px + var(--depth) * 10px); }
   }
