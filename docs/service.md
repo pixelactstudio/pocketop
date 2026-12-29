@@ -95,7 +95,8 @@ flowchart TB
 **The agent has no web server.** It opens no port until you [pair a
 device](install.md#paired-devices), and then only in the network you choose. The page in the browser comes
 from [`pocketop web`](web.md), a program of its own that runs as you, only when you start it or have it start
-with your login, and listens on this computer only.
+with your login, and listens on this computer only. Only [Tailscale can pass it
+on](web.md#from-a-phone-or-another-computer), if you say so.
 
 **Use `pocketop api`, not the socket.** The socket is between the parts of one version of Pocketop.
 `pocketop api` adds what the agent leaves to you, such as logs and ending processes, works without the

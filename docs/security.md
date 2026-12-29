@@ -63,7 +63,8 @@ can only be changed in the config file.
 [`pocketop web`](web.md) shows this computer and the machines that you pair with it on a page in the
 browser. It runs with your rights, and only while you run it, or from your login on after
 [`pocketop web --always on`](web.md#keep-it-on). It listens on `127.0.0.1`, so other machines cannot
-reach it. The page loads nothing from other servers.
+reach it, unless you [let Tailscale pass it on](#a-proxy-in-front). The page loads nothing from other
+servers.
 
 On Linux and macOS, it refuses to run as root. On Windows it does not: started in a PowerShell that runs
 as administrator, the page has the rights of an administrator on this computer. So do not start it there.
@@ -113,7 +114,8 @@ any other address.
 ### End all logins
 
 Stop `pocketop web`, delete `web.json` from [the folder below](#what-is-kept-where) and start it again.
-With `--always on`, run `pocketop web --always off` first, and `on` again after it. Every browser then
+With `--always on` or `--tailscale on`, run `pocketop web --always off` first, and the command that you
+used again after it. Every browser then
 needs a new link. Do this when somebody else used one of your links.
 
 ### What is kept where
@@ -147,10 +149,17 @@ machine in the page only forgets it on this computer. So that the machine refuse
 
 ### A proxy in front
 
-A proxy, such as [`tailscale serve`](web.md#from-a-phone-or-another-computer), changes who can reach the
-page: `pocketop web` still listens on `127.0.0.1` only, and the proxy passes it on. Whoever reaches the
-proxy can load the page and see the version of Pocketop, but cannot sign in without a link. A login has the
-same rights on every way. `tailscale funnel` would open the page to the whole internet, so do not use it.
+[`pocketop web --tailscale on`](web.md#from-a-phone-or-another-computer) lets Tailscale pass the page on to
+your tailnet. Pocketop sets up no other way in: `pocketop web` still listens on `127.0.0.1` only. Whoever
+reaches the page this way can load it and see the version of Pocketop, but cannot sign in without a link.
+A login has the same rights on every way.
+
+`tailscale funnel` would open the page to the whole internet, so do not use it. `--tailscale on` refuses
+when Funnel is already on for the port.
+
+Tailscale keeps passing the port on while the page does not run, such as after a restart before you log
+in. Whatever program has the port then is what your tailnet reaches. `pocketop web --tailscale off` and
+`--always off` end that.
 
 ## The Android app
 

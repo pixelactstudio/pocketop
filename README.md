@@ -97,16 +97,17 @@ is called a face. Ten are ready-made, and `pocketop face new mine` writes a smal
 change as you like: see [docs/faces.md](docs/faces.md).
 
 **In the browser.** The page is live, with the history, processes, services, logs and alerts. It runs on
-your computer, and only that computer can reach it:
+your computer, and only that computer can reach it, until you let your other devices in:
 
 ```sh
 pocketop web              # prints a link that works once, and opens it
 pocketop web --control    # the link may also end processes, restart services and change alerts
+pocketop web --tailscale on   # your phone and other computers reach it, over Tailscale
 ```
 
 To add another machine, run `pocketop pair` there and paste its link into the page.
-[docs/web.md](docs/web.md) says what the page can do, how to keep it on, and how to reach it from your
-phone over [Tailscale](https://tailscale.com).
+[docs/web.md](docs/web.md) says what the page can do, how to keep it on, and how
+[Tailscale](https://tailscale.com) passes it on.
 
 **Android app.** Pair it with the machine, over [Tailscale](https://tailscale.com) or in the local network:
 
@@ -172,7 +173,8 @@ pocketop telemetry off
 - Only the user who installed the agent, and administrators, can use it.
 - What you do in the interface, such as ending a process, happens with your own rights. So does what you
   do on the page in the browser with this computer.
-- `pocketop web` listens on this computer only. A browser signs in with a link that works once.
+- `pocketop web` listens on this computer only, and other devices reach it only through Tailscale, if
+  you say so. A browser signs in with a link that works once.
 - The agent opens no port until you pair a device. Then the agent listens only in the network you chose
   for it, with TLS and its own certificate. The QR code carries the fingerprint of
   that certificate, works once and expires after five minutes.

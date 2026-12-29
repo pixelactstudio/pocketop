@@ -45,8 +45,8 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop web --control` | The same, and the link also lets the browser end processes, restart services, and change alert rules, receivers and what is recorded, as far as [the computer or machine allows](web.md#what-the-page-may-do). That right ends after 12 hours, or when `pocketop web` stops |
 | `pocketop web --port <port>` | Uses another port than 7678. Without it, the port of the page that [starts with your login](web.md#keep-it-on), if that one runs |
 | `pocketop web --no-open` | Only prints the link |
-| `pocketop web --always on` | Starts the page [with your login](web.md#keep-it-on), and now. `off` stops it and removes that |
-| `pocketop web --url <address>` | Gives the link this address in place of `http://127.0.0.1:<port>`, for a proxy in front, and opens no browser. `http://` or `https://`, a host and perhaps a port |
+| `pocketop web --always on` | Starts the page [with your login](web.md#keep-it-on), and now. `off` stops it and removes that, also from Tailscale |
+| `pocketop web --tailscale on` | The same as `--always on`, and Tailscale [passes the page on](web.md#from-a-phone-or-another-computer) to your other devices. Prints the address and a link for them, also as a QR code. `off` stops passing it on, and the page stays on for this computer |
 
 To show another machine on the page, run `pocketop pair` there and give the link to the page. See
 [Add a machine](web.md#add-a-machine), and [From a phone or another computer](web.md#from-a-phone-or-another-computer)

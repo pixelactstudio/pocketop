@@ -5,8 +5,8 @@ description: How to open the page of `pocketop web`, what it shows, and what it 
 
 `pocketop web` shows your machines on a page in the browser, live, with their history, processes,
 services and alerts. The page is part of the program, so there is nothing else to install. Only this
-computer can reach it. There is no account and no server in between, and the page loads nothing from
-the internet.
+computer can reach it, until you [let your other devices in](#from-a-phone-or-another-computer). There is
+no account and no server of ours in between, and the page loads nothing from the internet.
 
 ## Open it
 
@@ -195,6 +195,9 @@ It runs as you, never as root or as part of the agent. `on` also prints a link, 
 For a new link later, run `pocketop web` or `pocketop web --control`. To change the port, run
 `--always on` again with `--port`.
 
+If Tailscale [passes the page on](#from-a-phone-or-another-computer), `off` ends that too. A new `--port`
+ends it for the old port.
+
 | | What it makes | Where `Signed in: …` and errors go |
 |---|---|---|
 | Linux | The systemd user unit `pocketop-web.service` | `journalctl --user -u pocketop-web` |
@@ -215,21 +218,29 @@ The page then runs for a long time, so sign out when you are done.
 ## From a phone or another computer
 
 The page listens on this computer only. [Tailscale](https://tailscale.com) can pass it on to your other
-devices in the same tailnet:
+devices in the same tailnet. Pocketop sets up no other way in.
 
 ```sh
-pocketop web --always on                          # or keep `pocketop web` running
-tailscale serve --bg 7678                         # on Linux, with sudo
-pocketop web --url https://atlas.example.ts.net   # a link for the other device
+pocketop web --tailscale on     # starts the page with your login, and lets your devices reach it
+pocketop web --tailscale off    # stops passing it on. The page stays on for this computer
 ```
 
-1. Use the address that `tailscale serve` prints in place of the example. `tailscale serve status` shows
-   it again. On Linux, `tailscale serve` needs `sudo`, unless you are the operator of Tailscale. With
-   another port than 7678, give that port.
-2. Open the link on the other device. It works once, for five minutes, and whoever uses it first gets in.
-3. To change things from there, add `--control` to the last command.
+`on` does what [`--always on`](#keep-it-on) does, and asks Tailscale to pass the page on. It prints the
+address, such as `https://atlas.tail1234.ts.net:7678`, and a link that signs in, also as a QR code.
 
-`tailscale serve --https=443 off` ends it.
+1. Scan the code with the other device, or open the link there. It works once, for five minutes, and
+   whoever uses it first gets in.
+2. For a new link, run `pocketop web --tailscale on` again. With `--control`, the link may also
+   [change things](#what-the-page-may-do).
+
+- Tailscale has to be installed and connected on this computer, and MagicDNS has to be on in your
+  tailnet.
+- On Linux, it may ask for your password. Tailscale lets only an administrator set this up, unless you are
+  its operator, so `sudo` runs `tailscale serve`.
+- The first time, Tailscale may show an address where you allow HTTPS for your tailnet. With HTTPS, the
+  names of your computers and of your tailnet appear in public logs of certificates.
+- The port is the same on both sides, 7678 without `--port`. If Tailscale already passes that port on to
+  something else, pick another one.
 
 The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only a link signs in,
 so give it to nobody else. Do not use `tailscale funnel`: it puts the page into the internet.
@@ -238,7 +249,8 @@ The [Android app](android.md) needs none of this. It connects to your machines i
 
 ## Privacy and security
 
-- The page listens on `127.0.0.1` only.
+- The page listens on `127.0.0.1` only. Other devices reach it only after
+  [`--tailscale on`](#from-a-phone-or-another-computer).
 - A browser signs in only with a link, which works once. This computer keeps only hashes of links and
   logins. **Sign out**, in the settings of this browser, ends a login.
 - On a computer that you share, use `--no-open` and copy the link yourself. Otherwise others can read it
@@ -277,6 +289,13 @@ then, the machine still lets the key in.
 | With `--always on`: a `pocketop web` already runs on the port | Stop that one with Ctrl-C, and run the command again |
 | With `--always on`: `cannot reach the systemd of your user` | Run it in a session of your own, not through `su` or `sudo` |
 | With `--always on`: the page does not answer | Read the log that the message names |
+| `this needs Tailscale` | [Install Tailscale](https://tailscale.com/download), sign in, and run the command again |
+| `Tailscale is not connected`, or `tailscale status --json` did not work | Open Tailscale, or run `tailscale up` |
+| `this computer has no name in your tailnet` | Turn on MagicDNS in the [DNS settings](https://login.tailscale.com/admin/dns) of the tailnet |
+| `Tailscale already passes port 7678 on to something else` | Pick another one with `--port`. `tailscale serve status` shows what has it |
+| `Tailscale Funnel opens port 7678 to the whole internet` | Run the command that the message names |
+| `Tailscale needs an administrator for this` | Run the command that it prints, or run yours again in a terminal, where `sudo` can ask for the password |
+| `Tailscale does not pass the page on yet` | Allow HTTPS for your tailnet, at the address that Tailscale shows or in its DNS settings, and run the command again |
 
 ### In the browser
 
