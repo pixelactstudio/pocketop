@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cleanLines, isAlert, isEvent } from './check.ts';
+import { cleanLines, isAlert, isBattery, isEvent } from './check.ts';
 
 test('cuts an alert that is too long, and does not drop it', () => {
   const alert = { rule: 'r'.repeat(65_000), subject: 's'.repeat(65_000), severity: 'critical', message: 'm'.repeat(65_000), since: 1 };
@@ -24,4 +24,13 @@ test('an event is cut to the same names as its alert', () => {
 
 test('a line of a log shows what it holds', () => {
   assert.equal(cleanLines('a\u202eb\u0000c\u200b\n\td\r'), 'abc\n\td');
+});
+
+test('a battery of an older agent does not say how worn it is', () => {
+  const old: Record<string, unknown> = { percent: 50, state: 'full', watts: null, secondsLeft: null };
+  assert.ok(isBattery(old));
+  assert.equal(old.health, null);
+  assert.equal(old.cycles, null);
+  assert.ok(isBattery({ ...old, health: 62.6, cycles: 212 }));
+  assert.ok(!isBattery({ ...old, health: '63%' }));
 });

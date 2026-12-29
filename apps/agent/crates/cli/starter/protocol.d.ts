@@ -27,6 +27,13 @@ export type Battery = {
   watts: number | null;
   /** Until empty when discharging, until full when charging. */
   secondsLeft: number | null;
+  /**
+   * How much of its original capacity a full battery still holds, as a whole number from 0 to
+   * 100. Nothing when the system does not tell.
+   */
+  health: number | null;
+  /** How many charge cycles it has been through. Nothing when the battery does not count them. */
+  cycles: number | null;
 };
 
 export type BatteryState = "charging" | "discharging" | "full" | "idle";
@@ -325,7 +332,9 @@ export type Metric =
   | "fan.rpm"
   | "battery.percent"
   | "battery.watts"
-  | "battery.discharging";
+  | "battery.discharging"
+  | "battery.health_percent"
+  | "battery.cycles";
 
 /**
  * Which metrics to collect. Everything is off by default, so a caller pays only for what it

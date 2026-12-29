@@ -28,7 +28,7 @@ const reading: Reading = {
   ],
   network: { down: 8.4 * MB, up: 1.9 * MB },
   disks: { read: 214 * MB, written: 61 * MB },
-  battery: { percent: 64, state: 'discharging', watts: 9, secondsLeft: 12_000 },
+  battery: { percent: 64, state: 'discharging', watts: 9, secondsLeft: 12_000, health: null, cycles: null },
   day: {
     cpu: curve(8, 12, 92, 34),
     memory: curve(50, 61),
@@ -117,7 +117,7 @@ test('writes the values as in the design', () => {
   ]);
   const slow = valuesOf({ ...reading, network: { down: 2 * MB, up: 5 * 1024 } });
   assert.equal(slow.network!.beside, '5 kB/s up');
-  const full = valuesOf({ ...reading, battery: { percent: 100, state: 'full', watts: null, secondsLeft: null } });
+  const full = valuesOf({ ...reading, battery: { percent: 100, state: 'full', watts: null, secondsLeft: null, health: null, cycles: null } });
   assert.deepEqual([full.battery!.beside, full.battery!.charging], ['Full', false]);
   assert.equal(valuesOf(null).cpu, null);
   const warm = valuesOf(reading, 'F').heat!;

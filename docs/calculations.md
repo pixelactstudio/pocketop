@@ -182,6 +182,17 @@ time left = (full − energy left) / power    charging
 
 On Windows, percent and time left come from the system, and there are no watts.
 
+How worn it is comes from what it holds when it is full, and what it was built for:
+
+```text
+health = full now / full when new × 100     rounded, at most 100
+```
+
+A new battery often holds a little more than it was built for, which counts as 100. When a battery does
+not tell one of the two, or says 0, there is no value. Charge cycles are what the battery counts, and 0
+means that it does not. Both change over months, so they are read every 10 minutes. Windows shows
+several batteries as one, so their capacities are added up, and there are no cycles.
+
 ## Between two recordings
 
 The history gets one value every 10 seconds. While somebody watches, there are ten readings in that

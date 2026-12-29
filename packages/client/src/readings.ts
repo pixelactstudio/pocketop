@@ -82,6 +82,10 @@ export function valuesOf(live: Live, what: string): Value[] {
       return each(batteries, position, (battery) => battery.watts);
     case 'battery.discharging':
       return each(batteries, position, (battery) => (battery.state === 'discharging' ? 1 : 0));
+    case 'battery.health_percent':
+      return each(batteries, position, (battery) => battery.health);
+    case 'battery.cycles':
+      return each(batteries, position, (battery) => battery.cycles);
     case 'process.cpu_percent':
       return each(processes, name, (process) => process.cpu);
     case 'process.memory_bytes':

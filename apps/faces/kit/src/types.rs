@@ -110,6 +110,9 @@ wire! {
         pub state: String,
         pub watts: Option<f32>,
         pub seconds_left: Option<u64>,
+        /// How much of its original capacity it still holds, 0 to 100.
+        pub health: Option<f32>,
+        pub cycles: Option<u32>,
     }
 
     #[derive(Default)]

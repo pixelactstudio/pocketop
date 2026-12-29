@@ -29,6 +29,7 @@ export const NEWS: readonly News[] = [
       { icon: 'updates', title: 'Updates say how they go', second: 'How far they are, and what came of them', picture: 'updates' },
       { icon: 'keep', title: 'Pin a graphics card', second: 'The overview then always shows that one' },
       { icon: 'network', title: 'A page for each network interface', second: 'With its own graph, history and addresses' },
+      { icon: 'battery', title: 'See how worn a battery is', second: 'How much of its original capacity it still holds' },
     ],
   },
   {

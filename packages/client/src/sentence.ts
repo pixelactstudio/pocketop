@@ -46,6 +46,8 @@ const WORDS: Record<string, Words> = {
   'battery.percent': { name: 'charge', any: 'a battery' },
   'battery.watts': { name: 'power', any: 'a battery' },
   'battery.discharging': { name: 'running down, 1 or 0,', any: 'a battery' },
+  'battery.health_percent': { name: 'original capacity', any: 'a battery', does: (amount) => `holds ${amount} of its original capacity` },
+  'battery.cycles': { name: 'charge cycles', any: 'a battery', does: (amount) => `has ${amount} charge cycles` },
   'process.cpu_percent': { name: 'CPU use', any: 'a process', does: (amount) => `uses ${amount} of one core` },
   'process.memory_bytes': { name: 'memory', any: 'a process', does: (amount) => `uses ${amount} of memory` },
   'process.memory_percent': { name: 'memory', any: 'a process', does: (amount) => `uses ${amount} of the memory` },

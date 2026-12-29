@@ -76,6 +76,8 @@ fn snapshot(cores: usize) -> Snapshot {
             state: BatteryState::Discharging,
             watts: Some(12.5),
             seconds_left: Some(7_200),
+            health: Some(63.0),
+            cycles: Some(212),
         }],
         gpus: vec![
             Gpu {
@@ -269,6 +271,23 @@ fn the_overview_answers_the_first_questions() {
 }
 
 #[test]
+fn the_box_for_the_hardware_says_how_worn_a_battery_is() {
+    let mut app = app(16);
+    assert_shows(&render(&mut app, 130, 34), &["holds 63%  50%"]);
+    // Too narrow to have both on one line.
+    let screen = render(&mut app, 100, 60);
+    assert_shows(&screen, &["Battery health", "Battery cycles"]);
+    assert!(!screen.contains("holds 63%"), "{screen}");
+    app.on_snapshot(app.needs(), {
+        let mut machine = snapshot(16);
+        (machine.batteries[0].health, machine.batteries[0].cycles) = (None, None);
+        machine
+    });
+    let screen = render(&mut app, 130, 60);
+    assert!(!screen.contains("holds") && !screen.contains("Battery cycles"));
+}
+
+#[test]
 fn the_box_of_the_processor_has_a_line_for_each_card() {
     let shown = |cards: usize| {
         let mut app = App::new("host".into(), Ui::default(), Depth::Full);
@@ -314,6 +333,7 @@ fn a_layout_with_two_sides_shows_every_metric() {
             "Swap none",
             "cache 3.0G   free 1.0G",
             "50% on battery, 2h 00m left, 12.5 W",
+            "Holds 63% of its original capacity, 212 cycles",
             "eth0",
             "192.0.2.24",
             "/disk2",
