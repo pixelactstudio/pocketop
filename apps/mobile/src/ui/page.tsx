@@ -12,9 +12,11 @@ import { copy } from '../copy.ts';
 import { AlertLine } from './alerts.tsx';
 import { TopBar, type Live } from './bars.tsx';
 import { Button } from './button.tsx';
+import { Beside, useGoBack } from './choosing.ts';
 import { FoldingScroll } from './fold.tsx';
 import { useAnswer, useEntry, useNightWatch } from './machine.tsx';
 import { NotAllowed, Toast, TooOld } from './notes.tsx';
+import { Covered, Panes, PaneWidth, Rail, useForm, usePanes } from './panes.ts';
 import { Pull, usePull } from './pull.tsx';
 import { Sheet } from './sheet.tsx';
 import { Text } from './text.tsx';
@@ -30,12 +32,16 @@ const systemSays = ({ text }: Said) => text === 'Copied' && Number(Platform.Vers
 /** Says for a moment that something worked, on the page around it. */
 export const useSay = () => use(Say);
 
-/** The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. */
+/**
+ * The ground of a page. `top` stays, the rest scrolls, `over` lies above it, such as the tabs. On two
+ * pages, a stage and a sheet stand beside each other or above and below the fold.
+ */
 export function Page({
   top,
   over,
   toastBottom,
   scrolls = true,
+  whole = false,
   pull,
   children,
 }: PropsWithChildren<{
@@ -44,30 +50,56 @@ export function Page({
   toastBottom?: number;
   /** False for a page with a list of its own. */
   scrolls?: boolean;
+  /** It uses all of the window, also where it has no stage. */
+  whole?: boolean;
   /** From `usePull`. */
   pull?: ReactElement<RefreshControlProps>;
 }>) {
   const theme = useTheme();
   const [said, setSaid] = useState<Said | null>(null);
+  const { panes, onTop } = usePanes(scrolls);
+  const { split } = panes;
+  const inPane = use(PaneWidth) !== null;
+  const { form, from, to } = useForm();
+  // Without a stage a page is one column that stays readable. A hinge that hides something is not crossed.
+  const column = whole || split || inPane || form === 'phone' ? null : to - from >= 2 && form !== 'table' ? { width: from } : styles.column;
+  const rail = use(Rail);
+  const covered = use(Covered);
+  // A page beside the list of a tab lies under the tabs, and does not say so itself.
+  const clear = toastBottom ?? (use(Beside) && covered ? covered + space.inner : undefined);
   return (
     <Say value={(next) => (systemSays(next) ? undefined : setSaid(next))}>
-      <View style={[styles.fill, { backgroundColor: theme.stage }]}>
-        {top}
-        <Pull value={pull}>
-          {scrolls ? (
-            // The window does not shrink for the keyboard, so the page must.
-            <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-              <FoldingScroll keyboardShouldPersistTaps="handled" contentContainerStyle={styles.grow}>
-                {children}
-              </FoldingScroll>
-            </KeyboardAvoidingView>
-          ) : (
-            children
-          )}
-        </Pull>
-        {over}
-        {said ? <Toast {...said} bottom={toastBottom} onDone={() => setSaid(null)} /> : null}
-      </View>
+      {/* Around the bar too: a sheet that opens from it goes over one of the two pages. */}
+      <Panes value={panes}>
+        <View style={[styles.fill, { backgroundColor: theme.stage }]}>
+          <View style={[styles.fill, column]}>
+            <View onLayout={onTop}>{top}</View>
+            <Pull value={pull}>
+              {scrolls ? (
+                // The window does not shrink for the keyboard, so the page must.
+                <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+                  <FoldingScroll
+                    keyboardShouldPersistTaps="handled"
+                    // So that a pull in a pane only refreshes once that pane is at its top.
+                    nestedScrollEnabled={split !== null}
+                    // Two panes are exactly as high as the page, so that each scrolls by itself and not the whole.
+                    // The first one ends before the fold, and the sheet lies beyond it.
+                    contentContainerStyle={split ? [styles.whole, !split.table && { paddingRight: split.right + split.at - split.left }] : styles.grow}
+                  >
+                    {children}
+                  </FoldingScroll>
+                </KeyboardAvoidingView>
+              ) : (
+                children
+              )}
+            </Pull>
+          </View>
+          {over}
+          {said ? (
+            <Toast {...said} bottom={rail ? undefined : clear} left={split && !split.table ? split.at : 0} onDone={() => setSaid(null)} />
+          ) : null}
+        </View>
+      </Panes>
     </Say>
   );
 }
@@ -147,7 +179,8 @@ export function MachinePage({
   /** False where the page itself is about the lost connection. */
   says?: boolean;
 }>) {
-  const router = useRouter();
+  const back = useGoBack();
+  const beside = use(Beside) !== null;
   const { machine, connection } = useEntry();
   const pull = usePull(connection, state, !live && !form);
   const night = useNightWatch();
@@ -159,8 +192,9 @@ export function MachinePage({
         <>
           <TopBar
             title={title}
-            sub={machine.name}
-            onBack={() => router.back()}
+            // Beside its list the machine is named there.
+            sub={beside ? undefined : machine.name}
+            onBack={back}
             live={live ? liveOf(state) : undefined}
             onHoldLive={night}
             actions={actions}
@@ -235,8 +269,11 @@ export function OldMachine({ says, state }: { says: string; state: State }) {
 }
 
 const styles = StyleSheet.create({
+  column: { width: '100%', maxWidth: 640, alignSelf: 'center' },
   fill: { flex: 1 },
   grow: { flexGrow: 1 },
+  // Not `flex: 1`: in a scroll view that is the height of what is in it.
+  whole: { height: '100%' },
   sheet: { flexGrow: 1, marginTop: space.inner },
   why: { paddingHorizontal: space.margin, paddingVertical: space.mark, gap: space.mark },
 });

@@ -1,9 +1,9 @@
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { DEFAULTS, LOCK_AFTER, lockTitle, type LockAfter, type Settings } from '@/lib/settings';
 import { changeSettings, getSettings, useSettings } from '@/settings';
+import { useGoBack } from '@/ui/choosing';
 import { OptionRow } from '@/ui/alerts';
 import { TopBar } from '@/ui/bars';
 import { Switch } from '@/ui/controls';
@@ -18,7 +18,7 @@ import { useBack } from '@/ui/use-back';
 import phone from '../../../modules/pocketop-phone';
 
 export default function LockSettings() {
-  const router = useRouter();
+  const back = useGoBack();
   const settings = useSettings();
   const [canLock, setCanLock] = useState(() => phone.canLock());
   useBack(() => setCanLock(phone.canLock()));
@@ -48,7 +48,7 @@ export default function LockSettings() {
       top={
         <TopBar
           title="Lock"
-          onBack={() => router.back()}
+          onBack={back}
           toggle={
             <View style={!canLock && styles.off}>
               <Switch on={on} label="Lock with fingerprint" disabled={!canLock} onChange={turn} />

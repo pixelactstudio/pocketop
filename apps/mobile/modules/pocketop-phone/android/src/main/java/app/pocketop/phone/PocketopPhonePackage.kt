@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
 import app.pocketop.phone.widgets.Widgets
 import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
@@ -31,8 +33,13 @@ class PocketopPhonePackage : Package {
    */
   override fun createReactActivityLifecycleListeners(activityContext: Context): List<ReactActivityLifecycleListener> = listOf(
     object : ReactActivityLifecycleListener {
+      override fun onCreate(activity: Activity?, savedInstanceState: Bundle?) {
+        (activity as? ComponentActivity)?.let(Fold::follow)
+      }
+
       override fun onNewIntent(intent: Intent?): Boolean {
         if (intent != null) (activityContext as? Activity)?.intent = intent
+        if (intent?.data != null) Lock.links++
         return false
       }
 

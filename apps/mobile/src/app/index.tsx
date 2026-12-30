@@ -22,9 +22,10 @@ import { LARGE_ROW_NEEDS, useGlance, useListed } from '@/ui/glance';
 import { Spark } from '@/ui/graphs/spark';
 import { OfMachine, useAnswer } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
-import { AddMachineRow, LineAboveList, MachineRow, MachineRowEmpty, type Move } from '@/ui/machine-row';
+import { AddMachineRow, besideOf, graphHeight, LineAboveList, MachineRow, MachineRowEmpty, type Beside, type Move } from '@/ui/machine-row';
 import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
+import { useForm } from '@/ui/panes';
 import { DragCell, Draggable, useReorder } from '@/ui/reorder';
 import { Sheet } from '@/ui/sheet';
 import { StillRunning, useFarPull } from '@/ui/still-running';
@@ -62,6 +63,7 @@ export function MachineList() {
   const notifications = useNotifications();
   const now = useNow();
   const { bottom } = useSafeAreaInsets();
+  const beside = besideOf(useForm());
   const machines = useListed(entries);
   const [search, setSearch] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
@@ -166,7 +168,7 @@ export function MachineList() {
 
   if (machines.length === 0) {
     return (
-      <Page top={top}>
+      <Page whole top={top}>
         <NoMachines onAdd={() => router.push('/add')} />
       </Page>
     );
@@ -176,8 +178,8 @@ export function MachineList() {
     ? `${visible.length} of ${machines.length}, by name or tag`
     : `${plural(machines.length, 'machine')}${connecting ? `, ${connected} connected` : ''}`;
   return (
-    <Page top={top} scrolls={false}>
-      <LineAboveList text={text} note="CPU, last 24 hours" />
+    <Page whole top={top} scrolls={false}>
+      <LineAboveList text={text} note="CPU, last 24 hours" beside={beside} />
       {many && !searching ? <TagChips machines={machines} tag={tagged} onChange={setTag} top={0} bottom={12} /> : null}
       {asked ? (
         <StillRunning
@@ -210,6 +212,7 @@ export function MachineList() {
                   <Draggable reorder={reorder} id={id} index={index} enabled={!searching}>
                     <Row
                       entry={item.entry}
+                      beside={beside}
                       onPress={() => openMachine(item.entry)}
                       onLongPress={() => {
                         phone.tick().catch(console.warn);
@@ -254,11 +257,13 @@ export function MachineList() {
 
 function LargeRow({
   entry,
+  beside,
   onPress,
   onLongPress,
   onMove,
 }: {
   entry: Entry;
+  beside?: Beside;
   onPress: () => void;
   onLongPress: () => void;
   onMove?: Move;
@@ -291,7 +296,8 @@ function LargeRow({
           : undefined
       }
       alert={at.alert && { ...at.alert, text: said?.message, since: at.front && since(at.front.since, now) }}
-      graph={<Spark points={at.points} range={at.range} />}
+      beside={beside}
+      graph={<Spark points={at.points} range={at.range} width={beside?.width} height={beside && graphHeight(beside)} />}
       onPress={onPress}
       onLongPress={onLongPress}
       onMove={onMove}

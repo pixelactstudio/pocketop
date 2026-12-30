@@ -4,6 +4,7 @@ import {
   ErrorBoundary as Shown,
   Stack,
   ThemeProvider,
+  useNavigationContainerRef,
   type ErrorBoundaryProps,
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -20,6 +21,7 @@ import { feedWidgetsWhileOpen } from '@/phone';
 import { getSettings, useSettings } from '@/settings';
 import { reportCrash, startTelemetry } from '@/telemetry';
 import { Consent } from '@/ui/consent';
+import { kept, useStartKept } from '@/ui/kept';
 import { useReducedMotion } from '@/ui/motion';
 import { ThemeSetting, useScheme, useTheme } from '@/ui/theme';
 import { touched } from '@/ui/touched';
@@ -49,6 +51,7 @@ export default function Layout() {
     const subscription = AppState.addEventListener('change', touched);
     return () => subscription.remove();
   }, []);
+  useStartKept();
   return (
     <GestureHandlerRootView style={styles.fill} onTouchStart={touched}>
       <ThemeSetting value={useSettings().theme}>
@@ -76,10 +79,39 @@ function Pages() {
             <Stack.Screen name="dev/parts" />
           </Stack.Protected>
         </Stack>
+        {/* After the pages, so that they are there to be put back. */}
+        <KeptPages />
         <Consent />
       </Lock>
     </ThemeProvider>
   );
+}
+
+/**
+ * Another density starts the activity anew, and every page with it. The JavaScript lives on, so it
+ * puts the pages back. Below the lock, as they were: nothing here exists while the app starts locked.
+ */
+function KeptPages() {
+  const navigation = useNavigationContainerRef();
+  useEffect(() => {
+    const show = () => {
+      const pages = navigation.getRootState();
+      if (pages) kept.show(pages, phone.links());
+    };
+    // After the effects of the navigator above, which cannot be told anything before them. By then
+    // Android has also handed over a link that was tapped, whose page stays.
+    const later = setTimeout(() => {
+      const back = kept.takePages(phone.links());
+      if (back) navigation.reset(back);
+      show();
+    });
+    const stop = navigation.addListener('state', show);
+    return () => {
+      clearTimeout(later);
+      stop();
+    };
+  }, [navigation]);
+  return null;
 }
 
 /** Links that arrived behind the lock can open now. */

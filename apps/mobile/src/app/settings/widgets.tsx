@@ -1,9 +1,9 @@
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { heldWords } from '@/lib/settings';
 import { useSettings } from '@/settings';
+import { useGoBack } from '@/ui/choosing';
 import { EveryChoices, useBackground } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
 import { Icon } from '@/ui/icon';
@@ -18,7 +18,7 @@ import { useBack } from '@/ui/use-back';
 import phone from '../../../modules/pocketop-phone';
 
 export default function Widgets() {
-  const router = useRouter();
+  const back = useGoBack();
   const { every, tell } = useSettings();
   const { saver, held, gap } = useBackground();
   const [allowed, setAllowed] = useState(() => phone.messages().allowed);
@@ -29,7 +29,7 @@ export default function Widgets() {
   const slowed = saver && (every !== 0 || tells);
 
   return (
-    <Page top={<TopBar title="Widgets" onBack={() => router.back()} />}>
+    <Page top={<TopBar title="Widgets" onBack={back} />}>
       <Sheet>
         {why ? <InSettings {...why} onPress={() => phone.openAppSettings()} /> : null}
         <View>

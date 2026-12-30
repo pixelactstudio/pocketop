@@ -1,6 +1,6 @@
 // The lighter sheet that holds the lists, and the sheet that opens over a page.
-import { useEffect, useState, type PropsWithChildren } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { use, useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView as Pane, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView, ScrollView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,11 +8,16 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLocked } from '../locking.ts';
 import { Button } from './button.tsx';
+import { Beside, Choosing } from './choosing.ts';
 import { EASE, MS, useReducedMotion } from './motion.ts';
+import { Covered, Panes, PaneWidth, Rail, useForm } from './panes.ts';
 import { Text } from './text.tsx';
 import { radius, space, useTheme } from './theme.ts';
 
-/** Holds the lists and reaches to the lower edge. Groups in it stand 32 apart. */
+/**
+ * Holds the lists and reaches to the lower edge. Groups in it stand 32 apart. Beside a stage, or below
+ * the fold of one, it scrolls by itself.
+ */
 export function Sheet({
   tabs = false,
   style,
@@ -20,30 +25,102 @@ export function Sheet({
 }: PropsWithChildren<{ /** Leaves room for the tabs that lie over it. */ tabs?: boolean; style?: StyleProp<ViewStyle> }>) {
   const theme = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const rail = use(Rail);
+  // A page beside the list of a tab lies under the tabs too.
+  const beside = use(Beside) !== null;
+  const under = (beside && use(Covered) > 0) || (tabs && !rail);
+  const page = use(Panes);
+  const split = page?.split ?? null;
+  const scrolls = page?.scrolls === true;
+  const room = use(PaneWidth);
+  // What is about its content moves with that into the scroll view.
+  const {
+    gap = space.groups,
+    paddingTop = 12,
+    paddingBottom = under ? 88 + bottom : Math.max(space.stage, bottom),
+    ...box
+  } = StyleSheet.flatten(style) ?? {};
+  const inside = { gap, paddingTop, paddingBottom };
   return (
     <View
       style={[
         styles.sheet,
-        { backgroundColor: theme.sheet, paddingBottom: tabs ? 88 + bottom : Math.max(space.stage, bottom) },
-        style,
+        { backgroundColor: theme.sheet },
+        box,
+        !scrolls && inside,
+        split && (split.table ? styles.below : [styles.beside, { left: split.at }]),
       ]}
     >
-      {children}
+      {scrolls ? (
+        // There on one page too, so that nothing in it starts anew when the phone is unfolded.
+        <Pane
+          scrollEnabled={split !== null}
+          nestedScrollEnabled={split !== null}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.grow, inside]}
+        >
+          <PaneWidth value={split ? (split.table ? split.width : split.right) : room}>{children}</PaneWidth>
+        </Pane>
+      ) : (
+        children
+      )}
+    </View>
+  );
+}
+
+/** Two columns, for a sheet that is as wide as two pages. */
+export function Halves({ left, right }: { left: ReactNode; right: ReactNode }) {
+  return (
+    <View style={styles.halves}>
+      <View style={styles.half}>{left}</View>
+      <View style={styles.half}>{right}</View>
     </View>
   );
 }
 
 /**
+ * The part of the window that a sheet opens in: the page it came from, where the window holds two.
+ * Null for the whole of it. The tabs stay outside.
+ */
+function useSheetBox(first: boolean) {
+  const { form, from, to, width, height } = useForm();
+  const rail = use(Rail);
+  const bottom = use(Covered);
+  const split = use(Panes)?.split ?? null;
+  const choosing = use(Choosing);
+  const beside = use(Beside);
+  const left = { left: rail, width: from - rail, top: 0, bottom };
+  const right = { left: to, width: width - to, top: 0, bottom };
+  if (choosing) return left;
+  // Folded, its page is out of sight, and the sheet has the screen.
+  if (beside) return form === 'open' || form === 'wide' ? right : null;
+  if (!split) return null;
+  if (!split.table) return first ? left : right;
+  return first ? { left: 0, width, top: 0, bottom: height - from } : { left: 0, width, top: to, bottom };
+}
+
+/**
  * Opens over a page, which stays below a veil: for a choice, a menu or a question. Closed by a pull
- * down, a tap on the veil or back.
+ * down, a tap on the veil or back, and a tap on the other page where there are two.
  */
 export function SheetOverPage({
   visible,
   title,
   sub,
+  first = false,
   onClose,
   children,
-}: PropsWithChildren<{ visible: boolean; title: string; sub?: string; onClose: () => void }>) {
+}: PropsWithChildren<{
+  visible: boolean;
+  title: string;
+  sub?: string;
+  /** It was opened from the first of two pages. */
+  first?: boolean;
+  onClose: () => void;
+}>) {
+  const box = useSheetBox(first);
+  const hold = use(Beside)?.hold;
+  useEffect(() => (visible ? hold?.() : undefined), [visible, hold]);
   // One that opens by itself waits until the app is unlocked, because it would lie above the lock.
   const locked = useLocked();
   // Stays until it has left the screen.
@@ -52,9 +129,13 @@ export function SheetOverPage({
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent visible={shown} onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.fill}>
-        <Moving visible={visible} title={title} sub={sub} onClose={onClose} onGone={() => setShown(false)}>
-          {children}
-        </Moving>
+        {/* A screen reader has the button on the veil. */}
+        {box ? <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={visible ? onClose : undefined} /> : null}
+        <View style={box ? [styles.box, box] : styles.fill}>
+          <Moving visible={visible} title={title} sub={sub} top={box?.top ?? 0} onClose={onClose} onGone={() => setShown(false)}>
+            {children}
+          </Moving>
+        </View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -64,10 +145,19 @@ function Moving({
   visible,
   title,
   sub,
+  top,
   onClose,
   onGone,
   children,
-}: PropsWithChildren<{ visible: boolean; title: string; sub?: string; onClose: () => void; onGone: () => void }>) {
+}: PropsWithChildren<{
+  visible: boolean;
+  title: string;
+  sub?: string;
+  /** Of the part of the window it is in. */
+  top: number;
+  onClose: () => void;
+  onGone: () => void;
+}>) {
   const theme = useTheme();
   const still = useReducedMotion();
   const insets = useSafeAreaInsets();
@@ -150,6 +240,8 @@ function Moving({
   return (
     <KeyboardAvoidingView
       behavior="padding"
+      // The keyboard is measured from the top of the window.
+      keyboardVerticalOffset={top}
       style={styles.end}
       // While it leaves, a second tap must not do again what the first one did.
       pointerEvents={visible ? 'auto' : 'none'}
@@ -196,9 +288,15 @@ export function Question({
 }
 
 const styles = StyleSheet.create({
-  sheet: { flexGrow: 1, minHeight: 120, paddingTop: 12, gap: space.groups, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
+  sheet: { flexGrow: 1, minHeight: 120, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
+  grow: { flexGrow: 1 },
+  beside: { position: 'absolute', top: 0, right: 0, bottom: 0, marginTop: 0, overflow: 'hidden' },
+  below: { flex: 1, flexBasis: 0, flexShrink: 1, marginTop: 0, overflow: 'hidden' },
+  halves: { flexDirection: 'row' },
+  half: { flex: 1, gap: space.groups },
   fill: { flex: 1 },
   end: { flex: 1, justifyContent: 'flex-end' },
+  box: { position: 'absolute', overflow: 'hidden' },
   over: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
   grip: { height: 24, paddingTop: 10, alignItems: 'center' },
   line: { width: 36, height: 4, borderRadius: 2 },

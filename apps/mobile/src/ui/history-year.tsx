@@ -18,8 +18,9 @@ import { DayCell, SmallMonth, Steps, type Level } from './graphs/days.tsx';
 import { UsedMost } from './history-summary.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
 import { useNow } from './now.ts';
+import { useForm } from './panes.ts';
 import { FactRow, SectionTitle } from './rows.tsx';
-import { Sheet } from './sheet.tsx';
+import { Halves, Sheet } from './sheet.tsx';
 import { Headline } from './stage.tsx';
 import { Text } from './text.tsx';
 import { space } from './theme.ts';
@@ -81,6 +82,7 @@ export function Year({
   const frame = useFrame(connection);
   const { scale } = useSettings();
   const now = useNow();
+  const table = useForm().form === 'table';
   const current = new Date(now).getFullYear();
   const [year, setYear] = useState(current);
   const [shown, setShown] = useState<Shown>('CPU');
@@ -129,33 +131,101 @@ export function Year({
     );
   const off = facts?.off[0];
 
+  const headline = (
+    <Headline name={kind.title} value={String(year)}>
+      <View style={styles.arrows}>
+        <IconButton
+          icon="earlier"
+          label="One year earlier"
+          off={oldest === null || oldest >= new Date(year, 0, 1).getTime()}
+          onPress={() => {
+            setYear(year - 1);
+            setPicked(null);
+          }}
+        />
+        <IconButton
+          icon="next"
+          label="One year later"
+          off={year >= current}
+          onPress={() => {
+            setYear(year + 1);
+            setPicked(null);
+          }}
+        />
+      </View>
+    </Headline>
+  );
+  // On a table they are with the number below the fold, so that the months fit above it.
+  const chips = <Chips label="What the days show" options={SHOWN} value={shown} onChange={setShown} top={8} bottom={table ? 0 : 14} />;
+  const some = found !== null && values.length > 0;
+  const calendar = some ? (
+    <View>
+      <SectionTitle
+        title={new Date(chosen.name).toLocaleDateString('en', { month: 'long' })}
+        note={chosen.average === null ? undefined : `${words(chosen.average)} on average`}
+      />
+      <View style={styles.week} importantForAccessibility="no-hide-descendants">
+        {WEEKDAYS.map((name) => (
+          <Text key={name} kind="small" color="textFaint" style={styles.weekday} maxFontSizeMultiplier={1.3}>
+            {name}
+          </Text>
+        ))}
+      </View>
+      {weeks.map((week, index) => (
+        <View key={index} style={styles.week}>
+          {week.map((time, day) => {
+            if (time === null) return <View key={day} style={styles.weekday} />;
+            const value = byTime.get(time);
+            const level = levelAt(time);
+            return (
+              <DayCell
+                key={day}
+                day={new Date(time).getDate()}
+                level={level}
+                today={date(time) === date(now) && year === current}
+                label={`${date(time)}, ${value === null || value === undefined ? 'nothing recorded' : words(value)}`}
+                onPress={level === 'ahead' || level === 'off' ? undefined : () => onDay(time)}
+              />
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  ) : null;
+  const inYear = some ? (
+    <View>
+      <SectionTitle title="In this year" />
+      {fact('Busiest day', facts?.busiest ?? null)}
+      {fact('Quietest day', facts?.quietest ?? null)}
+      {off ? (
+        <FactRow
+          name="Off"
+          value={`${dates(off.from, off.to)}${facts!.off.length > 1 ? ` and ${facts!.off.length - 1} more` : ''}`}
+          onPress={() => onDay(off.from)}
+        />
+      ) : null}
+    </View>
+  ) : null;
+  const most = found ? <UsedMost id={`year ${year}`} range={found.range} span="Year" /> : null;
+
   return (
     <>
-      <Stage>
-        {above}
-        <Headline name={kind.title} value={String(year)}>
-          <View style={styles.arrows}>
-            <IconButton
-              icon="earlier"
-              label="One year earlier"
-              off={oldest === null || oldest >= new Date(year, 0, 1).getTime()}
-              onPress={() => {
-                setYear(year - 1);
-                setPicked(null);
-              }}
-            />
-            <IconButton
-              icon="next"
-              label="One year later"
-              off={year >= current}
-              onPress={() => {
-                setYear(year + 1);
-                setPicked(null);
-              }}
-            />
-          </View>
-        </Headline>
-        <Chips label="What the days show" options={SHOWN} value={shown} onChange={setShown} top={8} bottom={14} />
+      <Stage
+        after={
+          table ? (
+            <View style={styles.foot}>
+              <View style={styles.column}>{headline}</View>
+              <View style={styles.column}>
+                {above}
+                {chips}
+              </View>
+            </View>
+          ) : null
+        }
+      >
+        {table ? null : above}
+        {table ? null : headline}
+        {table ? null : chips}
         {!found ? (
           <View accessible={!error} accessibilityLabel={error ? undefined : 'Reading'} style={styles.wait}>
             {error ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
@@ -164,7 +234,7 @@ export function Year({
           <Says text={shown === 'Power' ? 'Not measured in this year.' : 'Nothing was recorded in this year.'} />
         ) : (
           <>
-            <View style={styles.months}>
+            <View style={[styles.months, table && styles.sixes]}>
               {months.map((one, index) => (
                 <SmallMonth
                   key={index}
@@ -182,55 +252,23 @@ export function Year({
         )}
       </Stage>
       <Sheet tabs style={styles.sheet}>
-        {found && values.length > 0 ? (
+        {table ? (
+          <Halves
+            left={calendar}
+            right={
+              <>
+                {inYear}
+                {most}
+              </>
+            }
+          />
+        ) : (
           <>
-            <View>
-              <SectionTitle
-                title={new Date(chosen.name).toLocaleDateString('en', { month: 'long' })}
-                note={chosen.average === null ? undefined : `${words(chosen.average)} on average`}
-              />
-              <View style={styles.week} importantForAccessibility="no-hide-descendants">
-                {WEEKDAYS.map((name) => (
-                  <Text key={name} kind="small" color="textFaint" style={styles.weekday} maxFontSizeMultiplier={1.3}>
-                    {name}
-                  </Text>
-                ))}
-              </View>
-              {weeks.map((week, index) => (
-                <View key={index} style={styles.week}>
-                  {week.map((time, day) => {
-                    if (time === null) return <View key={day} style={styles.weekday} />;
-                    const value = byTime.get(time);
-                    const level = levelAt(time);
-                    return (
-                      <DayCell
-                        key={day}
-                        day={new Date(time).getDate()}
-                        level={level}
-                        today={date(time) === date(now) && year === current}
-                        label={`${date(time)}, ${value === null || value === undefined ? 'nothing recorded' : words(value)}`}
-                        onPress={level === 'ahead' || level === 'off' ? undefined : () => onDay(time)}
-                      />
-                    );
-                  })}
-                </View>
-              ))}
-            </View>
-            <View>
-              <SectionTitle title="In this year" />
-              {fact('Busiest day', facts?.busiest ?? null)}
-              {fact('Quietest day', facts?.quietest ?? null)}
-              {off ? (
-                <FactRow
-                  name="Off"
-                  value={`${dates(off.from, off.to)}${facts!.off.length > 1 ? ` and ${facts!.off.length - 1} more` : ''}`}
-                  onPress={() => onDay(off.from)}
-                />
-              ) : null}
-            </View>
+            {calendar}
+            {inYear}
+            {most}
           </>
-        ) : null}
-        {found ? <UsedMost id={`year ${year}`} range={found.range} span="Year" /> : null}
+        )}
       </Sheet>
     </>
   );
@@ -242,6 +280,10 @@ const styles = StyleSheet.create({
   // Four beside each other on a phone of the usual width, three on a narrow one.
   months: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-evenly', rowGap: 14, paddingHorizontal: space.sign, paddingBottom: 14 },
   sheet: { marginTop: 14 },
+  // Two rows of six: too narrow for a seventh.
+  sixes: { alignSelf: 'center', width: 600, paddingTop: space.inner },
+  foot: { flexDirection: 'row', alignItems: 'center', paddingTop: space.margin },
+  column: { flex: 1 },
   week: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.sign },
   weekday: { width: 49, textAlign: 'center' },
 });
