@@ -98,7 +98,7 @@ that stay when the section is gone.
 
 ## The page in the browser
 
-[`pocketop web`](web.md) shows this computer and the machines that you pair with it on a page in the
+[`pocketop web`](web.md) shows this computer and the machines that you add to it on a page in the
 browser. It runs with your rights, and only while you run it, or from your login on after
 [`pocketop web --always on`](web.md#keep-it-on). It listens on `127.0.0.1`, so other machines cannot
 reach it, unless you [let Tailscale pass it on](#a-proxy-in-front). The page loads nothing from other
@@ -212,7 +212,7 @@ again by themselves. Do this when somebody else used one of your links.
 | Where | What |
 |---|---|
 | `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, when each login signed in, and a random key by which a second `pocketop web` knows the first one |
-| `web-machines.json` | For each paired machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it |
+| `web-machines.json` | For each other machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it. Also whether this computer is hidden. |
 | `web-always` | The port and process of the page that starts with your login |
 | `web-tailscale` | The HTTPS address at which Tailscale passes the page on, your account in Tailscale, the addresses of this computer there, and the port of the page |
 | The browser | Its login, the alerts that you ignore, and your price of electricity |
@@ -229,9 +229,12 @@ in your folders as root, but lets a program that runs as you do it. Other users 
 
 ### Paired machines
 
-To another machine, `pocketop web` is a paired device, like a phone. It accepts only the certificate from
-the pairing link. The machine decides what it may do there. The command of **Add a machine** gives all
-rights, unless you switch some off, and whoever is signed in to the page gets them.
+To another machine, `pocketop web` is a paired device, like a phone, or one that is in
+[without pairing](#without-pairing). It accepts only the certificate from the pairing link. A machine that
+you add from your Tailscale has no link, so the page takes the certificate that answers at the first
+contact, at an address that Tailscale names, and accepts only that one from then on. The machine decides
+what the page may do there. The command of **Add a machine** gives all rights, unless you switch some off,
+and whoever is signed in to the page gets them.
 
 Whoever gets `web-machines.json` can connect to these machines with the rights of this device. Removing a
 machine in the page only forgets it on this computer. So that the machine refuses the key too, run

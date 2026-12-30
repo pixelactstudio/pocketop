@@ -1,10 +1,11 @@
-//! `pocketop web`: a page in the browser that shows this computer and paired machines. The server
+//! `pocketop web`: a page in the browser that shows this computer and other machines. The server
 //! gives out the page, checks the login, and passes messages between the browser and
 //! `pocketop api` or a machine. It listens on this computer only. What a login may do is in
 //! docs/security.md.
 
 mod always;
 mod dial;
+mod found;
 mod http;
 mod link;
 mod live;
@@ -28,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pocketop_config::Web;
+use pocketop_remote::{Found, tailscale::machines as tailnet};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
@@ -104,6 +106,10 @@ struct Server {
     host_name: String,
     /// The program that gives the live data, and its arguments: `pocketop api`.
     api: (PathBuf, Vec<String>),
+    /// The machines of Tailscale that are on. It waits for Tailscale.
+    tailnet: Arc<dyn Fn() -> Vec<Found> + Send + Sync>,
+    /// Where their agents listen.
+    agent_port: u16,
     /// The one that is listened on.
     port: u16,
     /// Whether this is the server that starts with the login.
@@ -132,6 +138,8 @@ impl Server {
             files,
             store,
             host_name: pocketop_core::host_name(),
+            tailnet: Arc::new(|| tailnet().unwrap_or_default()),
+            agent_port: found::AGENT_PORT,
             api,
             port,
             always: false,

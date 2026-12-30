@@ -4,7 +4,7 @@
 use std::fs;
 use std::iter;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 #[cfg(unix)]
@@ -78,6 +78,11 @@ pub const PATIENT: Times = Times {
     recheck: LONG,
     dial: LONG,
 };
+
+/// Without the Tailscale of who runs the tests.
+fn keep_inside(server: &mut Server) {
+    server.tailnet = Arc::new(Vec::new);
+}
 /// Says who it is, then returns every line, and ends at a request for `why`.
 pub const ECHO: &str = r#"
 echo "{\"pid\":$$}"
@@ -144,11 +149,33 @@ impl Machine {
     }
 
     async fn running(times: Times, api: (PathBuf, Vec<String>), always: bool) -> Self {
+        Self::start(times, api, |server, _| server.always = always).await
+    }
+
+    /// One that `change` sets up as it wants, with its directory.
+    pub async fn set_up(
+        times: Times,
+        script: &str,
+        change: impl FnOnce(&mut Server, &Path),
+    ) -> Self {
+        let api = (
+            PathBuf::from("sh"),
+            vec!["-c".to_owned(), script.to_owned()],
+        );
+        Self::start(times, api, change).await
+    }
+
+    async fn start(
+        times: Times,
+        api: (PathBuf, Vec<String>),
+        change: impl FnOnce(&mut Server, &Path),
+    ) -> Self {
         let dir = Directory::new();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let mut server = Server::new(PAGE, dir.store(), api, address.port(), times);
-        server.always = always;
+        keep_inside(&mut server);
+        change(&mut server, &dir.0);
         // Not the one of who runs the tests. Without the file, all is as without a config.
         let config = dir.0.join(CONFIG);
         server.web = Box::new(move || Web::load_from(&config));
@@ -254,6 +281,7 @@ impl Machine {
         let api = old.server.api.clone();
         let store = old.dir.store();
         let mut server = Server::new(PAGE, store, api, address.port(), PATIENT);
+        keep_inside(&mut server);
         server.web = Box::new(|| Ok(Web::default()));
         let server = Arc::new(server);
         let (stop, stopped) = oneshot::channel();
@@ -339,7 +367,7 @@ pub async fn read(socket: &mut Socket) -> Option<Value> {
 
 /// Waits until the process is gone, also as a zombie.
 #[cfg(unix)]
-async fn is_gone(pid: i32) {
+pub async fn is_gone(pid: i32) {
     let start = Instant::now();
     // SAFETY: signal 0 only asks whether the process is there.
     while unsafe { libc::kill(pid, 0) } == 0 {
@@ -738,6 +766,7 @@ async fn tokens_and_logout() {
         answer.json(),
         json!({
             "owner": cfg!(target_os = "linux"),
+            "computer": pocketop_core::host_name(),
             "machines": [{ "id": "this", "name": pocketop_core::host_name() }]
         })
     );

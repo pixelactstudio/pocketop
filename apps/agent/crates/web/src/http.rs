@@ -24,7 +24,7 @@ use crate::dial::Reason;
 use crate::link::clean;
 use crate::machines::{self, Machine, NotPaired};
 use crate::store::{self, Tailnet};
-use crate::{Files, Server, live, say};
+use crate::{Files, Server, found, live, say};
 
 /// Bytes of the request line and the headers together, and of a body.
 const MAX_HEAD: usize = 16 << 10;
@@ -66,10 +66,15 @@ struct Code {
     code: Option<String>,
 }
 
+/// What `POST /api/machines` adds. Exactly one of them.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Link {
-    link: String,
+#[serde(rename_all = "camelCase")]
+enum Add {
+    Link(String),
+    /// A `host` of `GET /api/found`.
+    Tailscale(String),
+    /// This computer, after it was left out.
+    This(bool),
 }
 
 #[derive(Deserialize)]
@@ -179,7 +184,7 @@ async fn route(
     let one = rest.filter(|id| !id.contains('/'));
     let takes = match path.as_str() {
         "/api/login" | "/api/logout" => "POST",
-        "/api/hello" => "GET, HEAD",
+        "/api/hello" | "/api/found" => "GET, HEAD",
         "/api/machines" => "GET, HEAD, POST",
         _ if live.is_some() => "GET, HEAD",
         _ if one.is_some() => "PATCH, DELETE",
@@ -239,13 +244,18 @@ async fn route(
         server.changed.send_modify(|_| {});
         return empty(StatusCode::NO_CONTENT);
     }
+    if path == "/api/found" {
+        return match found::all(server).await {
+            Ok(found) => json(StatusCode::OK, &found),
+            Err(problem) => broken(&problem),
+        };
+    }
     if is_read {
-        return match server.store.machines() {
-            Ok(others) => {
-                let mut machines = vec![json!({ "id": live::THIS, "name": server.host_name })];
-                machines.extend(others.iter().map(Machine::public));
+        return match list(server) {
+            Ok(machines) => {
                 let body = json!({
                     "owner": is_owner(server, request.headers(), peer),
+                    "computer": server.host_name,
                     "machines": machines,
                 });
                 json(StatusCode::OK, &body)
@@ -260,6 +270,10 @@ async fn route(
             let id = id.to_owned();
             rename(server, request, &id).await
         }
+        Some(live::THIS) => match server.store.hide(true) {
+            Ok(_) => empty(StatusCode::NO_CONTENT),
+            Err(problem) => broken(&problem),
+        },
         Some(id) => remove(server, id),
     }
 }
@@ -436,18 +450,45 @@ fn passed_on_from(headers: &HeaderMap) -> Option<IpAddr> {
     only(headers, "x-forwarded-for")?.parse().ok()
 }
 
+/// This computer, as the page lists it.
+fn this(server: &Server) -> serde_json::Value {
+    json!({ "id": live::THIS, "name": server.host_name })
+}
+
+fn list(server: &Server) -> Result<Vec<serde_json::Value>, String> {
+    let hidden = server.store.is_hidden()?;
+    let mut machines: Vec<_> = (!hidden).then(|| this(server)).into_iter().collect();
+    machines.extend(server.store.machines()?.iter().map(Machine::public));
+    Ok(machines)
+}
+
 async fn add(server: &Server, request: Request<Incoming>) -> Response<Body> {
-    let Link { link } = match body(request, MAX_MACHINE_BODY).await {
-        Ok(link) => link,
+    let what = match body(request, MAX_MACHINE_BODY).await {
+        Ok(what) => what,
         Err(problem) => return problem,
     };
-    match machines::pair(server, &link).await {
-        Ok(machine) => json(StatusCode::OK, &machine.public()),
-        Err(NotPaired::Own) => {
-            let machine = json!({ "id": live::THIS, "name": server.host_name });
-            let body = json!({ "error": "known", "machine": machine });
-            json(StatusCode::CONFLICT, &body)
+    let added = match what {
+        Add::Link(link) => machines::pair(server, &link).await,
+        Add::Tailscale(host) => machines::join(server, &host).await,
+        Add::This(true) => {
+            return match server.store.hide(false) {
+                Ok(_) => json(StatusCode::OK, &this(server)),
+                Err(problem) => broken(&problem),
+            };
         }
+        Add::This(false) => return error(StatusCode::BAD_REQUEST, "request"),
+    };
+    match added {
+        Ok(machine) => json(StatusCode::OK, &machine.public()),
+        // It comes back when it was left out. Else it is there already.
+        Err(NotPaired::Own) => match server.store.hide(false) {
+            Ok(true) => json(StatusCode::OK, &this(server)),
+            Ok(false) => {
+                let body = json!({ "error": "known", "machine": this(server) });
+                json(StatusCode::CONFLICT, &body)
+            }
+            Err(problem) => broken(&problem),
+        },
         Err(NotPaired::Refused(reason)) => {
             let status = if reason == Reason::Link {
                 StatusCode::BAD_REQUEST

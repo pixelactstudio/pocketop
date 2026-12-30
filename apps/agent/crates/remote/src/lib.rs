@@ -37,7 +37,7 @@ use identity::Identity;
 use interface::Interface;
 pub use interface::addresses;
 use providers::Provider;
-pub use providers::tailscale;
+pub use providers::{Found, tailscale};
 
 /// How often to look whether an interface has another address, such as in another network, and which
 /// networks are still needed.
