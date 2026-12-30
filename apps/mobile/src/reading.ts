@@ -169,7 +169,7 @@ async function read(show: (messages: Message[]) => void, about: About): Promise<
   for (const id of resting) after[id] = before[id]!;
   const away = [...resting];
   result.machines.forEach(({ machine, isReached, reading }, index) => {
-    if (isReached) wasSeen(machine, readers[index]!.connection.state.host);
+    if (isReached) wasSeen(machine, readers[index]!.connection.state);
     if (about.values ? reading !== null && reading.time >= start : isReached) return;
     away.push(machine);
     if (!isReached) after[machine] = missed(before[machine], about.networks, Date.now());

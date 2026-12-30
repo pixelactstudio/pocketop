@@ -5,7 +5,7 @@ description: How to install the app, pair it with a machine, and decide what it 
 
 The app shows your machines live, with their history, processes, services and alerts. It connects to
 each machine directly. There is no server in between, so the phone has to reach the machine: over
-[Tailscale](https://tailscale.com), or in the same local network. On a computer,
+[Tailscale](https://tailscale.com), in the same local network, or in another private network. On a computer,
 [`pocketop web`](web.md) shows your machines in the browser.
 
 ## Install the app
@@ -54,15 +54,34 @@ You can also install a new file over the old one yourself.
 1. On the machine, run `pocketop pair`.
 2. It asks how the phone connects, if there is a choice. With **Tailscale** it works from anywhere, and the
    phone needs the Tailscale app, signed in to the same network. **Local network** only works at that place.
+   **Both**, the first choice, uses whichever works where you are.
 3. It asks what the phone may do. Without a choice, it may only look. Then it shows a QR code and a link.
 4. In the app, tap **Add a machine**, then **Scan the QR code**. Without a camera, paste the link.
-5. The app shows the name and the address of the machine. Tap **Pair**.
+5. The app pairs with the machine and opens its page. After pasting, tap **Pair** first.
 
 The code works once and expires after five minutes. For the next phone or machine, run
 `pocketop pair` again. To move a phone to another network, pair it again and choose that one.
 
+The machine tells the phone its addresses in the networks that the phone was paired for, so the phone
+finds it after an address has changed.
+
 If access is off in the [config file](configuration.md#remote), as it was at first up to version 0.2,
 `pocketop pair` asks whether to turn it on.
+
+## Several machines at once
+
+One code can hold several machines. Make it on a phone that has them, or in
+[`pocketop web`](web.md#show-on-another-device). Scan it or paste the link as above, and tap **Add all**.
+
+## Show on another device
+
+**Settings**, **Show on another device** makes one link for your machines. For only one, open it, tap the
+three dots, then **Show on another device**. Choose **Only look** or **The same as this phone**, and tap
+**Make the link**. Another phone scans the QR code. For a computer, send or copy the link, and paste it under
+**Add a machine** in `pocketop web`. It works once, for five minutes, and whoever has it gets in.
+
+A machine takes part when it is connected, has a new enough Pocketop, and lets this phone let devices in,
+see below. The app says why one does not.
 
 ## What the phone may do
 
@@ -80,6 +99,7 @@ pocketop devices
 | Change alert rules, receivers and quiet hours | `--allow-alerts` | `--alerts` |
 | Read the log of the system, which can hold passwords | `--allow-logs` | `--logs` |
 | Change what is recorded and for how long, and so delete history. Turn on usage data and crash reports | `--allow-settings` | `--settings` |
+| [Let other devices in](security.md#letting-other-devices-in), and remove them | `--allow-invite` | `--invite` |
 
 With the options, nothing is asked. Only an administrator can permit more, so the commands start `sudo` on Linux
 and macOS. On Windows, use a PowerShell that runs as administrator:
@@ -173,7 +193,10 @@ revoke it on each machine, as below.
 
 ## Remove a phone or a machine
 
-- **A phone that is lost or sold:** run `pocketop devices` on the machine, pick it and choose **Remove it**.
+- **A phone that is lost or sold:** on another phone, open **Settings**, **Devices**, tap it, then
+  **Remove**. It is removed from all machines that let this phone do it, and the app says where it stays.
+  [`pocketop web`](web.md#devices) has the same. On one machine, run `pocketop devices`, pick it and choose
+  **Remove it**. Then look for devices that you do not know: the lost phone may have let them in.
 - **A machine in the app:** open it, tap the three dots, then **Remove**. The phone deletes its key.
 
 ## When it does not connect

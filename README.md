@@ -110,7 +110,8 @@ reach over SSH, or run `pocketop pair` there and paste its link.
 [docs/web.md](docs/web.md) says what the page can do, how to keep it on, and how
 [Tailscale](https://tailscale.com) passes it on.
 
-**Android app.** Pair it with the machine, over [Tailscale](https://tailscale.com) or in the local network:
+**Android app.** Pair it with the machine, over [Tailscale](https://tailscale.com) or in the local network.
+One code can then add your machines to another phone or computer.
 
 ```sh
 pocketop pair             # asks how it connects and what it may do, then shows a QR code
