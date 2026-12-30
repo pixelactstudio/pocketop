@@ -483,6 +483,7 @@ impl Machine {
                 "0",
                 100.0 - 40.0 * noise("battery", time, 5.0 * HOUR),
             );
+            put("battery.health_percent", "0", 63.0);
         }
         all
     }
@@ -589,7 +590,7 @@ impl Machine {
             .collect();
         let batteries: &[Value] = &if self.kind == Kind::Quiet {
             vec![
-                json!({"percent": get("battery.percent", "0"), "state": "discharging", "watts": 9.4, "secondsLeft": 11_400}),
+                json!({"percent": get("battery.percent", "0"), "state": "discharging", "watts": 9.4, "secondsLeft": 11_400, "health": 63.0, "cycles": null}),
             ]
         } else {
             Vec::new()

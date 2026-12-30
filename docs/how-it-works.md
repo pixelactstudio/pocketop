@@ -156,6 +156,7 @@ message is sent.
 | Containers | Docker or Podman socket, and control groups | Docker |
 | Open ports | The kernel's list of sockets, over netlink, and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
+| Wear of the battery, every 10 minutes | `/sys/class/power_supply` | `IOCTL_BATTERY_QUERY_INFORMATION` |
 | Fans | `/sys/class/hwmon` | |
 | Power of the processor | Energy counters in `/sys/class/powercap` | |
 | Graphics memory per program | NVML, only for cards from NVIDIA | NVML, if the driver tells it |

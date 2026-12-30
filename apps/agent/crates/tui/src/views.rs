@@ -62,12 +62,17 @@ impl View {
 
 /// `views.json` in the state directory of the user.
 pub fn path() -> Option<PathBuf> {
+    Some(state_directory()?.join("views.json"))
+}
+
+/// Where this user has what the program remembers.
+pub fn state_directory() -> Option<PathBuf> {
     let absolute = |name| {
         env::var_os(name)
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
-    let directory = if let Some(path) = env::var_os("POCKETOP_STATE") {
+    Some(if let Some(path) = env::var_os("POCKETOP_STATE") {
         path.into()
     } else if cfg!(windows) {
         absolute("LOCALAPPDATA")?.join("pocketop")
@@ -75,8 +80,7 @@ pub fn path() -> Option<PathBuf> {
         absolute("XDG_STATE_HOME")
             .or_else(|| Some(env::home_dir()?.join(".local").join("state")))?
             .join("pocketop")
-    };
-    Some(directory.join("views.json"))
+    })
 }
 
 pub fn load(path: &Path) -> Result<Vec<View>, String> {

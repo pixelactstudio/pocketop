@@ -20,7 +20,8 @@ export function lately(ms: number): TimeRange {
 }
 
 /** For these the lowest value is the one nearest to trouble. */
-export const isLeast = (what: string): boolean => what === 'disk.free_bytes' || what === 'battery.percent';
+export const isLeast = (what: string): boolean =>
+  ['disk.free_bytes', 'battery.percent', 'battery.health_percent'].includes(what);
 
 /** The value of one thing now, or else of the one nearest to trouble: the fullest disk, the least free. */
 export function nowOf(live: Live, what: string, which: string): Value | null {

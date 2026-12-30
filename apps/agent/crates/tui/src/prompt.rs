@@ -6,7 +6,7 @@ use ratatui::crossterm::cursor::{Hide, MoveToColumn, MoveUp, Show};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::style::{Attribute, Print, SetAttribute};
 use ratatui::crossterm::terminal::{
-    Clear, ClearType, DisableLineWrap, EnableLineWrap, disable_raw_mode, enable_raw_mode,
+    self, Clear, ClearType, DisableLineWrap, EnableLineWrap, disable_raw_mode, enable_raw_mode,
 };
 use ratatui::crossterm::{execute, queue};
 
@@ -42,6 +42,55 @@ pub fn one(question: &str, choices: &mut [Choice]) -> io::Result<Option<usize>> 
 /// Sets `is_on` of each. False when the user does not want to go on.
 pub fn several(question: &str, choices: &mut [Choice]) -> io::Result<bool> {
     Ok(ask(question, choices, true)?.is_some())
+}
+
+/// A line that the user types, without the spaces around it.
+pub fn line(question: &str) -> io::Result<String> {
+    print!("{question} ");
+    stdout().flush()?;
+    let mut answer = String::new();
+    stdin().read_line(&mut answer)?;
+    Ok(answer.trim().to_owned())
+}
+
+/// Prints it in lines that fit into the terminal, and are not too long to read.
+pub fn say(text: &str) {
+    let columns = terminal::size().map_or(80, |(columns, _)| usize::from(columns));
+    println!("{}", wrapped(text, columns.min(80)));
+}
+
+fn wrapped(text: &str, columns: usize) -> String {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            // A full line would make some terminals begin another one.
+            let is_full = line.chars().count() + 1 + word.chars().count() >= columns;
+            if is_full && !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+/// The height of the terminal.
+pub fn rows() -> usize {
+    terminal::size().map_or(24, |(_, rows)| usize::from(rows))
+}
+
+/// A title over what belongs to one question.
+pub fn title(text: &str) {
+    let (bold, normal) = (
+        SetAttribute(Attribute::Bold),
+        SetAttribute(Attribute::Reset),
+    );
+    println!("{bold}{text}{normal}");
 }
 
 fn ask(question: &str, choices: &mut [Choice], several: bool) -> io::Result<Option<usize>> {
@@ -118,6 +167,9 @@ impl List<'_> {
             .iter()
             .map(|choice| choice.name.chars().count());
         let width = names.max().unwrap_or(0);
+        let marks = if self.several { 8 } else { 4 };
+        let columns = terminal::size().map_or(80, |(columns, _)| usize::from(columns));
+        let room = columns.saturating_sub(width + marks);
         let mut out = stdout();
         queue!(
             out,
@@ -142,7 +194,7 @@ impl List<'_> {
                 Print(format!("{mark}{:<width$}", choice.name)),
                 SetAttribute(Attribute::Reset),
                 SetAttribute(Attribute::Dim),
-                Print(format!("  {}", choice.hint)),
+                Print(format!("  {}", shortened(&choice.hint, room))),
                 SetAttribute(Attribute::Reset),
                 Print("\r\n")
             )?;
@@ -162,6 +214,15 @@ impl List<'_> {
         out.flush()?;
         Ok(self.choices.len() as u16 + 2)
     }
+}
+
+/// With a sign that something is missing.
+fn shortened(text: &str, room: usize) -> String {
+    if text.chars().count() <= room {
+        return text.to_owned();
+    }
+    let start: String = text.chars().take(room.saturating_sub(1)).collect();
+    format!("{}…", start.trim_end())
 }
 
 fn erase(lines: u16) -> io::Result<()> {
@@ -196,6 +257,20 @@ impl Drop for Mode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_hint_shows_that_it_is_cut() {
+        assert_eq!(shortened("all of it", 9), "all of it");
+        assert_eq!(shortened("all of it", 8), "all of…");
+        assert_eq!(shortened("all", 0), "…");
+    }
+
+    #[test]
+    fn lines_break_between_words() {
+        assert_eq!(wrapped("one two three", 9), "one two\nthree");
+        assert_eq!(wrapped("one\n\ntwo", 9), "one\n\ntwo");
+        assert_eq!(wrapped("a https://a.b/long c", 9), "a\nhttps://a.b/long\nc");
+    }
 
     #[test]
     fn keys_move_and_choose() {

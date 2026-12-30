@@ -34,7 +34,7 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 | No network use per process | `status` says why. Without the agent it cannot be measured, and Linux needs 5.11 or newer |
 | A program crashed, and no event says so | Only Linux 5.11 or newer tells the agent. A program that notices its error and ends by itself did not [crash](how-it-works.md#how-programs-end) |
 | Most network use belongs to a proxy on this machine | It passes everything on for the others. Connections of the machine to itself are left out, so only the proxy is seen, which talks to the outside |
-| No containers, or no names | The agent may not ask Docker unless [you allow it](install.md#linux). The interface uses your own rights, so your user has to be in the group `docker` |
+| No containers, or no names | The agent may not ask Docker until you allow it with `sudo pocketop setup --docker`. The interface uses your own rights, so your user has to be in the group `docker` |
 | A graphics card without values | It sleeps, and reading it would wake it and drain the battery |
 | The health of a disk is not known | On Linux, UDisks2 has to run, and to be 2.10 or newer for NVMe drives. Some drives tell nothing. See [disk health](calculations.md#disk-health) |
 | A gap in the history | The machine was off or asleep, or the agent did not run |

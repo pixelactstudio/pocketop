@@ -2,12 +2,14 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, chown, fchown};
+use std::os::unix::fs::{
+    DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, chown, fchown,
+};
 use std::path::Path;
 use std::process::Command;
 use std::{env, fmt};
 
-use super::{advice, confirm_purge, shortcut};
+use super::{Docker, advice, confirm_purge, shortcut};
 use crate::{Result, client};
 
 const PROGRAM: &str = "/usr/local/bin/pocketop";
@@ -19,6 +21,7 @@ const CONFIG_DIR: &str = "/etc/pocketop";
 const STATE_DIR: &str = "/var/lib/pocketop";
 const UNIT_DIR: &str = "/etc/systemd/system";
 const USER: &str = "pocketop";
+const DOCKER: &str = "docker";
 
 const UNITS: [(&str, &str); 2] = [
     ("pocketop.socket", include_str!("systemd/pocketop.socket")),
@@ -53,6 +56,7 @@ enum Step {
     /// The system account that the agent runs as.
     CreateUser,
     DeleteUser,
+    AllowDocker,
     CopyProgram,
     /// For the config: root owns it, and the group of the agent may read it.
     CreateConfig,
@@ -67,6 +71,7 @@ impl fmt::Display for Step {
         match self {
             Self::CreateUser => write!(f, "create the system user {USER}"),
             Self::DeleteUser => write!(f, "delete the system user {USER}"),
+            Self::AllowDocker => write!(f, "add the user {USER} to the group {DOCKER}"),
             Self::CopyProgram => write!(f, "copy this program to {PROGRAM}"),
             Self::CreateConfig => write!(f, "create {CONFIG_DIR}/config.toml, if there is none"),
             Self::WriteUnit(name, _) => write!(f, "write {UNIT_DIR}/{name}"),
@@ -171,7 +176,8 @@ pub fn install(helper: bool) -> Result {
     client::run(client::wait_for_agent())?;
     println!(
         "\nThe agent is running. {} and root can use it.\n\
-         `pocketop` opens the interface, `pocketop status` shows what the agent does.",
+         `pocketop` opens the interface, and first asks what you want to set up.\n\
+         `pocketop status` shows what the agent does.",
         name_of(owner)
     );
     let program = if packaged { PACKAGED } else { PROGRAM };
@@ -289,6 +295,49 @@ pub fn set_automatic_updates(on: bool) -> Result {
     perform(&steps)
 }
 
+pub fn docker() -> Docker {
+    // With this variable, another agent is meant than the one of the system.
+    if !installed() || env::var_os("POCKETOP_SOCKET").is_some() {
+        return Docker::Absent;
+    }
+    let group = fs::metadata("/run/docker.sock").map(|socket| socket.gid().to_string());
+    let name = group.map(|group| output("getent", &["group", &group]).unwrap_or_default());
+    // Any other group, such as that of root, can allow much more than Docker.
+    if !name.is_ok_and(|name| name.split(':').next() == Some(DOCKER)) {
+        return Docker::Absent;
+    }
+    let groups = output("id", &["-nG", USER]).unwrap_or_default();
+    if groups.split(' ').any(|group| group == DOCKER) {
+        Docker::Open
+    } else {
+        Docker::Closed
+    }
+}
+
+/// Asks for the password when this is not root.
+pub fn allow_docker() -> Result {
+    let command = "setup --docker";
+    // SAFETY: geteuid cannot fail and touches no memory.
+    if unsafe { libc::geteuid() } != 0 {
+        println!("This needs root, so sudo may ask for your password.");
+        let status = Command::new("sudo")
+            .arg(env::current_exe()?)
+            .args(command.split(' '))
+            .status();
+        return match status {
+            Ok(status) if status.success() => Ok(()),
+            _ => Err(format!("the agent got no access to Docker. {}", advice(command)).into()),
+        };
+    }
+    require(command)?;
+    perform(&[
+        Step::AllowDocker,
+        // A process keeps the groups that it started with.
+        Step::Systemctl(vec!["restart", "pocketop.service"]),
+    ])?;
+    client::run(client::wait_for_agent())
+}
+
 pub fn has_helper() -> bool {
     unit_exists("pocketop-helper.socket")
 }
@@ -369,6 +418,7 @@ fn execute(step: &Step) -> Result {
             }
             Ok(())
         }
+        Step::AllowDocker => output("usermod", &["-aG", DOCKER, USER]).map(drop),
         Step::CopyProgram => {
             // Reads the program that is running, even if its path leads elsewhere by now.
             let program = fs::read("/proc/self/exe")?;
@@ -485,7 +535,7 @@ fn output(program: &str, arguments: &[&str]) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{MetadataExt, symlink};
+    use std::os::unix::fs::symlink;
 
     use super::*;
 

@@ -14,7 +14,7 @@ import { useNow } from '@/ui/now';
 import { MachinePage } from '@/ui/page';
 import { ProgramRows, useOpenRunning } from '@/ui/program-rows';
 import { RecordedSection } from '@/ui/recorded-section';
-import { SectionTitle } from '@/ui/rows';
+import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
 import { useFrame, usePick, useWatch } from '@/ui/use-live';
@@ -111,6 +111,13 @@ function Now() {
         )}
       </Groups>
       <Sheet>
+        {battery.health === null && battery.cycles === null ? null : (
+          <View>
+            <SectionTitle title="Capacity" />
+            {battery.health === null ? null : <FactRow name="Holds" value={`${share(battery.health)} of its original capacity`} />}
+            {battery.cycles === null ? null : <FactRow name="Charge cycles" value={count(battery.cycles)} />}
+          </View>
+        )}
         {programs.length > 0 ? (
           <View>
             <SectionTitle title="Using it now" link={{ label: `All ${count(processes)}`, onPress: all }} />

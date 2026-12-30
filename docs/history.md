@@ -9,8 +9,9 @@ administrators can read it.
 
 ## What is recorded
 
-- CPU, memory, disks, network, GPU, temperatures, fans, battery and the power of the processor, every
-  10 seconds. Of the [health of disks](calculations.md#disk-health), whether one is failing and how worn it is
+- CPU, memory, disks, network, GPU, temperatures, fans, battery with its wear, and the power of the
+  processor, every 10 seconds. Of the [health of disks](calculations.md#disk-health), whether one is
+  failing and how worn it is
 - Every process, every 30 seconds: name, command line, user, service, container, and how much CPU,
   memory, disk and network it used
 - The remote addresses that programs exchange data with, and how much

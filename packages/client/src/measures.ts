@@ -303,7 +303,7 @@ type Fact = { name: string; value: string; second?: string };
 /** What the drives below a disk say about themselves. What is not known never looks like good news. */
 export function healthFacts(health: DiskHealth | null | undefined, level: number): Fact[] {
   if (!health) {
-    const second = level < 7 ? 'Update Pocketop on this machine to see it' : 'The machine does not tell what the drive reports';
+    const second = level < 8 ? 'Update Pocketop on this machine to see it' : 'The machine does not tell what the drive reports';
     return [{ name: 'State', value: 'Not known', second }];
   }
   const { failing, badSectors, mediaErrors, wearPercent, hours } = health;

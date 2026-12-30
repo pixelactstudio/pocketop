@@ -63,6 +63,11 @@ const OFFERS: &[(&str, &str)] = &[
     ("Battery: charge left", "battery.percent < 20"),
     ("Battery: power", "battery.watts > 40"),
     ("Battery: runs down", "battery.discharging > 0"),
+    (
+        "Battery: what it holds of its original capacity",
+        "battery.health_percent < 60",
+    ),
+    ("Battery: charge cycles", "battery.cycles > 1000"),
 ];
 
 const AND: &str = " and ";

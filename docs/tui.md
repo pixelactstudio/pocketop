@@ -34,8 +34,9 @@ which programs keep it busy.
   [health](calculations.md#disk-health), such as how worn it is.
 - `Network` has what all real interfaces receive and send now, and the addresses of this computer.
   Those of container bridges are left out.
-- `Hardware` has the hottest sensor of each part, the battery, how busy the graphics card is, and the
-  fans, in turns per minute. Only Linux tells them.
+- `Hardware` has the hottest sensor of each part, the battery with how much of its original capacity
+  it still holds, how busy the graphics card is, and the fans, in turns per minute. Only Linux tells the
+  fans.
 - `v` switches the list between `Programs`, `Processes` and `Tree`, and so does a click on one of the
   names. Under `Programs`, all processes of a program are one line, and `Enter` shows or hides them.
   The threads of the Linux kernel are one line too. CPU is the share of the whole computer here, so

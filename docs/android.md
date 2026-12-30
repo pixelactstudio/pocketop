@@ -125,6 +125,8 @@ it was in use, and its errors. `Not known` does not mean that it is well, see
   and tap the pin at the top. The overview then always shows that card, also while it is asleep. Tap the
   pin again and it shows the first card that is awake. A sign marks the card that is on the overview.
 - **Hold a live graph** and it stops. Move the finger to read a value. It goes on when you let go.
+- **How worn a battery is** stands on the page of the battery: how much of its original capacity it still
+  holds, and its charge cycles when it counts them. The machine needs a new enough Pocketop.
 - **Keep the screen on** in the settings holds the screen on while you watch live values.
 - **What is new** opens once by itself after an update that has something to show, with moving pictures.
   Later it is in the settings, as a list.

@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use pocketop_core::{BatteryState, Cpu, Disk, Gpu, GpuProgram};
+use pocketop_core::{Battery, BatteryState, Cpu, Disk, Gpu, GpuProgram};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -327,8 +327,42 @@ fn parts_in(width: u16) -> u16 {
 fn hardware(app: &App, width: u16) -> u16 {
     let snapshot = &app.snapshot;
     let parts = snapshot.temperatures.len() + snapshot.gpus.len() + snapshot.fans.len();
-    let lines = (parts + snapshot.batteries.len()).div_ceil(parts_in(width).into());
+    let worn = snapshot
+        .batteries
+        .iter()
+        .flat_map(|one| battery(one, width).1);
+    let batteries = snapshot.batteries.len() + worn.count();
+    let lines = (parts + batteries).div_ceil(parts_in(width).into());
     (lines as u16 + 2).clamp(4, 10)
+}
+
+/// How full a battery is, and lines for what is known of its wear. That matters less than the graphics
+/// cards, which would push it out of a small box. So it is beside the charge where there is room.
+/// `width` is that of the box inside, or 0 when it is not known yet.
+fn battery(battery: &Battery, width: u16) -> (Line<'static>, Vec<(String, Line<'static>)>) {
+    let state = match battery.state {
+        BatteryState::Charging => " charging",
+        _ => "",
+    };
+    let color = theme::level(1.0 - f64::from(battery.percent) / 100.0);
+    let mut charge = Line::from(format!("{:.0}%{state}", battery.percent).fg(color));
+    let mut lines = Vec::new();
+    if let Some(health) = battery.health {
+        let holds = format!("holds {health:.0}%  ");
+        // Several columns can be that narrow, with their spacing.
+        let room = if width == 0 { PART } else { width }.min(PART - 4);
+        if "Battery ".len() + holds.len() + charge.width() <= room.into() {
+            charge.spans.insert(0, holds.fg(theme::DIM));
+        } else {
+            let health = format!("{health:.0}%").fg(theme::TEXT);
+            lines.push(("Battery health".into(), health.into()));
+        }
+    }
+    if let Some(cycles) = battery.cycles {
+        let cycles = cycles.to_string().fg(theme::TEXT);
+        lines.push(("Battery cycles".into(), cycles.into()));
+    }
+    (charge, lines)
 }
 
 /// One line for each part of the computer: the hottest sensor of it, and how busy a card is.
@@ -351,14 +385,11 @@ fn draw_hardware(frame: &mut Frame, app: &App, area: Rect) {
         .into_iter()
         .map(|(name, value)| (name, Line::from(value)));
     let mut lines: Vec<(String, Line)> = heat.next().into_iter().collect();
-    for battery in &snapshot.batteries {
-        let state = match battery.state {
-            BatteryState::Charging => " charging",
-            _ => "",
-        };
-        let color = theme::level(1.0 - f64::from(battery.percent) / 100.0);
-        let value = format!("{:.0}%{state}", battery.percent).fg(color);
-        lines.push(("Battery".into(), value.into()));
+    let mut worn = Vec::new();
+    for one in &snapshot.batteries {
+        let (charge, wear) = battery(one, inner.width);
+        lines.push(("Battery".into(), charge));
+        worn.extend(wear);
     }
     for (index, gpu) in snapshot.gpus.iter().enumerate() {
         let name = card_name(index, snapshot.gpus.len());
@@ -376,6 +407,7 @@ fn draw_hardware(frame: &mut Frame, app: &App, area: Rect) {
         }
         lines.push((name, value));
     }
+    lines.extend(worn);
     lines.extend(heat);
     for fan in &snapshot.fans {
         let value = format!("{} rpm", fan.rpm).fg(theme::TEXT);
@@ -1036,8 +1068,17 @@ fn usage(label: &str, used: u64, total: u64, width: u16) -> Line<'static> {
 }
 
 fn draw_batteries(frame: &mut Frame, app: &App, area: Rect) {
-    let inner = draw_panel(frame, area, section("Battery", theme::ACCENT));
-    for (line, battery) in inner.rows().zip(&app.snapshot.batteries) {
+    let batteries = &app.snapshot.batteries;
+    let mut block = section("Battery", theme::ACCENT);
+    // Without the cycles where there is no room for both.
+    let worn = [worn(batteries, true), worn(batteries, false)];
+    let has_room = |text: &String| text.len() + 13 <= area.width.into();
+    if let Some(text) = worn.into_iter().flatten().find(has_room) {
+        let text = Line::from(format!(" {text} ")).fg(theme::DIM);
+        block = block.title(text.right_aligned());
+    }
+    let inner = draw_panel(frame, area, block);
+    for (line, battery) in inner.rows().zip(batteries) {
         let mut text = format!("{:.0}% ", battery.percent);
         text += match battery.state {
             BatteryState::Charging => "charging",
@@ -1061,6 +1102,20 @@ fn draw_batteries(frame: &mut Frame, app: &App, area: Rect) {
         widget.spans[1].style = Style::new().fg(color);
         frame.render_widget(widget, line);
     }
+}
+
+/// How worn the batteries are in a sentence, when it is known.
+fn worn(batteries: &[Battery], with_cycles: bool) -> Option<String> {
+    let list = |values: Vec<String>| (!values.is_empty()).then(|| values.join(" and "));
+    let health = batteries.iter().filter_map(|battery| battery.health);
+    let holds = list(health.map(|health| format!("{health:.0}%")).collect())
+        .map(|health| format!("Holds {health} of its original capacity"));
+    let cycles = batteries.iter().filter_map(|battery| battery.cycles);
+    let cycles = list(cycles.map(|cycles| cycles.to_string()).collect())
+        .filter(|_| with_cycles)
+        .map(|cycles| format!("{cycles} cycles"));
+    let parts: Vec<_> = holds.into_iter().chain(cycles).collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 fn draw_network(frame: &mut Frame, app: &App, targets: &mut Targets, area: Rect) {

@@ -137,8 +137,9 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `
 `disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `disk.busy_percent`,
 `disk.inodes_used_percent`, `disk.failing`, `disk.wear_percent`, `network.down_rate`,
 `network.up_rate`, `temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`,
-`gpu.celsius`, `gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`, `process.cpu_percent`,
-`process.memory_bytes` and `process.memory_percent`.
+`gpu.celsius`, `gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`,
+`battery.health_percent`, `battery.cycles`, `process.cpu_percent`, `process.memory_bytes` and
+`process.memory_percent`.
 
 - A process is found by its name or by the program it runs. When several have the same name, each is
   looked at alone and not their sum. Both sides of `and` must hold for the same one.
@@ -163,6 +164,8 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `
   [health is known](calculations.md#disk-health).
 - `battery.discharging` is 1 while the battery runs down, otherwise 0. Without it, a rule about
   `battery.percent` also fires while the battery is being charged.
+- `battery.health_percent` is how much of its original capacity a full battery still holds. It and
+  `battery.cycles` are only there when the battery tells them.
 - When two sensors have the same name, the second one is `name #2`. A rule for `name` covers both.
 
 ### When messages are sent

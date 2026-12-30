@@ -45,6 +45,7 @@ use ratatui::crossterm::execute;
 use app::{App, Done, Job, Source};
 use lookup::Ask;
 use theme::Depth;
+pub use views::state_directory;
 
 enum Event {
     Input(event::Event),

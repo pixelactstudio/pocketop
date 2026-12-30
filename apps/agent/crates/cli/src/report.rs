@@ -290,7 +290,7 @@ fn interface() -> String {
         true => name.to_owned(),
         false => "an own one".into(),
     };
-    let mut known = READY_MADE.to_vec();
+    let mut known = READY_MADE.map(|(name, _)| name).to_vec();
     known.push(Face::DEFAULT);
     let mut text = rows(&[
         ("face", one_of(&ui.face, &known)),

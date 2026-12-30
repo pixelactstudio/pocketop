@@ -86,7 +86,7 @@ test('curves become samples', () => {
 });
 
 test('battery and sizes beside another size', () => {
-  const battery = { percent: 64, state: 'discharging' as const, watts: null, secondsLeft: 12_000 };
+  const battery = { percent: 64, state: 'discharging' as const, watts: null, secondsLeft: 12_000, health: null, cycles: null };
   assert.equal(batteryWords(battery), '3 h 20 min left');
   assert.equal(batteryWords({ ...battery, state: 'full' }), 'Full');
   assert.equal(inUnit(1.5 * 1024 ** 3, 'GB'), '1.5');
@@ -181,7 +181,7 @@ test('the short texts of a disk', () => {
 });
 
 test('the health of a disk, which is never good when it is not known', () => {
-  const facts = (health: DiskHealth | null, level = 7) => healthFacts(health, level).map(({ name, value }) => `${name}: ${value}`);
+  const facts = (health: DiskHealth | null, level = 8) => healthFacts(health, level).map(({ name, value }) => `${name}: ${value}`);
   assert.deepEqual(facts({ drives: ['nvme0n1'], failing: false, wearPercent: 8, hours: 17793, mediaErrors: 0 }), [
     'State: No failure reported',
     'Data errors: 0',
@@ -194,8 +194,8 @@ test('the health of a disk, which is never good when it is not known', () => {
     'In use: 1 hour',
   ]);
   assert.deepEqual(facts(null), ['State: Not known']);
-  assert.match(healthFacts(undefined, 6)[0]!.second!, /Update Pocketop/);
-  assert.doesNotMatch(healthFacts(undefined, 7)[0]!.second!, /Update/);
+  assert.match(healthFacts(undefined, 7)[0]!.second!, /Update Pocketop/);
+  assert.doesNotMatch(healthFacts(undefined, 8)[0]!.second!, /Update/);
 });
 
 test('the first address, and how many more there are', () => {

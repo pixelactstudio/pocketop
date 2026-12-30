@@ -190,6 +190,8 @@ export const isBattery = object<Battery>({
   state: word,
   watts: optional(number),
   secondsLeft: optional(number),
+  health: optional(number),
+  cycles: optional(number),
 });
 
 export const isGpu = object<Gpu>({

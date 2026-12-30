@@ -116,8 +116,10 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
     'fan.rpm': 2,
     'disk.busy_percent': 3,
     'disk.inodes_used_percent': 3,
-    'disk.failing': 7,
-    'disk.wear_percent': 7,
+    'battery.health_percent': 7,
+    'battery.cycles': 7,
+    'disk.failing': 8,
+    'disk.wear_percent': 8,
   },
 };
 const NEEDS_SINCE: Partial<Record<keyof Needs, number>> = { fans: 2, busiest: 2 };

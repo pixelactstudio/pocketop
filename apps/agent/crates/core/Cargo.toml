@@ -30,6 +30,7 @@ pocketop-bpf.workspace = true
 # Same version as sysinfo uses, so it is not compiled twice.
 windows = { version = "0.62", features = [
     "Wdk_System_SystemInformation",
+    "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
     "Win32_Security",

@@ -22,7 +22,7 @@ export function Health() {
       </Text>
       <Animated.View key={String(failing)} entering={FadeIn.duration(MS.change)}>
         {failing ? <AlertLine severity="critical" text="Disk /backup: failing" since="since 08:14" /> : null}
-        <DiskHealthFacts health={{ ...DRIVE, failing, badSectors: failing ? 112 : 0 }} level={7} />
+        <DiskHealthFacts health={{ ...DRIVE, failing, badSectors: failing ? 112 : 0 }} level={8} />
       </Animated.View>
     </View>
   );

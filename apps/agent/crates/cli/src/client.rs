@@ -13,7 +13,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::{Result, install};
 
-pub fn run(command: impl Future<Output = Result>) -> Result {
+pub fn run<T>(command: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

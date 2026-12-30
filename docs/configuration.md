@@ -44,7 +44,8 @@ The agent cannot write the config file. It keeps these changes in its state dire
 - A setting that has its default in the config file counts as not set there. Otherwise nothing could
   be changed, because `pocketop install` writes a file with all defaults. The change from the app
   applies.
-- Any other value in the config file wins, and the app cannot change it.
+- Any other value in the config file wins, and the app cannot change it. Only `containers` can always be
+  changed in the app, because its default was another one up to version 0.2.
 - When a level of the history would end before a finer one, because the config file has changed since,
   what is not in the config file gives way.
 - While the config file has a mistake, the app can change nothing, and earlier changes from it delete
@@ -96,9 +97,13 @@ it needs, whatever is set here. Only `traffic` also turns it off on the screens.
 | `traffic` | `true` | Network use per process and remote address. Needs `processes` too |
 | `services` | `true` | Services that start, stop or fail |
 | `ports` | `true` | Ports that open or close |
-| `containers` | `false` | Containers that start or stop. Needs access to the Docker or Podman socket, which amounts to full control of the machine |
+| `containers` | `true` | Containers that start or stop. Only works with [access to the Docker or Podman socket](install.md#linux), which amounts to full control of the machine |
 
 CPU with its power, memory, disks, network and batteries are always recorded while the history is on.
+
+Up to version 0.2, `containers` was `false`, and the config file that came with it says so. An update does
+not change your file. To record containers there, run `pocketop setup --docker`, set it to `true`, or turn it
+on in the app.
 
 ## `[history]`
 

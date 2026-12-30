@@ -30,7 +30,7 @@ pub struct Collector {
     interfaces: Interfaces,
     #[cfg(target_os = "linux")]
     memory: crate::memory::Source,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     batteries: battery::Batteries,
     #[cfg(target_os = "linux")]
     uptime: Kept,
@@ -72,7 +72,7 @@ impl Collector {
             interfaces: Interfaces::default(),
             #[cfg(target_os = "linux")]
             memory: crate::memory::Source::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             batteries: battery::Batteries::default(),
             #[cfg(target_os = "linux")]
             uptime: Kept::new("/proc/uptime"),
@@ -226,7 +226,12 @@ impl Collector {
         self.batteries.read(&mut self.buffer)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    fn batteries(&mut self) -> Vec<Battery> {
+        self.batteries.read()
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     fn batteries(&mut self) -> Vec<Battery> {
         battery::read()
     }

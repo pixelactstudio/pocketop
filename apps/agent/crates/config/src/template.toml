@@ -18,8 +18,8 @@ processes = true
 traffic = true      # network use per process and remote address
 services = true
 ports = true
-# Needs access to the Docker or Podman socket, which amounts to full control of the machine.
-containers = false
+# Only works with access to the Docker or Podman socket, which amounts to full control of the machine.
+containers = true
 
 [history]
 enabled = true
