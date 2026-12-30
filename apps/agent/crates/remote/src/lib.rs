@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
 use futures_util::future::select_all;
+use pocketop_config::People;
 use pocketop_core::log;
 use pocketop_core::protocol::{Device, Pairing, PairingNetwork, Permissions, Route};
 use pocketop_ipc::Session;
@@ -29,7 +30,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{interval, sleep};
 
-use connection::{TIMES, Times};
+use connection::{Peer, TIMES, Times};
 use gate::Gate;
 pub use gate::signed_bytes;
 use identity::Identity;
@@ -55,6 +56,8 @@ struct Shared {
     sessions: mpsc::Sender<Session>,
     times: Times,
     config: pocketop_config::Remote,
+    people: People,
+    providers: Vec<Provider>,
     /// Why this machine may be a copy of another one.
     copy: Option<String>,
     /// Locked before the gate, never after it.
@@ -83,15 +86,21 @@ impl Remote {
     /// Later it follows the interfaces on its own, when one gets another address or comes back.
     pub async fn start(
         config: &pocketop_config::Remote,
+        people: People,
         host_name: &str,
         state_dir: &Path,
         sessions: mpsc::Sender<Session>,
     ) -> Result<Self, String> {
-        Self::open(config, host_name, state_dir, sessions, TIMES)
+        let providers = providers::ALL.to_vec();
+        Self::open(
+            config, people, providers, host_name, state_dir, sessions, TIMES,
+        )
     }
 
     fn open(
         config: &pocketop_config::Remote,
+        people: People,
+        providers: Vec<Provider>,
         host_name: &str,
         state_dir: &Path,
         sessions: mpsc::Sender<Session>,
@@ -108,6 +117,8 @@ impl Remote {
             sessions,
             times,
             config: config.clone(),
+            people,
+            providers,
             copy: identity::copy(state_dir),
             networks: Mutex::default(),
             changed: Notify::new(),
@@ -354,10 +365,10 @@ async fn run(shared: Arc<Shared>) {
     loop {
         tokio::select! {
             accepted = accept(&shared) => match accepted {
-                Ok((stream, address)) => {
+                Ok((stream, peer)) => {
                     let _ = stream.set_nodelay(true);
-                    let (place, cut) = shared.gate.enter(address.ip());
-                    connections.spawn(connection::serve(shared.clone(), stream, place, cut));
+                    let (place, cut) = shared.gate.enter(peer.address.ip());
+                    connections.spawn(connection::serve(shared.clone(), stream, peer, place, cut));
                 }
                 // Someone hung up before it was accepted.
                 Err(error) if matches!(
@@ -375,18 +386,31 @@ async fn run(shared: Arc<Shared>) {
     }
 }
 
-async fn accept(shared: &Shared) -> io::Result<(TcpStream, SocketAddr)> {
+async fn accept(shared: &Shared) -> io::Result<(TcpStream, Peer)> {
     let listeners: Vec<_> = {
         let networks = shared.networks.lock().unwrap();
-        let listeners = networks.iter().flat_map(|network| &network.listeners);
-        listeners.cloned().collect()
+        let of = |network: &Network| {
+            let interface = network.interface.as_ref().map(|found| found.name.clone());
+            let interface = interface.unwrap_or_default();
+            let listeners = network.listeners.iter().cloned();
+            listeners
+                .map(|listener| (listener, interface.clone()))
+                .collect::<Vec<_>>()
+        };
+        networks.iter().flat_map(of).collect()
     };
     if listeners.is_empty() {
         return std::future::pending().await;
     }
-    select_all(listeners.iter().map(|listener| Box::pin(listener.accept())))
-        .await
-        .0
+    let (accepted, index, _) = select_all(
+        listeners
+            .iter()
+            .map(|(listener, _)| Box::pin(listener.accept())),
+    )
+    .await;
+    let (stream, address) = accepted?;
+    let interface = listeners[index].1.clone();
+    Ok((stream, Peer { address, interface }))
 }
 
 impl Shared {
@@ -408,6 +432,13 @@ impl Shared {
         let mut networks = self.networks.lock().unwrap();
         let wanted = if is_auto(&self.config) {
             let mut wanted = self.gate.networks();
+            // Their devices come in there without pairing.
+            let has_people = |provider: &&Provider| {
+                let mut people = self.people.values();
+                people.any(|person| person.is_from(provider.name))
+            };
+            let from = self.providers.iter().filter(has_people);
+            wanted.extend(from.map(|provider| provider.name.to_owned()));
             // The names that follow another interface go first, so that they win.
             let usual = ROUTES.map(name_of);
             wanted.sort_by_key(|name| {

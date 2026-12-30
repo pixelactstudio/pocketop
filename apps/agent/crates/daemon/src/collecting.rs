@@ -119,7 +119,7 @@ pub struct Outputs {
     pub alerts: watch::Sender<Vec<Alert>>,
     pub rules: watch::Sender<Vec<AlertRule>>,
     pub receivers: watch::Sender<Vec<ReceiverInfo>>,
-    pub remote: watch::Sender<pocketop_config::Remote>,
+    pub remote: watch::Sender<(pocketop_config::Remote, pocketop_config::People)>,
     /// Whether to look for a newer release.
     pub updates: watch::Sender<bool>,
     pub recording: watch::Sender<Recording>,
@@ -510,8 +510,9 @@ impl Worker {
         let config = &self.config;
         self.outputs.history.set_config(config);
         self.outputs.remote.send_if_modified(|remote| {
-            let changed = *remote != config.remote;
-            remote.clone_from(&config.remote);
+            let wanted = (config.remote.clone(), config.people.clone());
+            let changed = *remote != wanted;
+            *remote = wanted;
             changed
         });
         let check = config.updates.check && !has_mistake;

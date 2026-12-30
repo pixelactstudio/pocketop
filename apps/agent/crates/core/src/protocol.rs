@@ -274,6 +274,9 @@ wire! {
         pub paired: i64,
         pub last_seen: Option<i64>,
         pub online: bool,
+        /// The name under `people` in the config file, for a device that is not paired and comes in
+        /// because of whose it is.
+        pub person: Option<String>,
     }
 
     /// What changed since the update before. Missing sections did not change.

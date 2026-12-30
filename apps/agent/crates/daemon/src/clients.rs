@@ -244,11 +244,16 @@ fn greet(agent: &Agent, access: &Access) {
         return;
     };
     let devices = agent.remote().map(|remote| remote.devices());
-    let is_new = devices.iter().flatten().any(|device| {
+    let new = devices.iter().flatten().find(|device| {
         device.id == *id && now() - device.paired < JUST_PAIRED && agent.is_first_visit(id)
     });
-    if is_new {
-        agent.record_device(name, "was paired with this machine");
+    if let Some(device) = new {
+        let text = if device.person.is_some() {
+            "got in without pairing, because of whose device it is"
+        } else {
+            "was paired with this machine"
+        };
+        agent.record_device(name, text);
     }
 }
 
@@ -359,13 +364,13 @@ pub async fn welcome(agent: &Arc<Agent>, sessions: &mut mpsc::Receiver<Session>)
 /// Keeps the server for devices as the config says.
 pub async fn keep_remote(
     agent: Arc<Agent>,
-    mut config: watch::Receiver<pocketop_config::Remote>,
+    mut config: watch::Receiver<(pocketop_config::Remote, pocketop_config::People)>,
     state: std::path::PathBuf,
     sessions: mpsc::Sender<Session>,
 ) {
     const RETRY: Duration = Duration::from_secs(30);
     loop {
-        let wanted = config.borrow_and_update().clone();
+        let (wanted, people) = config.borrow_and_update().clone();
         if agent.set_remote(None) {
             log("Devices can no longer connect");
             // The old server ends when the runtime gets to it, and its port is needed again.
@@ -374,7 +379,7 @@ pub async fn keep_remote(
         let mut retry = false;
         if wanted.enabled {
             let (host, sessions) = (&agent.host_name, sessions.clone());
-            match pocketop_remote::Remote::start(&wanted, host, &state, sessions).await {
+            match pocketop_remote::Remote::start(&wanted, people, host, &state, sessions).await {
                 Ok(remote) => {
                     agent.problems.clear("remote");
                     agent.set_remote(Some(remote));

@@ -3,7 +3,7 @@
 use std::fs;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
@@ -35,7 +35,8 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 
 use crate::connection::Times;
 use crate::gate::{self, Answer, Denied, Gate, MAX_FAILURES, MAX_PER_DEVICE, MAX_WAITING};
-use crate::{Remote, encode};
+use crate::providers::Provider;
+use crate::{People, Remote, encode, interface};
 
 /// A directory that is gone after the test.
 pub struct Directory(pub PathBuf);
@@ -80,6 +81,7 @@ const PATIENT: Times = Times {
     send: LONG,
     ping: LONG,
     silence: LONG,
+    recheck: LONG,
 };
 
 fn config() -> pocketop_config::Remote {
@@ -106,7 +108,19 @@ impl Machine {
 
     fn with(times: Times, dir: Directory) -> Self {
         let (sender, sessions) = mpsc::channel(16);
-        let remote = Remote::open(&config(), HOST_NAME, &dir.0, sender, times).unwrap();
+        let remote = {
+            let (people, providers) = (Default::default(), Vec::new());
+            Remote::open(
+                &config(),
+                people,
+                providers,
+                HOST_NAME,
+                &dir.0,
+                sender,
+                times,
+            )
+        }
+        .unwrap();
         Self {
             remote,
             sessions,
@@ -238,6 +252,15 @@ impl Line {
     async fn hello(&mut self, phone: &Phone) -> Option<Value> {
         let signature = phone.sign("hello", &self.nonce, &self.fingerprint);
         self.say(hello(&phone.id, &signature)).await
+    }
+
+    async fn join(&mut self, phone: &Phone) -> Option<Value> {
+        let signature = phone.sign("join", &self.nonce, &self.fingerprint);
+        let key = phone.public_key();
+        self.say(json!({
+            "type": "join", "publicKey": key, "name": "Laptop", "signature": signature
+        }))
+        .await
     }
 
     async fn is_closed(&mut self) -> bool {
@@ -478,7 +501,7 @@ fn only_one_device_wins_a_race_for_a_code() {
                     };
                     let (place, _cut) = gate.enter(IpAddr::from([10, 0, 0, 1]));
                     barrier.wait();
-                    gate.admit(&place, Some(answer), &[1; 32], &[2; 32])
+                    gate.admit(&place, Some(answer), None, &[1; 32], &[2; 32])
                 })
             })
             .collect();
@@ -895,6 +918,100 @@ async fn the_link_fits_the_route() {
     assert_eq!(networks[0].address, "127.0.0.1");
 }
 
+/// Whose device it is, as a provider for the loopback interface says it.
+static WHOSE: Mutex<Option<&str>> = Mutex::new(None);
+
+#[tokio::test]
+async fn devices_of_known_people_need_no_pairing() {
+    let loopback = Provider {
+        name: "tailscale",
+        interface: || interface::find(&config().interface).ok(),
+        person: |_| WHOSE.lock().unwrap().map(str::to_owned),
+    };
+    // It would say the same about any connection, but only counts on its own interface.
+    let elsewhere = Provider {
+        interface: || None,
+        person: |_| Some("maya@example.com".into()),
+        ..loopback
+    };
+    let person = |id: &str, may| pocketop_config::Person {
+        is: vec![format!("tailscale:{id}")],
+        may,
+    };
+    let people = People::from([
+        ("guest".into(), person("guest@example.com", vec![])),
+        (
+            "maya".into(),
+            person("maya@example.com", vec![pocketop_config::Right::Kill]),
+        ),
+    ]);
+    let dir = Directory::new();
+    let (sender, sessions) = mpsc::channel(16);
+    let times = Times {
+        recheck: Duration::from_millis(100),
+        ..PATIENT
+    };
+    let providers = vec![elsewhere, loopback];
+    let remote = Remote::open(
+        &config(),
+        people,
+        providers,
+        HOST_NAME,
+        &dir.0,
+        sender,
+        times,
+    );
+    let mut machine = Machine {
+        remote: remote.unwrap(),
+        sessions,
+        dir,
+    };
+    let laptop = Phone::new();
+    for nobody in [None, Some("other@example.com")] {
+        *WHOSE.lock().unwrap() = nobody;
+        let answer = machine.connect().await.join(&laptop).await;
+        assert_eq!(answer, denied("stranger"));
+    }
+
+    *WHOSE.lock().unwrap() = Some("maya@example.com");
+    let mut line = machine.connect().await;
+    let welcome = line.join(&laptop).await.unwrap();
+    assert_eq!(welcome["type"], "welcome", "{welcome}");
+    assert_eq!(welcome["permissions"]["kill"], true);
+    assert_eq!(welcome["permissions"]["services"], false);
+    let address = machine.remote.address().unwrap();
+    assert_eq!(welcome["hosts"], json!([address]));
+    let session = machine.sessions.recv().await.unwrap();
+    let Access::Device { id, name, .. } = session.access else {
+        panic!("{:?}", session.access);
+    };
+    assert_eq!(name, "Laptop (maya)");
+    let device = &machine.remote.devices()[0];
+    assert_eq!((&device.id, device.online), (&id, true));
+    assert_eq!(device.person.as_deref(), Some("maya"));
+    assert!(machine.remote.permissions(&id).unwrap().kill);
+    let error = machine.remote.revoke(&id).unwrap_err();
+    assert!(error.contains("[people.maya]"), "{error}");
+    let error = machine.remote.set_permissions(&id, VIEW).unwrap_err();
+    assert!(error.contains("[people.maya]"), "{error}");
+    // Nothing of it stays, so nothing has to be taken back later.
+    assert!(!machine.dir.0.join(gate::FILE).exists());
+
+    // It is somebody else's now.
+    *WHOSE.lock().unwrap() = Some("guest@example.com");
+    assert!(line.is_closed().await);
+    assert_eq!(machine.remote.permissions(&id), None);
+
+    // With a code, it gets rights of its own, and keeps them whichever way it comes.
+    let code = machine.code(VIEW);
+    let paired = machine.connect().await.pair(&laptop, &code).await.unwrap();
+    *WHOSE.lock().unwrap() = Some("maya@example.com");
+    let joined = machine.connect().await.join(&laptop).await.unwrap();
+    assert_eq!(joined["device"], paired["device"]);
+    assert_eq!(joined["permissions"]["kill"], false);
+    assert_eq!(machine.remote.devices().len(), 1);
+}
+
 #[test]
 fn a_device_only_opens_the_networks_that_it_uses() {
     let dir = Directory::new();
@@ -951,7 +1068,9 @@ async fn only_listens_where_a_device_needs_it() {
     };
     let open = |dir: &Directory| {
         let (sender, sessions) = mpsc::channel(16);
-        let remote = Remote::open(&auto, HOST_NAME, &dir.0, sender, PATIENT).unwrap();
+        let (people, providers) = (Default::default(), Vec::new());
+        let remote =
+            Remote::open(&auto, people, providers, HOST_NAME, &dir.0, sender, PATIENT).unwrap();
         (remote, sessions)
     };
     let (remote, _sessions) = open(&dir);

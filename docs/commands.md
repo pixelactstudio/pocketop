@@ -172,7 +172,7 @@ computer pairs the same way, and is a device too. A device can be named by its n
 | `pocketop pair --allow-invite` | The device may [let other devices in](security.md#letting-other-devices-in) and remove them. Needs an administrator |
 | `pocketop pair --enable` | Also turns access on in the [config](configuration.md#remote), if it is off there. Needs an administrator |
 | `pocketop devices` | Shows the devices in a menu: pick one to change what it may do, or to remove it. In a script, the same as `list` |
-| `pocketop devices list` | Lists the devices, with what they may do and when they were last connected. `--json` for programs |
+| `pocketop devices list` | Lists the devices, with what they may do and when they were last connected, also those that are in without pairing. `--json` for programs |
 | `pocketop devices allow` | Asks which device, and shows its rights to switch them on and off. Needs an administrator, unless it may only look afterwards |
 | `pocketop devices allow <device> --kill` | Gives a right: `--kill`, `--services`, `--alerts`, `--logs`, `--settings` or `--invite`, also several. With `--only`, it loses all others |
 | `pocketop devices deny <device> --kill` | Takes a right away |

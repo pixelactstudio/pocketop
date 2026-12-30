@@ -28,9 +28,9 @@ flowchart TB
 
 ## Paired devices
 
-The agent opens no port until you pair a device. Then it listens in the network that you chose for it,
-never on all interfaces, and never on a public address. When no device needs a network any more, it stops
-listening there. `enabled = false` under [`[remote]`](configuration.md#remote) turns all of this off, and only an
+The agent opens no port until you pair a device, or let devices in [without pairing](#without-pairing).
+Then it listens in the networks that are needed for that, never on all interfaces, and never on a public
+address. When nobody needs a network any more, it stops listening there. `enabled = false` under [`[remote]`](configuration.md#remote) turns all of this off, and only an
 administrator can change that. While it is on, any program that you run can pair a device that may look.
 
 1. `pocketop pair` shows a QR code with the fingerprint of the certificate and a code that works once
@@ -72,11 +72,29 @@ A device with `--invite` can show a machine to another of your devices, and take
   uses itself. The code replaces one that was not used
 - remove a device that may do no more than it
 
-It cannot change the rights of a device, not even its own, or remove one that may do more. Codes and
-removals are recorded.
+It cannot change the rights of a device, not even its own, remove one that may do more, or remove one
+that is in [without pairing](#without-pairing). Codes and removals are recorded.
 
 A device that it let in stays when it is removed itself. So after you lose a phone or a computer with
 this right, look through the list of devices. Give the right only to your own devices.
+
+### Without pairing
+
+[`[people]`](configuration.md#people) in the config file names people whose devices get in without a
+code. `sudo pocketop devices trust` writes your own Tailscale account there.
+
+- Tailscale says whose a device is. The agent asks `tailscale whois` for each such connection, again
+  every 5 minutes, and ends the connection when the answer changes. This only counts for what comes in on
+  the interface of Tailscale. A device with tags is nobody's.
+- The device still has a key of its own, and signs with it as a paired one does.
+- It may only look, unless `may` says more.
+- The agent writes nothing about it into its list of devices. That it got in, and what it changes, is
+  recorded as for a paired one.
+- While somebody is named, the agent listens in Tailscale, also without a paired device.
+
+So you trust Tailscale, and whoever manages your tailnet, to say whose a device is. Every user and every
+program of such a device can get in, and do what `may` says. With `invite` there, it can also pair devices
+that stay when the section is gone.
 
 ## The page in the browser
 
@@ -286,8 +304,8 @@ On Linux it cannot reach the network, and starts only when it is asked.
 
 ## What leaves the machine
 
-Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device, or put
-[a proxy in front of the page in the browser](#a-proxy-in-front). Then only messages go to that receiver,
+Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device, let devices
+in [without pairing](#without-pairing), or put [a proxy in front of the page in the browser](#a-proxy-in-front). Then only messages go to that receiver,
 requests to that address, and data to that device or through that proxy. A phone also asks for data
 [while its app is closed](#the-android-app).
 

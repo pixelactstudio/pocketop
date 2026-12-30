@@ -80,7 +80,11 @@ pub async fn list(json: bool) -> Result {
     let mut rows = vec![["ID", "NAME", "MAY", "LAST SEEN"].map(String::from)];
     rows.extend(devices.into_iter().map(|device| {
         let seen = last_seen(&device);
-        [device.id, device.name, allowed(device.permissions), seen]
+        let name = match &device.person {
+            Some(person) => format!("{} ({person})", device.name),
+            None => device.name,
+        };
+        [device.id, name, allowed(device.permissions), seen]
     }));
     print!("{}", table(&rows));
     Ok(())
@@ -583,6 +587,7 @@ mod tests {
             paired: 0,
             last_seen: None,
             online: false,
+            person: None,
         }
     }
 

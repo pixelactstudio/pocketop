@@ -853,7 +853,7 @@ The same as the [commands](commands.md#paired-devices) of these names. They need
 { "id": 31, "request": { "type": "devices" } }
 { "type": "reply", "id": 31, "reply": { "type": "devices", "value": [{
   "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false, "invite": false },
-  "paired": 1767000000000, "lastSeen": 1767225000000, "online": false
+  "paired": 1767000000000, "lastSeen": 1767225000000, "online": false, "person": null
 }] } }
 { "id": 32, "request": { "type": "setPermissions", "device": "63f2f2255d2f", "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "id": 33, "request": { "type": "revoke", "device": "63f2f2255d2f" } }
@@ -861,7 +861,8 @@ The same as the [commands](commands.md#paired-devices) of these names. They need
 
 `networks` are those that a device can use now. `pair` takes any of their names. Without `networks`, the device can use
 Tailscale and the local network, as far as the machine is in them. `route` is the older way to name one of these two.
-`setPermissions` sets all rights at once.
+`setPermissions` sets all rights at once. `person` is a name under
+[`[people]`](configuration.md#people) for a device that gets in without pairing. It cannot be changed or removed here.
 
 Show the `link` as a QR code. It works once and is as good as a password, so do not store it. `logs` lets a phone
 read the log, `settings` lets it change what is recorded, and `invite` lets it pair and remove other devices, with at
@@ -1012,6 +1013,11 @@ export type Device = {
   paired: number;
   lastSeen: number | null;
   online: boolean;
+  /**
+   * The name under `people` in the config file, for a device that is not paired and comes in
+   * because of whose it is.
+   */
+  person: string | null;
 };
 
 export type Disk = {
