@@ -157,8 +157,8 @@ The page offers what it finds:
   answers on port 7677. Click **Add**, or **Add all**. The machine has to let your devices in: run
   `sudo pocketop devices trust` there once, or say yes when `pocketop setup` asks. Otherwise the page
   shows the command.
-- **From your SSH config:** the hosts in `~/.ssh/config`, without patterns and Git servers. **Add** saves
-  the host, and the page connects [over SSH](#over-ssh).
+- **From your SSH config:** the hosts in `~/.ssh/config`, without patterns and Git servers. **Add**
+  connects [over SSH](#over-ssh).
 
 ### Over SSH
 
@@ -169,6 +169,8 @@ open port. For its history and alerts, the account has to be one that may
 When SSH asks for a password, a code or whether to trust a host key, the page shows the question. A
 password [is not saved](security.md#over-ssh). With a key, none is needed: `ssh-copy-id me@server` sets
 one up.
+
+The machine is added once Pocketop has answered there. Until then it is not in your list.
 
 A machine that is paired and has SSH too is reached at its addresses first, and over SSH when those do not
 answer or do not let this computer in. When a server turns out to be a machine of your list, the page asks

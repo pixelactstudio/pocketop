@@ -6,8 +6,9 @@ import type { IconName } from '@pocketop/client/icons.ts';
 import { pairingLink, parsePairingLinks, splitHost } from '@pocketop/client/link.ts';
 import type { Permissions } from '@pocketop/protocol';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
+import { forget } from '../connections.ts';
 import { useApp } from '../context.ts';
 import { Icon, RingWithDot, SystemLine, Words } from '../parts.tsx';
 import { Segmented } from '../parts/controls.tsx';
@@ -25,8 +26,11 @@ import { type Found, found, send } from './requests.ts';
 import { Rights } from './rights.tsx';
 import { addProblem, INSTALL, linkProblem, pairCommand, type Problem, RIGHTS, type System } from './said.ts';
 
-/** What was added, and whether it was in the list before. */
-type Added = { machine: Machine; again: boolean };
+/**
+ * What was added, and whether it was in the list before. One over SSH is `waiting` until Pocketop
+ * answers there, and in no list.
+ */
+type Added = { machine: Machine & { waiting?: boolean }; again: boolean };
 /** One machine to add: what the server is asked, and how to name it when that does not work. */
 type Target = { key: string; name: string; hosts: string; body: object };
 type NotAdded = { known: Machine } | { error: string; problem: Problem };
@@ -436,7 +440,7 @@ function Several({ targets, outcomes, onMore }: Batch & { onMore: () => void }) 
   );
 }
 
-/** The machine that was just added, with what this browser may do on it, or what SSH asks first. */
+/** The machine that was just added, with what this browser may do on it. Over SSH, what SSH asks first. */
 function Arrived({ machine, again, onMore }: Added & { onMore: () => void }) {
   const { connection, state } = useMachine(machine.id, { cpu: true });
   const online = state.status === 'online';
@@ -445,6 +449,21 @@ function Arrived({ machine, again, onMore }: Added & { onMore: () => void }) {
   const name = clean(machine.name);
   const said = trouble && trouble !== 'connecting' ? troubleSaid(trouble, name) : null;
   const navigate = useNavigate();
+  const { reload } = useApp();
+  const isAdded = useRef(!machine.waiting);
+  if (online) isAdded.current = true;
+  useEffect(() => {
+    if (online && machine.waiting) void reload();
+  }, [online]);
+  // Whoever leaves before it answered does not get it added later. With a timer, as `StrictMode`
+  // runs this once while the screen stays.
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    clearTimeout(leaving.current);
+    return () => {
+      leaving.current = setTimeout(() => isAdded.current || forget(machine.id));
+    };
+  }, []);
   // It turned out to be one of the list, so that one is shown.
   useEffect(() => {
     if (state.moved) void navigate({ to: '/machines/$id', params: { id: state.moved }, replace: true });
@@ -460,7 +479,15 @@ function Arrived({ machine, again, onMore }: Added & { onMore: () => void }) {
             {status ? <SystemLine system={clean(status.system)} kernel={status.kernel && clean(status.kernel)} /> : null}
           </div>
         </div>
-        <p role="status">{again ? `${name} was here already and is paired again. It keeps its name.` : `${name} is added.`}</p>
+        <p role="status">
+          {again
+            ? `${name} was here already and is paired again. It keeps its name.`
+            : isAdded.current
+              ? `${name} is added.`
+              : said && !state.ask
+                ? `${name} is not added.`
+                : `${name} is added once Pocketop answers there.`}
+        </p>
         {state.ask ? (
           <Question ask={state.ask} destination={machine.ssh} />
         ) : online ? (
@@ -490,11 +517,13 @@ function Arrived({ machine, again, onMore }: Added & { onMore: () => void }) {
           </p>
         )}
         <div className="actions">
-          <Link to="/machines/$id" params={{ id: machine.id }} className={state.ask ? 'button' : 'button primary'}>
-            Open {name}
-          </Link>
+          {isAdded.current ? (
+            <Link to="/machines/$id" params={{ id: machine.id }} className={state.ask ? 'button' : 'button primary'}>
+              Open {name}
+            </Link>
+          ) : null}
           <button className="button" onClick={onMore}>
-            Add another
+            {isAdded.current ? 'Add another' : 'Back'}
           </button>
         </div>
       </div>
