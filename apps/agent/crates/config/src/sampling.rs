@@ -58,7 +58,7 @@ pub struct Collectors {
     pub traffic: bool,
     pub services: bool,
     pub ports: bool,
-    /// Needs access to the Docker or Podman socket, which amounts to full control of the machine.
+    /// Only works with access to the Docker or Podman socket, which amounts to full control of the machine.
     pub containers: bool,
 }
 
@@ -71,7 +71,7 @@ impl Default for Collectors {
             traffic: true,
             services: true,
             ports: true,
-            containers: false,
+            containers: true,
         }
     }
 }

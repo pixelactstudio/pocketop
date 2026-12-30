@@ -745,12 +745,12 @@ These need the agent. [Configuration](configuration.md) explains the values, whi
 { "type": "reply", "id": 34, "reply": { "type": "recording", "value": {
   "values": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
   },
   "before": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
   },
   "inFile": []
@@ -770,12 +770,12 @@ one sets quiet hours:
 { "id": 35, "request": { "type": "setRecording",
   "from": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
   },
   "values": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": "22:00-07:00"
   }
 } }

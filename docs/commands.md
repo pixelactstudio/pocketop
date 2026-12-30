@@ -13,6 +13,8 @@ explains a command, and `pocketop --version` prints the version.
 |---|---|
 | `pocketop install` | Installs the agent as a service, or upgrades it. Needs an administrator |
 | `pocketop install --helper` | Also installs the [helper](security.md#the-helper), which lets paired devices end processes and restart services |
+| `pocketop setup` | Asks the questions of the [first start](install.md#the-first-start) again: Docker, look, alerts and phone |
+| `pocketop setup --docker` | Only gives the agent [access to Docker](install.md#linux), without a question. Needs an administrator |
 | `pocketop update` | Gets the newest release and [installs it](install.md#upgrade). `--check` only says whether there is one |
 | `pocketop update --automatic on` | Lets the system do that every night, without asking. `off` stops it. Needs an administrator |
 | `pocketop uninstall` | Removes the agent. Config and history stay |

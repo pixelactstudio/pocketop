@@ -31,18 +31,33 @@ const STARTER: [(&str, &str, &str); 3] = [
     ),
 ];
 
-/// The folders in `apps/faces`.
-pub const READY_MADE: [&str; 10] = [
-    "blocks",
-    "columns",
-    "headline",
-    "panels",
-    "split",
-    "spotlight",
-    "tiles",
-    "timeline",
-    "traces",
-    "tracks",
+/// The folders in `apps/faces`, with a few words that fit into a line of a list.
+pub const READY_MADE: [(&str, &str); 10] = [
+    (
+        "blocks",
+        "a map of your memory, where every program is a block",
+    ),
+    ("columns", "one table, with a column for each resource"),
+    (
+        "headline",
+        "the processor on a large graph, the rest in cards",
+    ),
+    ("panels", "clear panels, with your programs in color"),
+    (
+        "split",
+        "the computer on one side, your programs on the other",
+    ),
+    (
+        "spotlight",
+        "a list, and what you pick in it is shown very large",
+    ),
+    ("tiles", "a home screen of tiles that open into pages"),
+    (
+        "timeline",
+        "everything on one time axis, to see what caused a peak",
+    ),
+    ("traces", "every part of the computer as a fine line"),
+    ("tracks", "wide tracks over time, like in a video editor"),
 ];
 
 /// The one to open: the one asked for, or the one in the config file.
@@ -136,8 +151,17 @@ fn start(name: &str) -> Result {
     }
     #[cfg(not(unix))]
     {
-        let status = command.status().map_err(failed)?;
-        std::process::exit(status.code().unwrap_or(1))
+        let code = command.status().map_err(failed)?.code().unwrap_or(1);
+        // Windows could not load it, or ended it. Nothing else tells the user.
+        const CONTROL_C: u32 = 0xC000_013A;
+        if (0xC000_0000..0xD000_0000).contains(&(code as u32)) && code as u32 != CONTROL_C {
+            return Err(format!(
+                "`{program}` for the face `{name}` does not run here, or has crashed: Windows says \
+                 {code:#X}. `pocketop face install {name}` gets a ready-made one again"
+            )
+            .into());
+        }
+        std::process::exit(code)
     }
 }
 
@@ -274,7 +298,7 @@ pub fn write(file: &Path, text: &str) -> io::Result<()> {
 
 /// The files of a ready-made one, and no others. Anything else can be the work of the user.
 fn is_ready_made(name: &str, directory: &Path) -> io::Result<bool> {
-    if !READY_MADE.contains(&name) {
+    if !READY_MADE.iter().any(|(known, _)| *known == name) {
         return Ok(false);
     }
     let program = format!("{name}{EXE_SUFFIX}");
@@ -293,6 +317,12 @@ fn is_ready_made(name: &str, directory: &Path) -> io::Result<bool> {
 }
 
 pub fn install(names: &[String]) -> Result {
+    get(names)?;
+    println!("\nTo always open it: `pocketop face use {}`", names[0]);
+    Ok(())
+}
+
+pub fn get(names: &[String]) -> Result {
     let home = Face::home().ok_or("this user has no home directory")?;
     for name in names {
         check_name(name)?;
@@ -334,7 +364,6 @@ pub fn install(names: &[String]) -> Result {
         replace(&home, name, &release.download(&archive(name))?)?;
         println!("Installed {name}. Open it with `pocketop --face {name}`.");
     }
-    println!("\nTo always open it: `pocketop face use {}`", names[0]);
     Ok(())
 }
 
@@ -491,6 +520,6 @@ mod tests {
             .map(|path| path.file_name().unwrap().to_str().unwrap().to_owned())
             .collect();
         names.sort_unstable();
-        assert_eq!(names, READY_MADE);
+        assert_eq!(names, READY_MADE.map(|(name, _)| name));
     }
 }
