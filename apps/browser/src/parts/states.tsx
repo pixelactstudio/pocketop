@@ -122,6 +122,7 @@ const MAY_NOT: Record<keyof Permissions, string> = {
   alerts: 'This browser may not change alerts',
   logs: 'This browser may not read logs',
   settings: 'This browser may not change what is recorded',
+  invite: 'This browser may not let other devices in',
 };
 
 /** Whether this browser may. Buttons for what it may not are left out, with `NotAllowed` instead. */

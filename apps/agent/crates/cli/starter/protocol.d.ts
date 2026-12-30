@@ -414,6 +414,8 @@ export type Pairing = {
 
 export type PairingNetwork = {
   route: Route;
+  /** `tailscale`, `lan` or the name of an interface, as `pair` takes it. */
+  name: string;
   /** Of this machine, without a port. */
   address: string;
 };
@@ -436,6 +438,8 @@ export type Permissions = {
   logs: boolean;
   /** Change what is recorded and for how long. */
   settings: boolean;
+  /** Let other devices in, with at most its own rights, and remove such devices. */
+  invite: boolean;
 };
 
 export type Point = {
@@ -767,7 +771,13 @@ export type Request =
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
   | { type: "pairingOptions" }
-  | { type: "pair"; route: Route | null; permissions: Permissions }
+  | {
+      type: "pair";
+      route: Route | null;
+      /** Names from `pairingOptions`. They count more than `route`. */
+      networks?: Array<string> | null;
+      permissions: Permissions;
+    }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }
   | { type: "revoke"; device: string };

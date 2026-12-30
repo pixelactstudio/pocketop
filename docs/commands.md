@@ -166,14 +166,15 @@ computer pairs the same way, and is a device too. A device can be named by its n
 | Command | Does |
 |---|---|
 | `pocketop pair` | Asks how the device connects and what it may do. Then it shows a QR code that works once, for five minutes |
-| `pocketop pair --tailscale`, `--lan` | Does not ask for the network |
+| `pocketop pair --tailscale`, `--lan`, `--network <interface>` | Does not ask for the network. Several can be given. `--network` names another private one, such as `wg0` |
 | `pocketop pair --allow-kill`, `--allow-services` | The device may end processes or restart services. Needs an administrator |
 | `pocketop pair --allow-alerts`, `--allow-logs`, `--allow-settings` | The device may change alerts and quiet hours, read the log, or change what is recorded. Needs an administrator |
+| `pocketop pair --allow-invite` | The device may [let other devices in](security.md#letting-other-devices-in) and remove them. Needs an administrator |
 | `pocketop pair --enable` | Also turns access on in the [config](configuration.md#remote), if it is off there. Needs an administrator |
 | `pocketop devices` | Shows the devices in a menu: pick one to change what it may do, or to remove it. In a script, the same as `list` |
 | `pocketop devices list` | Lists the devices, with what they may do and when they were last connected. `--json` for programs |
 | `pocketop devices allow` | Asks which device, and shows its rights to switch them on and off. Needs an administrator, unless it may only look afterwards |
-| `pocketop devices allow <device> --kill` | Gives a right: `--kill`, `--services`, `--alerts`, `--logs` or `--settings`, also several. With `--only`, it loses all others |
+| `pocketop devices allow <device> --kill` | Gives a right: `--kill`, `--services`, `--alerts`, `--logs`, `--settings` or `--invite`, also several. With `--only`, it loses all others |
 | `pocketop devices deny <device> --kill` | Takes a right away |
 | `pocketop devices revoke <device>` | Forgets a device. It cannot connect any more. Asks which one if you name none |
 

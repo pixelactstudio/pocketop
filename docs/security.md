@@ -39,7 +39,8 @@ administrator can change that. While it is on, any program that you run can pair
 3. From then on, it proves this with every connection, before the agent sends anything.
 
 A new device may only look. To let it do more takes an administrator, because otherwise any program
-you run could give itself these rights.
+you run could give itself these rights. A device with `--invite` can pass on
+[what it may do itself](#letting-other-devices-in).
 
 What a device changes, and what it tries without the right to, is recorded in the history and in the
 log of the system. In the history it stays for at least 30 days, whatever `events` says, so a device cannot hide what it did
@@ -53,6 +54,7 @@ what devices do is only in the log of the system.
 | `--alerts` | Change alert rules, receivers and the quiet hours. So it can silence alerts, and make the machine send messages to any address |
 | `--logs` | Read the log of the whole system |
 | `--settings` | Change what is recorded and for how long, and so delete history. Not the quiet hours |
+| `--invite` | [Let other devices in](#letting-other-devices-in), and remove them |
 
 Logs can hold passwords. The agent hides them the same way as in
 [command lines](history.md#passwords-in-command-lines), and a search only finds what is shown. That
@@ -60,6 +62,21 @@ is still a guess, so give this right only to your own devices. Remote access, `c
 can only be changed in the config file.
 
 [Device protocol](protocol.md) has all details.
+
+### Letting other devices in
+
+A device with `--invite` can show a machine to another of your devices, and take a lost one out. It can:
+
+- list the devices, with their names, rights and when they were last connected
+- get a code that lets one device in, with at most its own rights, this one too, in the networks that it
+  uses itself. The code replaces one that was not used
+- remove a device that may do no more than it
+
+It cannot change the rights of a device, not even its own, or remove one that may do more. Codes and
+removals are recorded.
+
+A device that it let in stays when it is removed itself. So after you lose a phone or a computer with
+this right, look through the list of devices. Give the right only to your own devices.
 
 ## The page in the browser
 

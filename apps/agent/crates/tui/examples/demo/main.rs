@@ -58,7 +58,9 @@ async fn serve_devices(interface: String) -> io::Result<()> {
         alerts: true,
         ..Permissions::default()
     };
-    let pairing = remote.pair(None, permissions).map_err(io::Error::other)?;
+    let pairing = remote
+        .pair(None, None, None, permissions)
+        .map_err(io::Error::other)?;
     println!("{}", pairing.link);
     while let Some(session) = inbox.recv().await {
         tokio::spawn(talk(session));

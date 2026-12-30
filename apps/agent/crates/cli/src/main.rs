@@ -18,7 +18,7 @@ use std::io::{IsTerminal, stdout};
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use pocketop_core::protocol::{Permissions, Request, Route};
+use pocketop_core::protocol::{Permissions, Request};
 
 use devices::Change;
 
@@ -93,11 +93,15 @@ enum Command {
     /// connects and what it may do, and shows a code that works once, for five minutes
     Pair {
         /// Connect through Tailscale. Does not ask
-        #[arg(long, conflicts_with = "lan")]
+        #[arg(long)]
         tailscale: bool,
         /// Connect through the local network. Does not ask
         #[arg(long)]
         lan: bool,
+        /// Connect through the network of this interface, such as wg0. Can be named more than once,
+        /// and together with the two above
+        #[arg(long, value_name = "INTERFACE")]
+        network: Vec<String>,
         /// Let the device end processes. Only an administrator can permit this
         #[arg(long)]
         allow_kill: bool,
@@ -116,6 +120,10 @@ enum Command {
         /// an administrator can permit this
         #[arg(long, alias = "settings")]
         allow_settings: bool,
+        /// Let the device show this machine to your other devices, with at most its own rights, and
+        /// remove them. Only an administrator can permit this
+        #[arg(long)]
+        allow_invite: bool,
         /// If access for devices is off in the config file, turn it on. Only an administrator can
         /// do this
         #[arg(long)]
@@ -243,6 +251,9 @@ struct Rights {
     /// Change what is recorded and for how long. This can delete history
     #[arg(long)]
     settings: bool,
+    /// Show this machine to your other devices, with at most its own rights, and remove them
+    #[arg(long)]
+    invite: bool,
 }
 
 impl From<Rights> for Permissions {
@@ -253,6 +264,7 @@ impl From<Rights> for Permissions {
             alerts: rights.alerts,
             logs: rights.logs,
             settings: rights.settings,
+            invite: rights.invite,
         }
     }
 }
@@ -365,30 +377,30 @@ fn run(cli: Cli) -> Result {
         Command::Pair {
             tailscale,
             lan,
+            mut network,
             allow_kill,
             allow_services,
             allow_alerts,
             allow_logs,
             allow_settings,
+            allow_invite,
             enable,
         } => {
-            let route = if tailscale {
-                Some(Route::Tailscale)
-            } else {
-                lan.then_some(Route::Lan)
-            };
+            network.extend(lan.then(|| "lan".into()));
+            network.extend(tailscale.then(|| "tailscale".into()));
             let permissions = Permissions {
                 kill: allow_kill,
                 services: allow_services,
                 alerts: allow_alerts,
                 logs: allow_logs,
                 settings: allow_settings,
+                invite: allow_invite,
             };
             // With any of these, it is a command for a script or from this program itself.
-            if route.is_none() && permissions == Permissions::default() && !enable {
+            if network.is_empty() && permissions == Permissions::default() && !enable {
                 setup::before_pairing();
             }
-            client::run(devices::pair(route, permissions, enable))
+            client::run(devices::pair(network, permissions, enable))
         }
         Command::Devices { command } => client::run(async {
             match command {
@@ -513,7 +525,7 @@ mod tests {
     #[test]
     fn arguments_are_consistent() {
         Cli::command().debug_assert();
-        assert!(Cli::try_parse_from(["pocketop", "pair", "--lan", "--tailscale"]).is_err());
+        assert!(Cli::try_parse_from(["pocketop", "pair", "--lan", "--network", "wg0"]).is_ok());
         let web = |more: &[&str]| Cli::try_parse_from([&["pocketop", "web"], more].concat());
         assert!(web(&["--always", "on", "--port", "9000", "--link"]).is_ok());
         assert!(web(&["--control"]).is_err());

@@ -214,6 +214,7 @@ const MAY_NOT: Record<keyof Permissions, string> = {
   alerts: 'This phone may not change alerts',
   logs: 'This phone may not read logs',
   settings: 'This phone may not change what is recorded',
+  invite: 'This phone may not let other devices in',
 };
 
 /** In place of a button or a page: the command that permits it. */

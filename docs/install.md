@@ -235,11 +235,12 @@ pocketop pair
 
 It asks two things, and then shows the code to scan with the app:
 
-1. **How does the device connect?** Through [Tailscale](https://tailscale.com), from anywhere, or in the
-   local network. It only asks when this machine is in both.
+1. **How does the device connect?** Through [Tailscale](https://tailscale.com), from anywhere, in the
+   local network, or both, which is the first choice. Another private network, such as WireGuard, is in the
+   list too. It only asks when there is more than one.
 2. **What may the device do?** Look, and whatever you choose here.
 
-The agent opens its port only in the network you chose. To keep all devices out, set `enabled = false` under
+The agent opens its port only in the networks you chose. To keep all devices out, set `enabled = false` under
 [`[remote]`](configuration.md#remote) in the config.
 
 If the device cannot connect, a firewall may block TCP port 7677. Open it only for the network you
@@ -281,6 +282,7 @@ pocketop devices revoke "Pixel 9"             # it cannot connect any more
 | `--alerts` | Change [alert rules, receivers](alerts.md) and quiet hours |
 | `--logs` | Read the log of the system, which can hold passwords |
 | `--settings` | Change [what is recorded](configuration.md#from-the-app) |
+| `--invite` | [Let other devices in](security.md#letting-other-devices-in), and remove them |
 
 Giving rights takes an administrator, because otherwise any program you run could give itself these
 rights. On Linux and macOS, the commands start `sudo` for that. On Windows, use a PowerShell that runs as

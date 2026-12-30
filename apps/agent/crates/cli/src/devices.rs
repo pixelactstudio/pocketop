@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use pocketop_core::now;
 use pocketop_core::protocol::{
-    Device, PairingNetwork, PairingOptions, Permissions, Reply, Request, Route,
+    Device, PairingNetwork, PairingOptions, Permissions, Reply, Request,
 };
 use pocketop_ipc::Client;
 use pocketop_tui::prompt::{self, Choice};
@@ -27,7 +27,7 @@ struct Right {
     of: fn(&mut Permissions) -> &mut bool,
 }
 
-const RIGHTS: [Right; 5] = [
+const RIGHTS: [Right; 6] = [
     Right {
         flag: "kill",
         name: "End processes",
@@ -57,6 +57,12 @@ const RIGHTS: [Right; 5] = [
         name: "Change what is recorded",
         hint: "and for how long, which can delete history",
         of: |permissions| &mut permissions.settings,
+    },
+    Right {
+        flag: "invite",
+        name: "Let your other devices in",
+        hint: "with at most its own rights, and remove them",
+        of: |permissions| &mut permissions.invite,
     },
 ];
 
@@ -101,7 +107,7 @@ pub async fn menu() -> Result {
         };
         let Some(device) = devices.get(chosen) else {
             if chosen == devices.len() {
-                return pair(None, Permissions::default(), false).await;
+                return pair(Vec::new(), Permissions::default(), false).await;
             }
             return Ok(());
         };
@@ -125,15 +131,16 @@ pub async fn menu() -> Result {
 }
 
 /// `enable` turns access on in the config file without a question.
-pub async fn pair(route: Option<Route>, permissions: Permissions, enable: bool) -> Result {
+pub async fn pair(networks: Vec<String>, permissions: Permissions, enable: bool) -> Result {
     let mut agent = connect().await?;
     let mut options = options(&mut agent).await?;
     if !options.enabled {
-        options = turn_on(&mut agent, route, permissions, enable).await?;
+        options = turn_on(&mut agent, &networks, permissions, enable).await?;
     }
-    let route = match route {
-        Some(route) => route,
-        None => choose_network(&options.networks)?,
+    let networks = if networks.is_empty() {
+        choose_networks(&options.networks)?
+    } else {
+        networks
     };
     let permissions = if permissions == Permissions::default() && prompt::can_ask() {
         choose_rights("What may the device do, besides looking?", permissions)?.ok_or(STOPPED)?
@@ -143,21 +150,19 @@ pub async fn pair(route: Option<Route>, permissions: Permissions, enable: bool) 
 
     let known = devices(&mut agent).await?;
     let request = Request::Pair {
-        route: Some(route),
+        route: None,
+        networks: Some(networks.clone()),
         permissions,
     };
-    let again = pair_command(Some(route), permissions);
+    let again = pair_command(&networks, permissions);
     let Reply::Pairing(pairing) = call_or_elevate(&mut agent, request, &again).await? else {
         return unexpected();
     };
     mention_helper(permissions);
     println!("\nScan this code with the Pocketop app, or open the link on the device.");
     println!(
-        "It works once, {}, and expires in {}. The device may: {}.\n",
-        match route {
-            Route::Tailscale => "over Tailscale",
-            Route::Lan => "in the local network",
-        },
+        "It works once, over {}, and expires in {}. The device may: {}.\n",
+        said(&networks),
         duration(pairing.expires - now()),
         allowed(permissions)
     );
@@ -344,31 +349,64 @@ fn last_seen(device: &Device) -> String {
     }
 }
 
-fn choose_network(networks: &[PairingNetwork]) -> Result<Route> {
-    let first = networks.first().ok_or("the agent has found no network")?;
+/// Such as `Tailscale and the local network`.
+fn said(networks: &[String]) -> String {
+    let names: Vec<_> = networks
+        .iter()
+        .map(|name| match name.as_str() {
+            "tailscale" => "Tailscale".into(),
+            "lan" => "the local network".into(),
+            name => clean(name),
+        })
+        .collect();
+    names.join(" and ")
+}
+
+/// Tailscale and the local network together are the first choice: the device then takes whichever
+/// works where it is.
+fn choose_networks(networks: &[PairingNetwork]) -> Result<Vec<String>> {
+    if networks.is_empty() {
+        return Err("the agent has found no network".into());
+    }
+    let usual = networks.iter().map(|network| network.name.clone());
+    let mut usual: Vec<_> = usual
+        .filter(|name| ["tailscale", "lan"].contains(&name.as_str()))
+        .collect();
+    if usual.is_empty() {
+        usual.push(networks[0].name.clone());
+    }
     if networks.len() == 1 || !prompt::can_ask() {
-        return Ok(first.route);
+        return Ok(usual);
     }
     let choice = |network: &PairingNetwork| {
-        let (name, hint) = match network.route {
-            Route::Tailscale => (
-                "Tailscale",
+        let (name, hint) = match network.name.as_str() {
+            "tailscale" => (
+                "Tailscale".into(),
                 "from anywhere, if the device has Tailscale too",
             ),
-            Route::Lan => (
-                "Local network",
+            "lan" => (
+                "Local network".into(),
                 "only at this place, such as your Wi-Fi at home",
             ),
+            name => (clean(name), "if the device is in this network"),
         };
         Choice {
-            name: name.into(),
+            name,
             hint: format!("{hint} ({})", clean(&network.address)),
             is_on: false,
         }
     };
     let mut choices: Vec<_> = networks.iter().map(choice).collect();
+    let has_both = usual.len() > 1;
+    if has_both {
+        let hint = "takes the one that works where it is";
+        choices.insert(0, simple("Both, Tailscale and the local network", hint));
+    }
     let chosen = prompt::one("How does the device connect?", &mut choices)?.ok_or(STOPPED)?;
-    Ok(networks[chosen].route)
+    Ok(match chosen.checked_sub(usize::from(has_both)) {
+        None => usual,
+        Some(chosen) => vec![networks[chosen].name.clone()],
+    })
 }
 
 /// Nothing when the user does not want to go on.
@@ -413,11 +451,11 @@ fn flags(prefix: &str, mut permissions: Permissions) -> Vec<String> {
         .collect()
 }
 
-fn pair_command(route: Option<Route>, permissions: Permissions) -> Vec<String> {
+fn pair_command(networks: &[String], permissions: Permissions) -> Vec<String> {
     let mut command = vec!["pair".into()];
-    command.extend(route.map(|route| match route {
-        Route::Tailscale => "--tailscale".into(),
-        Route::Lan => "--lan".into(),
+    command.extend(networks.iter().map(|name| match name.as_str() {
+        "tailscale" | "lan" => format!("--{name}"),
+        name => format!("--network={name}"),
     }));
     command.extend(flags("--allow-", permissions));
     command
@@ -435,12 +473,12 @@ fn mention_helper(permissions: Permissions) {
 /// Somebody turned access off, or the config file is from a version that had it off at first.
 async fn turn_on(
     agent: &mut Client,
-    route: Option<Route>,
+    networks: &[String],
     permissions: Permissions,
     enable: bool,
 ) -> Result<PairingOptions> {
     let file = pocketop_config::path();
-    let mut again = pair_command(route, permissions);
+    let mut again = pair_command(networks, permissions);
     again.push("--enable".into());
     if !enable {
         if !prompt::can_ask() {
@@ -582,8 +620,14 @@ mod tests {
         assert_eq!(after(Change::Set), ["--alerts", "--logs"]);
         assert_eq!(allowed(has), "look, end processes, change alerts");
         assert_eq!(
-            pair_command(Some(Route::Lan), has),
-            ["pair", "--lan", "--allow-kill", "--allow-alerts"]
+            pair_command(&["lan".into(), "wg0".into()], has),
+            [
+                "pair",
+                "--lan",
+                "--network=wg0",
+                "--allow-kill",
+                "--allow-alerts"
+            ]
         );
     }
 

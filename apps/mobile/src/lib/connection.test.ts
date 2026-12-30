@@ -79,6 +79,7 @@ test('connects, and asks for the alerts', async () => {
     alerts: true,
     logs: false,
     settings: false,
+    invite: false,
   });
   assert.equal(connection.state.host, 'a:1');
   assert.equal(connection.state.old, false);
@@ -502,7 +503,7 @@ test('an agent of level 2 gets everything from level 2', async () => {
   const connection = connect();
   connection.watch({ fans: true, busiest: true });
   connection.start();
-  machine.welcome({ kill: false, services: false, alerts: false, logs: true, settings: false }, 2);
+  machine.welcome({ kill: false, services: false, alerts: false, logs: true, settings: false, invite: false }, 2);
   assert.deepEqual(connection.state.tooOldFor, ['telemetry']);
   assert.equal(connection.state.permissions.logs, true);
   const needs = machine.requests('watch')[0]!.needs as { fans: boolean; busiest: boolean; processes: boolean };
@@ -539,7 +540,7 @@ test('an agent of level 2 gets everything from level 2', async () => {
 test('an old screen is told to load the recording again', async () => {
   const connection = connect();
   connection.start();
-  machine.welcome({ kill: false, services: false, alerts: false, logs: false, settings: true }, 2);
+  machine.welcome({ kill: false, services: false, alerts: false, logs: false, settings: true, invite: false }, 2);
   const from = { keepRaw: '2d', gpus: true } as RecordingValues;
   const first = connection.setRecording(from, { ...from, gpus: false });
   const [sent] = machine.requests('setRecording') as unknown as { from: unknown; values: unknown }[];
@@ -589,7 +590,7 @@ const numbersIn = (value: unknown): number[] =>
 test('sends whole numbers only, in every kind of request', async () => {
   const connection = connect();
   connection.start();
-  machine.welcome({ kill: true, services: true, alerts: true, logs: true, settings: true }, 2);
+  machine.welcome({ kill: true, services: true, alerts: true, logs: true, settings: true, invite: false }, 2);
   const range = { from: 1_798_020_000_198.25, to: 1_798_020_900_000.5 };
   const rule = { name: 'r', when: 'cpu.load > 1.5', severity: 'info', lasting: null, cooldown: null, except: [], notify: null, message: null } satisfies RuleSettings;
   const receiver = { type: 'email', host: 'h', port: 25.4, user: null, password: null, from: 'a', to: ['b'] } satisfies ReceiverSettings;

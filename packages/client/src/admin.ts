@@ -35,11 +35,11 @@ export function allowCommand(device: string, has: Permissions, missing: keyof Pe
   return allow(device, RIGHTS.filter((name) => permissions[name]));
 }
 
-const RIGHTS = ['kill', 'services', 'alerts', 'logs', 'settings'] as const;
+const RIGHTS = ['kill', 'services', 'alerts', 'logs', 'settings', 'invite'] as const;
 
-/** With every right, to leave out some. An older agent does not know the last two. */
+/** With every right, to leave out some. An older agent does not know the last ones. */
 export function allowAllCommand(device: string, level: number): string {
-  return allow(device, level >= 2 ? RIGHTS : RIGHTS.slice(0, 3));
+  return allow(device, level >= 9 ? RIGHTS : RIGHTS.slice(0, level >= 2 ? 5 : 3));
 }
 
 function allow(device: string, rights: readonly string[]): string {

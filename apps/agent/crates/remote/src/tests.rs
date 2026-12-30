@@ -62,6 +62,7 @@ const VIEW: Permissions = Permissions {
     alerts: false,
     logs: false,
     settings: false,
+    invite: false,
 };
 const KILL: Permissions = Permissions {
     kill: true,
@@ -69,6 +70,7 @@ const KILL: Permissions = Permissions {
     alerts: false,
     logs: false,
     settings: false,
+    invite: false,
 };
 /// So long that a busy machine does not matter.
 const LONG: Duration = Duration::from_secs(120);
@@ -150,7 +152,11 @@ impl Machine {
 
     /// Opens a pairing and returns the code.
     fn code(&self, permissions: Permissions) -> String {
-        let link = self.remote.pair(None, permissions).unwrap().link;
+        let link = self
+            .remote
+            .pair(None, None, None, permissions)
+            .unwrap()
+            .link;
         let (_, code) = link.split_once("&c=").unwrap();
         code.split_once('&').unwrap().0.to_owned()
     }
@@ -382,7 +388,7 @@ async fn a_device_pairs_talks_and_comes_back() {
     let file = dir.0.join(gate::FILE);
     let mut devices: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     let permissions = devices[0]["permissions"].as_object_mut().unwrap();
-    for right in ["logs", "settings"] {
+    for right in ["logs", "settings", "invite"] {
         permissions.remove(right).unwrap();
     }
     fs::write(&file, devices.to_string()).unwrap();
@@ -399,10 +405,12 @@ async fn a_device_pairs_talks_and_comes_back() {
                 "services": false,
                 "alerts": false,
                 "logs": false,
-                "settings": false
+                "settings": false,
+                "invite": false
             },
             "hostName": HOST_NAME,
-            "level": pocketop_core::protocol::LEVEL
+            "level": pocketop_core::protocol::LEVEL,
+            "hosts": [machine.remote.address().unwrap()]
         })
     );
 }
@@ -454,7 +462,7 @@ async fn a_code_works_once_and_not_for_long() {
 fn only_one_device_wins_a_race_for_a_code() {
     let dir = Directory::new();
     let gate = Arc::new(Gate::open(&dir.0).unwrap());
-    let (code, _) = gate.open_pairing(Route::Lan, VIEW);
+    let (code, _) = gate.open_pairing(vec!["lan".into()], VIEW);
     let barrier = Barrier::new(8);
     let results: Vec<_> = std::thread::scope(|scope| {
         let threads: Vec<_> = (0..8)
@@ -601,6 +609,7 @@ async fn permissions_change_at_once() {
         welcome["permissions"],
         json!({
             "kill": false, "services": false, "alerts": false, "logs": false, "settings": false,
+            "invite": false,
         })
     );
     assert!(matches!(session.access, Access::Device { permissions, .. } if permissions == VIEW));
@@ -860,7 +869,10 @@ async fn the_link_fits_the_route() {
     let machine = Machine::new();
     let address = machine.remote.address().unwrap();
     assert!(address.starts_with("127.0.0.1:"), "{address}");
-    let pairing = machine.remote.pair(Some(Route::Lan), VIEW).unwrap();
+    let pairing = machine
+        .remote
+        .pair(Some(Route::Lan), None, None, VIEW)
+        .unwrap();
     let code = pairing.link.split_once("&c=").unwrap().1;
     let code = code.split_once('&').unwrap().0;
     assert_eq!(decode(code).len(), 16);
@@ -873,12 +885,35 @@ async fn the_link_fits_the_route() {
     );
     let minutes = (pairing.expires - pocketop_core::now()) as f64 / 60_000.0;
     assert!((4.0..=5.0).contains(&minutes), "{minutes}");
-    let error = machine.remote.pair(Some(Route::Tailscale), VIEW);
+    let error = machine
+        .remote
+        .pair(Some(Route::Tailscale), None, None, VIEW);
     assert!(error.unwrap_err().contains("interface = \"auto\""));
     let networks = machine.remote.networks().unwrap();
     assert_eq!(networks.len(), 1);
     assert_eq!(networks[0].route, Route::Lan);
     assert_eq!(networks[0].address, "127.0.0.1");
+}
+
+#[test]
+fn a_device_only_opens_the_networks_that_it_uses() {
+    let dir = Directory::new();
+    let known = |networks: Value| {
+        json!([{
+            "id": "0a", "name": "Phone", "publicKey": "", "permissions": {}, "route": "lan",
+            "networks": networks, "paired": 0, "lastSeen": null
+        }])
+    };
+    let open = |networks| {
+        fs::write(dir.0.join(gate::FILE), known(networks).to_string()).unwrap();
+        Gate::open(&dir.0).unwrap()
+    };
+    assert_eq!(
+        open(json!(["wg0", "lan"])).networks_of("0a"),
+        ["wg0", "lan"]
+    );
+    assert_eq!(open(json!([])).networks_of("0a"), ["lan"], "older versions");
+    assert!(open(json!([])).networks_of("1b").is_empty());
 }
 
 #[tokio::test]
@@ -887,7 +922,7 @@ async fn follows_the_interface() {
     let shared = &machine.remote.shared;
     let address = machine.remote.address().unwrap();
     let wanted = |name: &str| shared.networks.lock().unwrap()[0].wanted = name.into();
-    let look = || shared.networks.lock().unwrap()[0].look(0);
+    let look = || shared.networks.lock().unwrap()[0].look(0, &[]);
 
     wanted("gone0");
     look();
@@ -899,7 +934,7 @@ async fn follows_the_interface() {
     look();
     assert!(machine.remote.problems().is_empty());
     let address = machine.remote.address().unwrap();
-    let link = machine.remote.pair(None, VIEW).unwrap().link;
+    let link = machine.remote.pair(None, None, None, VIEW).unwrap().link;
     assert!(link.contains(&format!("h={address}&")), "{link}");
 
     // Nothing has changed, and a new listener would get another port.
@@ -926,9 +961,14 @@ async fn only_listens_where_a_device_needs_it() {
         return println!("not tried, because this machine is in no network");
     };
     let route = networks[0].route;
+    let nowhere = remote.pair(None, Some(vec!["nowhere0".into()]), None, VIEW);
+    assert!(nowhere.unwrap_err().contains("nowhere0"));
+    let one = Some(vec![networks[0].name.clone()]);
+    let link = remote.pair(None, one, None, VIEW).unwrap().link;
+    assert_eq!(link.matches("&h=").count() + link.matches("?h=").count(), 1);
 
     // Until the code is used or too old.
-    remote.pair(Some(route), VIEW).unwrap();
+    remote.pair(Some(route), None, None, VIEW).unwrap();
     let address = remote.address().unwrap();
     TcpStream::connect(&address).await.unwrap();
     remote.shared.follow();
@@ -938,9 +978,13 @@ async fn only_listens_where_a_device_needs_it() {
     assert_eq!(remote.address(), None);
 
     // A device keeps it open, also after a restart.
-    let link = remote.pair(None, VIEW).unwrap().link;
+    let link = remote.pair(None, None, None, VIEW).unwrap().link;
     let code = link.split_once("&c=").unwrap().1.split_once('&').unwrap().0;
-    let stream = TcpStream::connect(remote.address().unwrap()).await.unwrap();
+    let stream = {
+        let addresses = remote.address().unwrap();
+        let first = addresses.split(", ").next().unwrap();
+        TcpStream::connect(first).await.unwrap()
+    };
     let fingerprint = remote.shared.identity.fingerprint;
     let stream = secure(stream, fingerprint, rustls::ALL_VERSIONS).await;
     let (mut socket, _) = client_async("wss://agent/v1", stream).await.unwrap();

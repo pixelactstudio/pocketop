@@ -3,6 +3,10 @@ import type { Route } from "./Route";
 
 export type PairingNetwork = { route: Route, 
 /**
+ * `tailscale`, `lan` or the name of an interface, as `pair` takes it.
+ */
+name: string, 
+/**
  * Of this machine, without a port.
  */
 address: string, };
