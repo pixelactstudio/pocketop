@@ -2,6 +2,7 @@
 import type {
   Alert,
   AlertRule,
+  Device,
   Event,
   EventKind,
   GroupBy,
@@ -36,11 +37,13 @@ import {
   clean,
   cleanLines,
   isAlert,
+  isDevice,
   isDetails,
   isEvent,
   isHostName,
   isLogLine,
   isLogMinute,
+  isPairing,
   isProcessesAt,
   isReceiver,
   isRecording,
@@ -56,7 +59,7 @@ import {
   list,
   type Welcome,
 } from './check.ts';
-import { type PairingLink, splitHost } from './link.ts';
+import { type PairingLink, parsePairingLink, splitHost } from './link.ts';
 import {
   apply,
   type Live,
@@ -110,6 +113,9 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
     telemetry: 3,
     setTelemetry: 3,
     why: 5,
+    pair: 9,
+    devices: 9,
+    revoke: 9,
   },
   metrics: {
     'cpu.watts': 2,
@@ -186,7 +192,8 @@ export type Action = Extract<
       | 'removeReceiver'
       | 'testReceiver'
       | 'setRecording'
-      | 'setTelemetry';
+      | 'setTelemetry'
+      | 'revoke';
   }
 >;
 
@@ -652,6 +659,22 @@ export class Connection {
     const value = await this.#ask({ type: 'telemetry' }, 'telemetry');
     if (!isTelemetry(value)) throw new Error(explain('protocol'));
     return value;
+  }
+
+  /** Those that are paired, and those that are here without pairing. Needs the right `invite`. */
+  async devices(): Promise<Device[]> {
+    const devices = list(await this.#ask({ type: 'devices' }, 'devices'), isDevice, 1000);
+    // Not an empty list, which would mean that nobody else gets in.
+    if (!devices) throw new Error(explain('protocol'));
+    return devices.map((device) => ({ ...device, name: clean(device.name), person: device.person && clean(device.person) }));
+  }
+
+  /** A code that lets one more device in, with at most the rights of this one. Needs the right `invite`. */
+  async invite(permissions: Permissions): Promise<PairingLink> {
+    const value = await this.#ask({ type: 'pair', route: null, networks: null, permissions }, 'pairing');
+    const link = isPairing(value) ? parsePairingLink(value.link) : '';
+    if (typeof link === 'string') throw new Error(explain('protocol'));
+    return link;
   }
 
   async rules(): Promise<AlertRule[]> {
