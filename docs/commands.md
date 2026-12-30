@@ -12,6 +12,7 @@ explains a command, and `pocketop --version` prints the version.
 | Command | Does |
 |---|---|
 | `pocketop install` | Installs the agent as a service, or upgrades it. Needs an administrator |
+| `pocketop install --owner <user>` | Lets this user use the agent, by name or number, instead of the one who runs it. Linux and macOS |
 | `pocketop install --helper` | Also installs the [helper](security.md#the-helper), which lets paired devices end processes and restart services |
 | `pocketop setup` | Asks the questions of the [first start](install.md#the-first-start) again: Docker, look, alerts and phone |
 | `pocketop setup --docker` | Only gives the agent [access to Docker](install.md#linux), without a question. Needs an administrator |

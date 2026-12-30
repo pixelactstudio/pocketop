@@ -156,7 +156,12 @@ impl Places {
     }
 }
 
-pub fn install(helper: bool) -> Result {
+pub fn install(helper: bool, owner: Option<&str>) -> Result {
+    if owner.is_some() {
+        return Err(
+            "--owner is not used on Windows: whoever runs `install` can use the agent".into(),
+        );
+    }
     let manager = manager(if helper {
         "install --helper"
     } else {

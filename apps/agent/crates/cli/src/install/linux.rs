@@ -154,17 +154,16 @@ fn uninstall_steps(present: &[&'static str], packaged: bool, purge: bool) -> Vec
     steps
 }
 
-pub fn install(helper: bool) -> Result {
-    require(if helper {
-        "install --helper"
-    } else {
-        "install"
-    })?;
-    let owner = match current_owner() {
-        // Whoever upgrades must not take the access away from the owner.
-        Some(owner) if owner != 0 => owner,
-        _ => invoking_user()?,
-    };
+pub fn install(helper: bool, owner: Option<&str>) -> Result {
+    let mut command = String::from("install");
+    if helper {
+        command.push_str(" --helper");
+    }
+    if let Some(user) = owner {
+        command = format!("{command} --owner {user}");
+    }
+    require(&command)?;
+    let owner = owner_of(owner, current_owner())?;
     // Without --helper, an upgrade keeps the helper that is there.
     let helper = helper || has_helper();
     let packaged = is_packaged()?;
@@ -383,6 +382,17 @@ fn owner_in(unit: &str) -> Option<u32> {
         .ok()
 }
 
+/// Who gets the socket. `--owner` wins.
+fn owner_of(named: Option<&str>, current: Option<u32>) -> Result<u32> {
+    match (named, current) {
+        // By name or number. `id` fails when there is no such user.
+        (Some(user), _) => Ok(output("id", &["-u", "--", user])?.parse()?),
+        // Whoever upgrades must not take the access away from the owner.
+        (None, Some(owner)) if owner != 0 => Ok(owner),
+        (None, _) => invoking_user(),
+    }
+}
+
 /// The user behind sudo, pkexec or doas, or root. A number, so nothing else can get into the
 /// unit through the environment.
 fn invoking_user() -> Result<u32> {
@@ -570,6 +580,17 @@ mod tests {
         let stop = Step::Systemctl(vec!["stop", "pocketop.socket", "pocketop.service"]);
         assert_eq!(place(&stop), steps.len() - 2);
         assert!(!format!("{steps:?}").contains("helper"));
+    }
+
+    #[test]
+    fn the_named_owner_wins_and_has_to_exist() {
+        let owner = |named| owner_of(named, Some(1000));
+        assert_eq!(owner(None).unwrap(), 1000);
+        assert_eq!(owner(Some("root")).unwrap(), 0);
+        assert_eq!(owner(Some("0")).unwrap(), 0);
+        for unknown in ["no-such-user-of-pocketop", "4000000000", "", "-u"] {
+            assert!(owner(Some(unknown)).is_err(), "{unknown}");
+        }
     }
 
     #[test]
