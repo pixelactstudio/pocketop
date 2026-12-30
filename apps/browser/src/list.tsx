@@ -307,6 +307,10 @@ export function List({ machines, search }: { machines: Machine[]; search: string
             Compare
           </Link>
         ) : null}
+        <Link to="/share" className="button share" aria-label="Show on another device">
+          <Icon name="scan" size={18} />
+          <span>Show on another device</span>
+        </Link>
         <div className="segment" role="group" aria-label="Time shown">
           {(['1h', '24h', '7d'] as const).map((one) => (
             <button

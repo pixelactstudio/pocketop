@@ -47,7 +47,7 @@ Each `m` is percent-encoded as a whole, as by `encodeURIComponent`, except that 
 as they are. So a name with a space looks like this: `m=<fingerprint>,<code>,100.64.0.7:7677,my%20box`.
 The first three commas end the fingerprint, the code and the addresses, so only the name can have more.
 A link has at most 64 machines, each with at most 8 addresses. The app and the page of `pocketop web`
-make such a link for several machines, and both read both versions.
+make such a link for [several machines](web.md#show-on-another-device), and both read both versions.
 A link for one machine is always `v=1`.
 
 ## Proving who you are
