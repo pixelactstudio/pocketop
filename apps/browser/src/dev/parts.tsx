@@ -56,7 +56,7 @@ export default function Parts() {
     old: false,
     gone: false,
     now: to,
-    permissions: { kill: false, services: false, alerts: false, logs: false, settings: false },
+    permissions: { kill: false, services: false, alerts: false, logs: false, settings: false, invite: false },
   };
 
   return (

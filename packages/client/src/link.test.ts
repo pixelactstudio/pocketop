@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { parsePairingLink, splitHost } from './link.ts';
+import { type PairingLink, pairingLink, parsePairingLink, parsePairingLinks, sharedLink, splitHost } from './link.ts';
 
 const F = 'f'.repeat(43);
 const C = 'c'.repeat(22);
@@ -22,6 +22,7 @@ test('agrees with the agent', () => {
   const { link, fingerprint } = JSON.parse(readFileSync(file, 'utf8'));
   const { hosts, code, name } = link;
   assert.deepEqual(parsePairingLink(link.text), { hosts, fingerprint, code, name });
+  assert.deepEqual(parsePairingLinks(pairingLink({ hosts, fingerprint, code, name })), [{ hosts, fingerprint, code, name }]);
 });
 
 test('keeps the order of several addresses', () => {
@@ -60,4 +61,19 @@ test('a name cannot hide or reorder text', () => {
   const unnamed = parsePairingLink(good.replace('work%20station', ''));
   assert.ok(typeof unnamed === 'object');
   assert.equal(unnamed.name, '100.64.0.7:7677');
+});
+
+test('one link has several machines', () => {
+  const machine = (name: string, ...hosts: string[]): PairingLink => ({ hosts, fingerprint: F, code: C, name });
+  const machines = [machine('a, b & c=d;é%', '100.64.0.7:7677', '[fd7a::1]:7677'), machine('box', 'box.lan:1')];
+  const link = sharedLink(machines);
+  assert.match(link, /^pocketop:\/\/pair\?v=2&m=/);
+  assert.deepEqual(parsePairingLinks(link), machines);
+  assert.match(parsePairingLink(link) as string, /newer version/, 'what an older app says');
+  assert.equal(sharedLink([machines[1]!]), pairingLink(machines[1]!));
+  assert.deepEqual(parsePairingLinks(good), [parsePairingLink(good)]);
+  for (const broken of [link.replace(C, 'x'), 'pocketop://pair?v=2', 'pocketop://pair?v=2&m=', link.replace('box.lan:1', 'box.lan')]) {
+    assert.match(parsePairingLinks(broken) as string, /incomplete/, broken);
+  }
+  assert.match(parsePairingLinks('hello') as string, /not a Pocketop pairing link/);
 });

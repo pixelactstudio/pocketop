@@ -28,9 +28,9 @@ flowchart TB
 
 ## Paired devices
 
-The agent opens no port until you pair a device. Then it listens in the network that you chose for it,
-never on all interfaces, and never on a public address. When no device needs a network any more, it stops
-listening there. `enabled = false` under [`[remote]`](configuration.md#remote) turns all of this off, and only an
+The agent opens no port until you pair a device, or let devices in [without pairing](#without-pairing).
+Then it listens in the networks that are needed for that, never on all interfaces, and never on a public
+address. When nobody needs a network any more, it stops listening there. `enabled = false` under [`[remote]`](configuration.md#remote) turns all of this off, and only an
 administrator can change that. While it is on, any program that you run can pair a device that may look.
 
 1. `pocketop pair` shows a QR code with the fingerprint of the certificate and a code that works once
@@ -39,7 +39,8 @@ administrator can change that. While it is on, any program that you run can pair
 3. From then on, it proves this with every connection, before the agent sends anything.
 
 A new device may only look. To let it do more takes an administrator, because otherwise any program
-you run could give itself these rights.
+you run could give itself these rights. A device with `--invite` can pass on
+[what it may do itself](#letting-other-devices-in).
 
 What a device changes, and what it tries without the right to, is recorded in the history and in the
 log of the system. In the history it stays for at least 30 days, whatever `events` says, so a device cannot hide what it did
@@ -53,6 +54,7 @@ what devices do is only in the log of the system.
 | `--alerts` | Change alert rules, receivers and the quiet hours. So it can silence alerts, and make the machine send messages to any address |
 | `--logs` | Read the log of the whole system |
 | `--settings` | Change what is recorded and for how long, and so delete history. Not the quiet hours |
+| `--invite` | [Let other devices in](#letting-other-devices-in), and remove them |
 
 Logs can hold passwords. The agent hides them the same way as in
 [command lines](history.md#passwords-in-command-lines), and a search only finds what is shown. That
@@ -61,9 +63,42 @@ can only be changed in the config file.
 
 [Device protocol](protocol.md) has all details.
 
+### Letting other devices in
+
+A device with `--invite` can show a machine to another of your devices, and take a lost one out. It can:
+
+- list the devices, with their names, rights and when they were last connected
+- get a code that lets one device in, with at most its own rights, this one too, in the networks that it
+  uses itself. The code replaces one that was not used
+- remove a device that may do no more than it
+
+It cannot change the rights of a device, not even its own, remove one that may do more, or remove one
+that is in [without pairing](#without-pairing). Codes and removals are recorded.
+
+A device that it let in stays when it is removed itself. So after you lose a phone or a computer with
+this right, look through the list of devices. Give the right only to your own devices.
+
+### Without pairing
+
+[`[people]`](configuration.md#people) in the config file names people whose devices get in without a
+code. `sudo pocketop devices trust` writes your own Tailscale account there.
+
+- Tailscale says whose a device is. The agent asks `tailscale whois` for each such connection, again
+  every 5 minutes, and ends the connection when the answer changes. This only counts for what comes in on
+  the interface of Tailscale. A device with tags is nobody's.
+- The device still has a key of its own, and signs with it as a paired one does.
+- It may only look, unless `may` says more.
+- The agent writes nothing about it into its list of devices. That it got in, and what it changes, is
+  recorded as for a paired one.
+- While somebody is named, the agent listens in Tailscale, also without a paired device.
+
+So you trust Tailscale, and whoever manages your tailnet, to say whose a device is. Every user and every
+program of such a device can get in, and do what `may` says. With `invite` there, it can also pair devices
+that stay when the section is gone.
+
 ## The page in the browser
 
-[`pocketop web`](web.md) shows this computer and the machines that you pair with it on a page in the
+[`pocketop web`](web.md) shows this computer and the machines that you add to it on a page in the
 browser. It runs with your rights, and only while you run it, or from your login on after
 [`pocketop web --always on`](web.md#keep-it-on). It listens on `127.0.0.1`, so other machines cannot
 reach it, unless you [let Tailscale pass it on](#a-proxy-in-front). The page loads nothing from other
@@ -82,7 +117,9 @@ computer cannot make one.
 
 There is one kind of login. Whoever has it may look, read logs, end processes, restart services, change
 alert rules, receivers, quiet hours, what is recorded and usage data, and add, rename and remove machines.
-So give a link only to people whom you would let use your computer.
+Where this browser may, it can also remove devices and let others in, which stay when the login has ended.
+And it can use your [SSH keys](#over-ssh). So give a link only to people whom you would let use your
+computer.
 
 A login does not end by time, unless you set [`sign_in_lasts`](configuration.md#web) in your config file,
 such as `"30d"`. It does not end when `pocketop web` starts again. It ends with **Sign out** in the page,
@@ -99,11 +136,12 @@ that you open in a browser that the server knows as yours.
 
 Your own rights stay the limit: on this computer the page can change nothing that you cannot change with
 `pocketop` yourself. Of what is recorded, it can only change the quiet hours there, because the rest takes
-an administrator. The page cannot force a process to end, or pair devices with a machine or change their
-rights.
+an administrator. It can remove devices from this computer and let another one look, as `pocketop` can for
+you. The page cannot force a process to end, or change the rights of a device.
 
 Other websites cannot use the page, because the server refuses a login, a change or a live connection from
-any other address.
+any other address. It takes at most 640 connections at once, of them 512 live ones, and 4 for each other
+machine.
 
 ### Without a link
 
@@ -126,7 +164,8 @@ The same holds for the login from a link that you open in a browser that the ser
 What this does not protect:
 
 - Whoever uses a device that is signed in to Tailscale as you gets in and can change things: end your
-  programs, silence alerts, and use the rights that paired machines gave this computer. So do not use
+  programs, silence alerts, use the rights that other machines gave this computer, and log in
+  [over SSH](#over-ssh) with your keys. So do not use
   `--tailscale on` if you share a computer or phone account that is signed in to Tailscale as you. Remove a
   lost device from your tailnet at once.
 - On Linux, every program that runs as you on this computer can use the page, not only your browser. On
@@ -175,7 +214,7 @@ again by themselves. Do this when somebody else used one of your links.
 | Where | What |
 |---|---|
 | `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, when each login signed in, and a random key by which a second `pocketop web` knows the first one |
-| `web-machines.json` | For each paired machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it |
+| `web-machines.json` | For each other machine: its name, its addresses, the fingerprint of its certificate, the key of this computer for it, and where SSH reaches it. Also whether this computer is hidden. No password |
 | `web-always` | The port and process of the page that starts with your login |
 | `web-tailscale` | The HTTPS address at which Tailscale passes the page on, your account in Tailscale, the addresses of this computer there, and the port of the page |
 | The browser | Its login, the alerts that you ignore, and your price of electricity |
@@ -192,13 +231,34 @@ in your folders as root, but lets a program that runs as you do it. Other users 
 
 ### Paired machines
 
-To another machine, `pocketop web` is a paired device, like a phone. It accepts only the certificate from
-the pairing link. The machine decides what it may do there. The command of **Add a machine** gives all
-rights, unless you switch some off, and whoever is signed in to the page gets them.
+To another machine, `pocketop web` is a paired device, like a phone, or one that is in
+[without pairing](#without-pairing). It accepts only the certificate from the pairing link. A machine that
+you add from your Tailscale has no link, so the page takes the certificate that answers at the first
+contact, at an address that Tailscale names, and accepts only that one from then on. The machine decides
+what the page may do there. The command of **Add a machine** gives all rights, unless you switch some off,
+and whoever is signed in to the page gets them.
 
-Whoever gets `web-machines.json` can connect to these machines with the rights of this device. Removing a
-machine in the page only forgets it on this computer. So that the machine refuses the key too, run
-`pocketop devices revoke` there.
+Whoever gets `web-machines.json` can connect to your paired machines with the rights of this device.
+Removing a machine in the page only forgets it on this computer. So that a paired machine refuses the key
+too, run `pocketop devices revoke` there.
+
+### Over SSH
+
+For a machine over SSH, `pocketop web` runs the `ssh` of your computer, as you, with your SSH config, keys
+and known hosts, and `pocketop api` as the command there. Nothing listens on the other machine for it.
+
+- The page may do there what that account may do, except force a process to end and change the rights of
+  devices. Whoever is signed in can try any server with your keys.
+- A server is only `[user@]host[:port]`, made of letters, digits, `.`, `_` and `-`, and no part starts
+  with `-`. So it cannot become an option or a second command.
+- When `ssh` asks something, such as a password or whether to trust a host key, it starts `pocketop` to
+  ask. That passes the question to `pocketop web` over a port on `127.0.0.1` that is made for this one
+  login, with a token that only the two have. `pocketop web` shows it in the page.
+- A password or passphrase that worked stays in the memory of `pocketop web` until that ends or you remove
+  the machine, and is used again for the next connection, also of another browser that is signed in.
+  **Sign out** does not forget it. It is never written to a file or a log, and is in no list of processes.
+- A machine over SSH that says it is one that you have already is joined with it only after you say yes,
+  because what it says proves nothing. After a no, it stays in the list on its own. A certificate that is pinned stays, whatever it says.
 
 ### A proxy in front
 
@@ -269,8 +329,8 @@ On Linux it cannot reach the network, and starts only when it is asked.
 
 ## What leaves the machine
 
-Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device, or put
-[a proxy in front of the page in the browser](#a-proxy-in-front). Then only messages go to that receiver,
+Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device, let devices
+in [without pairing](#without-pairing), or put [a proxy in front of the page in the browser](#a-proxy-in-front). Then only messages go to that receiver,
 requests to that address, and data to that device or through that proxy. A phone also asks for data
 [while its app is closed](#the-android-app).
 

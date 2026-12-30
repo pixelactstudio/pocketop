@@ -102,7 +102,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     let (alerts, alert_updates) = watch::channel(Vec::new());
     let (rules, rule_updates) = watch::channel(Vec::new());
     let (receivers, receiver_updates) = watch::channel(Vec::new());
-    let (remote, remote_updates) = watch::channel(config.remote.clone());
+    let (remote, remote_updates) = watch::channel((config.remote.clone(), config.people.clone()));
     // With a mistake in the file, nobody knows whether it forbids that.
     let (updates, updates_wanted) = watch::channel(config.updates.check && !has_mistake);
     let (recording, recording_updates) = watch::channel(changes.recording(&in_file));

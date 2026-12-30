@@ -166,13 +166,18 @@ export default function About() {
             />
           </Section>
         ) : null}
-        {interfaces.length > 0 || addresses.length > 0 ? (
+        {interfaces.length > 0 || addresses.length > 0 || machine.ssh ? (
           <Section title="Network">
             <Facts
-              rows={(interfaces.length > 0
-                ? interfaces.map((one) => [clean(one.name), one.addresses!.map((address) => clean(address))] as const)
-                : [[addresses.length > 1 ? 'Addresses' : 'Address', addresses] as const]
-              ).map(([label, list]) => [label, list.map((address) => <Address key={address} text={address} />)] as const)}
+              rows={[
+                !!machine.ssh && (['Way', `SSH, ${clean(machine.ssh)}`] as const),
+                ...(interfaces.length > 0
+                  ? interfaces.map((one) => [clean(one.name), one.addresses!.map((address) => clean(address))] as const)
+                  : addresses.length > 0
+                    ? [[addresses.length > 1 ? 'Addresses' : 'Address', addresses] as const]
+                    : []
+                ).map(([label, list]) => [label, list.map((address) => <Address key={address} text={address} />)] as const),
+              ]}
             />
           </Section>
         ) : null}

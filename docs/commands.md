@@ -12,8 +12,9 @@ explains a command, and `pocketop --version` prints the version.
 | Command | Does |
 |---|---|
 | `pocketop install` | Installs the agent as a service, or upgrades it. Needs an administrator |
+| `pocketop install --owner <user>` | Lets this user use the agent, by name or number, instead of the one who runs it. Linux and macOS |
 | `pocketop install --helper` | Also installs the [helper](security.md#the-helper), which lets paired devices end processes and restart services |
-| `pocketop setup` | Asks the questions of the [first start](install.md#the-first-start) again: Docker, look, alerts and phone |
+| `pocketop setup` | Asks the questions of the [first start](install.md#the-first-start) again: Docker, look, alerts, your other computers and phone |
 | `pocketop setup --docker` | Only gives the agent [access to Docker](install.md#linux), without a question. Needs an administrator |
 | `pocketop update` | Gets the newest release and [installs it](install.md#upgrade). `--check` only says whether there is one |
 | `pocketop update --automatic on` | Lets the system do that every night, without asking. `off` stops it. Needs an administrator |
@@ -43,14 +44,14 @@ explains a command, and `pocketop --version` prints the version.
 
 | Command | Does |
 |---|---|
-| `pocketop web` | Shows this computer and your paired machines on a page in the browser, live, and runs until Ctrl-C. Only this computer can reach the page. On Linux, it opens `http://127.0.0.1:7678`, where your own browser [needs no link](web.md#who-needs-a-link). On macOS and Windows, it opens a link that signs in once. Whoever is signed in can do [everything the page can](web.md#what-the-page-may-do) |
+| `pocketop web` | Shows this computer and your other machines on a page in the browser, live, and runs until Ctrl-C. Only this computer can reach the page. On Linux, it opens `http://127.0.0.1:7678`, where your own browser [needs no link](web.md#who-needs-a-link). On macOS and Windows, it opens a link that signs in once. Whoever is signed in can do [everything the page can](web.md#what-the-page-may-do) |
 | `pocketop web --link` | Also gives a link that signs one browser in, once, within five minutes, for a browser that Pocketop [cannot recognise as yours](web.md#who-needs-a-link). With `--tailscale on`, the link is for the Tailscale address, and also comes as a QR code |
 | `pocketop web --port <port>` | Uses another port than 7678. Without it, `port` in [your config file](configuration.md#web). `pocketop web` alone first takes the port of the page that [starts with your login](web.md#keep-it-on), if that one runs. After you change the file, run `--always on` or `--tailscale on` again |
 | `pocketop web --no-open` | Only prints the address or the link, as `open = false` in [your config file](configuration.md#web) does |
 | `pocketop web --always on` | Starts the page [with your login](web.md#keep-it-on), and now. `off` stops it and removes that, also from Tailscale |
 | `pocketop web --tailscale on` | The same as `--always on`, and Tailscale [passes the page on](web.md#from-a-phone-or-another-computer) to your other devices. Prints a short address to type there, such as `atlas:7678`. Devices that are signed in to Tailscale as you [need no link](web.md#who-needs-a-link). For other devices, add `--link`. A computer with a tag gets that link without it. Tailscale takes the port of the page and the one after it, or [`tailscale_port`](configuration.md#web) of your config file. `off` stops passing it on, and the page stays on for this computer |
 
-To show another machine on the page, run `pocketop pair` there and give the link to the page. See
+The page finds machines in your Tailscale and your SSH config, or takes the link of `pocketop pair`. See
 [Add a machine](web.md#add-a-machine), and [From a phone or another computer](web.md#from-a-phone-or-another-computer)
 to reach the page from elsewhere.
 
@@ -165,16 +166,18 @@ computer pairs the same way, and is a device too. A device can be named by its n
 | Command | Does |
 |---|---|
 | `pocketop pair` | Asks how the device connects and what it may do. Then it shows a QR code that works once, for five minutes |
-| `pocketop pair --tailscale`, `--lan` | Does not ask for the network |
+| `pocketop pair --tailscale`, `--lan`, `--network <interface>` | Does not ask for the network. Several can be given. `--network` names another private one, such as `wg0` |
 | `pocketop pair --allow-kill`, `--allow-services` | The device may end processes or restart services. Needs an administrator |
 | `pocketop pair --allow-alerts`, `--allow-logs`, `--allow-settings` | The device may change alerts and quiet hours, read the log, or change what is recorded. Needs an administrator |
+| `pocketop pair --allow-invite` | The device may [let other devices in](security.md#letting-other-devices-in) and remove them. Needs an administrator |
 | `pocketop pair --enable` | Also turns access on in the [config](configuration.md#remote), if it is off there. Needs an administrator |
 | `pocketop devices` | Shows the devices in a menu: pick one to change what it may do, or to remove it. In a script, the same as `list` |
-| `pocketop devices list` | Lists the devices, with what they may do and when they were last connected. `--json` for programs |
+| `pocketop devices list` | Lists the devices, with what they may do and when they were last connected, also those that are in without pairing. `--json` for programs |
 | `pocketop devices allow` | Asks which device, and shows its rights to switch them on and off. Needs an administrator, unless it may only look afterwards |
-| `pocketop devices allow <device> --kill` | Gives a right: `--kill`, `--services`, `--alerts`, `--logs` or `--settings`, also several. With `--only`, it loses all others |
+| `pocketop devices allow <device> --kill` | Gives a right: `--kill`, `--services`, `--alerts`, `--logs`, `--settings` or `--invite`, also several. With `--only`, it loses all others |
 | `pocketop devices deny <device> --kill` | Takes a right away |
 | `pocketop devices revoke <device>` | Forgets a device. It cannot connect any more. Asks which one if you name none |
+| `pocketop devices trust` | Lets the devices of your Tailscale account look at this machine [without pairing](configuration.md#people). Needs an administrator |
 
 In a terminal on Linux and macOS, these commands start `sudo` by themselves when they need an administrator. In a
 script they ask nothing.

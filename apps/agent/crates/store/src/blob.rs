@@ -11,10 +11,10 @@ use pocketop_core::ProcessUsage;
 
 const VERSION: u8 = 1;
 
-/// The most processes, apps and program-address pairs that one row lists. The rest is added up.
-const PROCESSES: usize = 512;
-const APPS: usize = 256;
-pub const REMOTES: usize = 100;
+/// The most program-address pairs that one row lists, when it can list `names` processes.
+pub fn remotes(names: usize) -> usize {
+    names / 5
+}
 
 /// Stands for everything that was cut off.
 pub const OTHER: u32 = 0;
@@ -159,14 +159,19 @@ impl Totals {
     }
 
     /// Adds up what does not fit: processes by app, apps as "other", addresses by program.
-    pub fn trim<E>(&mut self, mut app_of: impl FnMut(u32) -> Result<u32, E>) -> Result<(), E> {
-        for (session, usage) in cut(&mut self.processes, PROCESSES) {
+    /// `names` processes fit, and half as many apps.
+    pub fn trim<E>(
+        &mut self,
+        names: usize,
+        mut app_of: impl FnMut(u32) -> Result<u32, E>,
+    ) -> Result<(), E> {
+        for (session, usage) in cut(&mut self.processes, names) {
             self.apps.entry(app_of(session)?).or_default().join(&usage);
         }
-        for (_, usage) in cut(&mut self.apps, APPS) {
+        for (_, usage) in cut(&mut self.apps, names / 2) {
             self.apps.entry(OTHER).or_default().join(&usage);
         }
-        for ((program, _), usage) in cut(&mut self.remotes, REMOTES) {
+        for ((program, _), usage) in cut(&mut self.remotes, remotes(names)) {
             self.remotes
                 .entry((program, None))
                 .or_default()

@@ -135,7 +135,7 @@ export default function Firing() {
             </Table>
           </div>
         ) : asked ? (
-          <Nothing>Nothing fires on {asked === machines.length && asked === 1 ? 'this computer' : plural(asked, 'machine')}.</Nothing>
+          <Nothing>Nothing fires on {asked === machines.length && asked === 1 && machines[0]!.id === 'this' ? 'this computer' : plural(asked, 'machine')}.</Nothing>
         ) : null}
         {asking ? (
           <div className="machines-asking">

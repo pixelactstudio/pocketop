@@ -29,4 +29,8 @@ from: RecordingValues, values: RecordingValues, } | { "type": "setRule", before:
 /**
  * Guards against a PID that was given to another process. Devices have to say it.
  */
-started?: number | null, } | { "type": "logs", query: LogQuery, } | { "type": "telemetry" } | { "type": "setTelemetry", usage?: boolean | null, crashes?: boolean | null, } | { "type": "telemetryReport" } | { "type": "used", what: Array<string>, } | { "type": "crashed", crash: Crash, } | { "type": "testReceiver", name: string, } | { "type": "pairingOptions" } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };
+started?: number | null, } | { "type": "logs", query: LogQuery, } | { "type": "telemetry" } | { "type": "setTelemetry", usage?: boolean | null, crashes?: boolean | null, } | { "type": "telemetryReport" } | { "type": "used", what: Array<string>, } | { "type": "crashed", crash: Crash, } | { "type": "testReceiver", name: string, } | { "type": "pairingOptions" } | { "type": "pair", route: Route | null, 
+/**
+ * Names from `pairingOptions`. They count more than `route`.
+ */
+networks?: Array<string> | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };

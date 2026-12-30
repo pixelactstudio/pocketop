@@ -10,7 +10,7 @@ import '../machines/machines.css';
 import { Segmented } from '../parts/controls.tsx';
 import { NumberField } from '../parts/form.tsx';
 import { Section } from '../parts/page.tsx';
-import { Facts } from '../parts/rows.tsx';
+import { Facts, LinkItem } from '../parts/rows.tsx';
 import { Command } from '../parts/states.tsx';
 import { type Scale, setScale, setTheme, type Theme, usePrice, useScale, useTheme } from '../prefs.ts';
 import { useMachine, useStatus } from '../use.ts';
@@ -42,6 +42,16 @@ export default function BrowserSettings() {
               <span>Temperature</span>
               <Segmented label="Temperature" options={SCALES} value={scale} onChange={setScale} />
             </div>
+          </Section>
+          <Section title="Your devices">
+            <ul className="items">
+              <li>
+                <LinkItem to="/settings/devices" icon="device" name="Devices" second="See what gets into your machines, and remove one everywhere" />
+              </li>
+              <li>
+                <LinkItem to="/share" icon="scan" name="Show on another device" second="One code for all your machines" />
+              </li>
+            </ul>
           </Section>
           <Section title="Electricity">
             <form className="form" onSubmit={(event) => event.preventDefault()}>

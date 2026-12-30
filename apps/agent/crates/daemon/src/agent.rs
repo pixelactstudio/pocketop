@@ -289,8 +289,22 @@ impl Agent {
                 Reply::Done
             }
             Request::PairingOptions => Reply::PairingOptions(self.pairing_options()?),
-            Request::Pair { route, permissions } => {
-                Reply::Pairing(self.needed_remote()?.pair(route, permissions)?)
+            Request::Pair {
+                route,
+                networks,
+                permissions,
+            } => {
+                let asker = match access {
+                    Access::Local { .. } => None,
+                    Access::Device { id, .. } => Some(id.as_str()),
+                };
+                let remote = self.needed_remote()?;
+                let pairing = remote.pair(route, networks, asker, permissions)?;
+                if asker.is_some() {
+                    let text = "asked for a code to pair another device".to_owned();
+                    self.record_action(access, Severity::Info, text);
+                }
+                Reply::Pairing(pairing)
             }
             Request::Devices => Reply::Devices(self.needed_remote()?.devices()),
             Request::SetPermissions {
@@ -306,8 +320,26 @@ impl Agent {
             Request::Revoke { device } => {
                 let remote = self.needed_remote()?;
                 let name = device_name(&remote, &device);
+                let text = match access {
+                    Access::Local { .. } => "was removed and can no longer connect".into(),
+                    Access::Device {
+                        name: by,
+                        permissions,
+                        ..
+                    } => {
+                        // Otherwise a phone that may only look could lock out all others.
+                        let its = remote.permissions(&device);
+                        if its.is_some_and(|its| !its.is_within(*permissions)) {
+                            return Err(format!(
+                                "{name} may do more here than this device, so only the machine \
+                                 itself can remove it"
+                            ));
+                        }
+                        format!("was removed by {by} and can no longer connect")
+                    }
+                };
                 remote.revoke(&device)?;
-                self.record_device(&name, "was removed and can no longer connect");
+                self.record_device(&name, &text);
                 Reply::Done
             }
         })
@@ -442,6 +474,7 @@ impl Agent {
         let remote = self.remote();
         let from_remote = remote.iter().flat_map(|remote| remote.problems());
         problems.extend(from_remote.map(|problem| format!("Devices cannot connect: {problem}")));
+        problems.extend(remote.iter().filter_map(|remote| remote.copy()));
         Status {
             version: env!("CARGO_PKG_VERSION").into(),
             host_name: self.host_name.clone(),
@@ -453,6 +486,7 @@ impl Agent {
             database_bytes,
             oldest,
             clients: self.watched.count() as u32,
+            fingerprint: remote.as_ref().map(|remote| remote.fingerprint()),
             address: remote.and_then(|remote| remote.address()),
             addresses: pocketop_remote::addresses(),
             problems,
@@ -545,6 +579,7 @@ fn may(permissions: Permissions) -> String {
         (permissions.alerts, "change alerts"),
         (permissions.logs, "read the log"),
         (permissions.settings, "change what is recorded"),
+        (permissions.invite, "let other devices in"),
     ];
     let rights = rights.iter().filter(|(may, _)| *may);
     let rights: Vec<_> = rights.map(|(_, what)| *what).collect();

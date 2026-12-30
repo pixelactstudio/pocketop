@@ -105,8 +105,8 @@ Says where the numbers come from. It arrives soon after the start, and again whe
 or goes:
 
 ```json
-{ "type": "source", "agent": true, "problem": null }
-{ "type": "source", "agent": false, "problem": null }
+{ "type": "source", "agent": true, "problem": null, "level": 9 }
+{ "type": "source", "agent": false, "problem": null, "level": 9 }
 ```
 
 `agent` is `false` when there is none. Then `pocketop api` reads the machine itself, with your rights:
@@ -452,13 +452,15 @@ The agent itself, and the machine it runs on:
   "started": 1766710600000, "cpu": 0.2, "memory": 17825792, "databaseBytes": 88080384,
   "oldest": 1735689600000, "clients": 1, "address": null,
   "addresses": ["192.168.1.20"], "utcOffset": 60, "update": "1.2.0",
-  "problems": ["Network use per process needs more rights."]
+  "problems": ["Network use per process needs more rights."],
+  "fingerprint": "-KvvzfYJ1rpXfDdy2U2EAOO2ZnEvNJJcJW-mZPkA7gY"
 } } }
 ```
 
 `oldest` is where a view of the past can begin. `problems` lists what is missing and why, so show it
 somewhere. `address` is where paired devices connect, if that is on, and `addresses` are all that the machine has.
 `utcOffset` is how many minutes the clock on its wall is ahead of UTC now. `update` is the version of a newer release, or `null`.
+`fingerprint` is the certificate that devices recognize the machine by, or `null` when access for devices is off.
 
 ### why
 
@@ -845,24 +847,28 @@ The same as the [commands](commands.md#paired-devices) of these names. They need
 ```json
 { "id": 29, "request": { "type": "pairingOptions" } }
 { "type": "reply", "id": 29, "reply": { "type": "pairingOptions", "value": { "enabled": true, "networks": [
-  { "route": "tailscale", "address": "100.64.0.7" }, { "route": "lan", "address": "192.168.1.5" }
+  { "route": "tailscale", "name": "tailscale", "address": "100.64.0.7" },
+  { "route": "lan", "name": "lan", "address": "192.168.1.5" }
 ] } } }
-{ "id": 30, "request": { "type": "pair", "route": "tailscale", "permissions": { "kill": false, "services": false, "alerts": false } } }
+{ "id": 30, "request": { "type": "pair", "route": null, "networks": ["tailscale", "lan"], "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "type": "reply", "id": 30, "reply": { "type": "pairing", "value": { "link": "pocketop://pair?v=1&h=100.64.0.7:7677&f=…&c=…&n=workstation", "expires": 1767225900000 } } }
 { "id": 31, "request": { "type": "devices" } }
 { "type": "reply", "id": 31, "reply": { "type": "devices", "value": [{
-  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false },
-  "paired": 1767000000000, "lastSeen": 1767225000000, "online": false
+  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false, "invite": false },
+  "paired": 1767000000000, "lastSeen": 1767225000000, "online": false, "person": null
 }] } }
 { "id": 32, "request": { "type": "setPermissions", "device": "63f2f2255d2f", "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "id": 33, "request": { "type": "revoke", "device": "63f2f2255d2f" } }
 ```
 
-`networks` are those that a device can use now. `pair` takes one of them as `route`, or the first one for `null`, and
-`setPermissions` sets all rights at once.
+`networks` are those that a device can use now. `pair` takes any of their names. Without `networks`, the device can use
+Tailscale and the local network, as far as the machine is in them. `route` is the older way to name one of these two.
+`setPermissions` sets all rights at once. `person` is a name under
+[`[people]`](configuration.md#people) for a device that gets in without pairing. It cannot be changed or removed here.
 
 Show the `link` as a QR code. It works once and is as good as a password, so do not store it. `logs` lets a phone
-read the log, and `settings` lets it change what is recorded.
+read the log, `settings` lets it change what is recorded, and `invite` lets it pair and remove other devices, with at
+most its own rights.
 
 ## Versions
 
@@ -1009,6 +1015,11 @@ export type Device = {
   paired: number;
   lastSeen: number | null;
   online: boolean;
+  /**
+   * The name under `people` in the config file, for a device that is not paired and comes in
+   * because of whose it is.
+   */
+  person: string | null;
 };
 
 export type Disk = {
@@ -1209,6 +1220,8 @@ export type Message =
       agent: boolean;
       /** Why the agent cannot be used, when it is there but does not work. */
       problem: string | null;
+      /** See [`LEVEL`]. Missing from an older version. */
+      level: number | null;
     };
 
 /** A number the machine reports. One metric can have several readings, one per label. */
@@ -1291,6 +1304,8 @@ export type Pairing = {
 
 export type PairingNetwork = {
   route: Route;
+  /** `tailscale`, `lan` or the name of an interface, as `pair` takes it. */
+  name: string;
   /** Of this machine, without a port. */
   address: string;
 };
@@ -1313,6 +1328,8 @@ export type Permissions = {
   logs: boolean;
   /** Change what is recorded and for how long. */
   settings: boolean;
+  /** Let other devices in, with at most its own rights, and remove such devices. */
+  invite: boolean;
 };
 
 export type Point = {
@@ -1644,7 +1661,13 @@ export type Request =
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
   | { type: "pairingOptions" }
-  | { type: "pair"; route: Route | null; permissions: Permissions }
+  | {
+      type: "pair";
+      route: Route | null;
+      /** Names from `pairingOptions`. They count more than `route`. */
+      networks?: Array<string> | null;
+      permissions: Permissions;
+    }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }
   | { type: "revoke"; device: string };
@@ -1749,6 +1772,11 @@ export type Status = {
   addresses: Array<string>;
   /** What is missing and why, such as network use per process without permission. */
   problems: Array<string>;
+  /**
+   * SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+   * when access for devices is off, and from an older agent.
+   */
+  fingerprint: string | null;
   /**
    * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
    * follow it. Missing when the machine does not know, and from an older agent.

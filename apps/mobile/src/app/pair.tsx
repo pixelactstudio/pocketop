@@ -4,10 +4,11 @@ import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { AppState, Linking, StyleSheet, ToastAndroid, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { parsePairingLink, splitHost, type PairingLink } from '@pocketop/client/link.ts';
+import { parsePairingLinks, splitHost, type PairingLink } from '@pocketop/client/link.ts';
 import { explain } from '@pocketop/client/reasons.ts';
 
 import { copy } from '@/copy';
+import { addAll, type Added } from '@/lib/sharing';
 import { useLocked } from '@/locking';
 import { add, paired } from '@/machines';
 import { askWhenOpen } from '@/open';
@@ -19,6 +20,7 @@ import { CodeBecomesGauge, Command, Viewfinder } from '@/ui/first-run';
 import { Page, useSay } from '@/ui/page';
 import { Panes, PaneWidth, useForm } from '@/ui/panes';
 import { FactRow, SectionTitle } from '@/ui/rows';
+import { MachineToAdd } from '@/ui/several';
 import { Halves, Question, Sheet, SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space, useTheme } from '@/ui/theme';
@@ -29,6 +31,8 @@ import { MachineList } from './index';
 
 /** How long the gauge waits for the first value of the new machine. */
 const PATIENCE_MS = 10_000;
+/** How long the results of several machines stay before the list comes. */
+const LOOK_MS = 1500;
 
 export default function Pair() {
   const { link, mode } = useLocalSearchParams<{ link?: string; mode?: string }>();
@@ -45,10 +49,12 @@ type Trouble =
 
 function Steps({ opened, paste }: { opened: string | null; paste: boolean }) {
   const router = useRouter();
-  const [first] = useState(() => (opened === null ? null : parsePairingLink(opened)));
+  const [first] = useState(() => (opened === null ? null : parsePairingLinks(opened)));
   const [pasting, setPasting] = useState(paste);
   /** A link from another app. It waits for an answer. */
-  const [asked, setAsked] = useState(typeof first === 'object' ? first : null);
+  const [asked, setAsked] = useState(typeof first === 'object' && first?.length === 1 ? first[0]! : null);
+  /** A link for several machines, from wherever. Nothing connects before the button is pressed. */
+  const [several, setSeveral] = useState(typeof first === 'object' && first && first.length > 1 ? first : null);
   const [fromLink, setFromLink] = useState(opened !== null);
   const [trouble, setTrouble] = useState<Trouble | null>(
     typeof first === 'string' ? { kind: 'no link', text: first } : null,
@@ -64,14 +70,19 @@ function Steps({ opened, paste }: { opened: string | null; paste: boolean }) {
     setAsked(null);
     setAttempt({ link, done: add(link) });
   };
-  const found = (link: PairingLink) => (paired(link) ? setTrouble({ kind: 'here', link }) : pair(link));
+  const found = (links: PairingLink[]) => {
+    if (links.length > 1) return setSeveral(links);
+    const link = links[0]!;
+    if (paired(link)) setTrouble({ kind: 'here', link });
+    else pair(link);
+  };
   const scanned = (text: string) => {
-    if (trouble || text === seen.current) return;
+    if (trouble || several || text === seen.current) return;
     seen.current = text;
-    const link = parsePairingLink(text);
-    if (typeof link === 'string') return setTrouble({ kind: 'no link', text: link });
+    const links = parsePairingLinks(text);
+    if (typeof links === 'string') return setTrouble({ kind: 'no link', text: links });
     phone.tick().catch(console.warn);
-    found(link);
+    found(links);
   };
   const toPaste = (on: boolean) => {
     seen.current = '';
@@ -107,6 +118,7 @@ function Steps({ opened, paste }: { opened: string | null; paste: boolean }) {
         <Scan onText={scanned} onPaste={() => toPaste(true)} />
       )}
       {asked ? <Ask link={asked} onPair={() => pair(asked)} onCancel={leave} /> : null}
+      {several ? <Several links={several} fromApp={fromLink} onClose={fromLink ? leave : () => setSeveral(null)} /> : null}
       {trouble ? (
         // What the camera found is said over the camera, where the window has two halves.
         <Panes value={pasting || fromLink ? null : halves}>
@@ -171,7 +183,7 @@ function TroubleSheet({
     title = 'The code does not work';
     content = (
       <Question
-        text="It was already used or is older than five minutes. Run “pocketop pair” on the machine again and scan the new code."
+        text="It was already used or is older than five minutes. Make a new one where this one came from, and scan that."
         action={scanAgain}
         cancel="Paste the link"
         onCancel={onPaste}
@@ -207,7 +219,8 @@ function Ask({ link, onPair, onCancel }: { link: PairingLink; onPair: () => void
   return (
     <SheetOverPage visible title={`Pair with ${link.name}?`} onClose={onCancel}>
       <Text kind="paragraph" color="textQuiet" style={styles.text}>
-        {`A link from another app asks for this. Go on only if you just ran “pocketop pair” on ${link.name} yourself.`}
+        A link from another app asks for this. Go on only if you just made it yourself, with “pocketop pair” or on another
+        device of yours.
       </Text>
       <FactRow name="Name" value={link.name} />
       <FactRow name={addresses.length > 1 ? 'Addresses' : 'Address'} value={addresses.join(', ')} />
@@ -219,6 +232,80 @@ function Ask({ link, onPair, onCancel }: { link: PairingLink; onPair: () => void
       <View style={styles.buttons}>
         <Button label="Pair" onPress={onPair} />
         <Button kind="quiet" label="Cancel" onPress={onCancel} />
+      </View>
+    </SheetOverPage>
+  );
+}
+
+/** Android asks once, and now there is something to tell. */
+const askToTell = () => {
+  if (getSettings().tell.on) askWhenOpen(() => phone.askForMessages().catch(console.warn));
+};
+
+/** Says how many machines a link has and which, adds them all, and what came of each. */
+function Several({ links, fromApp, onClose }: { links: PairingLink[]; fromApp: boolean; onClose: () => void }) {
+  const router = useRouter();
+  const [results, setResults] = useState(() => new Map<string, Added>());
+  const [adding, setAdding] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  // Closing ends it after the machine that is on.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const goOn = useEffectEvent(() => {
+    ToastAndroid.show(`Paired ${links.length} machines`, ToastAndroid.LONG);
+    router.dismissTo('/');
+    askToTell();
+  });
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(goOn, LOOK_MS);
+    return () => clearTimeout(timer);
+  }, [done]);
+
+  const addThem = async () => {
+    const all = await addAll(links, results, (link) => paired(link) !== undefined, add, (next, now) => {
+      setResults(next);
+      setAdding(now);
+      return open.current;
+    });
+    setDone(all);
+  };
+  const failed = links.some(({ fingerprint }) => typeof results.get(fingerprint) === 'object');
+
+  return (
+    <SheetOverPage visible title={`Add ${links.length} machines?`} onClose={onClose}>
+      {fromApp ? (
+        <Text kind="paragraph" color="textQuiet" style={styles.text}>
+          A link from another app asks for this. Go on only if you just made it yourself.
+        </Text>
+      ) : null}
+      {links.map((link) => {
+        const known = paired(link);
+        const host = link.hosts[0]!;
+        return (
+          <MachineToAdd
+            key={link.fingerprint}
+            name={known?.machine.name ?? link.name}
+            second={known ? 'Here already, will be paired again' : (splitHost(host)?.host ?? host)}
+            adding={adding === link.fingerprint}
+            added={results.get(link.fingerprint)}
+          />
+        );
+      })}
+      <View style={styles.buttons}>
+        {done ? null : (
+          <Button
+            label={adding !== null ? 'Adding' : failed ? 'Try again' : `Add all ${links.length}`}
+            working={adding !== null}
+            onPress={addThem}
+          />
+        )}
+        <Button kind="quiet" label={adding !== null || failed || done ? 'Close' : 'Cancel'} onPress={onClose} />
       </View>
     </SheetOverPage>
   );
@@ -280,7 +367,7 @@ function Scan({ onText, onPaste }: { onText: (text: string) => void; onPaste: ()
   );
   const hint = (
     <Text kind="paragraph" style={styles.center}>
-      Point the camera at the QR code in the terminal.
+      Point the camera at the QR code in the terminal, or on your other device.
     </Text>
   );
 
@@ -374,11 +461,11 @@ function HowTo({ hint, onPaste }: { hint: ReactNode; onPaste: () => void }) {
   );
 }
 
-function Paste({ onPair, onScan }: { onPair: (link: PairingLink) => void; onScan: () => void }) {
+function Paste({ onPair, onScan }: { onPair: (links: PairingLink[]) => void; onScan: () => void }) {
   const router = useRouter();
   const [text, setText] = useState('');
-  const link = text.trim() ? parsePairingLink(text) : null;
-  const usable = typeof link === 'object' ? link : null;
+  const links = text.trim() ? parsePairingLinks(text) : null;
+  const usable = typeof links === 'object' ? links : null;
   return (
     <Page top={<TopBar title="Paste the link" onBack={() => router.back()} />}>
       <Sheet style={styles.paste}>
@@ -392,12 +479,13 @@ function Paste({ onPair, onScan }: { onPair: (link: PairingLink) => void; onScan
           autoComplete="off"
           importantForAutofill="no"
           inputMode="url"
-          maxLength={4200}
-          wrong={typeof link === 'string' ? link : undefined}
+          // Room for a link to many machines.
+          maxLength={20_000}
+          wrong={typeof links === 'string' ? links : undefined}
         />
-        {typeof link === 'string' ? null : (
+        {typeof links === 'string' ? null : (
           <Text kind="secondLine" color="textQuiet" style={styles.text}>
-            It stands below the QR code in the terminal.
+            It stands below the QR code in the terminal, or comes from another device of yours.
           </Text>
         )}
         <View style={styles.buttons}>
@@ -424,8 +512,7 @@ function Arrive({ attempt, onFailed }: { attempt: Attempt; onFailed: (text: stri
     ToastAndroid.show(only ? 'Paired. This phone may only look.' : 'Paired', ToastAndroid.LONG);
     router.dismissTo('/');
     router.push({ pathname: '/machine/[id]', params: { id: link.fingerprint } });
-    // Android asks once, and now there is something to tell.
-    if (getSettings().tell.on) askWhenOpen(() => phone.askForMessages().catch(console.warn));
+    askToTell();
   };
   const late = useEffectEvent(goOn);
   const failed = useEffectEvent(onFailed);

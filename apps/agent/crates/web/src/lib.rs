@@ -1,20 +1,25 @@
-//! `pocketop web`: a page in the browser that shows this computer and paired machines. The server
+//! `pocketop web`: a page in the browser that shows this computer and other machines. The server
 //! gives out the page, checks the login, and passes messages between the browser and
-//! `pocketop api` or a machine. It listens on this computer only. What a login may do is in
-//! docs/security.md.
+//! `pocketop api`, here or over SSH, or a machine. It listens on this computer only. What a login
+//! may do is in docs/security.md.
 
 mod always;
+mod askpass;
 mod dial;
+mod found;
 mod http;
 mod link;
 mod live;
 mod machines;
+mod ssh;
 mod store;
 mod tailscale;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_of_machines;
+#[cfg(all(test, unix))]
+mod tests_of_ssh;
 
 use std::collections::HashMap;
 use std::env;
@@ -28,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pocketop_config::Web;
+use pocketop_remote::{Found, tailscale::machines as tailnet};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
@@ -36,6 +42,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 pub use always::{turn_off, turn_on};
+pub use askpass::askpass;
 use store::Store;
 pub use tailscale::{turn_off as tailscale_off, turn_on as tailscale_on};
 
@@ -44,10 +51,11 @@ type Files = &'static [(&'static str, &'static str, &'static [u8])];
 const FILES: Files = include!(concat!(env!("OUT_DIR"), "/files.rs"));
 
 const PORT: u16 = 7678;
-/// Connections at once, HTTP and WebSocket together. Far more than the browsers of one user need.
-const MAX_CONNECTIONS: usize = 192;
-/// WebSockets that are logged in: one per machine in each open tab.
-const MAX_LIVE: usize = 128;
+/// Connections at once, HTTP and WebSocket together. Those that are live, and room for the files of
+/// the page beside them.
+const MAX_CONNECTIONS: usize = 640;
+/// WebSockets that are logged in: one per machine in each open tab, so a fleet fits in a few tabs.
+const MAX_LIVE: usize = 512;
 /// Those of them to one other machine. It would push out the oldest one itself at one more.
 const MAX_PER_MACHINE: usize = 4;
 /// Between two tries of the server that starts with the login, when its port is taken.
@@ -84,6 +92,10 @@ struct Times {
     /// To get to `welcome` of another machine, with all its addresses. Less than `request`, so
     /// that pairing still gets its answer.
     dial: Duration,
+    /// For `ssh` to get on, between the questions that it asks.
+    ssh: Duration,
+    /// For the answer of the user to one of them.
+    ask: Duration,
 }
 
 const TIMES: Times = Times {
@@ -95,6 +107,8 @@ const TIMES: Times = Times {
     code: Duration::from_secs(5 * 60),
     recheck: Duration::from_secs(60),
     dial: Duration::from_secs(8),
+    ssh: Duration::from_secs(30),
+    ask: Duration::from_secs(3 * 60),
 };
 
 struct Server {
@@ -103,6 +117,16 @@ struct Server {
     host_name: String,
     /// The program that gives the live data, and its arguments: `pocketop api`.
     api: (PathBuf, Vec<String>),
+    /// `ssh`, and arguments that go before those of Pocketop.
+    ssh: (PathBuf, Vec<String>),
+    /// The program that `ssh` starts to ask a question: this one, see [`askpass`].
+    askpass: PathBuf,
+    /// Where the SSH config of the user is.
+    ssh_folder: Option<PathBuf>,
+    /// The machines of Tailscale that are on. It waits for Tailscale.
+    tailnet: Arc<dyn Fn() -> Vec<Found> + Send + Sync>,
+    /// Where their agents listen.
+    agent_port: u16,
     /// The one that is listened on.
     port: u16,
     /// Whether this is the server that starts with the login.
@@ -114,6 +138,9 @@ struct Server {
     live: Semaphore,
     /// Places for those to each other machine, by its ID.
     per_machine: Mutex<HashMap<String, Arc<Semaphore>>>,
+    passwords: Mutex<ssh::Kept>,
+    /// Held while `ssh` logs in to a machine, by its ID.
+    logins: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// True once the server stops. It also counts as changed after a logout or a removed machine,
     /// so that connections look again whether they may stay.
     changed: watch::Sender<bool>,
@@ -131,6 +158,11 @@ impl Server {
             files,
             store,
             host_name: pocketop_core::host_name(),
+            ssh: ("ssh".into(), Vec::new()),
+            askpass: api.0.clone(),
+            ssh_folder: env::home_dir().map(|home| home.join(".ssh")),
+            tailnet: Arc::new(|| tailnet().unwrap_or_default()),
+            agent_port: found::AGENT_PORT,
             api,
             port,
             always: false,
@@ -138,6 +170,8 @@ impl Server {
             web: Box::new(Web::load),
             live: Semaphore::new(MAX_LIVE),
             per_machine: Mutex::default(),
+            passwords: Mutex::default(),
+            logins: Mutex::default(),
             changed: watch::Sender::new(false),
         }
     }
@@ -198,11 +232,40 @@ async fn chosen_port(store: &Store, asked: Option<u16>, written: Option<u16>) ->
     }
 }
 
+/// A live machine holds a socket, and over SSH a process with its pipes. [`MAX_LIVE`] of them need
+/// more than the 1024 open files that are usual, so this takes what the system lets it have.
+fn raise_open_files() {
+    #[cfg(unix)]
+    {
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: both calls only read and write the struct that they get.
+        unsafe {
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+                return;
+            }
+            // macOS refuses more than this, whatever the hard limit says.
+            let most = if cfg!(target_os = "macos") {
+                limit.rlim_max.min(10240)
+            } else {
+                limit.rlim_max
+            };
+            if most > limit.rlim_cur {
+                limit.rlim_cur = most;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+            }
+        }
+    }
+}
+
 /// Serves the page until Ctrl-C. When a `pocketop web` of this user already has the port, it only
 /// says how to get into that one.
 pub async fn run(mut options: Options) -> Result<(), String> {
     // Before the first thread.
     pocketop_lean::keep_heap_small();
+    raise_open_files();
     // What the system starts gets its port with `--port` and opens nothing, so it also starts with
     // a broken config file.
     let written = if options.service {
@@ -261,6 +324,8 @@ pub async fn run(mut options: Options) -> Result<(), String> {
     #[cfg(debug_assertions)]
     let api = env::var_os("POCKETOP_WEB_API").map_or(api, |demo| (demo.into(), Vec::new()));
     let mut server = Server::new(FILES, store, api, port, TIMES);
+    // Not the program that gives the data in development, which cannot answer `ssh`.
+    server.askpass.clone_from(&program);
     server.always = options.service;
     let server = Arc::new(server);
     if options.service {

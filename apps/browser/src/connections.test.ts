@@ -152,3 +152,80 @@ test('without its agent a machine has no alerts, and says so', () => {
   assert.equal(connection.state.agent, true);
   connection.stop();
 });
+
+test('a question of ssh waits for the user, and the quiet check starts only after welcome', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const socket = new FakeSocket();
+  const transport = socketTransport('/live', () => 'token', () => socket as unknown as WebSocket);
+  const connection = new Connection(transport, { hosts: ['carbon'], fingerprint: '', key: '', device: '' }, undefined, 'browser');
+  const say = (message: object) => socket.onmessage({ data: JSON.stringify(message) });
+  connection.start();
+  socket.open();
+  say({ type: 'ask', id: 1, kind: 'password', prompt: "me@box's password:\u202e" });
+  assert.equal(connection.state.ask?.kind, 'password');
+  assert.equal(connection.state.ask?.prompt, "me@box's password:");
+  assert.equal(troubleOf(connection.state), 'asking');
+
+  // Longer than the handshake and the quiet check: nothing is sent, and nothing gives up.
+  t.mock.timers.tick(120_000);
+  assert.deepEqual(socket.sent.slice(1), []);
+  assert.equal(socket.isClosed, false);
+
+  const { answer } = connection.state.ask!;
+  answer('secret');
+  answer('again');
+  assert.equal(connection.state.ask, null);
+  assert.deepEqual(socket.sent.slice(1), ['{"type":"answer","id":1,"text":"secret"}']);
+  assert.doesNotMatch(JSON.stringify(connection.state), /secret/);
+
+  // The next question, such as a second factor, and then nothing: the timeout runs again.
+  say({ type: 'ask', id: 2, kind: 'confirm', prompt: 'Trust the host key?' });
+  connection.getState().ask!.answer(null);
+  assert.equal(socket.sent.at(-1), '{"type":"answer","id":2,"text":null}');
+  say({ type: 'denied', reason: 'sshLogin', detail: 'Permission denied.\u0007' });
+  assert.deepEqual(
+    [connection.state.status, connection.state.ask, connection.state.detail, troubleOf(connection.state)],
+    ['refused', null, 'Permission denied.', 'sshLogin'],
+  );
+  connection.stop();
+  assert.equal(connection.state.detail, null);
+});
+
+test('a question is gone with its connection, and an answer to it goes nowhere', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sockets: FakeSocket[] = [];
+  const transport = socketTransport('/live', () => 'token', () => {
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket as unknown as WebSocket;
+  });
+  const connection = new Connection(transport, { hosts: ['carbon'], fingerprint: '', key: '', device: '' });
+  const say = (message: object) => sockets.at(-1)!.onmessage({ data: JSON.stringify(message) });
+  connection.start();
+  sockets[0]!.open();
+  say({ type: 'ask', id: 1, kind: 'text', prompt: 'Code' });
+  const { answer } = connection.state.ask!;
+  connection.stop();
+  assert.equal(connection.state.ask, null);
+  answer('123456');
+  assert.equal(sockets[0]!.sent.length, 1);
+
+  connection.start();
+  sockets[1]!.open();
+  say({ type: 'ask', id: 1, kind: 'text', prompt: 'Code' });
+  sockets[1]!.onclose();
+  assert.deepEqual([connection.state.ask, connection.state.status], [null, 'offline']);
+  connection.stop();
+});
+
+test('a machine that is another one of the list says which, and is not asked again', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const socket = new FakeSocket();
+  const transport = socketTransport('/live', () => 'token', () => socket as unknown as WebSocket);
+  const connection = new Connection(transport, { hosts: ['carbon'], fingerprint: '', key: '', device: '' });
+  connection.start();
+  socket.open();
+  socket.onmessage({ data: JSON.stringify({ type: 'denied', reason: 'moved', machine: 'atlas' }) });
+  assert.deepEqual([connection.state.status, connection.state.moved, connection.state.next], ['refused', 'atlas', null]);
+  connection.stop();
+});

@@ -40,11 +40,13 @@ runs. Enter skips one, and Esc skips the rest:
 1. **Docker:** may the agent have [access to it](#linux)? Only on Linux, and only when Docker is there.
 2. **Look:** the built-in interface, or one of the [ready-made faces](faces.md#ready-made-ones)?
 3. **Alerts:** should they go to ntfy, Discord or Slack as well?
-4. **Phone:** pair one now?
+4. **Your other computers:** may your devices in Tailscale look at this one
+   [without pairing](configuration.md#people)? Only when Tailscale is connected.
+5. **Phone:** pair one now?
 
 Each question comes once, and only when it is not settled yet. After Ctrl-C, the next start goes on
 where you stopped. `pocketop setup` asks them again. After an
-update from version 0.2 or older, only the one about Docker comes. Because nobody may ever open the interface on
+update from version 0.2 or older, only the ones about Docker and your other computers come. Because nobody may ever open the interface on
 a server, `pocketop pair` asks that one too. With `--face`, or without a terminal, nothing is asked.
 
 ## With a package manager
@@ -158,6 +160,15 @@ This is what `install` does:
 | `/etc/systemd/system/pocketop.socket` | `/run/pocketop/pocketop.sock`, only for the user who ran `sudo` |
 | User `pocketop` | The account of the agent. Nobody can log in with it |
 
+In a root shell, or with a tool such as Ansible, say who may use the agent, by name or number:
+
+```sh
+pocketop install --owner maya
+```
+
+A later `install` or update keeps that user. Only `root`, which can use it anyway, is not kept: the next
+`install` through `sudo` gives the agent to that user.
+
 To change a unit, use `sudo systemctl edit pocketop.service`. Changes in the files themselves are
 lost with the next upgrade.
 
@@ -206,13 +217,13 @@ password of another account to become administrator, that account counts as the 
 ## macOS
 
 Best effort. Unpack the archive and run `sudo ./pocketop install` from your own account. The
-agent runs as you, so it only sees details of your own processes. Config and history are in
-`/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is no helper, so paired devices
-cannot end processes there.
+agent runs as you, or as the user that `--owner` names, so it only sees details of that user's
+processes. Config and history are in `/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is
+no helper, so paired devices cannot end processes there.
 
 ## The page in the browser
 
-There is nothing more to install: [`pocketop web`](web.md) shows this computer and your paired machines
+There is nothing more to install: [`pocketop web`](web.md) shows this computer and your other machines
 on a page in the browser.
 
 ## Paired devices
@@ -226,11 +237,13 @@ pocketop pair
 
 It asks two things, and then shows the code to scan with the app:
 
-1. **How does the device connect?** Through [Tailscale](https://tailscale.com), from anywhere, or in the
-   local network. It only asks when this machine is in both.
+1. **How does the device connect?** Through [Tailscale](https://tailscale.com), from anywhere, in the
+   local network, or both, which is the first choice. Another private network, such as WireGuard, is in the
+   list too. It only asks when there is more than one.
 2. **What may the device do?** Look, and whatever you choose here.
 
-The agent opens its port only in the network you chose. To keep all devices out, set `enabled = false` under
+The agent opens its port only in the networks you chose. To let your own computers look without pairing,
+run `sudo pocketop devices trust`. To keep all devices out, set `enabled = false` under
 [`[remote]`](configuration.md#remote) in the config.
 
 If the device cannot connect, a firewall may block TCP port 7677. Open it only for the network you
@@ -272,6 +285,7 @@ pocketop devices revoke "Pixel 9"             # it cannot connect any more
 | `--alerts` | Change [alert rules, receivers](alerts.md) and quiet hours |
 | `--logs` | Read the log of the system, which can hold passwords |
 | `--settings` | Change [what is recorded](configuration.md#from-the-app) |
+| `--invite` | [Let other devices in](security.md#letting-other-devices-in), and remove them |
 
 Giving rights takes an administrator, because otherwise any program you run could give itself these
 rights. On Linux and macOS, the commands start `sudo` for that. On Windows, use a PowerShell that runs as
@@ -301,7 +315,8 @@ Version 0.1.0 does not have it yet. There, run the install script again.
 
 You can also run the install script again, install the new package, or run `install` of the new
 version. Config, history, paired devices and the helper always stay. So does the user who can use the
-agent. To change that user, run `uninstall` and then `install` as the other user.
+agent. To change that user, run `sudo pocketop install --owner <user>`. On Windows, run `uninstall` and
+then `install` as the other user.
 
 An older version does not read a history that a newer one has changed. It runs, but records nothing and says
 that the history was written by a newer version of Pocketop. The history stays as it is, and is there again

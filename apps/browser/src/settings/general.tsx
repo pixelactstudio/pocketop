@@ -4,6 +4,7 @@
 import { asAdministrator, deviceWord, telemetryWords, UPDATE } from '@pocketop/client/admin.ts';
 import { clean } from '@pocketop/client/check.ts';
 import { when } from '@pocketop/client/format.ts';
+import { useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useContext, useState } from 'react';
 
 import { said } from '../alerts/data.ts';
@@ -20,7 +21,7 @@ import { Section } from '../parts/page.tsx';
 import { Facts } from '../parts/rows.tsx';
 import { Answer, Command, Nothing, useMay } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
-import type { Machine } from '../session.ts';
+import { isByAccount, isByPerson, MORE_RIGHTS, type Machine } from '../session.ts';
 import { useAsk, useStatus } from '../use.ts';
 import { type Trouble, troubleOf } from '../words.ts';
 import '../machines/machines.css';
@@ -40,13 +41,17 @@ const BOTH = [
 
 export default function General() {
   const { machine, connection, state, online } = useScreen();
-  const { machines } = useApp();
+  const { computer } = useApp();
   const status = useStatus(connection, online);
   const trouble = troubleOf(state);
   const isThis = machine.id === 'this';
+  const byAccount = isByAccount(machine, state.device);
+  const byPerson = isByPerson(machine, state.device);
   const name = clean(machine.name);
-  // How the machine lists this browser: by its ID, and until it was reached once, by its name.
-  const who = deviceWord(state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
+  const ssh = machine.ssh && clean(machine.ssh);
+  // How the machine lists this browser: by its ID, and until it was reached once, by its name. Over
+  // SSH the ID is not one of the machine.
+  const who = deviceWord(state.device === 'ssh' ? '' : state.device, `${clean(computer).slice(0, 55)}, browser`);
   const system = status?.system ?? '';
   const isOld = trouble === 'version' || (online && state.tooOldFor.length > 0);
   const update = status ? [system.startsWith('Windows') ? UPDATE.windows : UPDATE.unix] : [UPDATE.unix, UPDATE.windows];
@@ -74,7 +79,12 @@ export default function General() {
           {/* How it is doing is said by the head of the frame. */}
           {isThis ? null : (
             <Section title="Connection">
-              <Facts rows={[!!machine.hosts && [machine.hosts.length > 1 ? 'Addresses' : 'Address', machine.hosts.join(', ')]]} />
+              <Facts
+                rows={[
+                  !!ssh && ['Way', `SSH, ${ssh}`],
+                  !!machine.hosts?.length && [machine.hosts.length > 1 ? 'Addresses' : 'Address', machine.hosts.join(', ')],
+                ]}
+              />
               {/* Where nothing comes, the frame has "Try again" above. */}
               {online ? (
                 <div className="actions">
@@ -103,7 +113,13 @@ export default function General() {
             ) : (
               <Nothing>{(trouble && NO_RIGHTS[trouble]) ?? 'Shows when the machine answers.'}</Nothing>
             )}
-            {isThis || trouble === 'revoked' || trouble === 'certificate' ? null : (
+            {!isThis && byAccount ? <p className="quiet">Over SSH, that is what the account of {ssh} may do there.</p> : null}
+            {byPerson ? (
+              <p className="quiet">
+                <Words text={MORE_RIGHTS} />
+              </p>
+            ) : null}
+            {byAccount || byPerson || trouble === 'revoked' || trouble === 'certificate' ? null : (
               <>
                 <p className="quiet">
                   {system.startsWith('Windows')
@@ -117,15 +133,43 @@ export default function General() {
             )}
           </Section>
           {isThis ? (
-            <Section title="Remove">
-              <p className="quiet">This computer is always in the list and cannot be removed.</p>
-            </Section>
+            <Hide />
           ) : (
-            <Remove machine={machine} who={who} isRevoked={trouble === 'revoked'} />
+            // Over SSH alone, the machine holds no key of this browser.
+            <Remove machine={machine} who={who} isKept={!!machine.hosts?.length && !machine.joined && trouble !== 'revoked'} />
           )}
         </div>
       </div>
     </div>
+  );
+}
+
+/** This computer is not removed, only left out of the list. */
+function Hide() {
+  const { reload } = useApp();
+  const navigate = useNavigate();
+  const [isBusy, setBusy] = useState(false);
+
+  async function hide() {
+    if (isBusy) return;
+    setBusy(true);
+    const { error } = await send('DELETE', '/api/machines/this');
+    setBusy(false);
+    if (error) return say('This computer was not hidden. Try again.');
+    await navigate({ to: '/' });
+    await reload();
+    say('This computer is hidden. Add it again under Add a machine.');
+  }
+
+  return (
+    <Section title="Hide">
+      <p>This page can leave this computer out of its list. You can add it again under Add a machine.</p>
+      <div className="actions">
+        <button className="button" aria-disabled={isBusy} onClick={() => void hide()}>
+          Hide from this page
+        </button>
+      </div>
+    </Section>
   );
 }
 
@@ -240,12 +284,12 @@ function Rename({ machine }: { machine: Machine }) {
 function Remove({
   machine,
   who,
-  isRevoked,
+  isKept,
 }: {
   machine: Machine;
   who: string;
-  /** The machine refuses the key already, so nothing is left to do there. */
-  isRevoked: boolean;
+  /** The machine holds a key of this browser, which only a command there takes away. */
+  isKept: boolean;
 }) {
   const { reload } = useApp();
   const onRemoved = useContext(RemovedContext);
@@ -259,16 +303,18 @@ function Remove({
       await reload();
       throw new Error(whyNot(error, name));
     }
-    onRemoved({ id: machine.id, name, who: isRevoked ? null : who });
+    onRemoved({ id: machine.id, name, who: isKept ? who : null });
     await reload();
     forget(machine.id);
   }
 
   return (
     <Section title="Remove">
-      {isRevoked ? (
+      {!isKept ? (
         <p className="quiet">
-          Removing forgets {name} and the key for it on this computer. {name} refuses that key already.
+          {machine.hosts?.length && !machine.joined
+            ? `Removing forgets ${name} and the key for it on this computer. ${name} refuses that key already.`
+            : `Removing forgets ${name} on this computer. Nothing changes on ${name}.`}
         </p>
       ) : (
         <>
@@ -288,8 +334,8 @@ function Remove({
           onClick={() =>
             askFirst({
               title: `Remove ${name}?`,
-              text: isRevoked ? (
-                `This page forgets ${name} and the key for it.`
+              text: !isKept ? (
+                `This page forgets ${name}.`
               ) : (
                 <>
                   This page forgets {name} and the key for it. {name} is not changed and still lets this key in, until you run{' '}

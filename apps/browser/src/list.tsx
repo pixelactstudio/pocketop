@@ -151,7 +151,14 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
           </span>
         ) : null}
       </span>
-      {gone ? (
+      {trouble === 'asking' ? (
+        <span className="vals gone machines-asks">
+          <Icon name="security" size={16} />
+          {TROUBLE.asking.short}
+          {/* The whole row leads to the question. */}
+          <span className="button primary">Answer</span>
+        </span>
+      ) : gone ? (
         <span className="vals gone">{gone}</span>
       ) : (
         <span className="vals">
@@ -225,7 +232,9 @@ export function List({ machines, search }: { machines: Machine[]; search: string
   // Only what keeps this computer from being live: that holds for the whole page. Another machine
   // says it in its row, so that one that sleeps does not stand above the list all day.
   const own = troubleOf(useMachine('this', NEEDS).state);
-  const said = own && own !== 'connecting' ? troubleSaid(own, null) : null;
+  // With this computer hidden, only what stops the whole page.
+  const isOfPage = machines.some(({ id }) => id === 'this') || own === 'stopped' || own === 'login';
+  const said = own && own !== 'connecting' && isOfPage ? troubleSaid(own, null) : null;
   const { span, words } = RANGES[range];
   const step = stepOf(range);
   const shared = { range, now, time: time === null ? null : Math.max(now - span, Math.min(time, now)), width };
@@ -270,6 +279,24 @@ export function List({ machines, search }: { machines: Machine[]; search: string
     setTime(next === null ? null : snap((next - (now - span)) / span, now, span, step));
   }
 
+  if (machines.length === 0) {
+    return (
+      <div className="list">
+        <div className="list-head">
+          <h1>No machines yet</h1>
+        </div>
+        <div className="sheet">
+          <div className="add-first">
+            <p>This page shows none. Add one, or this computer again.</p>
+            <Link to="/add" className="button primary">
+              Add a machine
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="list">
       <div className="list-head">
@@ -280,6 +307,10 @@ export function List({ machines, search }: { machines: Machine[]; search: string
             Compare
           </Link>
         ) : null}
+        <Link to="/share" className="button share" aria-label="Show on another device">
+          <Icon name="scan" size={18} />
+          <span>Show on another device</span>
+        </Link>
         <div className="segment" role="group" aria-label="Time shown">
           {(['1h', '24h', '7d'] as const).map((one) => (
             <button
@@ -364,9 +395,7 @@ export function List({ machines, search }: { machines: Machine[]; search: string
         {machines.length === 1 ? (
           <div className="add-first">
             <h2>Add another machine</h2>
-            <p className="quiet">
-              <Words text="Run `pocketop pair` on it and paste its link here." />
-            </p>
+            <p className="quiet">Pocketop finds those in your Tailscale and your SSH config, or takes a pairing link.</p>
             <Link to="/add" className="button">
               Add a machine
             </Link>

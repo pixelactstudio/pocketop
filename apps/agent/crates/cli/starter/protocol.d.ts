@@ -132,6 +132,11 @@ export type Device = {
   paired: number;
   lastSeen: number | null;
   online: boolean;
+  /**
+   * The name under `people` in the config file, for a device that is not paired and comes in
+   * because of whose it is.
+   */
+  person: string | null;
 };
 
 export type Disk = {
@@ -332,6 +337,8 @@ export type Message =
       agent: boolean;
       /** Why the agent cannot be used, when it is there but does not work. */
       problem: string | null;
+      /** See [`LEVEL`]. Missing from an older version. */
+      level: number | null;
     };
 
 /** A number the machine reports. One metric can have several readings, one per label. */
@@ -414,6 +421,8 @@ export type Pairing = {
 
 export type PairingNetwork = {
   route: Route;
+  /** `tailscale`, `lan` or the name of an interface, as `pair` takes it. */
+  name: string;
   /** Of this machine, without a port. */
   address: string;
 };
@@ -436,6 +445,8 @@ export type Permissions = {
   logs: boolean;
   /** Change what is recorded and for how long. */
   settings: boolean;
+  /** Let other devices in, with at most its own rights, and remove such devices. */
+  invite: boolean;
 };
 
 export type Point = {
@@ -767,7 +778,13 @@ export type Request =
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
   | { type: "pairingOptions" }
-  | { type: "pair"; route: Route | null; permissions: Permissions }
+  | {
+      type: "pair";
+      route: Route | null;
+      /** Names from `pairingOptions`. They count more than `route`. */
+      networks?: Array<string> | null;
+      permissions: Permissions;
+    }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }
   | { type: "revoke"; device: string };
@@ -872,6 +889,11 @@ export type Status = {
   addresses: Array<string>;
   /** What is missing and why, such as network use per process without permission. */
   problems: Array<string>;
+  /**
+   * SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+   * when access for devices is off, and from an older agent.
+   */
+  fingerprint: string | null;
   /**
    * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
    * follow it. Missing when the machine does not know, and from an older agent.

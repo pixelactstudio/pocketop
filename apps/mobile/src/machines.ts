@@ -80,10 +80,20 @@ function entry(machine: Machine): Entry {
   connection.subscribe(() => {
     const now = connection.state.status === 'online';
     // Once on arrival and once on departure. In between, the screen says that it is online.
-    if (now !== online) change(machine.fingerprint, { lastSeen: Date.now(), lastHost: connection.state.host });
+    if (now !== online) {
+      change(machine.fingerprint, { lastSeen: Date.now(), lastHost: connection.state.host, ...saidHosts(connection.state) });
+    }
     online = now;
   });
   return { machine, connection };
+}
+
+/**
+ * All addresses that the machine says it has now, so that it is also found from elsewhere and after
+ * it got a new one. An older machine says none.
+ */
+function saidHosts({ hosts }: State): Partial<Machine> {
+  return hosts.length > 0 ? { hosts } : {};
 }
 
 function publish(next: Entry[]): void {
@@ -220,9 +230,9 @@ export function connectionFor(machine: Machine, patience: number): Connection {
   return new Connection(transport, addressOf(machine), Math.max(5000, patience / Math.max(1, machine.hosts.length)));
 }
 
-/** After a machine answered in the background, at `host`. */
-export function wasSeen(id: string, host: string | null): void {
-  change(id, { lastSeen: Date.now(), ...(host && { lastHost: host }) });
+/** After a machine answered in the background. */
+export function wasSeen(id: string, state: State): void {
+  change(id, { lastSeen: Date.now(), ...(state.host && { lastHost: state.host }), ...saidHosts(state) });
 }
 
 /** How long a page takes to give way to the next, and more. */

@@ -9,6 +9,7 @@ import type {
   Container,
   Cpu,
   Culprit,
+  Device,
   Disk,
   DiskHealth,
   Event,
@@ -21,6 +22,7 @@ import type {
   LogMinute,
   Memory,
   Network,
+  Pairing,
   Permissions,
   Point,
   Port,
@@ -485,8 +487,21 @@ export const isStatus = object<Omit<Status, 'addresses'> & { addresses: string[]
   address: optional(string),
   addresses: optional(array(string, 1000)),
   problems: array(string, 100),
+  fingerprint: optional(string),
   utcOffset: optional(number),
   update: optional(string),
+});
+
+export const isPairing = object<Pairing>({ link: string, expires: number });
+
+export const isDevice = object<Device>({
+  id: (value): value is string => string(value) && /^[\w-]{1,128}$/.test(value),
+  name: string,
+  permissions: (value): value is Permissions => typeof value === 'object' && value !== null,
+  paired: number,
+  lastSeen: optional(number),
+  online: boolean,
+  person: optional(string),
 });
 
 /** An older agent does not know all of the permissions. */
@@ -499,6 +514,8 @@ export type Welcome = {
   hostName: string;
   /** What the agent understands. Missing in the first versions. */
   level: number | null;
+  /** Where the machine can be reached now, as `host:port`. Missing in older versions and from `pocketop web`. */
+  hosts: string[] | null;
 };
 
 export const isWelcome = object<Welcome>({
@@ -511,7 +528,9 @@ export const isWelcome = object<Welcome>({
     alerts: optional(boolean),
     logs: optional(boolean),
     settings: optional(boolean),
+    invite: optional(boolean),
   }),
   hostName: string,
   level: optional(number),
+  hosts: optional(array(string, 100)),
 });

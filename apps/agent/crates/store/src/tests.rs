@@ -812,7 +812,12 @@ fn processes_at_any_moment() {
 #[test]
 fn bursts_are_bounded_and_still_add_up() {
     let directory = Directory::new("burst");
-    let mut store = directory.open(&short_limits(2));
+    // Fewer than the machine has, so that some are cut.
+    let limits = History {
+        names: 512,
+        ..short_limits(2)
+    };
+    let mut store = directory.open(&limits);
     let mut machine = Machine::new(700, 650, 3000, 400);
     machine.run(&mut store, START + 32 * MINUTE);
 
@@ -831,6 +836,66 @@ fn bursts_are_bounded_and_still_add_up() {
         })
         .unwrap();
     assert!(largest < 12_000, "{largest}");
+}
+
+#[test]
+fn the_config_says_how_many_are_listed_by_name() {
+    /// Processes, apps and addresses in the newest row of a table.
+    fn listed(store: &Store, table: &str) -> [usize; 3] {
+        let sql = format!("SELECT data FROM {table} ORDER BY id DESC LIMIT 1");
+        let data: Vec<u8> = store.db.query_row(&sql, [], |row| row.get(0)).unwrap();
+        let mut listed = [0; 3];
+        crate::blob::read_totals(&data, |item| {
+            listed[match item {
+                crate::blob::Item::Process(..) => 0,
+                crate::blob::Item::App(..) => 1,
+                crate::blob::Item::Remote(..) => 2,
+            }] += 1;
+        })
+        .unwrap();
+        listed
+    }
+
+    for names in [64, 3000] {
+        let directory = Directory::new(&format!("names-{names}"));
+        let limits = History {
+            names,
+            ..History::default()
+        };
+        let mut store = directory.open(&limits);
+        let processes = (1..=8000).map(|pid| ProcessUsage {
+            cpu_ms: pid.into(),
+            ..process(pid, &format!("app-{pid}"))
+        });
+        let mut sample = scan(START, START + 30 * SECOND, processes.collect());
+        sample
+            .scan
+            .as_mut()
+            .unwrap()
+            .remotes
+            .extend((0..2000u32).map(|host| RemoteUsage {
+                name: "browser".into(),
+                address: Ipv4Addr::from(0x0101_0000 + host).into(),
+                down_bytes: host.into(),
+                up_bytes: 1,
+            }));
+        store.record(sample);
+        // Ends the quarter hour.
+        store.record(scan(START + 15 * MINUTE, START + 16 * MINUTE, Vec::new()));
+        store.flush().unwrap();
+
+        // "other" can come on top, so one more.
+        let about = |wanted: usize, found: usize| (wanted..=wanted + 1).contains(&found);
+        let [processes, apps, addresses] = listed(&store, "scan_minute");
+        assert_eq!(processes, names);
+        assert!(about(names / 2, apps), "{apps}");
+        assert!(about(names / 5, addresses), "{addresses}");
+        let [processes, apps, _] = listed(&store, "scan_quarter");
+        assert_eq!(processes, 0);
+        assert!(about(names / 2, apps), "{apps}");
+        let totals = store.usage(ALL, GroupBy::App, None).unwrap();
+        assert_eq!(amounts(&totals)[0], (1..=8000).sum::<u64>());
+    }
 }
 
 #[test]
@@ -1509,6 +1574,98 @@ fn an_older_file_keeps_its_records_and_gets_the_new_columns() {
     assert_eq!(store.events(ALL, &[], 9).unwrap(), both);
 }
 
+/// Events straight into the table, because recording this many takes too long.
+fn insert_events(store: &Store, kind: EventKind, count: u32) {
+    let sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3)
+        INSERT INTO event (time, kind, severity, subject, message)
+        SELECT ?1, ?2, 0, 'a-container-of-some-kind', 'a-container-of-some-kind restarted ' || i
+        FROM n";
+    let values = rusqlite::params![START, crate::kind_code(kind), count];
+    store.db.execute(sql, values).unwrap();
+}
+
+fn events_of(store: &Store, kind: EventKind) -> i64 {
+    let code = crate::kind_code(kind);
+    count(store, &format!("event WHERE kind = {code}"))
+}
+
+/// Writes, and looks for what has to go.
+fn expire(store: &mut Store, limits: &History) {
+    store.set_limits(limits);
+    store.record(reading(START, START + SECOND, 1.0));
+    store.flush().unwrap();
+}
+
+#[test]
+fn other_events_do_not_push_out_what_devices_did() {
+    let directory = Directory::new("trail-limit");
+    let limits = History::default();
+    let mut store = directory.open(&limits);
+    store.record_event(event(START, EventKind::Action));
+    store.flush().unwrap();
+
+    insert_events(&store, EventKind::Container, 100_005);
+    expire(&mut store, &limits);
+    assert_eq!(events_of(&store, EventKind::Action), 1);
+    assert_eq!(events_of(&store, EventKind::Container), 100_000);
+
+    // The trail has a limit too, and the other events do not feel it.
+    insert_events(&store, EventKind::Device, 100_005);
+    expire(&mut store, &limits);
+    let trail = events_of(&store, EventKind::Device) + events_of(&store, EventKind::Action);
+    assert_eq!(trail, 100_000);
+    assert_eq!(events_of(&store, EventKind::Action), 0, "the oldest goes");
+    assert_eq!(events_of(&store, EventKind::Container), 100_000);
+
+    // Also in memory, while nothing can be written.
+    store.record_event(event(START, EventKind::Action));
+    for _ in 0..MAX_WAITING_EVENTS + 5 {
+        store.record_event(event(START, EventKind::Container));
+    }
+    assert_eq!(store.waiting_events.len(), MAX_WAITING_EVENTS);
+    assert_eq!(store.waiting_events[0].kind, EventKind::Action);
+}
+
+#[test]
+fn only_a_flood_of_events_is_removed_for_the_size() {
+    let directory = Directory::new("flood");
+    let limits = History {
+        max_size: Size(10 * MB),
+        ..History::default()
+    };
+    let mut store = directory.open(&History::default());
+    insert_events(&store, EventKind::Action, 100);
+    insert_events(&store, EventKind::Container, 90_000);
+    for _ in 0..3 {
+        expire(&mut store, &limits);
+    }
+    assert!(store.size() <= 10 * MB, "{}", store.size());
+    assert_eq!(events_of(&store, EventKind::Action), 100);
+    let others = events_of(&store, EventKind::Container);
+    assert!(others > 0 && others < 90_000, "{others}");
+
+    // And when nothing but the trail is left to take, the limit still holds.
+    insert_events(&store, EventKind::Action, 90_000);
+    for _ in 0..3 {
+        expire(&mut store, &limits);
+    }
+    assert!(store.size() <= 10 * MB, "{}", store.size());
+    assert_eq!(events_of(&store, EventKind::Container), 0);
+    let trail = events_of(&store, EventKind::Action);
+    assert!((10_000..90_100).contains(&trail), "{trail}");
+
+    // The newest of it stay even when the limit cannot be kept without them.
+    let impossible = History {
+        max_size: Size(0),
+        ..limits
+    };
+    for _ in 0..3 {
+        expire(&mut store, &impossible);
+    }
+    assert_eq!(events_of(&store, EventKind::Action), 10_000);
+    check_file(&store);
+}
+
 #[test]
 fn event_numbers_match_their_kinds() {
     for (code, kind) in EVENT_KINDS.into_iter().enumerate() {
@@ -1656,8 +1813,24 @@ mod measurements {
             resident()
         );
         print_tables(&store);
+        let apps = store.usage(ALL, GroupBy::App, None).unwrap();
+        let other = apps.iter().find(|total| total.name == "other");
+        println!(
+            "  CPU time in \"other\": {:.1}%",
+            100.0 * other.map_or(0, |total| total.cpu_ms) as f64 / amounts(&apps)[0] as f64
+        );
         print_times(&store, 1, machine.time);
         print_times(&store, days, machine.time);
+    }
+
+    #[test]
+    #[ignore = "a measurement that takes minutes"]
+    fn servers_with_many_processes() {
+        for processes in [500, 5000] {
+            let mut machine = Machine::new(processes, processes as usize / 2, 40, 200);
+            machine.readings = 150;
+            record_days(&format!("server-{processes}"), machine, 1);
+        }
     }
 
     #[test]

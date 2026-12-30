@@ -4,8 +4,8 @@
 
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -38,7 +38,7 @@ use tokio_rustls::rustls::{
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{WebSocketStream, client_async_with_config};
 
-use crate::link::clean;
+use crate::link::{MAX_HOSTS, clean, is_host};
 use crate::live::limits;
 
 /// How long one address gets before the next one is tried beside it.
@@ -72,14 +72,33 @@ pub enum Reason {
     Code,
     /// Not a pairing link.
     Link,
+    /// The machine lets only paired devices in.
+    Stranger,
+    /// SSH did not let this computer in, or the user gave up.
+    SshLogin,
+    /// `pocketop` is not installed on the other side of SSH.
+    SshMissing,
+    /// Any other problem of SSH.
+    Ssh,
+    /// It is the same machine as another one of the page, which has the way over SSH now.
+    Moved,
 }
 
 pub type Socket = WebSocketStream<Budget<TlsStream<TcpStream>>>;
 
 /// The first message to the machine.
 pub enum Answer<'a> {
-    Pair { code: &'a str, name: &'a str },
-    Hello { device: &'a str },
+    Pair {
+        code: &'a str,
+        name: &'a str,
+    },
+    Hello {
+        device: &'a str,
+    },
+    /// Without a code, because of whose device this computer is.
+    Join {
+        name: &'a str,
+    },
 }
 
 pub struct Welcome {
@@ -89,6 +108,8 @@ pub struct Welcome {
     pub permissions: Permissions,
     pub host_name: String,
     pub level: u32,
+    /// Where the machine can be reached now. Empty from an older one.
+    pub hosts: Vec<String>,
 }
 
 pub struct Connected {
@@ -114,6 +135,31 @@ pub async fn connect(
     answer: Answer<'_>,
     patience: Duration,
 ) -> Result<Connected, Reason> {
+    // What to say when the time is up.
+    let mut worst = Reason::Offline;
+    let talk = async {
+        let opened = reach(hosts, fingerprint, &mut worst).await?;
+        greet(opened, key, answer).await
+    };
+    let done = timeout(patience, talk).await;
+    done.unwrap_or(Err(worst))
+}
+
+/// Gets as far as the challenge of a machine whose certificate is not known yet. It only has to
+/// show that it has the key of that certificate. The caller sets the time limit.
+pub async fn look(host: String) -> Result<Opened, Reason> {
+    open(host, None).await
+}
+
+/// Answers the challenge and gets to `welcome`. The signature covers the certificate that the other
+/// end has shown, so it is of no use anywhere else. The caller sets the time limit.
+pub async fn greet(opened: Opened, key: &str, answer: Answer<'_>) -> Result<Connected, Reason> {
+    let Opened {
+        mut socket,
+        nonce,
+        fingerprint,
+        host,
+    } = opened;
     let random = SystemRandom::new();
     let key = BASE64URL_NOPAD
         .decode(key.as_bytes())
@@ -122,79 +168,96 @@ pub async fn connect(
             EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &pkcs8, &random).ok()
         })
         .ok_or(Reason::Failed)?;
-    // What to say when the time is up.
-    let mut worst = Reason::Offline;
-    let talk = async {
-        let (mut socket, nonce, host) = reach(hosts, fingerprint, &mut worst).await?;
-        let kind = match answer {
-            Answer::Pair { .. } => "pair",
-            Answer::Hello { .. } => "hello",
-        };
-        let signature = key
-            .sign(&random, &signed_bytes(kind, &nonce, &fingerprint))
-            .map_err(|_| Reason::Failed)?;
-        let signature = BASE64URL_NOPAD.encode(signature.as_ref());
-        let message = match answer {
-            Answer::Pair { code, name } => json!({
-                "type": kind,
-                "code": code,
-                "publicKey": BASE64URL_NOPAD.encode(key.public_key().as_ref()),
-                "name": name,
-                "signature": signature,
-            }),
-            Answer::Hello { device } => {
-                json!({ "type": kind, "device": device, "signature": signature })
+    let kind = match answer {
+        Answer::Pair { .. } => "pair",
+        Answer::Hello { .. } => "hello",
+        Answer::Join { .. } => "join",
+    };
+    let signature = key
+        .sign(&random, &signed_bytes(kind, &nonce, &fingerprint))
+        .map_err(|_| Reason::Failed)?;
+    let signature = BASE64URL_NOPAD.encode(signature.as_ref());
+    let public_key = BASE64URL_NOPAD.encode(key.public_key().as_ref());
+    let message = match answer {
+        Answer::Pair { code, name } => json!({
+            "type": kind,
+            "code": code,
+            "publicKey": public_key,
+            "name": name,
+            "signature": signature,
+        }),
+        Answer::Hello { device } => {
+            json!({ "type": kind, "device": device, "signature": signature })
+        }
+        Answer::Join { name } => json!({
+            "type": kind,
+            "publicKey": public_key,
+            "name": name,
+            "signature": signature,
+        }),
+    };
+    socket
+        .send(Message::text(message.to_string()))
+        .await
+        .map_err(|_| Reason::Offline)?;
+    // An agent with a problem of its own only hangs up.
+    let welcome = match first(&mut socket, Reason::Failed).await? {
+        Greeting::Welcome {
+            device,
+            permissions,
+            host_name,
+            level,
+            hosts,
+        } => {
+            // The page shows it as a part of commands to copy.
+            let is_id = (1..=128).contains(&device.len())
+                && device
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte));
+            if !is_id {
+                return Err(Reason::Version);
             }
-        };
-        socket
-            .send(Message::text(message.to_string()))
-            .await
-            .map_err(|_| Reason::Offline)?;
-        // An agent with a problem of its own only hangs up.
-        let welcome = match first(&mut socket, Reason::Failed).await? {
-            Greeting::Welcome {
+            Welcome {
                 device,
                 permissions,
-                host_name,
-                level,
-            } => {
-                // The page shows it as a part of commands to copy.
-                let is_id = (1..=128).contains(&device.len())
-                    && device
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte));
-                if !is_id {
-                    return Err(Reason::Version);
-                }
-                Welcome {
-                    device,
-                    permissions,
-                    host_name: clean(&host_name),
-                    level: level.unwrap_or(1),
-                }
+                host_name: clean(&host_name),
+                level: level.unwrap_or(1),
+                // They are dialed later, so as careful as those of a link.
+                hosts: hosts
+                    .into_iter()
+                    .filter(|host| is_host(host))
+                    .take(MAX_HOSTS)
+                    .collect(),
             }
-            Greeting::Denied { reason } => {
-                return Err(match (reason.as_str(), kind) {
-                    ("unknown", _) | ("signature", "hello") => Reason::Revoked,
-                    ("code", _) => Reason::Code,
-                    ("limit", _) => Reason::Limit,
-                    ("version", _) => Reason::Version,
-                    _ => Reason::Failed,
-                });
-            }
-        };
-        socket.get_mut().left = usize::MAX;
-        Ok(Connected {
-            socket,
-            welcome,
-            host,
-        })
+        }
+        Greeting::Denied { reason } => {
+            return Err(match (reason.as_str(), kind) {
+                ("unknown", _) | ("signature", "hello") => Reason::Revoked,
+                ("code", _) => Reason::Code,
+                ("limit", _) => Reason::Limit,
+                // An older agent does not know `join`. Pairing is the way there.
+                ("stranger", _) | ("version", "join") => Reason::Stranger,
+                ("version", _) => Reason::Version,
+                _ => Reason::Failed,
+            });
+        }
     };
-    let done = timeout(patience, talk).await;
-    done.unwrap_or(Err(worst))
+    socket.get_mut().left = usize::MAX;
+    Ok(Connected {
+        socket,
+        welcome,
+        host,
+    })
 }
 
-type Opened = (Socket, [u8; 32], String);
+/// A connection that waits for the answer to its challenge.
+pub struct Opened {
+    socket: Socket,
+    nonce: [u8; 32],
+    /// Of the certificate that the other end has the key of.
+    pub fingerprint: [u8; 32],
+    host: String,
+}
 
 /// The first address that gets as far as the challenge. They start in their order, each one a
 /// moment after the one before, so that a dead one does not use up the time.
@@ -207,7 +270,7 @@ async fn reach(
     let mut attempts = FuturesUnordered::new();
     loop {
         if let Some(host) = hosts.next() {
-            attempts.push(open(host.clone(), fingerprint));
+            attempts.push(open(host.clone(), Some(fingerprint)));
         }
         let has_more = hosts.len() > 0;
         tokio::select! {
@@ -226,7 +289,8 @@ async fn reach(
     }
 }
 
-async fn open(host: String, fingerprint: [u8; 32]) -> Result<Opened, Reason> {
+/// With a `fingerprint`, only that certificate is taken.
+async fn open(host: String, fingerprint: Option<[u8; 32]>) -> Result<Opened, Reason> {
     let stream = TcpStream::connect(&host)
         .await
         .map_err(|_| Reason::Offline)?;
@@ -255,9 +319,15 @@ async fn open(host: String, fingerprint: [u8; 32]) -> Result<Opened, Reason> {
         })?;
     let challenge: Challenge = first(&mut socket, Reason::Offline).await?;
     let nonce = BASE64URL_NOPAD.decode(challenge.nonce.as_bytes()).ok();
+    let fingerprint = pin.seen.get().copied().ok_or(Reason::Failed)?;
     match nonce.and_then(|nonce| nonce.try_into().ok()) {
         Some(nonce) if challenge.kind == "challenge" && challenge.version == VERSION => {
-            Ok((socket, nonce, host))
+            Ok(Opened {
+                socket,
+                nonce,
+                fingerprint,
+                host,
+            })
         }
         _ => Err(Reason::Version),
     }
@@ -284,6 +354,8 @@ enum Greeting {
         permissions: Permissions,
         host_name: String,
         level: Option<u32>,
+        #[serde(default)]
+        hosts: Vec<String>,
     },
     Denied {
         reason: String,
@@ -350,21 +422,25 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Budget<S> {
 }
 
 /// Accepts exactly one certificate, known by the SHA-256 of its DER bytes, and only from who has
-/// its key. Nothing else counts: not the name, the issuer or the dates.
+/// its key. Nothing else counts: not the name, the issuer or the dates. Without one to expect, any
+/// certificate is taken from who has its key, and noted to be pinned from then on.
 #[derive(Debug)]
 pub struct Pinned {
-    fingerprint: [u8; 32],
+    fingerprint: Option<[u8; 32]>,
+    /// Of the certificate that was shown.
+    seen: OnceLock<[u8; 32]>,
     provider: Arc<CryptoProvider>,
     /// The other end is not the paired machine.
     pub refused: AtomicBool,
 }
 
 impl Pinned {
-    pub fn new(fingerprint: [u8; 32]) -> Self {
+    pub fn new(fingerprint: Option<[u8; 32]>) -> Self {
         #[expect(deprecated, reason = "see identity.rs of pocketop-remote")]
         let provider = Arc::new(crypto::ring::default_provider());
         Self {
             fingerprint,
+            seen: OnceLock::new(),
             provider,
             refused: AtomicBool::new(false),
         }
@@ -400,7 +476,12 @@ impl ServerCertVerifier for Pinned {
         _: UnixTime,
     ) -> Result<ServerCertVerified, TlsError> {
         let actual = digest(&SHA256, certificate);
-        let is_same = bool::from(actual.as_ref().ct_eq(&self.fingerprint));
+        if let Ok(shown) = actual.as_ref().try_into() {
+            let _ = self.seen.set(shown);
+        }
+        let is_same = self
+            .fingerprint
+            .is_none_or(|expected| bool::from(actual.as_ref().ct_eq(&expected)));
         let refusal = CertificateError::ApplicationVerificationFailure;
         self.checked(
             is_same

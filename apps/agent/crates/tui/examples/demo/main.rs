@@ -51,14 +51,17 @@ async fn serve_devices(interface: String) -> io::Result<()> {
     };
     let state = env::temp_dir().join("pocketop-demo");
     let (sessions, mut inbox) = channel(4);
-    let remote = pocketop_remote::Remote::start(&config, "atlas", &state, sessions)
-        .await
-        .map_err(io::Error::other)?;
+    let remote =
+        pocketop_remote::Remote::start(&config, Default::default(), "atlas", &state, sessions)
+            .await
+            .map_err(io::Error::other)?;
     let permissions = Permissions {
         alerts: true,
         ..Permissions::default()
     };
-    let pairing = remote.pair(None, permissions).map_err(io::Error::other)?;
+    let pairing = remote
+        .pair(None, None, None, permissions)
+        .map_err(io::Error::other)?;
     println!("{}", pairing.link);
     while let Some(session) = inbox.recv().await {
         tokio::spawn(talk(session));

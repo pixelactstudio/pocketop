@@ -8,6 +8,7 @@ import { type ReactNode, useContext } from 'react';
 
 import { ScreenContext, useApp, useScreen } from '../context.ts';
 import { Icon, Words } from '../parts.tsx';
+import { isByAccount, isByPerson, MORE_RIGHTS } from '../session.ts';
 import { type Asked, useStatus } from '../use.ts';
 import { Facts } from './rows.tsx';
 import { say } from './toast.tsx';
@@ -122,6 +123,7 @@ const MAY_NOT: Record<keyof Permissions, string> = {
   alerts: 'This browser may not change alerts',
   logs: 'This browser may not read logs',
   settings: 'This browser may not change what is recorded',
+  invite: 'This browser may not let other devices in',
 };
 
 /** Whether this browser may. Buttons for what it may not are left out, with `NotAllowed` instead. */
@@ -131,10 +133,32 @@ export function useMay(right: keyof Permissions): boolean {
 
 /** Why this browser may not, and what to do about it. Stands where the buttons would. */
 export function NotAllowed({ right }: { right: keyof Permissions }) {
-  const { machines } = useApp();
-  const { connection, state, online, permissions } = useScreen();
+  const { computer } = useApp();
+  const { machine, connection, state, online, permissions } = useScreen();
   const status = useStatus(connection, online);
-  const device = deviceWord(state.device, `${clean(machines[0]!.name).slice(0, 55)}, browser`);
+  if (isByAccount(machine, state.device)) {
+    return (
+      <div className="note">
+        <h3>{MAY_NOT[right]}</h3>
+        <p className="quiet">
+          {machine.ssh
+            ? `Over SSH, this browser may do what the account of ${clean(machine.ssh)} may do there, and that account may not.`
+            : 'This page acts with your own rights, and your account may not.'}
+        </p>
+      </div>
+    );
+  }
+  if (isByPerson(machine, state.device)) {
+    return (
+      <div className="note">
+        <h3>{MAY_NOT[right]}</h3>
+        <p className="quiet">
+          <Words text={MORE_RIGHTS} />
+        </p>
+      </div>
+    );
+  }
+  const device = deviceWord(state.device, `${clean(computer).slice(0, 55)}, browser`);
   const { where, command } = asAdministrator(allowCommand(device, permissions, right), status?.system ?? '');
   return (
     <div className="note">

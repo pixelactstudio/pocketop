@@ -105,11 +105,13 @@ pocketop web --tailscale on   # your phone and other computers reach it, over Ta
 pocketop web --link           # a link for a browser that Pocketop cannot recognise as yours
 ```
 
-To add another machine, run `pocketop pair` there and paste its link into the page.
+To add another machine, pick one that the page finds in your Tailscale or your SSH config, type a server to
+reach over SSH, or run `pocketop pair` there and paste its link.
 [docs/web.md](docs/web.md) says what the page can do, how to keep it on, and how
 [Tailscale](https://tailscale.com) passes it on.
 
-**Android app.** Pair it with the machine, over [Tailscale](https://tailscale.com) or in the local network:
+**Android app.** Pair it with the machine, over [Tailscale](https://tailscale.com) or in the local network.
+One code can then add your machines to another phone or computer.
 
 ```sh
 pocketop pair             # asks how it connects and what it may do, then shows a QR code
@@ -176,9 +178,10 @@ pocketop telemetry off
 - `pocketop web` listens on this computer only, and other devices reach it only through Tailscale, if
   you say so. Your own devices need no sign-in, except this computer when it runs macOS or Windows.
   Everybody else needs a link that works once. Whoever is signed in can also change things.
-- The agent opens no port until you pair a device. Then the agent listens only in the network you chose
-  for it, with TLS and its own certificate. The QR code carries the fingerprint of
-  that certificate, works once and expires after five minutes.
+- The agent opens no port until you pair a device, or let your own Tailscale devices look with
+  `pocketop devices trust`. Then it listens only in the networks that this takes, with TLS and its own
+  certificate. The QR code carries the fingerprint of that certificate, works once and expires after five
+  minutes.
 - A paired device proves who it is with its own key every time, before the agent sends anything.
   It may only look, until an administrator permits more. Every action is recorded.
 - Ending processes and restarting services from a device takes a second, very small service with

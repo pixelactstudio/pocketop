@@ -66,6 +66,9 @@ Otherwise it is when the process was last seen, up to one interval before it end
 - Command lines longer than 1000 characters lose their middle.
 - Of the processes that lived for less than one interval, the ten largest are listed. The others are
   added up by app.
+- One interval lists at most 2048 processes, 1024 apps and 409 remote addresses by name, those that
+  used the most. Further processes are added up by app, apps as "other", and addresses by program.
+  [`names`](configuration.md#history) changes how many.
 
 ## When it is written
 
@@ -77,7 +80,8 @@ can be missing, but the file is intact.
 
 **By age.** What is older than its level allows is removed a little at a time, with each write. If the
 clock is wrong for a moment, only little is lost. Of the events, the newest 100,000 stay at most. What
-paired devices did stays for at least 30 days within that number.
+paired devices did has 100,000 of its own, so that other events cannot push it out, and stays for at
+least 30 days.
 
 **By size.** The files never grow beyond `max_size`. When they get close to it, room is made in this
 order, the oldest first:
@@ -86,6 +90,8 @@ order, the oldest first:
 2. Minutes older than 2 days
 3. Quarter hours older than 30 days
 4. Then the rest of the samples, the minutes and the quarter hours
+5. Only then events, and those about paired devices last. The newest 10,000 of these stay whatever
+   the limit, which is about 1 MB
 
 So a busy machine with a small limit still has a long history, only with less detail.
 

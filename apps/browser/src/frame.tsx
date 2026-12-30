@@ -8,6 +8,7 @@ import { Suspense, useContext, useLayoutEffect, useState } from 'react';
 
 import { useShown } from './alerts/ignored.ts';
 import { ScreenContext, useApp } from './context.ts';
+import { Question, SshSaid } from './machines/question.tsx';
 import { Gone, type Removed, RemovedContext } from './machines/removed.tsx';
 import { NoPage } from './pages.tsx';
 import { Icon, SystemLine, Words } from './parts.tsx';
@@ -85,7 +86,8 @@ function Frame({ machine }: { machine: Machine }) {
   const shown = useShown(machine.id, alerts);
   const count = online ? repeated(shown).length : 0;
   const isCritical = shown.some(({ severity }) => severity === 'critical');
-  const canRetry = !!trouble && !['connecting', 'stopped', 'login', 'unknown'].includes(trouble);
+  const canRetry = !!trouble && !['connecting', 'stopped', 'login', 'unknown', 'asking', 'moved'].includes(trouble);
+  const sign = trouble === 'asking' ? 'security' : 'offline';
 
   return (
     <ScreenContext value={{ machine, connection, state, online, old, gone, now, permissions }}>
@@ -114,7 +116,7 @@ function Frame({ machine }: { machine: Machine }) {
           ) : null}
           {said ? (
             <span className="status quiet" role="status">
-              {trouble === 'connecting' ? null : <Icon name="offline" size={16} />}
+              {trouble === 'connecting' ? null : <Icon name={sign} size={16} />}
               {said.short}
               {trouble !== 'connecting' && at ? `, seen ${at}` : ''}
             </span>
@@ -153,12 +155,19 @@ function Frame({ machine }: { machine: Machine }) {
         {gone ? (
           <div className={trouble === 'certificate' ? 'gone-head danger' : 'gone-head'}>
             <div className="state">
-              {trouble === 'connecting' ? null : <Icon name={trouble === 'certificate' ? 'critical' : 'offline'} size={24} />}
+              {trouble === 'connecting' ? null : <Icon name={trouble === 'certificate' ? 'critical' : sign} size={24} />}
               <span>{said!.title}</span>
             </div>
-            <p className="quiet">
-              <Words text={said!.help} />
-            </p>
+            {state.ask ? (
+              <Question ask={state.ask} destination={machine.ssh} />
+            ) : (
+              <>
+                <p className="quiet">
+                  <Words text={said!.help} />
+                </p>
+                <SshSaid trouble={trouble!} detail={state.detail} destination={machine.ssh} />
+              </>
+            )}
             {hasValues && tab !== 'overview' && !page.saysSeen ? <p className="quiet">What you see is from {at}.</p> : null}
             {canRetry ? (
               <span className="actions">
