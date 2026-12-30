@@ -232,7 +232,9 @@ export function List({ machines, search }: { machines: Machine[]; search: string
   // Only what keeps this computer from being live: that holds for the whole page. Another machine
   // says it in its row, so that one that sleeps does not stand above the list all day.
   const own = troubleOf(useMachine('this', NEEDS).state);
-  const said = own && own !== 'connecting' ? troubleSaid(own, null) : null;
+  // With this computer hidden, only what stops the whole page.
+  const isOfPage = machines.some(({ id }) => id === 'this') || own === 'stopped' || own === 'login';
+  const said = own && own !== 'connecting' && isOfPage ? troubleSaid(own, null) : null;
   const { span, words } = RANGES[range];
   const step = stepOf(range);
   const shared = { range, now, time: time === null ? null : Math.max(now - span, Math.min(time, now)), width };
@@ -275,6 +277,24 @@ export function List({ machines, search }: { machines: Machine[]; search: string
     event.preventDefault();
     isByKeys.current = true;
     setTime(next === null ? null : snap((next - (now - span)) / span, now, span, step));
+  }
+
+  if (machines.length === 0) {
+    return (
+      <div className="list">
+        <div className="list-head">
+          <h1>No machines yet</h1>
+        </div>
+        <div className="sheet">
+          <div className="add-first">
+            <p>This page shows none. Add one, or this computer again.</p>
+            <Link to="/add" className="button primary">
+              Add a machine
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
