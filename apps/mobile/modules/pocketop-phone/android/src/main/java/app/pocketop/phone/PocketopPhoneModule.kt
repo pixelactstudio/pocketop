@@ -27,7 +27,7 @@ class PocketopPhoneModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PocketopPhone")
 
-    Events("onIgnored", "onLock", "onUpdate")
+    Events("onFold", "onIgnored", "onLock", "onUpdate")
 
     OnCreate {
       current = this@PocketopPhoneModule
@@ -121,6 +121,11 @@ class PocketopPhoneModule : Module() {
     Function("forgetIgnored") { ids: List<String> ->
       Prefs(context).forgetIgnored(ids)
     }
+
+    Function("fold") { Fold.now }
+
+    Function("restarted") { Lock.takeTurned() }
+    Function("links") { Lock.links }
 
     Function("canLock") { Lock.isPossible() }
 

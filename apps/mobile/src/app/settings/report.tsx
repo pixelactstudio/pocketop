@@ -1,5 +1,4 @@
 // "Report a problem": says what is filled in, then opens the form on GitHub in the browser.
-import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
@@ -7,6 +6,7 @@ import { issueLink, servicesOf, type There } from '@/lib/problem-report';
 import { getMachines } from '@/machines';
 import { TopBar } from '@/ui/bars';
 import { Button } from '@/ui/button';
+import { useGoBack } from '@/ui/choosing';
 import { Page } from '@/ui/page';
 import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
@@ -17,10 +17,10 @@ import { INSTALLED } from '@/update';
 const ANDROID = `Android ${(Platform.constants as { Release?: string }).Release ?? Platform.Version}`;
 
 export default function Report() {
-  const router = useRouter();
+  const back = useGoBack();
   const machines = useServices();
   return (
-    <Page top={<TopBar title="Report a problem" onBack={() => router.back()} />}>
+    <Page top={<TopBar title="Report a problem" onBack={back} />}>
       <Sheet>
         <Text kind="paragraph" color="textQuiet" style={styles.text}>
           This opens a new issue on GitHub in the browser. You write what happened there. Anyone can read it.

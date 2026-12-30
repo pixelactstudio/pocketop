@@ -7,7 +7,7 @@ import { CheckBox, Switch } from './controls.tsx';
 import { Arrow, Icon, Spinner, type IconName } from './icon.tsx';
 import { Circle, Mark } from './mark.tsx';
 import { MS } from './motion.ts';
-import { RowFrame, SIGNS, Words, type Severity } from './rows.tsx';
+import { ChosenMark, RowFrame, SIGNS, type Severity, Words } from './rows.tsx';
 import { Slide } from './slide.tsx';
 import { Text } from './text.tsx';
 import { radius, space, type, useTheme, type Color } from './theme.ts';
@@ -65,6 +65,7 @@ export function RuleRow({
   when,
   on,
   firing,
+  selected,
   onChange,
   onPress,
 }: {
@@ -73,6 +74,8 @@ export function RuleRow({
   when: string;
   on: boolean;
   firing?: Exclude<Severity, 'info'>;
+  /** See `RowFrame`. */
+  selected?: boolean;
   /** Without it, this phone cannot change the rule, and a word stands in place of the switch. */
   onChange?: (on: boolean) => void;
   onPress: () => void;
@@ -81,8 +84,10 @@ export function RuleRow({
   const sign = firing ? SIGNS[firing] : undefined;
   return (
     <View style={styles.rule}>
+      {selected ? <ChosenMark /> : null}
       <Pressable
         accessibilityRole="button"
+        accessibilityState={selected === undefined ? undefined : { selected }}
         accessibilityLabel={[name, when, firing && `${firing}, firing now`, on ? 'on' : 'off'].filter(Boolean).join(', ')}
         onPress={onPress}
         style={({ pressed }) => [styles.ruleRow, pressed && { backgroundColor: theme.pressed }]}

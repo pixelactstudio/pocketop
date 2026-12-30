@@ -42,7 +42,7 @@ cd android && ./gradlew :pocketop-link:testDebugUnitTest :pocketop-phone:testDeb
 | | |
 |---|---|
 | `modules/pocketop-link` | TLS with the pinned certificate, the key in the Keystore, the handshake |
-| `modules/pocketop-phone` | What needs Android itself: reading in the background, messages, the lock, widgets, clipboard, installing an update |
+| `modules/pocketop-phone` | What needs Android itself: reading in the background, messages, the lock, widgets, clipboard, installing an update, where the fold of a foldable phone is |
 | `src/lib` | What needs no React, so Node tests it directly. Here: notifications, widgets, settings and the rest of what is about the phone |
 | [`packages/client`](../../packages/client/src) | The connection, live data and formatting, which other clients can share |
 | `src/machines.ts` | The paired machines: saved, and connected while the app is open |
@@ -54,6 +54,23 @@ cd android && ./gradlew :pocketop-link:testDebugUnitTest :pocketop-phone:testDeb
 | `src/app`, `src/ui` | Screens and what they share |
 
 The protocol is in [docs/protocol.md](../../docs/protocol.md).
+
+## Foldable phones and tablets
+
+A window whose smaller side is under 600 dp looks like a phone. A larger one has two pages, one on
+each side of the fold, or of the middle when there is none: the graph on the left and the list on the
+right. From 840 dp wide the tabs stand at the left. Half folded with the fold across, the graph is
+above it. `src/lib/form.ts` decides which of these it is, `Fold.kt` says where Android reports the fold,
+and `src/ui/panes.ts` hands the two pages to the parts that pages are made of (`Page`, `Stage`,
+`Sheet`). Something that needs to know its own width asks `useRoom`, not the window.
+
+- A page where one thing is chosen from a list (processes, services, containers, alerts, rules,
+  settings) has the list on the left and the page of the chosen row on the right: `src/ui/list-page.tsx`.
+- A sheet, a question or a toast covers only the page it came from.
+- A page without a graph is one column in the middle.
+- Folding keeps the page, the chip, the chosen row and what was typed. Where the two screens have
+  different densities, Android starts the activity anew, and `KeptPages` in `src/app/_layout.tsx` puts
+  the pages back.
 
 ## Usage data and crash reports
 

@@ -1,6 +1,5 @@
 // What a process belongs to: its container, its service, or the processes that started each other,
 // with all of them below each other.
-import { useLocalSearchParams } from 'expo-router';
 import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process } from '@pocketop/protocol';
@@ -14,6 +13,7 @@ import { inHeldTree, treeRows } from '@pocketop/client/used.ts';
 import { LAST_PROCESS, numberOf } from '@/lib/links';
 import { useMachineState } from '@/machines';
 import { Chips } from '@/ui/button';
+import { useParams } from '@/ui/choosing';
 import { KeyLine } from '@/ui/graphs/frame';
 import { LABELS } from '@/ui/live-use';
 import { LogText } from '@/ui/logs';
@@ -41,7 +41,7 @@ export default function FamilyPage() {
 }
 
 function Body() {
-  const params = useLocalSearchParams<{ pid?: string; started?: string }>();
+  const params = useParams<{ pid?: string; started?: string }>();
   const [pid, started] = [numberOf(params.pid, LAST_PROCESS) ?? 0, numberOf(params.started) ?? 0];
   const { connection } = useEntry();
   const state = useMachineState(connection, NEEDS);

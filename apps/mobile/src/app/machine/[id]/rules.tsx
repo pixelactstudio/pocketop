@@ -9,8 +9,11 @@ import { ruleLine } from '@pocketop/client/sentence.ts';
 
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
+import Rule from '@/app/machine/[id]/rule';
 import { Result, RuleRow } from '@/ui/alerts';
 import { IconButton } from '@/ui/button';
+import { useFirstChosen, useMarked } from '@/ui/choosing';
+import { ListAndPage } from '@/ui/list-page';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
@@ -32,7 +35,11 @@ export default function Rules() {
       </MachinePage>
     );
   }
-  return <List state={frame} />;
+  return (
+    <ListAndPage render={() => <Rule />}>
+      <List state={frame} />
+    </ListAndPage>
+  );
 }
 
 function List({ state }: { state: State }) {
@@ -56,6 +63,12 @@ function List({ state }: { state: State }) {
   });
   const items: Item[] = rules.data ? [...groups, { end: true }] : groups;
 
+  const marked = useMarked();
+  const top = groups.find((item) => 'rule' in item)?.rule.settings.name;
+  useFirstChosen(top === undefined ? undefined : { page: 'rule', params: { name: top } }, (chosen) =>
+    data.some(({ settings }) => settings.name === chosen.params.name),
+  );
+
   const change = async (name: string, on: boolean) => {
     setAsked({ of: rules.data, on: { ...pending, [name]: on } });
     if (!(await act({ type: 'switchRule', name, on }))) setAsked({ of: rules.data, on: {} });
@@ -71,6 +84,7 @@ function List({ state }: { state: State }) {
         when={cleanText(ruleLine(rule, alert, now, scale), 200)}
         on={pending[settings.name] ?? on}
         firing={alert && alert.severity !== 'info' ? alert.severity : undefined}
+        selected={marked((chosen) => chosen.params.name === settings.name)}
         onChange={may && online && source !== 'file' ? (next) => change(settings.name, next) : undefined}
         onPress={() => open('rule', { name: settings.name })}
       />
@@ -96,7 +110,7 @@ function List({ state }: { state: State }) {
       <SheetList
         data={items}
         keyExtractor={(item) => ('title' in item ? item.title : 'rule' in item ? `rule ${item.rule.settings.name}` : 'end')}
-        extraData={[asked, alerts, now, scale, may, problem]}
+        extraData={[asked, alerts, now, scale, may, problem, marked]}
         renderItem={({ item }) =>
           'title' in item ? <SectionTitle title={item.title} /> : 'rule' in item ? row(item.rule) : end
         }

@@ -7,17 +7,30 @@ import { span, when } from '@pocketop/client/format.ts';
 import { capital, saidOf, thingKey, timesText } from '@pocketop/client/said.ts';
 
 import { FiredStrip } from './alert-stage.tsx';
+import { useMarked, type Chosen } from './choosing.ts';
 import { useNow } from './now.ts';
 import { useOpenPage } from './program-rows.tsx';
 import { FactRow, ListRow, SIGNS } from './rows.tsx';
 
+/** The page of an alert, or of all the times of its thing. */
+export function pageOfAlerts([first, ...others]: readonly PastAlert[]): Chosen {
+  const { rule, subject, from } = first!;
+  return others.length === 0
+    ? { page: 'alert', params: { rule, subject, since: String(from) } }
+    : { page: 'repeated', params: { rule, subject: thingKey(first!) } };
+}
+
+/** Whether an alert is the one, or among the ones, that a page is about. */
+export const isAlertOf = ({ page, params }: Chosen, alert: PastAlert): boolean =>
+  alert.rule === params.rule &&
+  (page === 'repeated' ? thingKey(alert) === params.subject : alert.subject === params.subject && String(alert.from) === params.since);
+
 /** Opens an alert, or the page of all its times. */
 export function useOpenAlerts() {
   const open = useOpenPage();
-  return ([first, ...others]: readonly PastAlert[]) => {
-    const { rule, subject, from } = first!;
-    if (others.length === 0) open('alert', { rule, subject, since: String(from) });
-    else open('repeated', { rule, subject: thingKey(first!) });
+  return (alerts: readonly PastAlert[]) => {
+    const { page, params } = pageOfAlerts(alerts);
+    open(page, params);
   };
 }
 
@@ -25,6 +38,7 @@ export function useOpenAlerts() {
 export function AlertRows({ groups }: { groups: readonly (readonly [PastAlert, ...PastAlert[]])[] }) {
   const now = useNow();
   const open = useOpenAlerts();
+  const marked = useMarked();
   return groups.map((group) => {
     const [last] = group;
     const times = group.length;
@@ -34,6 +48,8 @@ export function AlertRows({ groups }: { groups: readonly (readonly [PastAlert, .
     const firing = last.to === null;
     const since = Math.min(...group.map(({ from }) => from));
     const { icon, color } = SIGNS[last.severity];
+    // The page of all times belongs to the row that stands for several of them.
+    const selected = marked((chosen) => (chosen.page !== 'repeated' || times > 1) && group.some((one) => isAlertOf(chosen, one)));
     return (
       <ListRow
         key={`${last.rule} ${last.subject} ${last.from}`}
@@ -42,6 +58,8 @@ export function AlertRows({ groups }: { groups: readonly (readonly [PastAlert, .
         title={said.thing}
         second={firing ? (times > 1 ? timesText(message, times) : what) : `${what}, ${times > 1 ? 'last ' : ''}${when(last.from, now)}`}
         value={firing ? when(since, now) : times > 1 ? `${times} times` : span(last.to! - last.from)}
+        selected={selected}
+        arrow={selected === undefined}
         onPress={() => open(group)}
       />
     );

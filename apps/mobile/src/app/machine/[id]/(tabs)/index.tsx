@@ -52,16 +52,18 @@ import { AlertLine } from '@/ui/alerts';
 import { TopBar } from '@/ui/bars';
 import { Chips, IconButton } from '@/ui/button';
 import { Stage } from '@/ui/fold';
+import { useKept } from '@/ui/kept';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry, useNightWatch } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
 import { Offline } from '@/ui/offline';
 import { useNow } from '@/ui/now';
 import { liveOf, LostLine, Page } from '@/ui/page';
+import { useForm } from '@/ui/panes';
 import { ProgramRows, useOpenPage, useOpenRunning } from '@/ui/program-rows';
 import { usePull } from '@/ui/pull';
 import { FootLine, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
-import { Sheet } from '@/ui/sheet';
+import { Halves, Sheet } from '@/ui/sheet';
 import { Figure, Headline, Legend, NamesAndValues } from '@/ui/stage';
 import { SwitchMachine } from '@/ui/switch-machine';
 import { useFrame, useOnce, usePick, usePresent, useWatch } from '@/ui/use-live';
@@ -148,30 +150,55 @@ function Firing() {
 
 function Values() {
   const { connection } = useEntry();
-  const [chosen, setChosen] = useState<Chosen>('CPU');
+  const [chosen, setChosen] = useKept<Chosen>('chip', () => 'CPU');
   const network = usePick(connection, ({ live }) => live.networks.some(({ physical }) => physical));
   const disks = usePick(connection, ({ live }) => live.disks.length > 0);
   const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);
   const has: Record<Chosen, boolean> = { CPU: true, Memory: true, Network: network, Disks: disks, 'Graphics card': gpu };
+  const table = useForm().form === 'table';
   // What the chosen one showed can be gone, such as a card that was taken out.
   const shown = has[chosen] ? chosen : 'CPU';
   return (
     <>
-      <Stage>
-        <Firing />
-        <Unusual />
+      <Stage
+        before={
+          <>
+            <Firing />
+            <Unusual />
+          </>
+        }
+        after={<Chips label="What the graph shows" options={CHIPS.filter((chip) => has[chip])} value={shown} onChange={setChosen} />}
+      >
         {shown === 'CPU' ? <CpuStage /> : null}
         {shown === 'Memory' ? <MemoryStage /> : null}
         {shown === 'Network' ? <NetworkStage /> : null}
         {shown === 'Disks' ? <DisksStage /> : null}
         {shown === 'Graphics card' ? <GpuStage /> : null}
-        <Chips label="What the graph shows" options={CHIPS.filter((chip) => has[chip])} value={shown} onChange={setChosen} />
       </Stage>
       <Sheet tabs>
-        <Measures chosen={shown} />
-        <Busiest />
-        <More />
-        <Foot />
+        {table ? (
+          <Halves
+            left={
+              <>
+                <Measures chosen={shown} />
+                <More />
+              </>
+            }
+            right={
+              <>
+                <Busiest />
+                <Foot />
+              </>
+            }
+          />
+        ) : (
+          <>
+            <Measures chosen={shown} />
+            <Busiest />
+            <More />
+            <Foot />
+          </>
+        )}
       </Sheet>
     </>
   );

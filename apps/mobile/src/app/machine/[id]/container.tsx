@@ -1,5 +1,4 @@
 // One container: what it uses, its processes, what was recorded, and when it started and stopped.
-import { useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Container, Process } from '@pocketop/protocol';
@@ -12,6 +11,7 @@ import { isInFile } from '@pocketop/client/recording.ts';
 import { copy } from '@/copy';
 import { useMachineState } from '@/machines';
 import { Button, Chips } from '@/ui/button';
+import { useParams } from '@/ui/choosing';
 import { useConfirmed } from '@/ui/confirmed';
 import { Last30Days } from '@/ui/last-30-days';
 import { LABELS, LiveUse } from '@/ui/live-use';
@@ -41,7 +41,7 @@ const belongs = (name: string, id?: string) => (process: Process) =>
   process.container === name || (id !== undefined && process.container === id);
 
 export default function ContainerPage() {
-  const { name = '' } = useLocalSearchParams<{ name?: string }>();
+  const { name = '' } = useParams<{ name?: string }>();
   const { connection } = useEntry();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);

@@ -7,6 +7,7 @@ import { NEWS, timeOf } from '@/lib/news';
 import { isNightly } from '@/lib/update';
 import { TopBar } from '@/ui/bars';
 import { Button } from '@/ui/button';
+import { useGoBack } from '@/ui/choosing';
 import { Page } from '@/ui/page';
 import { ListRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
@@ -14,9 +15,10 @@ import { space } from '@/ui/theme';
 import { INSTALLED } from '@/update';
 
 export default function WhatIsNew() {
+  const back = useGoBack();
   const router = useRouter();
   return (
-    <Page top={<TopBar title="What is new" onBack={() => router.back()} />}>
+    <Page top={<TopBar title="What is new" onBack={back} />}>
       <Sheet>
         {NEWS.map(({ day, items }, index) => (
           <View key={day}>
@@ -33,9 +35,11 @@ export default function WhatIsNew() {
             ))}
           </View>
         ))}
-        <View style={styles.action}>
-          <Button label="Got it" onPress={() => router.back()} />
-        </View>
+        {back ? (
+          <View style={styles.action}>
+            <Button label="Got it" onPress={back} />
+          </View>
+        ) : null}
       </Sheet>
     </Page>
   );

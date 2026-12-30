@@ -11,6 +11,7 @@ import { MEASURE_OF, sorted, SORTS, type Sort } from '@pocketop/client/running.t
 import { copy } from '../copy.ts';
 import { useMachineState } from '../machines.ts';
 import { Button, Chips } from './button.tsx';
+import { useFirstChosen, useMarked } from './choosing.ts';
 import { LogText } from './logs.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
 import { useSay } from './page.tsx';
@@ -62,15 +63,6 @@ export function ContainerList({
   const problem = containerProblem(status?.problems ?? []);
   const { containers } = state.live;
 
-  if (containers.length === 0 && !settled) {
-    return (
-      <View style={{ flex: 1 }}>
-        {above}
-        <Waiting state={state} />
-      </View>
-    );
-  }
-
   const wanted = (search ?? '').trim().toLowerCase();
   const found = containersWithUse(containers, state.live.processes).filter(({ name, image }) =>
     [name, image].some((text) => text.toLowerCase().includes(wanted)),
@@ -94,6 +86,21 @@ export function ContainerList({
   const help = !status || !/^(windows|macos)/i.test(status.system);
   // The machine says that some are missing.
   if (help && problem && search === null && containers.length > 0) items.push({ key: 'access', access: true });
+
+  const marked = useMarked();
+  const top = running[0] ?? stopped[0];
+  useFirstChosen(top && { page: 'container', params: { name: top.name } }, (chosen) =>
+    containers.some((one) => one.name === chosen.params.name),
+  );
+
+  if (containers.length === 0 && !settled) {
+    return (
+      <View style={{ flex: 1 }}>
+        {above}
+        <Waiting state={state} />
+      </View>
+    );
+  }
 
   return (
     <SheetList
@@ -138,6 +145,7 @@ export function ContainerList({
             firstShare={runs && value !== '0' ? measure(use) / first : 0}
             memory={size(use.memory)}
             memoryShare={runs ? use.memory / memory : 0}
+            selected={marked((chosen) => chosen.params.name === name)}
           />
         );
       }}
@@ -155,6 +163,7 @@ const Line = memo(function Line({
   firstShare,
   memory,
   memoryShare,
+  selected,
 }: {
   name: string;
   image: string;
@@ -165,6 +174,7 @@ const Line = memo(function Line({
   firstShare: number;
   memory: string;
   memoryShare: number;
+  selected?: boolean;
 }) {
   const open = useOpenPage();
   return (
@@ -176,6 +186,7 @@ const Line = memo(function Line({
       state={state}
       cores={{ value: first, share: firstShare, says }}
       memory={{ value: memory, share: memoryShare }}
+      selected={selected}
       onPress={() => open('container', { name })}
     />
   );

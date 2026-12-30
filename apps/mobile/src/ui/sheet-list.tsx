@@ -11,6 +11,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Beside } from './choosing.ts';
+import { Covered, Rail } from './panes.ts';
 import { Pull } from './pull.tsx';
 import { radius, space, useTheme } from './theme.ts';
 
@@ -77,6 +79,10 @@ export function SheetList<T>({
 }) {
   const theme = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const rail = use(Rail);
+  const covered = use(Covered);
+  // As in `Sheet`.
+  const under = (use(Beside) !== null && covered > 0) || (tabs && !rail);
   const ground = { backgroundColor: theme.sheet };
   return (
     // The list ends above the keyboard, so its last rows can be reached.
@@ -98,7 +104,7 @@ export function SheetList<T>({
         ListEmptyComponent={empty ? <View style={ground}>{empty}</View> : undefined}
         ListFooterComponentStyle={styles.grow}
         ListFooterComponent={
-          <View style={[styles.fill, ground, { minHeight: tabs ? 88 + bottom : Math.max(space.stage, bottom) }]} />
+          <View style={[styles.fill, ground, { minHeight: under ? 88 + bottom : Math.max(space.stage, bottom) }]} />
         }
         renderItem={(item) => <View style={ground}>{renderItem(item)}</View>}
       />
