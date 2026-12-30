@@ -77,10 +77,14 @@ pub const PATIENT: Times = Times {
     code: LONG,
     recheck: LONG,
     dial: LONG,
+    ssh: LONG,
+    ask: LONG,
 };
 
-/// Without the Tailscale of who runs the tests.
-fn keep_inside(server: &mut Server) {
+/// Without the SSH, the config of SSH and the Tailscale of who runs the tests.
+fn keep_inside(server: &mut Server, dir: &Path) {
+    server.ssh = ("false".into(), Vec::new());
+    server.ssh_folder = Some(dir.join(".ssh"));
     server.tailnet = Arc::new(Vec::new);
 }
 /// Says who it is, then returns every line, and ends at a request for `why`.
@@ -174,7 +178,7 @@ impl Machine {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let mut server = Server::new(PAGE, dir.store(), api, address.port(), times);
-        keep_inside(&mut server);
+        keep_inside(&mut server, &dir.0);
         change(&mut server, &dir.0);
         // Not the one of who runs the tests. Without the file, all is as without a config.
         let config = dir.0.join(CONFIG);
@@ -281,7 +285,7 @@ impl Machine {
         let api = old.server.api.clone();
         let store = old.dir.store();
         let mut server = Server::new(PAGE, store, api, address.port(), PATIENT);
-        keep_inside(&mut server);
+        keep_inside(&mut server, &old.dir.0);
         server.web = Box::new(|| Ok(Web::default()));
         let server = Arc::new(server);
         let (stop, stopped) = oneshot::channel();

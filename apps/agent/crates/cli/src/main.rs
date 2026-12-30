@@ -319,6 +319,11 @@ enum Alerts {
 }
 
 fn main() -> ExitCode {
+    // `ssh` starts this program to ask a question of `pocketop web`. Before the arguments are read,
+    // because the only one is the question.
+    if let Some(code) = pocketop_web::askpass() {
+        return code;
+    }
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

@@ -1,5 +1,5 @@
 //! One WebSocket: the hello with the token, and then the messages between the browser and
-//! `pocketop api` or another machine.
+//! `pocketop api`, here or over SSH, or a paired machine.
 
 use std::future::{Future, pending};
 use std::net::SocketAddr;
@@ -13,8 +13,9 @@ use futures_util::{SinkExt, StreamExt};
 use hyper::header::HeaderMap;
 use pocketop_core::protocol::{Access, Call, LEVEL, Permissions, Reply, Request};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{Instant, interval_at, sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
@@ -23,7 +24,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use crate::dial::{self, Answer, Reason};
 use crate::machines::{self, Machine};
-use crate::{MAX_PER_MACHINE, Server, Times, http, store};
+use crate::{MAX_PER_MACHINE, Server, Times, http, ssh, store};
 
 /// The ID of this computer.
 pub const THIS: &str = "this";
@@ -110,9 +111,14 @@ pub async fn talk(
         // Not a reason for the page to forget its token.
         Err(problem) => return broken(socket, &problem).await,
     }
+    // The library cannot change its limits later. Nothing is lost, because the page sends nothing
+    // more until it is answered.
+    let stream = socket.into_inner();
+    let socket =
+        WebSocketStream::from_raw_socket(stream, Role::Server, Some(limits(MAX_CALL))).await;
     let far = match machine {
         THIS => None,
-        id => match server.store.machine(id) {
+        id => match server.machine(id) {
             Ok(Some(found)) => Some(found),
             Ok(None) => return deny(socket, Reason::Unknown).await,
             Err(problem) => return broken(socket, &problem).await,
@@ -125,7 +131,7 @@ pub async fn talk(
     let gone = async {
         while !*changed.borrow_and_update()
             && matches!(server.knows(&token), Ok(true))
-            && (machine == THIS || matches!(server.store.machine(machine), Ok(Some(_))))
+            && (machine == THIS || matches!(server.machine(machine), Ok(Some(_))))
         {
             tokio::select! {
                 seen = changed.changed() => if seen.is_err() {
@@ -164,14 +170,7 @@ async fn local(
     let (outbox, lines) = mpsc::channel(1);
     // Both ways at once, or the two could wait for each other.
     let backend = async move {
-        let write = async {
-            while let Some(mut line) = inbox.recv().await {
-                line.push('\n');
-                stdin.write_all(line.as_bytes()).await?;
-                stdin.flush().await?;
-            }
-            Ok::<_, Problem>(())
-        };
+        let write = feed(&mut stdin, &mut inbox);
         let read = async {
             // shortcut: a line can have any length, because `pocketop api` writes a year of
             // history in one. Limit it when something else than our own program writes here.
@@ -192,7 +191,18 @@ async fn local(
     ended
 }
 
-/// Another machine: its messages as they are.
+/// Writes the calls to `pocketop api`, a line each.
+async fn feed(stdin: &mut ChildStdin, calls: &mut mpsc::Receiver<String>) -> Result<(), Problem> {
+    while let Some(mut line) = calls.recv().await {
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).await?;
+        stdin.flush().await?;
+    }
+    Ok(())
+}
+
+/// Another machine: its messages as they are. Its addresses first, and SSH when those do not get
+/// in.
 async fn remote(
     server: &Server,
     mut socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
@@ -209,6 +219,13 @@ async fn remote(
     let Ok(_place) = places.try_acquire() else {
         return deny(socket, Reason::Limit).await;
     };
+    // One that was only added over SSH has no key and no address.
+    if far.key.is_empty() || far.hosts.is_empty() {
+        return match &far.ssh {
+            Some(destination) => over_ssh(server, socket, far, destination, gone).await,
+            None => deny(socket, Reason::Failed).await,
+        };
+    }
     let fingerprint = BASE64URL_NOPAD.decode(far.fingerprint.as_bytes()).ok();
     let Some(fingerprint) = fingerprint.and_then(|bytes| bytes.try_into().ok()) else {
         return deny(socket, Reason::Failed).await;
@@ -232,7 +249,15 @@ async fn remote(
     };
     let connected = match connected {
         Ok(connected) => connected,
-        Err(reason) => return deny(socket, reason).await,
+        // Not there, or it does not let this key in any more. SSH has its own way in.
+        Err(reason) => match &far.ssh {
+            Some(destination)
+                if matches!(reason, Reason::Offline | Reason::Revoked | Reason::Stranger) =>
+            {
+                return over_ssh(server, socket, far, destination, gone).await;
+            }
+            _ => return deny(socket, reason).await,
+        },
     };
     let reached = server
         .store
@@ -250,6 +275,147 @@ async fn remote(
     let (outbox, lines) = mpsc::channel(1);
     let backend = pass(&server.times, connected.socket, inbox, outbox);
     relay(server, socket, welcome, calls, lines, backend, gone).await
+}
+
+/// Another machine over SSH: the messages of `pocketop api` there, a line each.
+async fn over_ssh(
+    server: &Server,
+    mut socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+    far: &Machine,
+    destination: &str,
+    mut gone: Pin<&mut impl Future<Output = ()>>,
+) -> Result<(), Problem> {
+    // From the file, so it is looked at again before it becomes an argument of a program.
+    let Some(to) = ssh::destination(destination) else {
+        return deny(socket, Reason::Failed).await;
+    };
+    // One login at a time, or two tabs would both ask for the password.
+    let login = server
+        .logins
+        .lock()
+        .unwrap()
+        .entry(far.id.clone())
+        .or_default()
+        .clone();
+    let login = tokio::select! {
+        login = login.lock() => login,
+        () = gone.as_mut() => return Ok(()),
+        () = left(&mut socket) => return Ok(()),
+    };
+    // It may have become another one while this waited.
+    match server.machine(&far.id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return deny(socket, Reason::Unknown).await,
+        Err(problem) => return broken(socket, &problem).await,
+    }
+    let session = tokio::select! {
+        session = ssh::open(server, &mut socket, &far.id, &to) => session,
+        () = gone.as_mut() => return Ok(()),
+    };
+    let session = match session {
+        Ok(session) => session,
+        Err(failed) => return failed_ssh(socket, failed).await,
+    };
+    if let Err(problem) = server.has_answered(&far.id) {
+        return broken(socket, &problem).await;
+    }
+    let ssh::Session {
+        mut child,
+        mut stdin,
+        lines: mut from,
+        mut stderr,
+        held,
+        level,
+        host_name,
+        fingerprint,
+        passwords,
+    } = session;
+    let fingerprint = fingerprint.unwrap_or_default();
+    let known = match server.store.other_with(&far.id, &fingerprint) {
+        // One with a key stays what it is, whatever the other side says, and one that the user has
+        // told apart stays so.
+        Ok(known) => known.filter(|_| far.key.is_empty() && !far.apart),
+        Err(problem) => return broken(socket, &problem).await,
+    };
+    if let Some(known) = known {
+        let is_same = tokio::select! {
+            is_same = ssh::is_same(server, &mut socket, &known.name) => is_same,
+            () = gone.as_mut() => return Ok(()),
+        };
+        match is_same {
+            Ok(true) => {}
+            Ok(false) => {
+                if let Err(problem) = server.store.keep_apart(&far.id) {
+                    return broken(socket, &problem).await;
+                }
+            }
+            Err(failed) => return failed_ssh(socket, failed).await,
+        }
+    }
+    let moved = match server.store.seen_over_ssh(&far.id, &fingerprint) {
+        Ok(moved) => moved,
+        Err(problem) => return broken(socket, &problem).await,
+    };
+    let id = moved.as_ref().unwrap_or(&far.id);
+    {
+        let mut kept = server.passwords.lock().unwrap();
+        for (prompt, password) in passwords {
+            kept.insert((id.clone(), prompt), password);
+        }
+    }
+    drop(login);
+    if let Some(machine) = moved {
+        // Other connections of the entry that is gone end.
+        server.changed.send_modify(|_| {});
+        let denied = json!({ "type": "denied", "reason": Reason::Moved, "machine": machine });
+        return refuse(socket, &denied).await;
+    }
+    let welcome = Greeting::Welcome {
+        // This way the browser is no device there, also when it is paired. No ID has these letters.
+        device: "ssh",
+        // The account that SSH logs in to decides. `pocketop api` refuses what it may not.
+        permissions: ALL,
+        host_name: host_name.as_ref().unwrap_or(&far.name),
+        level,
+    };
+    let (calls, mut inbox) = mpsc::channel::<String>(1);
+    let (outbox, lines) = mpsc::channel(1);
+    let backend = async move {
+        let write = feed(&mut stdin, &mut inbox);
+        let read = async {
+            for line in held {
+                outbox.send(Message::text(line)).await?;
+            }
+            while let Some(line) = from.next().await {
+                outbox.send(Message::text(line)).await?;
+            }
+            Ok::<_, Problem>(())
+        };
+        // Read to the end, or `ssh` waits when the pipe is full.
+        let complaints = async {
+            while stderr.read().await {}
+            pending::<()>().await;
+        };
+        tokio::select! {
+            _ = write => {}
+            _ = read => {}
+            () = complaints => {}
+        }
+    };
+    let ended = relay(server, socket, welcome, calls, lines, backend, gone).await;
+    let _ = child.kill().await;
+    ended
+}
+
+async fn failed_ssh(
+    socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+    failed: ssh::Failed,
+) -> Result<(), Problem> {
+    let ssh::Failed { reason, detail } = failed;
+    // Without one, the page has left.
+    let Some(reason) = reason else { return Ok(()) };
+    let denied = json!({ "type": "denied", "reason": reason, "detail": detail });
+    refuse(socket, &denied).await
 }
 
 /// Sends the calls to the machine and passes on what it says, until one side ends.
@@ -311,11 +477,6 @@ async fn relay(
         Greeting::Welcome { permissions, .. } => *permissions,
         Greeting::Denied { .. } => Permissions::default(),
     };
-    // The library cannot change its limits later. Nothing is lost, because the page waits for
-    // `welcome` before it sends more.
-    let stream = socket.into_inner();
-    let socket =
-        WebSocketStream::from_raw_socket(stream, Role::Server, Some(limits(MAX_CALL))).await;
     let (mut to, mut from) = socket.split();
     let (refuse, mut refused) = mpsc::channel(16);
 
@@ -405,12 +566,20 @@ async fn left(socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>)
 
 /// Says why and hangs up, after the browser has had the time to read it.
 async fn deny(
-    mut socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+    socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
     reason: Reason,
+) -> Result<(), Problem> {
+    refuse(socket, &Greeting::Denied { reason }).await
+}
+
+/// [`deny`] with more to say than a reason.
+async fn refuse(
+    mut socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
+    denied: &impl Serialize,
 ) -> Result<(), Problem> {
     // Short, so that it never holds up the end of the server.
     timeout(GOODBYE, async {
-        socket.send(text(&Greeting::Denied { reason })?).await?;
+        socket.send(text(denied)?).await?;
         socket.close(None).await?;
         while let Some(Ok(_)) = socket.next().await {}
         Ok(())

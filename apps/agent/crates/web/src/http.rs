@@ -24,7 +24,7 @@ use crate::dial::Reason;
 use crate::link::clean;
 use crate::machines::{self, Machine, NotPaired};
 use crate::store::{self, Tailnet};
-use crate::{Files, Server, found, live, say};
+use crate::{Files, Server, found, live, say, ssh};
 
 /// Bytes of the request line and the headers together, and of a body.
 const MAX_HEAD: usize = 16 << 10;
@@ -73,6 +73,8 @@ enum Add {
     Link(String),
     /// A `host` of `GET /api/found`.
     Tailscale(String),
+    /// A destination of SSH.
+    Ssh(String),
     /// This computer, after it was left out.
     This(bool),
 }
@@ -470,6 +472,22 @@ async fn add(server: &Server, request: Request<Incoming>) -> Response<Body> {
     let added = match what {
         Add::Link(link) => machines::pair(server, &link).await,
         Add::Tailscale(host) => machines::join(server, &host).await,
+        // Whether it works shows on the live connection, where SSH can ask.
+        Add::Ssh(destination) => {
+            let Some(to) = ssh::destination(&destination) else {
+                return error(StatusCode::BAD_REQUEST, "destination");
+            };
+            return match server.add_ssh(&destination, &clean(to.host)) {
+                Ok((machine, is_waiting)) => {
+                    let mut body = machine.public();
+                    if is_waiting {
+                        body["waiting"] = json!(true);
+                    }
+                    json(StatusCode::OK, &body)
+                }
+                Err(problem) => broken(&problem),
+            };
+        }
         Add::This(true) => {
             return match server.store.hide(false) {
                 Ok(_) => json(StatusCode::OK, &this(server)),
@@ -518,8 +536,13 @@ async fn rename(server: &Server, request: Request<Incoming>, id: &str) -> Respon
 }
 
 fn remove(server: &Server, id: &str) -> Response<Body> {
-    match server.store.forget_machine(id) {
+    match server.forget_machine(id) {
         Ok(true) => {
+            server
+                .passwords
+                .lock()
+                .unwrap()
+                .retain(|(machine, _), _| machine != id);
             // Its connections look again whether they may stay.
             server.changed.send_modify(|_| {});
             empty(StatusCode::NO_CONTENT)

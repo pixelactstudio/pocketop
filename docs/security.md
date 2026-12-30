@@ -118,7 +118,8 @@ computer cannot make one.
 There is one kind of login. Whoever has it may look, read logs, end processes, restart services, change
 alert rules, receivers, quiet hours, what is recorded and usage data, and add, rename and remove machines.
 Where this browser may, it can also remove devices and let others in, which stay when the login has ended.
-So give a link only to people whom you would let use your computer.
+And it can use your [SSH keys](#over-ssh). So give a link only to people whom you would let use your
+computer.
 
 A login does not end by time, unless you set [`sign_in_lasts`](configuration.md#web) in your config file,
 such as `"30d"`. It does not end when `pocketop web` starts again. It ends with **Sign out** in the page,
@@ -163,7 +164,8 @@ The same holds for the login from a link that you open in a browser that the ser
 What this does not protect:
 
 - Whoever uses a device that is signed in to Tailscale as you gets in and can change things: end your
-  programs, silence alerts, and use the rights that paired machines gave this computer. So do not use
+  programs, silence alerts, use the rights that other machines gave this computer, and log in
+  [over SSH](#over-ssh) with your keys. So do not use
   `--tailscale on` if you share a computer or phone account that is signed in to Tailscale as you. Remove a
   lost device from your tailnet at once.
 - On Linux, every program that runs as you on this computer can use the page, not only your browser. On
@@ -212,7 +214,7 @@ again by themselves. Do this when somebody else used one of your links.
 | Where | What |
 |---|---|
 | `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, when each login signed in, and a random key by which a second `pocketop web` knows the first one |
-| `web-machines.json` | For each other machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it. Also whether this computer is hidden. |
+| `web-machines.json` | For each other machine: its name, its addresses, the fingerprint of its certificate, the key of this computer for it, and where SSH reaches it. Also whether this computer is hidden. No password |
 | `web-always` | The port and process of the page that starts with your login |
 | `web-tailscale` | The HTTPS address at which Tailscale passes the page on, your account in Tailscale, the addresses of this computer there, and the port of the page |
 | The browser | Its login, the alerts that you ignore, and your price of electricity |
@@ -236,9 +238,27 @@ contact, at an address that Tailscale names, and accepts only that one from then
 what the page may do there. The command of **Add a machine** gives all rights, unless you switch some off,
 and whoever is signed in to the page gets them.
 
-Whoever gets `web-machines.json` can connect to these machines with the rights of this device. Removing a
-machine in the page only forgets it on this computer. So that the machine refuses the key too, run
-`pocketop devices revoke` there.
+Whoever gets `web-machines.json` can connect to your paired machines with the rights of this device.
+Removing a machine in the page only forgets it on this computer. So that a paired machine refuses the key
+too, run `pocketop devices revoke` there.
+
+### Over SSH
+
+For a machine over SSH, `pocketop web` runs the `ssh` of your computer, as you, with your SSH config, keys
+and known hosts, and `pocketop api` as the command there. Nothing listens on the other machine for it.
+
+- The page may do there what that account may do, except force a process to end and change the rights of
+  devices. Whoever is signed in can try any server with your keys.
+- A server is only `[user@]host[:port]`, made of letters, digits, `.`, `_` and `-`, and no part starts
+  with `-`. So it cannot become an option or a second command.
+- When `ssh` asks something, such as a password or whether to trust a host key, it starts `pocketop` to
+  ask. That passes the question to `pocketop web` over a port on `127.0.0.1` that is made for this one
+  login, with a token that only the two have. `pocketop web` shows it in the page.
+- A password or passphrase that worked stays in the memory of `pocketop web` until that ends or you remove
+  the machine, and is used again for the next connection, also of another browser that is signed in.
+  **Sign out** does not forget it. It is never written to a file or a log, and is in no list of processes.
+- A machine over SSH that says it is one that you have already is joined with it only after you say yes,
+  because what it says proves nothing. After a no, it stays in the list on its own. A certificate that is pinned stays, whatever it says.
 
 ### A proxy in front
 

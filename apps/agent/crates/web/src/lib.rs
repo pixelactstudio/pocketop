@@ -1,21 +1,25 @@
 //! `pocketop web`: a page in the browser that shows this computer and other machines. The server
 //! gives out the page, checks the login, and passes messages between the browser and
-//! `pocketop api` or a machine. It listens on this computer only. What a login may do is in
-//! docs/security.md.
+//! `pocketop api`, here or over SSH, or a machine. It listens on this computer only. What a login
+//! may do is in docs/security.md.
 
 mod always;
+mod askpass;
 mod dial;
 mod found;
 mod http;
 mod link;
 mod live;
 mod machines;
+mod ssh;
 mod store;
 mod tailscale;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_of_machines;
+#[cfg(all(test, unix))]
+mod tests_of_ssh;
 
 use std::collections::HashMap;
 use std::env;
@@ -38,6 +42,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 pub use always::{turn_off, turn_on};
+pub use askpass::askpass;
 use store::Store;
 pub use tailscale::{turn_off as tailscale_off, turn_on as tailscale_on};
 
@@ -87,6 +92,10 @@ struct Times {
     /// To get to `welcome` of another machine, with all its addresses. Less than `request`, so
     /// that pairing still gets its answer.
     dial: Duration,
+    /// For `ssh` to get on, between the questions that it asks.
+    ssh: Duration,
+    /// For the answer of the user to one of them.
+    ask: Duration,
 }
 
 const TIMES: Times = Times {
@@ -98,6 +107,8 @@ const TIMES: Times = Times {
     code: Duration::from_secs(5 * 60),
     recheck: Duration::from_secs(60),
     dial: Duration::from_secs(8),
+    ssh: Duration::from_secs(30),
+    ask: Duration::from_secs(3 * 60),
 };
 
 struct Server {
@@ -106,6 +117,12 @@ struct Server {
     host_name: String,
     /// The program that gives the live data, and its arguments: `pocketop api`.
     api: (PathBuf, Vec<String>),
+    /// `ssh`, and arguments that go before those of Pocketop.
+    ssh: (PathBuf, Vec<String>),
+    /// The program that `ssh` starts to ask a question: this one, see [`askpass`].
+    askpass: PathBuf,
+    /// Where the SSH config of the user is.
+    ssh_folder: Option<PathBuf>,
     /// The machines of Tailscale that are on. It waits for Tailscale.
     tailnet: Arc<dyn Fn() -> Vec<Found> + Send + Sync>,
     /// Where their agents listen.
@@ -121,6 +138,11 @@ struct Server {
     live: Semaphore,
     /// Places for those to each other machine, by its ID.
     per_machine: Mutex<HashMap<String, Arc<Semaphore>>>,
+    passwords: Mutex<ssh::Kept>,
+    /// Machines to add over SSH, by ID, until Pocketop has answered there. Then they are in the store.
+    waiting: Mutex<HashMap<String, machines::Machine>>,
+    /// Held while `ssh` logs in to a machine, by its ID.
+    logins: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// True once the server stops. It also counts as changed after a logout or a removed machine,
     /// so that connections look again whether they may stay.
     changed: watch::Sender<bool>,
@@ -138,6 +160,9 @@ impl Server {
             files,
             store,
             host_name: pocketop_core::host_name(),
+            ssh: ("ssh".into(), Vec::new()),
+            askpass: api.0.clone(),
+            ssh_folder: env::home_dir().map(|home| home.join(".ssh")),
             tailnet: Arc::new(|| tailnet().unwrap_or_default()),
             agent_port: found::AGENT_PORT,
             api,
@@ -147,6 +172,9 @@ impl Server {
             web: Box::new(Web::load),
             live: Semaphore::new(MAX_LIVE),
             per_machine: Mutex::default(),
+            passwords: Mutex::default(),
+            waiting: Mutex::default(),
+            logins: Mutex::default(),
             changed: watch::Sender::new(false),
         }
     }
@@ -207,7 +235,7 @@ async fn chosen_port(store: &Store, asked: Option<u16>, written: Option<u16>) ->
     }
 }
 
-/// A live machine holds a socket. [`MAX_LIVE`] of them need
+/// A live machine holds a socket, and over SSH a process with its pipes. [`MAX_LIVE`] of them need
 /// more than the 1024 open files that are usual, so this takes what the system lets it have.
 fn raise_open_files() {
     #[cfg(unix)]
@@ -299,6 +327,8 @@ pub async fn run(mut options: Options) -> Result<(), String> {
     #[cfg(debug_assertions)]
     let api = env::var_os("POCKETOP_WEB_API").map_or(api, |demo| (demo.into(), Vec::new()));
     let mut server = Server::new(FILES, store, api, port, TIMES);
+    // Not the program that gives the data in development, which cannot answer `ssh`.
+    server.askpass.clone_from(&program);
     server.always = options.service;
     let server = Arc::new(server);
     if options.service {
