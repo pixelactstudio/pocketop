@@ -5,26 +5,67 @@
   .machines-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px var(--in) 18px; }
   .machines-head > .icon-button { margin-left: -8px; }
   .machines-head > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* A button beside the title goes below it, under the words, before they get narrow. */
+  .machines-head > .words:has(p) { min-width: 200px; }
+  .machines-head > .actions { margin-left: 40px; }
   .machines-wrap > .sheet { --ground: var(--sheet); padding: 24px var(--in) 32px; }
   /* A command in a sentence breaks where it does not fit, also in a dialog, which is outside the page. */
 
   /* One column, and two where each has room for a command. */
   .machines-add,
   .machines-edit { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 32px; }
-  .machines-add { grid-template-areas: 'run' 'paste' 'install'; }
-  .machines-run { grid-area: run; }
-  .machines-paste { grid-area: paste; }
-  .machines-install { grid-area: install; }
-  .machines-column { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+  .machines-column { display: flex; flex-direction: column; gap: 32px; min-width: 0; max-width: 40rem; }
+  /* A status that says nothing yet takes no gap. */
+  .machines-column > [role='status']:empty { position: absolute; }
 
   .machines-rights { border: 0; margin: 0; padding: 0; min-width: 0; }
   .machines-rights legend { padding: 0 0 4px; font-weight: 500; }
   .machines-rights .form-field { padding: 6px 0; }
 
   /* A field, a message and its command are one column, narrower than a wide window gives. */
-  .machines-paste > *,
+  .machines-paste,
   .machines-edit .form { max-width: 520px; }
   .machines-edit .form > .button { align-self: flex-start; }
+  .machines-looking { min-height: 36px; }
+  .machines-add .items > li > .machines-problem,
+  .machines-several > li > .machines-problem { margin: 0 0 16px 52px; }
+
+  /* The long way, folded while there is a shorter one. */
+  .machines-fold > summary { display: flex; align-items: center; gap: 12px; margin: -8px -12px; padding: 8px 12px; border-radius: 16px; list-style: none; cursor: pointer; }
+  .machines-fold > summary::-webkit-details-marker { display: none; }
+  .machines-fold > summary:hover { background: var(--pressed); }
+  .machines-fold > summary > .words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .machines-fold > summary > .icon { transition: rotate 0.15s; }
+  .machines-fold[open] > summary > .icon { rotate: 90deg; }
+  .machines-fold-body { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-top: 20px; }
+  .machines-fold-body > .section-head { margin: 0; }
+  .machines-fold-body .machines-paste { margin-top: 8px; }
+
+  /* A question of SSH. Nothing of it is small or faint: an answer depends on it. */
+  .machines-question { align-items: stretch; width: 100%; max-width: 34rem; gap: 12px; }
+  .machines-question .form-field > label { font-size: 16px; line-height: 22px; font-weight: 500; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .machines-prompt { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 16px; border-radius: 16px; background: var(--raised); }
+  .machines-said { max-width: 38rem; overflow-wrap: anywhere; }
+  .gone-head .machines-question .input,
+  .gone-head .command { max-width: 34rem; }
+  .gone-head > .command { align-self: stretch; }
+  span.machines-asks { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; color: var(--warning); font-weight: 500; }
+  .side .second.machines-asks { display: flex; align-items: center; justify-content: flex-start; gap: 4px; }
+  .row > .vals.gone.machines-asks { display: flex; align-self: center; color: var(--warning); }
+
+  /* Sharing and the devices. */
+  .machines-choose { display: flex; flex-direction: column; max-width: 28rem; }
+  .machines-choose .form-field { padding: 8px 0; }
+  .machines-choose .switch-line { font-size: 16px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
+  .machines-unable { display: flex; flex-direction: column; gap: 16px; list-style: none; overflow-wrap: anywhere; }
+  .machines-unable li { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+  .machines-tag { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 8px; background: var(--raised); font-size: 13px; line-height: 20px; font-weight: 500; vertical-align: 1px; }
+  .machines-stays { margin: 0 0 12px 52px; overflow-wrap: anywhere; }
+  .machines-code { display: flex; flex-wrap: wrap; align-content: start; align-items: flex-start; gap: 32px 56px; }
+  .machines-qr { flex: 1 1 280px; width: 100%; height: auto; border-radius: 16px; }
+  .machines-code-words { flex: 1 1 280px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 34rem; }
+  /* It takes the focus so that it is read out. It is no control. */
+  .machines-code-words h2:focus { outline: none; }
   .machines-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
   .machines-problem > p,
   .machines-notice > p { max-width: 38rem; }
@@ -36,7 +77,8 @@
   .machines-problem h3 .icon { display: inline; margin-right: 8px; vertical-align: -3px; }
   .machines-notice { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; overflow-wrap: anywhere; }
 
-  .machines-arrived { display: flex; flex-direction: column; gap: 12px; }
+  .machines-arrived { display: flex; flex-direction: column; gap: 12px; align-self: stretch; max-width: 40rem; }
+  .machines-arrived .actions { margin-top: 8px; }
   .machines-who { display: flex; align-items: center; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
   .machines-arrived .facts,
   .machines-edit .facts { max-width: 520px; }
@@ -48,9 +90,7 @@
 
   @container main (min-width: 900px) {
     .machines-add,
-    .machines-edit { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; }
-    /* What the second column is longer goes below the last one of the first. */
-    .machines-add { grid-template-areas: 'run paste' 'install paste'; grid-template-rows: auto 1fr; }
+    .machines-edit { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; align-items: start; }
   }
   @container main (max-width: 599px) {
     .machines-wrap { --in: 16px; }

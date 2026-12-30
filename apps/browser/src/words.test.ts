@@ -21,6 +21,12 @@ test('each reason of the server has its words', () => {
   assert.equal(troubleOf({ status: 'refused', tried: tried('failed'), ahead: null }), 'failed');
   // A message that no server of this version would send ends it without a reason.
   assert.equal(troubleOf({ status: 'refused', tried: [], ahead: 12 }), 'failed');
+  for (const reason of ['ssh', 'sshLogin', 'sshMissing', 'moved'] as const) {
+    assert.equal(troubleOf({ status: 'refused', tried: tried(reason), ahead: null }), reason);
+  }
+  // A question counts more than what happened before it.
+  const ask = { kind: 'password', prompt: '', answer: () => {} } as const;
+  assert.equal(troubleOf({ status: 'offline', tried: tried('network'), ahead: null, ask }), 'asking');
 });
 
 test('why another machine is not reached has its words, with its name', () => {

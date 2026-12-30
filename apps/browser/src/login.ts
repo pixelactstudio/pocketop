@@ -1,6 +1,6 @@
 // The one login of this page. Imported first by `main.tsx`: the code of a link is taken out of the
 // address before anything else runs.
-import { dropAll, pauseWhenHidden, startAll, stopAll } from './connections.ts';
+import { dropAll, pauseAll, pauseWhenHidden, startAll } from './connections.ts';
 import { createSession, takeCode } from './session.ts';
 
 const code = takeCode(location, history);
@@ -43,4 +43,4 @@ addEventListener('hashchange', () => {
   if (next !== null) void session.login(next);
 });
 addEventListener('storage', () => session.changed());
-pauseWhenHidden(document, stopAll, startAll);
+pauseWhenHidden(document, pauseAll, startAll);

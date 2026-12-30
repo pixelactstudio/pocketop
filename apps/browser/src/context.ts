@@ -10,11 +10,13 @@ export type App = {
   machines: Machine[];
   /** The server knows this device as the owner's. */
   owner: boolean;
+  /** The name of the computer of this page, which may be hidden from the list. */
+  computer: string;
   /** Asks the server for the list again, such as after a machine was added. */
   reload: () => Promise<void>;
 };
 
-export const AppContext = createContext<App>({ machines: [], owner: false, reload: async () => {} });
+export const AppContext = createContext<App>({ machines: [], owner: false, computer: '', reload: async () => {} });
 export const useApp = (): App => useContext(AppContext);
 
 export type Screen = {

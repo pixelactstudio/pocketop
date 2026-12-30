@@ -1,6 +1,6 @@
 // The words and commands of the pages about the machines. No React, so that they can be tested.
-import { UPDATE } from '@pocketop/client/admin.ts';
-import { parsePairingLink } from '@pocketop/client/link.ts';
+import { shellWord, UPDATE } from '@pocketop/client/admin.ts';
+import { parsePairingLinks } from '@pocketop/client/link.ts';
 import type { Permissions } from '@pocketop/protocol';
 import { WEB_COMMAND } from '../words.ts';
 
@@ -11,6 +11,7 @@ export const RIGHTS = [
   { key: 'alerts', name: 'Change alerts', hint: 'Rules, receivers and quiet hours, so it can also silence alerts.' },
   { key: 'logs', name: 'Read the log', hint: 'Of the whole system, which can hold passwords.' },
   { key: 'settings', name: 'Change what is recorded', hint: 'And for how long, which can delete history.' },
+  { key: 'invite', name: 'Let your other devices in', hint: 'With at most the rights of this browser, and remove them again.' },
 ] as const satisfies readonly { key: keyof Permissions; name: string; hint: string }[];
 
 export type System = 'Linux' | 'Windows' | 'macOS';
@@ -28,9 +29,9 @@ export const INSTALL: Record<System, string> = { Linux: UPDATE.unix, Windows: UP
 
 /** Why a text is no pairing link, or null. The app's words name what only a phone can do. */
 export function linkProblem(text: string): string | null {
-  const link = parsePairingLink(text);
-  if (typeof link !== 'string') return null;
-  return link.replace(', or scan the QR code instead', '').replace('Update this app', 'Update Pocketop on this computer');
+  const links = parsePairingLinks(text);
+  if (typeof links !== 'string') return null;
+  return links.replace(', or scan the QR code instead', '').replace('Update this app', 'Update Pocketop on this computer');
 }
 
 export type Problem = {
@@ -41,7 +42,16 @@ export type Problem = {
   isDanger?: boolean;
 };
 
-/** Why a machine was not added, from the `error` of the server. `name` and `hosts` are the link's. */
+/** `ssh-copy-id` takes a port apart from the destination. */
+export function copyIdCommand(destination: string): string {
+  const [, host, port] = /^([^:]+):(\d+)$/.exec(destination) ?? [];
+  return host ? `ssh-copy-id -p ${port} ${shellWord(host)}` : `ssh-copy-id ${shellWord(destination)}`;
+}
+
+/** Run once on a machine, it lets the own devices of Tailscale look without pairing. */
+export const TRUST = 'sudo pocketop devices trust';
+
+/** Why a machine was not added, from the `error` of the server. `name` and `hosts` say which one. */
 export function addProblem(error: string, name: string, hosts: string): Problem {
   switch (error) {
     case 'link':
@@ -65,10 +75,18 @@ export function addProblem(error: string, name: string, hosts: string): Problem 
       };
     case 'limit':
       return { title: 'Too many attempts', help: `${name} takes no more attempts for now. Wait a minute, then try again.` };
+    case 'stranger':
+      return {
+        title: `${name} only lets paired devices in`,
+        help: 'Run this on it once, then add it again. On Windows, leave out `sudo`, in a terminal that runs as administrator. `pocketop pair` works too.',
+        commands: [TRUST],
+      };
+    case 'destination':
+      return { title: 'This is no server for SSH', help: 'Write it as `server`, `me@server` or `me@server:2222`.' };
     case 'version':
       return {
         title: `${name} and this computer do not speak the same version`,
-        help: 'Update Pocketop on both, then make a new link. The first command is for Linux and macOS, the second for Windows.',
+        help: 'Update Pocketop on both, then try again, with a new link if you used one. The first command is for Linux and macOS, the second for Windows.',
         commands: [UPDATE.unix, UPDATE.windows],
       };
     case 'state':

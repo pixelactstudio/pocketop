@@ -151,7 +151,14 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
           </span>
         ) : null}
       </span>
-      {gone ? (
+      {trouble === 'asking' ? (
+        <span className="vals gone machines-asks">
+          <Icon name="security" size={16} />
+          {TROUBLE.asking.short}
+          {/* The whole row leads to the question. */}
+          <span className="button primary">Answer</span>
+        </span>
+      ) : gone ? (
         <span className="vals gone">{gone}</span>
       ) : (
         <span className="vals">

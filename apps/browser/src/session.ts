@@ -7,8 +7,24 @@ export type Session =
   | { is: 'out'; why: 'none' | 'link' | 'server' | 'ended' | 'signed-out' }
   | { is: 'checking' };
 
-/** `hosts` is missing for this computer. */
-export type Machine = { id: string; name: string; hosts?: string[] };
+/**
+ * `hosts` is missing for this computer. `ssh` is where SSH reaches it, such as `me@box:2222`.
+ * `joined`: it let this computer in without pairing, because of whose it is.
+ */
+export type Machine = { id: string; name: string; hosts?: string[]; ssh?: string; joined?: boolean };
+
+/**
+ * Whether what this browser may do there is what an account may, and not what its device ID was
+ * given: this computer, and a machine over SSH. A command that names the ID makes no sense there.
+ */
+export const isByAccount = ({ id, hosts, ssh }: Machine, device: string): boolean =>
+  id === 'this' || (!!ssh && (!hosts?.length || device === 'ssh'));
+
+/** Whether its section `[people]` says what this browser may do there. */
+export const isByPerson = ({ joined }: Machine, device: string): boolean => !!joined && device !== 'ssh';
+
+export const MORE_RIGHTS =
+  'It let this computer in without pairing, because it is yours. For more rights, pair it, or name them in the section `[people]` of its config file.';
 
 type Deps = {
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -36,6 +52,7 @@ export function createSession({ storage, fetch }: Deps) {
   let session: Session = stored ? { is: 'in', token: stored } : { is: 'out', why: 'none' };
   const listeners = new Set<() => void>();
   let owner = false;
+  let computer = '';
   /** False after a try without a code, until a token has worked: a server that refuses what it gave must not be asked for ever. */
   let mayTry = true;
   const set = (next: Session) => {
@@ -96,6 +113,8 @@ export function createSession({ storage, fetch }: Deps) {
     ended,
     /** The server knows this device as the owner's, which needs no link. It says so with the list of machines. */
     owner: () => owner,
+    /** The name of the computer of this page, which the list can leave out. It comes with the list. */
+    computer: () => computer,
 
     login: (code: string): Promise<void> => trade(code, 'link'),
 
@@ -126,8 +145,9 @@ export function createSession({ storage, fetch }: Deps) {
         const response = await fetch('/api/machines', { headers: { authorization: `Bearer ${token}` } });
         if (response.status === 401) ended(token);
         if (!response.ok) return null;
-        const body = (await response.json()) as { owner: boolean; machines: Machine[] };
+        const body = (await response.json()) as { owner: boolean; computer?: string; machines: Machine[] };
         owner = body.owner === true;
+        computer = typeof body.computer === 'string' ? body.computer : '';
         mayTry = true;
         return body.machines;
       } catch {

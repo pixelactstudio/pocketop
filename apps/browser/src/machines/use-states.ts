@@ -9,7 +9,7 @@ import { connectionOf, useNow } from '../use.ts';
 export function useStates(machines: Machine[], needs: Watching) {
   const ids = machines.map((machine) => machine.id).join();
   useEffect(() => {
-    const offs = ids.split(',').map((id) => {
+    const offs = ids.split(',').filter(Boolean).map((id) => {
       const connection = connectionOf(id);
       if (document.visibilityState === 'visible') connection.start();
       return connection.watch(needs);

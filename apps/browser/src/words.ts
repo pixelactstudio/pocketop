@@ -33,14 +33,22 @@ export type Trouble =
   | 'login'
   | 'offline'
   | 'revoked'
+  | 'stranger'
   | 'certificate'
-  | 'version';
+  | 'version'
+  | 'asking'
+  | 'ssh'
+  | 'sshLogin'
+  | 'sshMissing'
+  | 'moved';
 
 /** What the server says in `denied` or the socket, when the page has words for it. */
-const REASONS = ['limit', 'unknown', 'login', 'offline', 'revoked', 'certificate', 'version'];
+const REASONS = ['limit', 'unknown', 'login', 'offline', 'revoked', 'stranger', 'certificate', 'version', 'ssh', 'sshLogin', 'sshMissing', 'moved'];
 
 /** Null while the values are live. */
-export function troubleOf({ status, tried, ahead }: Pick<State, 'status' | 'tried' | 'ahead'>): Trouble | null {
+export function troubleOf({ status, tried, ahead, ask }: Pick<State, 'status' | 'tried' | 'ahead'> & Partial<Pick<State, 'ask'>>): Trouble | null {
+  // Nothing goes on until the user answers, whatever happened before.
+  if (ask) return 'asking';
   // Until the first update after `welcome`, what is on the screen is from the connection before.
   if (status === 'online') return ahead === null ? 'connecting' : null;
   if (status !== 'offline' && status !== 'refused') return 'connecting';
@@ -79,6 +87,11 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
     title: '{name} does not know this browser any more',
     help: 'Run `pocketop pair` on it and add it again.',
   },
+  stranger: {
+    short: 'Not let in',
+    title: '{name} does not let this computer in any more',
+    help: 'Run `pocketop devices trust` on it to let your own devices look again, or pair with it.',
+  },
   certificate: {
     short: 'Other certificate',
     title: 'Something else answers for {name}',
@@ -88,6 +101,27 @@ export const TROUBLE: Record<Trouble, { short: string; title: string; help: stri
     short: 'Update needed',
     title: '{name} and this page do not speak the same version',
     help: 'Update Pocketop on both computers. Then try again.',
+  },
+  asking: { short: 'Waits for your answer', title: '{name} waits for your answer', help: '' },
+  ssh: {
+    short: 'SSH failed',
+    title: 'SSH to {name} did not work',
+    help: 'Check that it is on, and that `ssh` reaches it from the computer of this page. This page tries again by itself.',
+  },
+  sshLogin: {
+    short: 'SSH login failed',
+    title: 'SSH did not let you in to {name}',
+    help: 'The password was wrong, no key was accepted, or the question was closed. Try again.',
+  },
+  sshMissing: {
+    short: 'No Pocketop there',
+    title: 'Pocketop is not installed on {name}',
+    help: 'SSH got in, but found no `pocketop` there. Install it with this command, then try again.',
+  },
+  moved: {
+    short: 'In the list already',
+    title: '{name} is in the list already',
+    help: 'It is the same machine as another one, which now has this way over SSH too.',
   },
 };
 
