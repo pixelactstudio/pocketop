@@ -1,6 +1,7 @@
 //! `web.json`: the codes and logins of the page, only as their SHA-256. The server and a second
 //! `pocketop web` both write it, one at a time. Also how all files of the page are written.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::net::IpAddr;
@@ -25,6 +26,8 @@ pub const MAX_LOGINS: usize = 50;
 /// A token of the owner starts with this, and only works for the owner, see
 /// [`crate::http::is_login`]. The random part has no dot.
 pub const OWNER: &str = "own.";
+/// A clock that is set right can go back a little.
+const SLACK: i64 = 60_000;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,6 +37,9 @@ struct Data {
     codes: Vec<Code>,
     /// The hashes of the tokens, the least recently used one first.
     logins: Vec<String>,
+    /// When each of them signed in, by its hash. One from an older version has no time. Apart from
+    /// `logins`, so that an older version can still read those.
+    since: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -45,9 +51,12 @@ struct Code {
 impl Data {
     /// The login that was used the longest ago goes when there are too many.
     fn keep(&mut self, token: &str) {
-        self.logins.push(hash(token));
+        let login = hash(token);
+        self.since.insert(login.clone(), now());
+        self.logins.push(login);
         if self.logins.len() > MAX_LOGINS {
-            self.logins.remove(0);
+            let gone = self.logins.remove(0);
+            self.since.remove(&gone);
         }
     }
 }
@@ -60,6 +69,16 @@ pub struct Tailnet {
     pub owner: Option<String>,
     /// The addresses of this computer in the tailnet.
     pub own: Vec<IpAddr>,
+    /// The port of the page that Tailscale passes on.
+    pub page: u16,
+}
+
+impl Tailnet {
+    /// The HTTPS port in [`Tailnet::address`], which leaves out 443.
+    pub fn at(&self) -> u16 {
+        let port = self.address.rsplit_once(':').map(|(_, port)| port.parse());
+        port.and_then(Result::ok).unwrap_or(443)
+    }
 }
 
 pub struct Store {
@@ -141,7 +160,8 @@ impl Store {
         let file = self.dir.join(ADDRESS);
         let owner = tailnet.owner.as_deref().unwrap_or_default();
         let own: Vec<String> = tailnet.own.iter().map(ToString::to_string).collect();
-        let note = format!("{}\n{owner}\n{}\n", tailnet.address, own.join(" "));
+        let (address, own, page) = (&tailnet.address, own.join(" "), tailnet.page);
+        let note = format!("{address}\n{owner}\n{own}\n{page}\n");
         private::write(&file, note.as_bytes())
             .map_err(|error| format!("cannot write {}: {error}", file.display()))
     }
@@ -153,11 +173,16 @@ impl Store {
         let address = lines.next().filter(|line| line.starts_with("https://"))?;
         let owner = lines.next().filter(|line| !line.is_empty());
         let own = lines.next().unwrap_or_default().split_whitespace();
-        Some(Tailnet {
+        let page = lines.next().and_then(|line| line.parse().ok());
+        let mut tailnet = Tailnet {
             address: address.to_owned(),
             owner: owner.map(str::to_owned),
             own: own.filter_map(|one| one.parse().ok()).collect(),
-        })
+            page: 0,
+        };
+        // A note from before has no page: it was always on the port before that of HTTPS.
+        tailnet.page = page.unwrap_or_else(|| tailnet.at().saturating_sub(1));
+        Some(tailnet)
     }
 
     /// A new code, which works once.
@@ -203,20 +228,35 @@ impl Store {
         Ok(token)
     }
 
-    /// Whether the token works. If so, it is the last one that has to go.
-    pub fn knows(&self, token: &str) -> Result<bool, String> {
+    /// Whether the token works. If so, it is the last one that has to go. With `lasts`, it only
+    /// works for so long after the sign-in, and then it is dropped.
+    pub fn knows(&self, token: &str, lasts: Option<Duration>) -> Result<bool, String> {
         let token = hash(token);
         self.logins(|data| {
-            let found = data.logins.iter().position(|login| *login == token);
-            found
-                .map(|index| data.logins[index..].rotate_left(1))
-                .is_some()
+            let Some(index) = data.logins.iter().position(|login| *login == token) else {
+                return false;
+            };
+            let has_run_out = lasts.is_some_and(|lasts| {
+                // A clock that was set back must not make a sign-in last longer.
+                let open = now() - lasts.as_millis() as i64..=now() + SLACK;
+                !data.since.get(&token).is_some_and(|at| open.contains(at))
+            });
+            if has_run_out {
+                data.logins.remove(index);
+                data.since.remove(&token);
+            } else {
+                data.logins[index..].rotate_left(1);
+            }
+            !has_run_out
         })
     }
 
     pub fn logout(&self, token: &str) -> Result<(), String> {
         let token = hash(token);
-        self.logins(|data| data.logins.retain(|login| *login != token))
+        self.logins(|data| {
+            data.logins.retain(|login| *login != token);
+            data.since.remove(&token);
+        })
     }
 
     /// What the server on `port` answers to `nonce`, to show that it reads the same file as the

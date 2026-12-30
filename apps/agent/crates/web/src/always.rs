@@ -17,7 +17,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::store::Store;
 use crate::{
-    Options, PORT, chosen_port, open_browser, ours, prepare, say, store, tailscale, way_in,
+    Options, PORT, chosen_port, open_browser, ours, prepare, say, settings, store, tailscale,
+    way_in,
 };
 
 #[cfg(target_os = "linux")]
@@ -34,9 +35,10 @@ pub const LOOK: Duration = Duration::from_secs(20);
 const AGAIN: u32 = 15;
 
 /// Lets the page start with the login, starts it now, and says how to get in.
-pub async fn turn_on(options: Options) -> Result<(), String> {
+pub async fn turn_on(mut options: Options) -> Result<(), String> {
+    let web = settings(&mut options)?;
     let store = prepare()?;
-    let port = lasting_port(&store, options.port, "--always").await?;
+    let port = lasting_port(&store, options.port, web.port, "--always").await?;
     if !start(&store, port, false).await? {
         return Ok(());
     }
@@ -56,9 +58,15 @@ pub async fn turn_on(options: Options) -> Result<(), String> {
 }
 
 /// The port for a page that starts with the login, as `flag` asked for.
-pub async fn lasting_port(store: &Store, asked: Option<u16>, flag: &str) -> Result<u16, String> {
-    // Without `--port`, the one that runs keeps its port.
-    let port = chosen_port(store, asked).await;
+pub async fn lasting_port(
+    store: &Store,
+    asked: Option<u16>,
+    written: Option<u16>,
+    flag: &str,
+) -> Result<u16, String> {
+    // The config file goes before what runs, so that a change there moves the page. Without either,
+    // the one that runs keeps its port.
+    let port = chosen_port(store, asked.or(written), None).await;
     if port == 0 {
         return Err(format!(
             "`{flag} on` needs a port that stays the same, not `--port 0`"
@@ -117,10 +125,13 @@ pub async fn start(store: &Store, port: u16, for_tailscale: bool) -> Result<bool
     Ok(true)
 }
 
-/// The port of the page that starts with the login, as it noted it. Creates nothing.
+/// The port of the page that starts with the login, as it noted it. One that has not run yet, as on
+/// a Mac without a session, is only known from what Tailscale passes on. Creates nothing.
 pub fn noted_port() -> Option<u16> {
     let state = crate::state_dir().filter(|state| state.is_dir())?;
-    Some(Store::open(state).ok()?.noted_always()?.0)
+    let store = Store::open(state).ok()?;
+    let noted = store.noted_always().map(|(port, _)| port);
+    noted.or_else(|| Some(store.tailnet()?.page))
 }
 
 /// Stops the page that starts with the login, and removes it. `quiet` says nothing when there is
@@ -276,11 +287,18 @@ pub fn restart(program: &Path) -> io::Result<()> {
     }
 }
 
-/// What the system does not know from the shell, and the server needs to use the same logins and
-/// the same agent as `pocketop web` does.
+/// What the system does not know from the shell, and the server needs to use the same logins,
+/// config file and agent as `pocketop web` does.
 #[cfg(unix)]
 fn variables() -> Vec<(&'static str, String)> {
-    ["POCKETOP_STATE", "POCKETOP_SOCKET", "XDG_STATE_HOME"]
+    let names = [
+        "POCKETOP_CONFIG",
+        "POCKETOP_STATE",
+        "POCKETOP_SOCKET",
+        "XDG_CONFIG_HOME",
+        "XDG_STATE_HOME",
+    ];
+    names
         .into_iter()
         .filter_map(|name| Some((name, env::var(name).ok()?)))
         .collect()

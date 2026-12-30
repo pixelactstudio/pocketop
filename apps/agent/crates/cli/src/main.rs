@@ -123,11 +123,12 @@ enum Command {
     /// machines live. Runs until Ctrl-C, or with `--always on` from your login on.
     /// `--tailscale on` lets your other devices reach it
     Web {
-        /// Listen on this port of 127.0.0.1. Without it 7678, or the port of the page that
-        /// `--always on` started
+        /// Listen on this port of 127.0.0.1. Without it `port` in [web] of the config file, or else
+        /// 7678. `pocketop web` alone first takes the port of the page that `--always on` started
         #[arg(long)]
         port: Option<u16>,
-        /// Only print the address or the link, and open no browser
+        /// Only print the address or the link, and open no browser, as `open = false` in [web] of
+        /// the config file does
         #[arg(long)]
         no_open: bool,
         /// Also give a link that signs one browser in, for one that Pocketop cannot recognise as
@@ -141,7 +142,7 @@ enum Command {
         /// Let your other devices reach the page through Tailscale, which also does what
         /// `--always on` does (on), or stop passing it on (off). Your devices that are signed in to
         /// Tailscale as you then need no sign-in. Tailscale takes the port of the page and the one
-        /// after it
+        /// after it, or `tailscale_port` in [web] of the config file
         #[arg(long, value_name = "ON OR OFF", conflicts_with_all = ["always", "service"])]
         tailscale: Option<Switch>,
         /// What the system starts after `--always on`
