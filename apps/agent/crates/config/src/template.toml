@@ -118,3 +118,11 @@ split = 50 # width of the left side in percent
 # accent = "#ff8800"  # or a number of the 256-color palette, or "none"
 # Colors: background, text, dim, border, accent, selected, good, warn, bad, down, up,
 # cpu, memory, disk, gpu.
+
+[web]
+# The page of `pocketop web`. As with [ui], each user can have their own [web] section, which then
+# replaces this one.
+# port = 7678
+# tailscale_port = 7679 # the second port, which Tailscale needs. Without it, the one after `port`
+open = true             # open the browser
+sign_in_lasts = "never" # or how long a sign-in with a link lasts, such as "30d"
