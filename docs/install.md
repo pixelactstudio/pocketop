@@ -158,6 +158,15 @@ This is what `install` does:
 | `/etc/systemd/system/pocketop.socket` | `/run/pocketop/pocketop.sock`, only for the user who ran `sudo` |
 | User `pocketop` | The account of the agent. Nobody can log in with it |
 
+In a root shell, or with a tool such as Ansible, say who may use the agent, by name or number:
+
+```sh
+pocketop install --owner maya
+```
+
+A later `install` or update keeps that user. Only `root`, which can use it anyway, is not kept: the next
+`install` through `sudo` gives the agent to that user.
+
 To change a unit, use `sudo systemctl edit pocketop.service`. Changes in the files themselves are
 lost with the next upgrade.
 
@@ -206,9 +215,9 @@ password of another account to become administrator, that account counts as the 
 ## macOS
 
 Best effort. Unpack the archive and run `sudo ./pocketop install` from your own account. The
-agent runs as you, so it only sees details of your own processes. Config and history are in
-`/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is no helper, so paired devices
-cannot end processes there.
+agent runs as you, or as the user that `--owner` names, so it only sees details of that user's
+processes. Config and history are in `/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is
+no helper, so paired devices cannot end processes there.
 
 ## The page in the browser
 
@@ -301,7 +310,8 @@ Version 0.1.0 does not have it yet. There, run the install script again.
 
 You can also run the install script again, install the new package, or run `install` of the new
 version. Config, history, paired devices and the helper always stay. So does the user who can use the
-agent. To change that user, run `uninstall` and then `install` as the other user.
+agent. To change that user, run `sudo pocketop install --owner <user>`. On Windows, run `uninstall` and
+then `install` as the other user.
 
 An older version does not read a history that a newer one has changed. It runs, but records nothing and says
 that the history was written by a newer version of Pocketop. The history stays as it is, and is there again
