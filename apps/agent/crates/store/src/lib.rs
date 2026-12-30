@@ -217,7 +217,7 @@ impl Store {
         };
         let changes = self.db.transaction()?;
         for sample in &self.waiting {
-            state.sample(&changes, sample, self.limits.commands)?;
+            state.sample(&changes, sample, &self.limits)?;
         }
         for event in &self.waiting_events {
             write::insert_event(&changes, event)?;

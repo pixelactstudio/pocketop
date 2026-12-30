@@ -66,6 +66,9 @@ Otherwise it is when the process was last seen, up to one interval before it end
 - Command lines longer than 1000 characters lose their middle.
 - Of the processes that lived for less than one interval, the ten largest are listed. The others are
   added up by app.
+- One interval lists at most 2048 processes, 1024 apps and 409 remote addresses by name, those that
+  used the most. Further processes are added up by app, apps as "other", and addresses by program.
+  [`names`](configuration.md#history) changes how many.
 
 ## When it is written
 

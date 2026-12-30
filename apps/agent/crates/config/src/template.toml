@@ -30,6 +30,7 @@ max_size = "500MB"    # hard limit, the most detailed records go first
 events = "90d"        # service, container and port changes, and what paired devices did (30d or more)
 alerts = "1y"
 commands = "redacted" # full, redacted or name: command lines can hold passwords
+names = 2048          # processes listed by name per interval, half as many apps, a fifth as many addresses
 
 [remote]
 # Access from paired devices. No port is open until you pair one with `pocketop pair`, and then only

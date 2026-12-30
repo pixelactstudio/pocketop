@@ -6,7 +6,7 @@ use pocketop_config::{Commands, History};
 use pocketop_core::{ByNumber, Event, ProcessUsage, Sample, Scan};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::blob::{self, Item, OTHER, REMOTES, Totals, Usage, Value};
+use crate::blob::{self, Item, OTHER, Totals, Usage, Value};
 use crate::{Error, KINDS, METRICS, SCANS, Tier};
 
 pub const MINUTE: i64 = 60_000;
@@ -123,7 +123,7 @@ impl State {
         &mut self,
         db: &Connection,
         sample: &Sample,
-        commands: Commands,
+        limits: &History,
     ) -> Result<(), Error> {
         if !sample.readings.is_empty() {
             let weight = (sample.end - sample.start) as u64;
@@ -137,12 +137,13 @@ impl State {
             self.insert_raw(db, METRICS, (sample.start, sample.end), &data)?;
         }
         if let Some(scan) = &sample.scan {
-            self.scan(db, scan, commands)?;
+            self.scan(db, scan, limits)?;
         }
         Ok(())
     }
 
-    fn scan(&mut self, db: &Connection, scan: &Scan, commands: Commands) -> Result<(), Error> {
+    fn scan(&mut self, db: &Connection, scan: &Scan, limits: &History) -> Result<(), Error> {
+        let commands = limits.commands;
         let mut totals = Totals {
             weight: (scan.end - scan.start) as u64,
             ..Totals::default()
@@ -194,7 +195,7 @@ impl State {
                 .or_insert_with(Usage::default)
                 .join(&Usage::traffic(remote.down_bytes, remote.up_bytes));
         }
-        for ((name, _), usage) in blob::cut(&mut remotes, REMOTES) {
+        for ((name, _), usage) in blob::cut(&mut remotes, blob::remotes(limits.names)) {
             remotes.entry((name, None)).or_default().join(&usage);
         }
         for ((name, address), usage) in remotes {
@@ -202,7 +203,9 @@ impl State {
             totals.insert(Item::Remote((program, address), usage));
         }
 
-        totals.trim(|session| Ok::<_, Error>(apps.get(&session).copied().unwrap_or(OTHER)))?;
+        totals.trim(limits.names, |session| {
+            Ok::<_, Error>(apps.get(&session).copied().unwrap_or(OTHER))
+        })?;
         let row = self.next_row[SCANS];
         self.insert_raw(db, SCANS, (scan.start, scan.end), &totals.encode())?;
 
@@ -264,7 +267,7 @@ impl State {
 
     /// Removes what is too old, and what nothing refers to any more.
     pub fn expire(&mut self, db: &Connection, limits: &History, now: i64) -> Result<(), Error> {
-        let rolled = roll(db)?;
+        let rolled = roll(db, limits.names)?;
         if rolled == 0 && !self.behind {
             return Ok(());
         }
@@ -441,7 +444,7 @@ struct Row {
 
 /// Builds the averages of all quarter hours that are complete: when a row follows that starts in
 /// another one. Returns how many there were.
-fn roll(db: &Connection) -> Result<usize, Error> {
+fn roll(db: &Connection, names: usize) -> Result<usize, Error> {
     let mut rolled = 0;
     let mut apps = HashMap::new();
     let mut app_of = |session: u32| -> Result<u32, Error> {
@@ -462,7 +465,7 @@ fn roll(db: &Connection) -> Result<usize, Error> {
                 let data = if kind == METRICS {
                     merge_values(rows)
                 } else {
-                    merge_totals(rows, tier == Tier::Quarter, &mut app_of)?
+                    merge_totals(rows, tier == Tier::Quarter, names, &mut app_of)?
                 };
                 let start = rows.iter().map(|row| row.start).min().unwrap_or(0);
                 let stop = rows.iter().map(|row| row.stop).max().unwrap_or(0);
@@ -529,6 +532,7 @@ fn merge_values(rows: &[Row]) -> Vec<u8> {
 fn merge_totals(
     rows: &[Row],
     by_app: bool,
+    names: usize,
     app_of: &mut impl FnMut(u32) -> Result<u32, Error>,
 ) -> Result<Vec<u8>, Error> {
     let mut sum = Totals::default();
@@ -542,7 +546,7 @@ fn merge_totals(
         }
         sum.follow(scan);
     }
-    sum.trim(app_of)?;
+    sum.trim(names, app_of)?;
     Ok(sum.encode())
 }
 
