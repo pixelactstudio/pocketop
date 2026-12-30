@@ -2,6 +2,7 @@
 //! program as `ssh` does, and that runs the real client of `askpass.rs`.
 
 use std::fs;
+use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
@@ -21,7 +22,8 @@ refused() { echo "$1" >&2; exit 255; }
 there() {
   echo '{"type":"source","agent":true,"problem":null,"level":9}'
   read -r call
-  echo '{"type":"reply","id":4294967295,"reply":{"type":"status","value":{"hostName":"over there","fingerprint":{FINGERPRINT}}}}'
+  started=$(cat "$dir/started" 2>/dev/null || echo null)
+  echo '{"type":"reply","id":4294967295,"reply":{"type":"status","value":{"hostName":"over there","fingerprint":{FINGERPRINT},"started":'"$started"'}}}'
   while IFS= read -r line; do printf '%s\n' "$line"; done
 }
 "#;
@@ -176,7 +178,8 @@ async fn logs_in_and_passes_messages() {
             "device": "ssh",
             "permissions": pocketop_core::protocol::Permissions::ALL,
             "hostName": "over there",
-            "level": 9
+            "level": 9,
+            "via": "me@box:2222"
         })
     );
     // What the shell said is left out, and the answer to the own call of the server.
@@ -544,7 +547,7 @@ async fn the_same_machine_is_listed_once_and_ssh_is_the_second_way() {
     );
     // What a program over SSH says does not replace a certificate that is pinned.
     let store = &machine.server.store;
-    store.seen_over_ssh(&paired, "another").unwrap();
+    store.seen_over_ssh(&paired, "another", true).unwrap();
     assert_eq!(
         machine.file()["machines"][0]["fingerprint"],
         json!(fingerprint)
@@ -599,4 +602,85 @@ async fn pairing_does_not_take_over_what_only_ssh_has_said() {
         (&saved["name"], &saved["ssh"]),
         (&json!("far away"), &json!("me@box"))
     );
+}
+
+/// A machine at an address and a server that reaches it over SSH too, where both say the same start.
+async fn both_ways(times: Times) -> (Far, Machine, String) {
+    let far = Far::new().await;
+    let machine = with(times, "there", Some(&far.remote.fingerprint())).await;
+    far.started.store(1_798_658_816_170, Ordering::Relaxed);
+    fs::write(machine.dir.0.join("started"), "1798658816170").unwrap();
+    let token = machine.login().await;
+    (far, machine, token)
+}
+
+const LOOK: pocketop_core::protocol::Permissions = pocketop_core::protocol::Permissions {
+    kill: false,
+    services: false,
+    alerts: false,
+    logs: false,
+    settings: false,
+    invite: false,
+};
+
+#[tokio::test]
+async fn a_machine_of_ssh_that_gets_an_address_stays_one_entry() {
+    let (far, machine, token) = both_ways(PATIENT).await;
+    let id = add(&machine, &token).await;
+    let (_socket, welcome) = machine.welcome(&token, &id).await;
+    assert_eq!(welcome["via"], "me@box");
+
+    assert_eq!(machine.pair(&token, &far, LOOK).await, id);
+    let host = far.remote.address().unwrap();
+    let both = json!({ "id": id, "name": "box", "hosts": [host], "ssh": "me@box" });
+    assert_eq!(machine.machines(&token).await[1..], [both]);
+    let (_, welcome) = machine.welcome(&token, &id).await;
+    assert_eq!(welcome["via"], json!(host));
+}
+
+#[tokio::test]
+async fn ssh_to_a_machine_of_the_list_joins_it_without_a_question() {
+    let (far, machine, token) = both_ways(PATIENT).await;
+    let paired = machine.pair(&token, &far, LOOK).await;
+    let moved = json!({ "type": "denied", "reason": "moved", "machine": paired });
+
+    // Another start: it only says that it is that machine.
+    let started = machine.dir.0.join("started");
+    fs::write(&started, "1798658816171").unwrap();
+    let id = add(&machine, &token).await;
+    let mut socket = connect(&machine, &token, &id).await;
+    let question = asked_whether_same(&mut socket).await;
+    answer(&mut socket, question, None).await;
+    welcomed(&mut socket).await;
+    assert_eq!(machine.machines(&token).await.len(), 3);
+
+    // Proven, also after a no.
+    fs::write(&started, "1798658816170").unwrap();
+    let mut socket = connect(&machine, &token, &id).await;
+    assert_eq!(next(&mut socket).await, moved);
+    let listed = machine.machines(&token).await;
+    assert_eq!((listed.len(), &listed[1]["ssh"]), (2, &json!("me@box")));
+}
+
+#[tokio::test]
+async fn an_address_that_answers_again_takes_over_from_ssh() {
+    let times = Times {
+        direct: SHORT / 10,
+        ..PATIENT
+    };
+    let (far, machine, token) = both_ways(times).await;
+    let id = add(&machine, &token).await;
+    welcomed(&mut connect(&machine, &token, &id).await).await;
+    assert_eq!(machine.pair(&token, &far, LOOK).await, id);
+    let hosts = machine.file()["machines"][0]["hosts"].clone();
+    // Nothing listens on port 1.
+    machine.change_file("last", Value::Null);
+    machine.change_file("hosts", json!(["127.0.0.1:1"]));
+    let (mut socket, welcome) = machine.welcome(&token, &id).await;
+    assert_eq!(welcome["via"], "me@box");
+
+    machine.change_file("hosts", hosts.clone());
+    while read(&mut socket).await.is_some() {}
+    let (_, welcome) = machine.welcome(&token, &id).await;
+    assert_eq!(welcome["via"], hosts[0]);
 }

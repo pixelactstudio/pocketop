@@ -228,6 +228,8 @@ pub struct Session {
     pub host_name: Option<String>,
     /// Of the certificate of its agent, base64url.
     pub fingerprint: Option<String>,
+    /// When its agent started, in Unix milliseconds.
+    pub started: Option<i64>,
     /// The passwords of this login, by question. They have worked.
     pub passwords: HashMap<String, Secret>,
 }
@@ -332,6 +334,7 @@ pub async fn open<S: AsyncRead + AsyncWrite + Unpin>(
             .unwrap_or(OLD_LEVEL as u32),
         host_name: host_name.filter(|name| !name.is_empty()),
         fingerprint: fingerprint.map(str::to_owned),
+        started: status["started"].as_i64(),
         passwords: attempt.passwords,
     })
 }
@@ -461,8 +464,9 @@ async fn ask<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-/// Whether the user takes this machine for one that the list has already. What it says about itself
-/// over SSH proves nothing, and it would be shown under the name of that one.
+/// Whether the user takes this machine for one that the list has already. Asked when
+/// [`crate::machines::is_same`] cannot tell: what it says about itself over SSH proves nothing, and it
+/// would be shown under the name of that one.
 pub async fn is_same<S: AsyncRead + AsyncWrite + Unpin>(
     server: &Server,
     socket: &mut WebSocketStream<S>,

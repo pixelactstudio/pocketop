@@ -6,6 +6,7 @@ use std::future::pending;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use data_encoding::BASE64URL_NOPAD;
@@ -55,6 +56,8 @@ pub struct Far {
     calls: mpsc::UnboundedReceiver<Request>,
     /// One for each connection that has ended.
     ended: mpsc::UnboundedReceiver<()>,
+    /// When it says that it started. Until this is set, it does not say.
+    pub started: Arc<AtomicI64>,
     dir: Directory,
 }
 
@@ -78,13 +81,17 @@ impl Far {
             .unwrap();
         let (seen, calls) = mpsc::unbounded_channel();
         let (end, ended) = mpsc::unbounded_channel();
+        let started = Arc::new(AtomicI64::new(0));
+        let says = started.clone();
         tokio::spawn(async move {
             while let Some(mut session) = sessions.recv().await {
-                let (seen, end) = (seen.clone(), end.clone());
+                let (seen, end, says) = (seen.clone(), end.clone(), says.clone());
                 tokio::spawn(async move {
                     while let Some(call) = session.calls.recv().await {
                         // Something large, which only fits after `welcome`.
+                        let started = says.load(Ordering::Relaxed);
                         let reply = match call.request {
+                            Request::Status if started > 0 => status(started),
                             Request::TelemetryReport => Reply::TelemetryReport("a".repeat(1 << 20)),
                             _ => Reply::Done,
                         };
@@ -102,6 +109,7 @@ impl Far {
             remote,
             calls,
             ended,
+            started,
             dir,
         }
     }
@@ -120,6 +128,14 @@ impl Far {
             timeout(LONG, self.ended.recv()).await.unwrap().unwrap();
         }
     }
+}
+
+fn status(started: i64) -> Reply {
+    let status = json!({
+        "version": "1.0.0", "hostName": "far away", "system": "Linux", "started": started,
+        "cpu": 0.0, "memory": 0, "databaseBytes": 0, "clients": 1, "problems": [],
+    });
+    Reply::Status(serde_json::from_value(status).unwrap())
 }
 
 /// The part of a link from `name=` on.
@@ -217,7 +233,8 @@ async fn pairs_with_a_real_machine_and_passes_messages() {
             "device": devices[0].id,
             "permissions": ALL,
             "hostName": "far away",
-            "level": pocketop_core::protocol::LEVEL
+            "level": pocketop_core::protocol::LEVEL,
+            "via": host
         })
     );
     say(&mut socket, r#"{"id":7,"request":{"type":"status"}}"#).await;

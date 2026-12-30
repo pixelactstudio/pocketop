@@ -16,7 +16,7 @@ import { SwitchField, TextField } from '../parts/form.tsx';
 import { Section } from '../parts/page.tsx';
 import { Facts, Item } from '../parts/rows.tsx';
 import { Command } from '../parts/states.tsx';
-import type { Machine } from '../session.ts';
+import { isByAccount, type Machine } from '../session.ts';
 import { connectionOf, useAnswer, useMachine, useStatus } from '../use.ts';
 import { troubleOf, troubleSaid } from '../words.ts';
 import { Head } from './head.tsx';
@@ -484,7 +484,7 @@ function Arrived({ machine, again, onMore }: Added & { onMore: () => void }) {
         </div>
         <p role="status">
           {again
-            ? `${name} was here already and is paired again. It keeps its name.`
+            ? `${name} was here already, so it stays one machine and keeps its name.`
             : isAdded.current
               ? `${name} is added.`
               : said && !state.ask
@@ -496,7 +496,7 @@ function Arrived({ machine, again, onMore }: Added & { onMore: () => void }) {
         ) : online ? (
           <>
             <h3 className="machines-may">What this browser may do there</h3>
-            {machine.ssh ? (
+            {machine.ssh && isByAccount(machine, state.device) ? (
               <p className="quiet">
                 <Words text={`Over SSH, this is what the account of \`${clean(machine.ssh)}\` may do.`} />
               </p>

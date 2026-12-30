@@ -5,18 +5,22 @@ use std::iter;
 use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
+use futures_util::{SinkExt, StreamExt};
 use pocketop_core::protocol::{Call, Message, Reply, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::{Instant, timeout, timeout_at};
+use tokio_tungstenite::tungstenite::Message as Frame;
 
-use crate::dial::{self, Answer, Reason};
+use crate::dial::{self, Answer, Connected, Reason};
 use crate::link::{self, MAX_HOSTS, clean};
 use crate::store::{Store, new_id};
 use crate::{Server, found, live};
 
 pub const FILE: &str = "web-machines.json";
+/// To find out whether two are the same machine. The page waits meanwhile.
+const COMPARE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Machine {
@@ -100,6 +104,95 @@ pub fn hosts_after(worked: &str, named: &[String], before: &[String]) -> Vec<Str
         .collect()
 }
 
+/// What a machine said about itself over SSH.
+pub struct Said {
+    pub fingerprint: String,
+    /// When its agent started, in Unix milliseconds.
+    pub started: i64,
+}
+
+/// Connects to a machine at its addresses, as the device that it knows.
+pub async fn reach(server: &Server, far: &Machine) -> Result<Connected, Reason> {
+    let fingerprint = BASE64URL_NOPAD.decode(far.fingerprint.as_bytes()).ok();
+    let fingerprint = fingerprint.and_then(|bytes| bytes.try_into().ok());
+    let fingerprint = fingerprint.ok_or(Reason::Failed)?;
+    let name = browser_name(server);
+    let answer = if far.joined {
+        Answer::Join { name: &name }
+    } else {
+        Answer::Hello {
+            device: &far.device,
+        }
+    };
+    let patience = server.times.dial;
+    dial::connect(&far.order(), fingerprint, &far.key, answer, patience).await
+}
+
+/// When the agent at the other end started.
+async fn started(socket: &mut dial::Socket) -> Option<i64> {
+    let call = Call {
+        id: 1,
+        request: Request::Status,
+    };
+    let call = serde_json::to_string(&call).ok()?;
+    socket.send(Frame::text(call)).await.ok()?;
+    loop {
+        match socket.next().await?.ok()? {
+            Frame::Text(text) => {
+                let message: Value = serde_json::from_str(&text).ok()?;
+                if message["type"] == "reply" && message["id"] == 1 {
+                    return message["reply"]["value"]["started"].as_i64();
+                }
+            }
+            Frame::Ping(_) | Frame::Pong(_) => {}
+            _ => return None,
+        }
+    }
+}
+
+/// Whether what says over SSH that it is `known` is that machine. Anybody can learn a certificate,
+/// but the millisecond in which the agent started is only told to those whom it lets in. So this asks
+/// `known` itself, whose certificate is pinned.
+pub async fn is_same(server: &Server, known: &Machine, said: Option<i64>) -> bool {
+    if said.is_none() || known.key.is_empty() || known.hosts.is_empty() {
+        return false;
+    }
+    let ask = async {
+        let mut connected = reach(server, known).await.ok()?;
+        started(&mut connected.socket).await
+    };
+    matches!(timeout(COMPARE, ask).await, Ok(found) if found == said)
+}
+
+/// The ID of the entry that has only SSH and is the machine of this connection, as in [`is_same`].
+async fn over_ssh(server: &Server, fingerprint: &str, socket: &mut dial::Socket) -> Option<String> {
+    let said: Vec<(String, i64)> = {
+        let said = server.said.lock().unwrap();
+        let same = said
+            .iter()
+            .filter(|(_, one)| one.fingerprint == fingerprint);
+        same.map(|(id, one)| (id.clone(), one.started)).collect()
+    };
+    if said.is_empty() {
+        return None;
+    }
+    // Short, as the request that adds a machine has to be answered in time.
+    let ask = timeout(Duration::from_secs(1), started(socket));
+    let started = ask.await.ok()??;
+    let mut said = said.into_iter();
+    said.find(|(_, one)| *one == started).map(|(id, _)| id)
+}
+
+/// Another one than `id` with this certificate: one that has shown it before one that only said so.
+fn position_of_other(machines: &[Machine], id: &str, fingerprint: &str) -> Option<usize> {
+    let others = machines.iter().enumerate().filter(|(_, one)| {
+        // Two that have not said theirs are not the same one.
+        !fingerprint.is_empty() && one.fingerprint == fingerprint && one.id != id
+    });
+    let first = others.min_by_key(|(_, one)| one.key.is_empty());
+    first.map(|(index, _)| index)
+}
+
 /// Why a machine could not be added.
 pub enum NotPaired {
     /// It is this computer.
@@ -118,15 +211,20 @@ pub async fn pair(server: &Server, link: &str) -> Result<Machine, NotPaired> {
     let fingerprint = BASE64URL_NOPAD.encode(&link.fingerprint);
     // The same key again, so that the machine knows it is the same device.
     let known = server.store.machine_with(&fingerprint);
-    let key = key_for(known.map_err(NotPaired::State)?.as_ref())?;
+    let known = known.map_err(NotPaired::State)?;
+    let key = key_for(known.as_ref())?;
     let answer = Answer::Pair {
         code: &link.code,
         name: &browser_name(server),
     };
     let dial = server.times.dial;
-    let connected = dial::connect(&link.hosts, link.fingerprint, &key, answer, dial)
+    let mut connected = dial::connect(&link.hosts, link.fingerprint, &key, answer, dial)
         .await
         .map_err(NotPaired::Refused)?;
+    let same = match known {
+        Some(_) => None,
+        None => over_ssh(server, &fingerprint, &mut connected.socket).await,
+    };
     let machine = Machine {
         id: String::new(),
         name: link.name,
@@ -139,7 +237,8 @@ pub async fn pair(server: &Server, link: &str) -> Result<Machine, NotPaired> {
         joined: false,
         apart: false,
     };
-    server.store.keep_machine(machine).map_err(NotPaired::State)
+    let kept = server.store.keep_machine(machine, same.as_deref());
+    kept.map_err(NotPaired::State)
 }
 
 /// Adds a machine of Tailscale that lets this computer in without pairing.
@@ -168,9 +267,13 @@ pub async fn join(server: &Server, host: &str) -> Result<Machine, NotPaired> {
     let key = key_for(known.as_ref())?;
     let name = browser_name(server);
     let join = dial::greet(opened, &key, Answer::Join { name: &name });
-    let connected = match timeout_at(deadline, join).await {
+    let mut connected = match timeout_at(deadline, join).await {
         Ok(connected) => connected.map_err(NotPaired::Refused)?,
         Err(_) => return Err(offline),
+    };
+    let same = match known {
+        Some(_) => None,
+        None => over_ssh(server, &fingerprint, &mut connected.socket).await,
     };
     let welcome = connected.welcome;
     let before: Vec<String> = iter::once(connected.host.clone())
@@ -194,7 +297,8 @@ pub async fn join(server: &Server, host: &str) -> Result<Machine, NotPaired> {
         ssh: None,
         apart: false,
     };
-    server.store.keep_machine(machine).map_err(NotPaired::State)
+    let kept = server.store.keep_machine(machine, same.as_deref());
+    kept.map_err(NotPaired::State)
 }
 
 /// The key that the entry has, or a new one.
@@ -304,6 +408,7 @@ impl Server {
 
     /// Forgets the machine, also one that waits. False when there is no such machine.
     pub fn forget_machine(&self, id: &str) -> Result<bool, String> {
+        self.said.lock().unwrap().remove(id);
         let mut waiting = self.waiting.lock().unwrap();
         Ok(waiting.remove(id).is_some() || self.store.forget_machine(id)?)
     }
@@ -337,21 +442,22 @@ impl Store {
     /// Another one than `id` with this certificate, also when it only said so.
     pub fn other_with(&self, id: &str, fingerprint: &str) -> Result<Option<Machine>, String> {
         self.machines_file(|machines| {
-            let mut all = machines.iter();
-            // Two that have not said theirs are not the same one.
-            all.find(|one| {
-                !fingerprint.is_empty() && one.fingerprint == fingerprint && one.id != id
-            })
-            .cloned()
+            position_of_other(machines, id, fingerprint).map(|other| machines[other].clone())
         })
     }
 
     /// Adds a machine, which gets an ID. One that is added again keeps its entry, with its ID,
-    /// its name and its way over SSH.
-    pub fn keep_machine(&self, machine: Machine) -> Result<Machine, String> {
+    /// its name and its way over SSH. So does `same`, the entry that had only SSH until now.
+    pub fn keep_machine(&self, machine: Machine, same: Option<&str>) -> Result<Machine, String> {
         self.machines_file(|machines| {
-            let mut all = machines.iter_mut();
-            match all.find(|one| one.has_shown(&machine.fingerprint)) {
+            let shown = machines
+                .iter()
+                .position(|one| one.has_shown(&machine.fingerprint));
+            let known = shown.or_else(|| {
+                let mut all = machines.iter();
+                all.position(|one| one.key.is_empty() && Some(one.id.as_str()) == same)
+            });
+            match known.map(|index| &mut machines[index]) {
                 Some(known) => {
                     *known = Machine {
                         id: known.id.clone(),
@@ -379,19 +485,22 @@ impl Store {
     }
 
     /// Notes the certificate that a machine named over SSH. When another entry has it, that one
-    /// gets the way over SSH, this one is gone, and the ID of the other one is returned. The user has
-    /// to agree to that before, see [`crate::ssh::is_same`].
-    pub fn seen_over_ssh(&self, id: &str, fingerprint: &str) -> Result<Option<String>, String> {
+    /// gets the way over SSH, this one is gone, and the ID of the other one is returned. Before that,
+    /// it `is_proven` by [`is_same`], or the user has agreed, see [`crate::ssh::is_same`].
+    pub fn seen_over_ssh(
+        &self,
+        id: &str,
+        fingerprint: &str,
+        is_proven: bool,
+    ) -> Result<Option<String>, String> {
         self.machines_file(|machines| {
             let index = machines.iter().position(|one| one.id == id)?;
             // With a key, the certificate is pinned, and a program over SSH cannot change that.
             let one = &machines[index];
-            if fingerprint.is_empty() || !one.key.is_empty() || one.apart {
+            if fingerprint.is_empty() || !one.key.is_empty() || (one.apart && !is_proven) {
                 return None;
             }
-            let mut others = machines.iter();
-            let other = others.position(|one| one.id != id && one.fingerprint == fingerprint);
-            let Some(other) = other else {
+            let Some(other) = position_of_other(machines, id, fingerprint) else {
                 fingerprint.clone_into(&mut machines[index].fingerprint);
                 return None;
             };

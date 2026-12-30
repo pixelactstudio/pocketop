@@ -14,6 +14,7 @@ import { Icon, RingWithDot, SystemLine, Words } from './parts.tsx';
 import { useScale } from './prefs.ts';
 import type { Machine } from './session.ts';
 import { useAnswer, useMachine, useNow, useStatus, useTitle, useWidth } from './use.ts';
+import { waysTo, waysWords } from './ways.ts';
 import { TROUBLE, troubleOf, troubleSaid, worst } from './words.ts';
 
 const NEEDS = { cpu: true, memory: true, disks: true, networks: true, temperatures: true };
@@ -78,6 +79,7 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
   const seen = live.time ? `, seen ${clock(live.time)}` : '';
   const gone = trouble && (trouble === 'connecting' ? (hasValues ? null : 'Connecting') : TROUBLE[trouble].short + seen);
   const diskName = disk && clean(disk.mount);
+  const ways = waysWords(waysTo(machine, state));
 
   const label = [
     machine.name,
@@ -90,6 +92,7 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
     !isOld && physical.length > 0 && `${down!.number} ${down!.unit} down, ${up!.number} ${up!.unit} up`,
     !isOld && sensor && heat(sensor.celsius, scale),
     !isOld && hasValues && `up ${uptime(live.uptimeSecs)}`,
+    ways && `connected over ${ways}`,
   ];
 
   return (
@@ -108,6 +111,11 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
         <span className="names">
           <span className="name">{clean(machine.name)}</span>
           {status ? <SystemLine system={clean(status.system)} kernel={status.kernel && clean(status.kernel)} /> : null}
+          {ways ? (
+            <span className="ways" title="How this page reaches it">
+              {ways}
+            </span>
+          ) : null}
         </span>
       </span>
       <span className="graph">

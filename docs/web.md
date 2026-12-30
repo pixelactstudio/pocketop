@@ -173,9 +173,11 @@ one up.
 
 The machine is added once Pocketop has answered there. Until then it is not in your list.
 
-A machine that is paired and has SSH too is reached at its addresses first, and over SSH when those do not
-answer or do not let this computer in. When a server turns out to be a machine of your list, the page asks
-whether to join them.
+A machine is in your list once, also when you add it both over SSH and from Tailscale or with a link. It is
+reached at its addresses first, and over SSH when those do not answer or do not let this computer in. When an
+address answers again, the page goes back to it within about a minute. The list says which way is in use,
+such as **Tailscale, also SSH**, and **Settings** of the machine names them all. When Pocketop cannot tell
+whether a server is a machine of your list, the page [asks](security.md#over-ssh).
 
 ### With a link
 

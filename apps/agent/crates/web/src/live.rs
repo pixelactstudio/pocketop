@@ -8,7 +8,6 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use data_encoding::BASE64URL_NOPAD;
 use futures_util::{SinkExt, StreamExt};
 use hyper::header::HeaderMap;
 use pocketop_core::protocol::{Access, Call, LEVEL, Permissions, Reply, Request};
@@ -22,8 +21,8 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
-use crate::dial::{self, Answer, Reason};
-use crate::machines::{self, Machine};
+use crate::dial::{self, Reason};
+use crate::machines::{self, Machine, Said};
 use crate::{MAX_PER_MACHINE, Server, Times, http, ssh, store};
 
 /// The ID of this computer.
@@ -54,6 +53,9 @@ enum Greeting<'a> {
         permissions: Permissions,
         host_name: &'a str,
         level: u32,
+        /// The address or, over SSH, the destination that led there. None for this computer.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        via: Option<&'a str>,
     },
     Denied {
         reason: Reason,
@@ -165,6 +167,7 @@ async fn local(
         permissions: ALL,
         host_name: &server.host_name,
         level: LEVEL,
+        via: None,
     };
     let (calls, mut inbox) = mpsc::channel::<String>(1);
     let (outbox, lines) = mpsc::channel(1);
@@ -226,23 +229,8 @@ async fn remote(
             None => deny(socket, Reason::Failed).await,
         };
     }
-    let fingerprint = BASE64URL_NOPAD.decode(far.fingerprint.as_bytes()).ok();
-    let Some(fingerprint) = fingerprint.and_then(|bytes| bytes.try_into().ok()) else {
-        return deny(socket, Reason::Failed).await;
-    };
-    let hosts = far.order();
-    let name = machines::browser_name(server);
-    let answer = if far.joined {
-        Answer::Join { name: &name }
-    } else {
-        Answer::Hello {
-            device: &far.device,
-        }
-    };
     let connected = tokio::select! {
-        connected = dial::connect(&hosts, fingerprint, &far.key, answer, server.times.dial) => {
-            connected
-        }
+        connected = machines::reach(server, far) => connected,
         () = gone.as_mut() => return Ok(()),
         // The page says nothing before it is answered, so it has left.
         () = left(&mut socket) => return Ok(()),
@@ -270,6 +258,7 @@ async fn remote(
         permissions: connected.welcome.permissions,
         host_name: &connected.welcome.host_name,
         level: connected.welcome.level,
+        via: Some(&connected.host),
     };
     let (calls, inbox) = mpsc::channel(1);
     let (outbox, lines) = mpsc::channel(1);
@@ -328,16 +317,25 @@ async fn over_ssh(
         level,
         host_name,
         fingerprint,
+        started,
         passwords,
     } = session;
     let fingerprint = fingerprint.unwrap_or_default();
     let known = match server.store.other_with(&far.id, &fingerprint) {
-        // One with a key stays what it is, whatever the other side says, and one that the user has
-        // told apart stays so.
-        Ok(known) => known.filter(|_| far.key.is_empty() && !far.apart),
+        // One with a key stays what it is, whatever the other side says.
+        Ok(known) => known.filter(|_| far.key.is_empty()),
         Err(problem) => return broken(socket, &problem).await,
     };
-    if let Some(known) = known {
+    let is_proven = match &known {
+        Some(known) => tokio::select! {
+            is_same = machines::is_same(server, known, started) => is_same,
+            () = gone.as_mut() => return Ok(()),
+            () = left(&mut socket) => return Ok(()),
+        },
+        None => false,
+    };
+    // One that the user has told apart stays so, unless it is proven.
+    if let Some(known) = known.filter(|_| !is_proven && !far.apart) {
         let is_same = tokio::select! {
             is_same = ssh::is_same(server, &mut socket, &known.name) => is_same,
             () = gone.as_mut() => return Ok(()),
@@ -352,7 +350,7 @@ async fn over_ssh(
             Err(failed) => return failed_ssh(socket, failed).await,
         }
     }
-    let moved = match server.store.seen_over_ssh(&far.id, &fingerprint) {
+    let moved = match server.store.seen_over_ssh(&far.id, &fingerprint, is_proven) {
         Ok(moved) => moved,
         Err(problem) => return broken(socket, &problem).await,
     };
@@ -370,6 +368,14 @@ async fn over_ssh(
         let denied = json!({ "type": "denied", "reason": Reason::Moved, "machine": machine });
         return refuse(socket, &denied).await;
     }
+    // For when it is added at an address too.
+    if let Some(started) = started.filter(|_| far.key.is_empty() && !fingerprint.is_empty()) {
+        let said = Said {
+            fingerprint,
+            started,
+        };
+        server.said.lock().unwrap().insert(far.id.clone(), said);
+    }
     let welcome = Greeting::Welcome {
         // This way the browser is no device there, also when it is paired. No ID has these letters.
         device: "ssh",
@@ -377,6 +383,7 @@ async fn over_ssh(
         permissions: ALL,
         host_name: host_name.as_ref().unwrap_or(&far.name),
         level,
+        via: Some(destination),
     };
     let (calls, mut inbox) = mpsc::channel::<String>(1);
     let (outbox, lines) = mpsc::channel(1);
@@ -402,9 +409,36 @@ async fn over_ssh(
             () = complaints => {}
         }
     };
+    // The page connects again by itself, and then the address comes first.
+    let gone = pin!(async {
+        tokio::select! {
+            () = gone => {}
+            () = answers_again(server, &far.id) => {}
+        }
+    });
     let ended = relay(server, socket, welcome, calls, lines, backend, gone).await;
     let _ = child.kill().await;
     ended
+}
+
+/// Done when the machine lets this computer in at one of its addresses, which it may have got
+/// meanwhile.
+async fn answers_again(server: &Server, id: &str) {
+    loop {
+        sleep(server.times.direct).await;
+        let Ok(Some(far)) = server.machine(id) else {
+            continue;
+        };
+        if far.key.is_empty() || far.hosts.is_empty() {
+            continue;
+        }
+        match machines::reach(server, &far).await {
+            Ok(_) => return,
+            Err(Reason::Offline) => {}
+            // It says no, and counts each attempt.
+            Err(_) => pending().await,
+        }
+    }
 }
 
 async fn failed_ssh(

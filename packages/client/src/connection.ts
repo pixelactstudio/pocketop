@@ -239,6 +239,8 @@ export type State = {
   host: string | null;
   /** Where the machine says that it can be reached, for the next time. Empty when it does not say. */
   hosts: string[];
+  /** What `pocketop web` reaches it by: `host:port`, or where SSH goes when `device` is `ssh`. */
+  via: string | null;
   /** Goes up when this app may have changed rules or receivers, so that lists are asked for again. */
   edits: number;
   live: Live;
@@ -396,6 +398,7 @@ export class Connection {
     tooOldFor: [],
     host: null,
     hosts: [],
+    via: null,
     edits: 0,
     live: NOTHING,
     trend: [],
@@ -777,7 +780,7 @@ export class Connection {
     this.#retry = setTimeout(() => this.#open(0), pause);
   }
 
-  #welcome({ device, permissions, hostName, level, hosts: said }: Welcome, host: string): void {
+  #welcome({ device, permissions, hostName, level, hosts: said, via }: Welcome, host: string): void {
     this.#since = Date.now();
     if (this.#broke) this.used.again++;
     this.#broke = false;
@@ -815,6 +818,7 @@ export class Connection {
       tooOldFor: tooOldFor(level ?? 1, old),
       host,
       hosts,
+      via: via ?? null,
       hostName,
       device,
       agent: true,
