@@ -7,17 +7,19 @@ import { inSteps } from '@pocketop/client/fired.ts';
 import { date, energy, midnight, money } from '@pocketop/client/format.ts';
 
 
+import Devices from '@/app/settings/devices';
 import LockSettings from '@/app/settings/lock';
 import WhatIsNew from '@/app/settings/news';
 import Notifications from '@/app/settings/notifications';
 import Report from '@/app/settings/report';
+import ShareMachines from '@/app/settings/share';
 import Updates from '@/app/settings/update';
 import Usage from '@/app/settings/usage';
 import Widgets from '@/app/settings/widgets';
 import { NEWS, timeOf } from '@/lib/news';
 import { CURRENCIES, locksWhen, priceOf, tellsWhat, widgetsRead } from '@/lib/settings';
 import { phoneSends } from '@/lib/telemetry';
-import { getMachines } from '@/machines';
+import { getMachines, useMachines } from '@/machines';
 import { changeSettings, useSettings } from '@/settings';
 import { useConsent } from '@/telemetry';
 import { Field, OptionRow } from '@/ui/alerts';
@@ -49,6 +51,8 @@ type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
 const PAGES: Record<string, () => ReactElement> = {
   notifications: Notifications,
   widgets: Widgets,
+  share: ShareMachines,
+  devices: Devices,
   lock: LockSettings,
   usage: Usage,
   update: Updates,
@@ -83,6 +87,7 @@ function List() {
   const newer = useNewer();
   const update = useUpdateLine();
   const now = useNow();
+  const hasMachines = useMachines().length > 0;
   const [open, setOpen] = useState<Open>(null);
   const [android, setAndroid] = useState(lookAtAndroid);
   useBack(() => setAndroid(lookAtAndroid()));
@@ -171,6 +176,25 @@ function List() {
             onPress={() => go('update')}
           />
         </View>
+        {hasMachines ? (
+          <View>
+            <SectionTitle title="Your devices" />
+            <ListRow
+              icon="share"
+              title="Show on another device"
+              second="One link for your machines"
+              selected={is('share')}
+              onPress={() => go('share')}
+            />
+            <ListRow
+              icon="laptop"
+              title="Devices"
+              second="What gets into your machines"
+              selected={is('devices')}
+              onPress={() => go('devices')}
+            />
+          </View>
+        ) : null}
         <View>
           <SectionTitle title="About Pocketop" />
           <Pressable onPress={tapped}>
