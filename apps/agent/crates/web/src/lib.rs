@@ -139,6 +139,8 @@ struct Server {
     /// Places for those to each other machine, by its ID.
     per_machine: Mutex<HashMap<String, Arc<Semaphore>>>,
     passwords: Mutex<ssh::Kept>,
+    /// Machines to add over SSH, by ID, until Pocketop has answered there. Then they are in the store.
+    waiting: Mutex<HashMap<String, machines::Machine>>,
     /// Held while `ssh` logs in to a machine, by its ID.
     logins: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// True once the server stops. It also counts as changed after a logout or a removed machine,
@@ -171,6 +173,7 @@ impl Server {
             live: Semaphore::new(MAX_LIVE),
             per_machine: Mutex::default(),
             passwords: Mutex::default(),
+            waiting: Mutex::default(),
             logins: Mutex::default(),
             changed: watch::Sender::new(false),
         }

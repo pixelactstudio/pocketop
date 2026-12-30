@@ -118,7 +118,7 @@ pub async fn talk(
         WebSocketStream::from_raw_socket(stream, Role::Server, Some(limits(MAX_CALL))).await;
     let far = match machine {
         THIS => None,
-        id => match server.store.machine(id) {
+        id => match server.machine(id) {
             Ok(Some(found)) => Some(found),
             Ok(None) => return deny(socket, Reason::Unknown).await,
             Err(problem) => return broken(socket, &problem).await,
@@ -131,7 +131,7 @@ pub async fn talk(
     let gone = async {
         while !*changed.borrow_and_update()
             && matches!(server.knows(&token), Ok(true))
-            && (machine == THIS || matches!(server.store.machine(machine), Ok(Some(_))))
+            && (machine == THIS || matches!(server.machine(machine), Ok(Some(_))))
         {
             tokio::select! {
                 seen = changed.changed() => if seen.is_err() {
@@ -303,7 +303,7 @@ async fn over_ssh(
         () = left(&mut socket) => return Ok(()),
     };
     // It may have become another one while this waited.
-    match server.store.machine(&far.id) {
+    match server.machine(&far.id) {
         Ok(Some(_)) => {}
         Ok(None) => return deny(socket, Reason::Unknown).await,
         Err(problem) => return broken(socket, &problem).await,
@@ -316,6 +316,9 @@ async fn over_ssh(
         Ok(session) => session,
         Err(failed) => return failed_ssh(socket, failed).await,
     };
+    if let Err(problem) = server.has_answered(&far.id) {
+        return broken(socket, &problem).await;
+    }
     let ssh::Session {
         mut child,
         mut stdin,

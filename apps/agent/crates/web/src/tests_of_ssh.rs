@@ -160,12 +160,15 @@ async fn logs_in_and_passes_messages() {
     let (status, added) = post().await;
     let id = added["id"].as_str().unwrap();
     let expected = json!({ "id": id, "name": "box", "ssh": "me@box:2222" });
-    assert_eq!((status, &added), (200, &expected));
+    let mut waiting = expected.clone();
+    waiting["waiting"] = json!(true);
+    assert_eq!((status, &added), (200, &waiting));
     // The same destination again is the same entry.
-    assert_eq!(post().await, (200, expected.clone()));
-    assert_eq!(machine.machines(&token).await[1..], [expected]);
+    assert_eq!(post().await, (200, waiting));
 
     let (mut socket, welcome) = machine.welcome(&token, id).await;
+    assert_eq!(post().await, (200, expected.clone()));
+    assert_eq!(machine.machines(&token).await[1..], [expected]);
     assert_eq!(
         welcome,
         json!({
@@ -384,6 +387,31 @@ async fn says_why_ssh_did_not_work() {
 }
 
 #[tokio::test]
+async fn a_machine_is_kept_once_pocketop_has_answered_there() {
+    let machine = ssh("echo 'sh: pocketop: not found' >&2; exit 127").await;
+    let token = machine.login().await;
+    let id = add(&machine, &token).await;
+    let failed = next(&mut connect(&machine, &token, &id).await).await;
+    assert_eq!(failed["reason"], "sshMissing");
+    assert_eq!(machine.machines(&token).await.len(), 1);
+
+    // Installed there now. The same entry can be tried again.
+    fs::write(
+        machine.dir.0.join("ssh.sh"),
+        SHELL
+            .replace("{DIR}", machine.dir.0.to_str().unwrap())
+            .replace("{FINGERPRINT}", "null")
+            + "there",
+    )
+    .unwrap();
+    assert_eq!(add(&machine, &token).await, id);
+    let mut socket = connect(&machine, &token, &id).await;
+    welcomed(&mut socket).await;
+    assert_eq!(machine.machines(&token).await[1]["id"], json!(id));
+    assert_eq!(add(&machine, &token).await, id, "it is there already");
+}
+
+#[tokio::test]
 async fn ssh_ends_when_it_hangs_or_the_page_leaves() {
     let times = Times {
         ssh: SHORT,
@@ -464,10 +492,11 @@ async fn nothing_from_the_page_becomes_an_option() {
 
     // Also not through the file.
     let id = add(&machine, &token).await;
+    welcomed(&mut connect(&machine, &token, &id).await).await;
     machine.change_file("ssh", json!("-oProxyCommand=x"));
     let (_, answer) = machine.welcome(&token, &id).await;
     assert_eq!(Some(answer), denied("failed"));
-    assert!(lines(&machine, "args").is_empty());
+    assert_eq!(lines(&machine, "args").len(), 1);
 }
 
 #[tokio::test]

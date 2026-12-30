@@ -472,13 +472,21 @@ async fn add(server: &Server, request: Request<Incoming>) -> Response<Body> {
     let added = match what {
         Add::Link(link) => machines::pair(server, &link).await,
         Add::Tailscale(host) => machines::join(server, &host).await,
-        // Only saved. Whether it works shows on the live connection, where SSH can ask.
+        // Whether it works shows on the live connection, where SSH can ask.
         Add::Ssh(destination) => {
             let Some(to) = ssh::destination(&destination) else {
                 return error(StatusCode::BAD_REQUEST, "destination");
             };
-            let added = server.store.add_ssh(&destination, &clean(to.host));
-            added.map_err(NotPaired::State)
+            return match server.add_ssh(&destination, &clean(to.host)) {
+                Ok((machine, is_waiting)) => {
+                    let mut body = machine.public();
+                    if is_waiting {
+                        body["waiting"] = json!(true);
+                    }
+                    json(StatusCode::OK, &body)
+                }
+                Err(problem) => broken(&problem),
+            };
         }
         Add::This(true) => {
             return match server.store.hide(false) {
@@ -528,7 +536,7 @@ async fn rename(server: &Server, request: Request<Incoming>, id: &str) -> Respon
 }
 
 fn remove(server: &Server, id: &str) -> Response<Body> {
-    match server.store.forget_machine(id) {
+    match server.forget_machine(id) {
         Ok(true) => {
             server
                 .passwords

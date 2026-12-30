@@ -257,6 +257,58 @@ async fn is_listened_on(server: &Server, hosts: &[String]) -> bool {
     })
 }
 
+impl Server {
+    /// One of the list, or one that waits for its first answer over SSH.
+    pub fn machine(&self, id: &str) -> Result<Option<Machine>, String> {
+        let waiting = self.waiting.lock().unwrap().get(id).cloned();
+        waiting.map_or_else(|| self.store.machine(id), |one| Ok(Some(one)))
+    }
+
+    /// The machine that SSH reaches at `destination`, and whether it is new. A new one only waits for
+    /// a connection, which can ask for a password, and is in no list until Pocketop answers there.
+    pub fn add_ssh(&self, destination: &str, name: &str) -> Result<(Machine, bool), String> {
+        let is_it = |one: &Machine| one.ssh.as_deref() == Some(destination);
+        let mut waiting = self.waiting.lock().unwrap();
+        if let Some(known) = self.store.machines()?.into_iter().find(is_it) {
+            return Ok((known, false));
+        }
+        if let Some(again) = waiting.values().find(|one| is_it(one)) {
+            return Ok((again.clone(), true));
+        }
+        let machine = Machine {
+            id: new_id(),
+            name: name.to_owned(),
+            fingerprint: String::new(),
+            hosts: Vec::new(),
+            device: String::new(),
+            key: String::new(),
+            last: None,
+            ssh: Some(destination.to_owned()),
+            joined: false,
+            apart: false,
+        };
+        waiting.insert(machine.id.clone(), machine.clone());
+        Ok((machine, true))
+    }
+
+    /// Pocketop has answered there over SSH, so it is one of the list from now on.
+    pub fn has_answered(&self, id: &str) -> Result<(), String> {
+        let mut waiting = self.waiting.lock().unwrap();
+        // Kept before it stops waiting, so that a file that cannot be written loses nothing.
+        if let Some(machine) = waiting.get(id) {
+            self.store.keep_ssh(machine.clone())?;
+            waiting.remove(id);
+        }
+        Ok(())
+    }
+
+    /// Forgets the machine, also one that waits. False when there is no such machine.
+    pub fn forget_machine(&self, id: &str) -> Result<bool, String> {
+        let mut waiting = self.waiting.lock().unwrap();
+        Ok(waiting.remove(id).is_some() || self.store.forget_machine(id)?)
+    }
+}
+
 impl Store {
     fn machines_data<T>(&self, change: impl FnOnce(&mut Data) -> T) -> Result<T, String> {
         self.change(FILE, "add your machines again", change)
@@ -321,28 +373,9 @@ impl Store {
         })
     }
 
-    /// Adds a machine that SSH reaches at `destination`, unless there is one.
-    pub fn add_ssh(&self, destination: &str, name: &str) -> Result<Machine, String> {
-        self.machines_file(|machines| {
-            let mut all = machines.iter();
-            if let Some(known) = all.find(|one| one.ssh.as_deref() == Some(destination)) {
-                return known.clone();
-            }
-            let machine = Machine {
-                id: new_id(),
-                name: name.to_owned(),
-                fingerprint: String::new(),
-                hosts: Vec::new(),
-                device: String::new(),
-                key: String::new(),
-                last: None,
-                ssh: Some(destination.to_owned()),
-                joined: false,
-                apart: false,
-            };
-            machines.push(machine.clone());
-            machine
-        })
+    /// Keeps a machine that has answered over SSH.
+    fn keep_ssh(&self, machine: Machine) -> Result<(), String> {
+        self.machines_file(|machines| machines.push(machine))
     }
 
     /// Notes the certificate that a machine named over SSH. When another entry has it, that one
