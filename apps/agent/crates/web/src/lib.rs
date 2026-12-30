@@ -4,6 +4,7 @@
 //! docs/security.md.
 
 mod always;
+mod askpass;
 mod dial;
 mod found;
 mod http;
@@ -38,6 +39,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 pub use always::{turn_off, turn_on};
+pub use askpass::askpass;
 use store::Store;
 pub use tailscale::{turn_off as tailscale_off, turn_on as tailscale_on};
 
