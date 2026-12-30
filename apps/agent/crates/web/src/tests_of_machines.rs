@@ -105,8 +105,11 @@ impl Far {
     }
 
     /// A pairing link, as `pocketop pair` shows it.
-    fn link(&self, permissions: Permissions) -> String {
-        self.remote.pair(None, permissions).unwrap().link
+    pub fn link(&self, permissions: Permissions) -> String {
+        self.remote
+            .pair(None, None, None, permissions)
+            .unwrap()
+            .link
     }
 
     /// Waits for connections to end.

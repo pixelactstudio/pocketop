@@ -289,8 +289,13 @@ impl Agent {
                 Reply::Done
             }
             Request::PairingOptions => Reply::PairingOptions(self.pairing_options()?),
-            Request::Pair { route, permissions } => {
-                Reply::Pairing(self.needed_remote()?.pair(route, permissions)?)
+            Request::Pair {
+                route,
+                networks,
+                permissions,
+            } => {
+                let remote = self.needed_remote()?;
+                Reply::Pairing(remote.pair(route, networks, None, permissions)?)
             }
             Request::Devices => Reply::Devices(self.needed_remote()?.devices()),
             Request::SetPermissions {

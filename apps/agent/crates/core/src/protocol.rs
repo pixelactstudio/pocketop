@@ -27,7 +27,8 @@ pub const VERSION: u32 = 1;
 /// 6: the request `whyAt`.
 /// 7: the metrics for how worn a battery is.
 /// 8: the metrics for the health of a disk.
-pub const LEVEL: u32 = 8;
+/// 9: `pair` names networks.
+pub const LEVEL: u32 = 9;
 
 wire! {
     /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.
@@ -256,6 +257,9 @@ wire! {
 
     pub struct PairingNetwork {
         pub route: Route,
+        /// `tailscale`, `lan` or the name of an interface, as `pair` takes it.
+        #[serde(default)]
+        pub name: String,
         /// Of this machine, without a port.
         pub address: String,
     }
@@ -450,9 +454,13 @@ pub enum Request {
     },
     /// Over which networks a device could be paired.
     PairingOptions,
-    /// Without a `route`, the agent takes the best network there is.
+    /// Without `networks` and `route`, the device can use Tailscale and the local network, as far as
+    /// the machine is in them. When a device asks, the networks that it uses itself.
     Pair {
         route: Option<Route>,
+        /// Names from `pairingOptions`. They count more than `route`.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        networks: Option<Vec<String>>,
         permissions: Permissions,
     },
     Devices,
@@ -848,6 +856,7 @@ mod tests {
         };
         let pair = Request::Pair {
             route: None,
+            networks: None,
             permissions: Permissions::default(),
         };
         let revoke = Request::Revoke { device: "1".into() };

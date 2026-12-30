@@ -845,9 +845,10 @@ The same as the [commands](commands.md#paired-devices) of these names. They need
 ```json
 { "id": 29, "request": { "type": "pairingOptions" } }
 { "type": "reply", "id": 29, "reply": { "type": "pairingOptions", "value": { "enabled": true, "networks": [
-  { "route": "tailscale", "address": "100.64.0.7" }, { "route": "lan", "address": "192.168.1.5" }
+  { "route": "tailscale", "name": "tailscale", "address": "100.64.0.7" },
+  { "route": "lan", "name": "lan", "address": "192.168.1.5" }
 ] } } }
-{ "id": 30, "request": { "type": "pair", "route": "tailscale", "permissions": { "kill": false, "services": false, "alerts": false } } }
+{ "id": 30, "request": { "type": "pair", "route": null, "networks": ["tailscale", "lan"], "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "type": "reply", "id": 30, "reply": { "type": "pairing", "value": { "link": "pocketop://pair?v=1&h=100.64.0.7:7677&f=…&c=…&n=workstation", "expires": 1767225900000 } } }
 { "id": 31, "request": { "type": "devices" } }
 { "type": "reply", "id": 31, "reply": { "type": "devices", "value": [{
@@ -858,7 +859,8 @@ The same as the [commands](commands.md#paired-devices) of these names. They need
 { "id": 33, "request": { "type": "revoke", "device": "63f2f2255d2f" } }
 ```
 
-`networks` are those that a device can use now. `pair` takes one of them as `route`, or the first one for `null`, and
+`networks` are those that a device can use now. `pair` takes any of their names. Without `networks`, the device can use
+Tailscale and the local network, as far as the machine is in them. `route` is the older way to name one of these two.
 `setPermissions` sets all rights at once.
 
 Show the `link` as a QR code. It works once and is as good as a password, so do not store it. `logs` lets a phone
@@ -1291,6 +1293,8 @@ export type Pairing = {
 
 export type PairingNetwork = {
   route: Route;
+  /** `tailscale`, `lan` or the name of an interface, as `pair` takes it. */
+  name: string;
   /** Of this machine, without a port. */
   address: string;
 };
@@ -1644,7 +1648,13 @@ export type Request =
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
   | { type: "pairingOptions" }
-  | { type: "pair"; route: Route | null; permissions: Permissions }
+  | {
+      type: "pair";
+      route: Route | null;
+      /** Names from `pairingOptions`. They count more than `route`. */
+      networks?: Array<string> | null;
+      permissions: Permissions;
+    }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }
   | { type: "revoke"; device: string };

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tokio::sync::oneshot;
 
-use crate::{base64url, private};
+use crate::{base64url, name_of, private};
 
 pub const FILE: &str = "devices.json";
 
@@ -82,6 +82,10 @@ pub struct Known {
     /// The network it was paired for.
     #[serde(default = "before_routes")]
     route: Route,
+    /// All of the networks it was paired for, by name. Empty from an older version, which only
+    /// kept `route`. That stays for going back to one.
+    #[serde(default)]
+    networks: Vec<String>,
     paired: i64,
     last_seen: Option<i64>,
     /// What the file says about `last_seen`.
@@ -94,9 +98,18 @@ fn before_routes() -> Route {
     Route::Tailscale
 }
 
+impl Known {
+    fn networks(&self) -> Vec<String> {
+        if self.networks.is_empty() {
+            return vec![name_of(self.route).into()];
+        }
+        self.networks.clone()
+    }
+}
+
 struct Pairing {
     code: [u8; 16],
-    route: Route,
+    networks: Vec<String>,
     permissions: Permissions,
     expires: i64,
     /// Setting the clock back must not make the code live longer.
@@ -303,11 +316,19 @@ impl Gate {
         public_key: Vec<u8>,
         name: String,
     ) -> Result<Known, Denied> {
-        let (route, permissions) = match &state.pairing {
+        let (networks, permissions) = match &state.pairing {
             Some(pairing) if pairing.is_open() && pairing.code.ct_eq(code).into() => {
-                (pairing.route, pairing.permissions)
+                (pairing.networks.clone(), pairing.permissions)
             }
             _ => return Err(Denied::Code),
+        };
+        let route = if networks
+            .iter()
+            .any(|name| name == name_of(Route::Tailscale))
+        {
+            Route::Tailscale
+        } else {
+            Route::Lan
         };
         let before = state.devices.clone();
         let device = match state
@@ -320,6 +341,7 @@ impl Gate {
                 known.name = name;
                 known.permissions = permissions;
                 known.route = route;
+                known.networks = networks;
                 known.paired = now();
                 known.last_seen = Some(now());
                 known.clone()
@@ -331,6 +353,7 @@ impl Gate {
                     public_key,
                     permissions,
                     route,
+                    networks,
                     paired: now(),
                     last_seen: Some(now()),
                     written: None,
@@ -355,12 +378,12 @@ impl Gate {
     }
 
     /// Makes a new code, which replaces the one before.
-    pub fn open_pairing(&self, route: Route, permissions: Permissions) -> ([u8; 16], i64) {
+    pub fn open_pairing(&self, networks: Vec<String>, permissions: Permissions) -> ([u8; 16], i64) {
         let code = random();
         let expires = now() + CODE_LIFETIME.as_millis() as i64;
         self.lock().pairing = Some(Pairing {
             code,
-            route,
+            networks,
             permissions,
             expires,
             opened: Instant::now(),
@@ -369,13 +392,19 @@ impl Gate {
     }
 
     /// The networks that devices come from, and the one of a pairing that is still open.
-    pub fn routes(&self) -> Vec<Route> {
+    pub fn networks(&self) -> Vec<String> {
         let state = self.lock();
         let pairing = state.pairing.iter().filter(|pairing| pairing.is_open());
-        let devices = state.devices.iter().map(|known| known.route);
+        let devices = state.devices.iter().flat_map(Known::networks);
         devices
-            .chain(pairing.map(|pairing| pairing.route))
+            .chain(pairing.flat_map(|pairing| pairing.networks.clone()))
             .collect()
+    }
+
+    /// The networks that this device uses. Nothing when it is not here.
+    pub fn networks_of(&self, id: &str) -> Vec<String> {
+        let state = self.lock();
+        state.known(id).map_or_else(Vec::new, Known::networks)
     }
 
     pub fn devices(&self) -> Vec<Device> {
@@ -400,8 +429,7 @@ impl Gate {
 
     pub fn permissions(&self, id: &str) -> Option<Permissions> {
         let state = self.lock();
-        let device = state.devices.iter().find(|known| known.id == id)?;
-        Some(device.permissions)
+        Some(state.known(id)?.permissions)
     }
 
     pub fn set_permissions(&self, id: &str, permissions: Permissions) -> Result<(), String> {
@@ -468,6 +496,10 @@ impl Gate {
 }
 
 impl State {
+    fn known(&self, id: &str) -> Option<&Known> {
+        self.devices.iter().find(|known| known.id == id)
+    }
+
     /// Ends all connections of a device.
     fn cut(&mut self, id: &str) {
         self.connections

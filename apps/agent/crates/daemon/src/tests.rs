@@ -587,6 +587,7 @@ async fn strange_questions_get_an_answer() {
     assert!(status.memory > 0 && status.database_bytes > 0);
     let pairing = Request::Pair {
         route: None,
+        networks: None,
         permissions: Permissions::default(),
     };
     let Reply::Failed(why) = ask(agent, &LOCAL, pairing).await else {

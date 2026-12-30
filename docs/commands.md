@@ -166,7 +166,7 @@ computer pairs the same way, and is a device too. A device can be named by its n
 | Command | Does |
 |---|---|
 | `pocketop pair` | Asks how the device connects and what it may do. Then it shows a QR code that works once, for five minutes |
-| `pocketop pair --tailscale`, `--lan` | Does not ask for the network |
+| `pocketop pair --tailscale`, `--lan`, `--network <interface>` | Does not ask for the network. Several can be given. `--network` names another private one, such as `wg0` |
 | `pocketop pair --allow-kill`, `--allow-services` | The device may end processes or restart services. Needs an administrator |
 | `pocketop pair --allow-alerts`, `--allow-logs`, `--allow-settings` | The device may change alerts and quiet hours, read the log, or change what is recorded. Needs an administrator |
 | `pocketop pair --enable` | Also turns access on in the [config](configuration.md#remote), if it is off there. Needs an administrator |
