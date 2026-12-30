@@ -387,6 +387,18 @@ async fn accept(shared: &Shared) -> io::Result<(TcpStream, SocketAddr)> {
 }
 
 impl Shared {
+    /// Where this device can reach the machine now, for its next connection.
+    fn hosts(&self, device: &str) -> Vec<String> {
+        let networks = self.networks.lock().unwrap();
+        let names = if is_auto(&self.config) {
+            self.gate.networks_of(device)
+        } else {
+            vec![self.config.interface.clone()]
+        };
+        let addresses = addresses_of(&networks, &names);
+        addresses.iter().map(SocketAddr::to_string).collect()
+    }
+
     /// Listens on the networks that are needed now, and again on those that have changed. Not while
     /// something accepts connections, because that holds on to the old listeners.
     fn follow(&self) {

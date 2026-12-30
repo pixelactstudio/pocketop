@@ -62,6 +62,8 @@ enum Greeting<'a> {
         host_name: &'a str,
         /// See [`LEVEL`].
         level: u32,
+        /// Where the device can reach this machine, in all networks it may use.
+        hosts: Vec<String>,
     },
     Denied {
         reason: Denied,
@@ -142,6 +144,7 @@ async fn talk(
         permissions: device.permissions,
         host_name: &shared.host_name,
         level: LEVEL,
+        hosts: shared.hosts(&device.id),
     };
     timeout(times.send, to.send(text(&welcome)?)).await??;
 

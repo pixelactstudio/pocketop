@@ -406,7 +406,8 @@ async fn a_device_pairs_talks_and_comes_back() {
                 "settings": false
             },
             "hostName": HOST_NAME,
-            "level": pocketop_core::protocol::LEVEL
+            "level": pocketop_core::protocol::LEVEL,
+            "hosts": [machine.remote.address().unwrap()]
         })
     );
 }

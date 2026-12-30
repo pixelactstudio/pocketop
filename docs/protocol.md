@@ -91,13 +91,18 @@ agent sends nothing about the machine until the device has signed a challenge.
        "settings": false
      },
      "hostName": "workstation",
-     "level": 6
+     "level": 9,
+     "hosts": ["100.64.0.7:7677", "192.168.1.5:7677"]
    }
    ```
 
    or `{ "type": "denied", "reason": "…" }`, and closes the connection. Reasons are `code` (wrong,
    used or expired), `unknown` (not paired or revoked), `signature`, `limit` (too many attempts)
    and `version` (the agent does not understand the message, or it breaks a rule of this page).
+
+`hosts` are the addresses where the device can reach the machine now, in the networks that it uses, at
+most 8. The app and `pocketop web` keep them for the next connection, so they also find the machine
+after an address has changed.
 
 The device sends nothing else until it has the answer. After `welcome`, it sends `Call` and the
 agent sends `Message`.
