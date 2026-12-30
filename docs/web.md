@@ -156,7 +156,8 @@ The page offers what it finds:
 - **In your Tailscale:** your other computers, and those with tags, that are on and where something
   answers on port 7677. Click **Add**, or **Add all**. The machine has to let your devices in: run
   `sudo pocketop devices trust` there once, or say yes when `pocketop setup` asks. Otherwise the page
-  shows the command.
+  shows the command. A machine is missing here when Pocketop is not installed there, or its access for
+  devices is off: `sudo pocketop pair` there offers to turn it on.
 - **From your SSH config:** the hosts in `~/.ssh/config`, without patterns and Git servers. **Add**
   connects [over SSH](#over-ssh).
 

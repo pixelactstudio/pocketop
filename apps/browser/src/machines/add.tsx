@@ -142,6 +142,9 @@ function Ways({ onAdded, addAll }: Ways) {
         ) : (
           <p className="machines-looking">Nothing was found in Tailscale or your SSH config.</p>
         )}
+        {isLooking ? null : (
+          <p className="quiet">Machine missing? Pocketop has to be installed there, with access for devices turned on.</p>
+        )}
         <Section title="Over SSH">
           <Ssh onAdded={onAdded} />
         </Section>
