@@ -29,7 +29,8 @@ use crate::MAX_LIVE;
 use crate::always::lasting_port;
 use crate::store::{self, MAX_LOGINS, Store, Tailnet};
 use crate::{
-    Files, MAX_CONNECTIONS, PORT, Server, Times, WHOEVER, chosen_port, hand_over, serve, way_in,
+    Files, MAX_CONNECTIONS, PORT, Server, Times, WHOEVER, chosen_port, hand_over, raise_open_files,
+    serve, way_in,
 };
 
 /// A directory that is gone after the test.
@@ -1572,6 +1573,7 @@ async fn limits_the_time_and_the_number_of_connections() {
     large += &"a".repeat((16 << 10) - large.len());
     assert_eq!(machine.send(large.as_bytes()).await.status, 431);
 
+    raise_open_files();
     let machine = Machine::new().await;
     let mut idle = Vec::new();
     for _ in 0..MAX_CONNECTIONS {
@@ -1587,6 +1589,7 @@ async fn limits_the_time_and_the_number_of_connections() {
 #[cfg(unix)]
 #[tokio::test]
 async fn at_most_so_many_are_live() {
+    raise_open_files();
     let machine = Machine::new().await;
     let token = machine.login().await;
     let mut live = Vec::new();

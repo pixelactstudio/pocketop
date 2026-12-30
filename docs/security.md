@@ -138,7 +138,8 @@ an administrator. The page cannot force a process to end, or pair devices with a
 rights.
 
 Other websites cannot use the page, because the server refuses a login, a change or a live connection from
-any other address.
+any other address. It takes at most 640 connections at once, of them 512 live ones, and 4 for each other
+machine.
 
 ### Without a link
 

@@ -44,10 +44,11 @@ type Files = &'static [(&'static str, &'static str, &'static [u8])];
 const FILES: Files = include!(concat!(env!("OUT_DIR"), "/files.rs"));
 
 const PORT: u16 = 7678;
-/// Connections at once, HTTP and WebSocket together. Far more than the browsers of one user need.
-const MAX_CONNECTIONS: usize = 192;
-/// WebSockets that are logged in: one per machine in each open tab.
-const MAX_LIVE: usize = 128;
+/// Connections at once, HTTP and WebSocket together. Those that are live, and room for the files of
+/// the page beside them.
+const MAX_CONNECTIONS: usize = 640;
+/// WebSockets that are logged in: one per machine in each open tab, so a fleet fits in a few tabs.
+const MAX_LIVE: usize = 512;
 /// Those of them to one other machine. It would push out the oldest one itself at one more.
 const MAX_PER_MACHINE: usize = 4;
 /// Between two tries of the server that starts with the login, when its port is taken.
@@ -198,11 +199,40 @@ async fn chosen_port(store: &Store, asked: Option<u16>, written: Option<u16>) ->
     }
 }
 
+/// A live machine holds a socket. [`MAX_LIVE`] of them need
+/// more than the 1024 open files that are usual, so this takes what the system lets it have.
+fn raise_open_files() {
+    #[cfg(unix)]
+    {
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: both calls only read and write the struct that they get.
+        unsafe {
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+                return;
+            }
+            // macOS refuses more than this, whatever the hard limit says.
+            let most = if cfg!(target_os = "macos") {
+                limit.rlim_max.min(10240)
+            } else {
+                limit.rlim_max
+            };
+            if most > limit.rlim_cur {
+                limit.rlim_cur = most;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+            }
+        }
+    }
+}
+
 /// Serves the page until Ctrl-C. When a `pocketop web` of this user already has the port, it only
 /// says how to get into that one.
 pub async fn run(mut options: Options) -> Result<(), String> {
     // Before the first thread.
     pocketop_lean::keep_heap_small();
+    raise_open_files();
     // What the system starts gets its port with `--port` and opens nothing, so it also starts with
     // a broken config file.
     let written = if options.service {
