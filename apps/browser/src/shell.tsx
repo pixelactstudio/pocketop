@@ -2,15 +2,16 @@
 import { clean } from '@pocketop/client/check.ts';
 import { clock, plural, share } from '@pocketop/client/format.ts';
 import { fullest, percent } from '@pocketop/client/live.ts';
-import { Link, Outlet, useParams } from '@tanstack/react-router';
+import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 import { useShown } from './alerts/ignored.ts';
+import { forget, movedListeners } from './connections.ts';
 import { useApp } from './context.ts';
 import { List } from './list.tsx';
 import { Icon, LogoMark, RingWithDot, SystemSign } from './parts.tsx';
 import { ConfirmHost } from './parts/dialog.tsx';
-import { Toasts } from './parts/toast.tsx';
+import { say, Toasts } from './parts/toast.tsx';
 import type { Machine } from './session.ts';
 import { useFiringAlerts, useMachine, useStatus } from './use.ts';
 import { TROUBLE, troubleOf, worst } from './words.ts';
@@ -41,9 +42,10 @@ function SideItem({ machine, hidden }: { machine: Machine; hidden: boolean }) {
               </span>
             ) : null}
           </span>
-          <span className="second">
+          <span className={trouble === 'asking' ? 'second machines-asks' : 'second'}>
+            {trouble === 'asking' ? <Icon name="security" size={14} /> : null}
             {trouble
-              ? TROUBLE[trouble].short + seen
+              ? TROUBLE[trouble].short + (trouble === 'asking' ? '' : seen)
               : [
                   live.memory && `Memory ${share(percent(live.memory.used, live.memory.total))}`,
                   disk && `disk ${share(disk.percent)}`,
@@ -72,7 +74,8 @@ function Bell({ machines }: { machines: Machine[] }) {
 }
 
 export function Shell() {
-  const { machines } = useApp();
+  const { machines, reload } = useApp();
+  const navigate = useNavigate();
   const { isOldLink } = useContext(ShellContext);
   const { id } = useParams({ strict: false });
   const [search, setSearch] = useState('');
@@ -89,6 +92,20 @@ export function Shell() {
     setSearch('');
     setFinding(false);
   }, [id]);
+
+  // A machine over SSH can turn out to be one of the list. Its entry is gone then.
+  useEffect(() => {
+    const tell = async (from: string, to: string) => {
+      const name = (wanted: string) => clean(machines.find((one) => one.id === wanted)?.name ?? 'This machine');
+      const said = `${name(from)} is the same machine as ${name(to)}, which now has SSH too.`;
+      if (id === from) await navigate({ to: '/machines/$id', params: { id: to }, replace: true });
+      await reload();
+      forget(from);
+      say(said);
+    };
+    movedListeners.add(tell);
+    return () => void movedListeners.delete(tell);
+  });
 
   function openFind() {
     setFinding(true);

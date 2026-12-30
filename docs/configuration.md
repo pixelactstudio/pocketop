@@ -141,7 +141,7 @@ it says so. An update does not change your file. `pocketop pair` asks whether to
 ## `[people]`
 
 People whose devices get in without pairing, because [Tailscale](https://tailscale.com) says whose they
-are. It is for [`pocketop web`](web.md) on another computer: the
+are. It is for [`pocketop web`](web.md#from-your-tailscale-and-ssh-config) on another computer: the
 Android app pairs with a code.
 
 ```toml

@@ -204,6 +204,8 @@
   .list { --pad: max(16px, calc((100cqw - var(--wide)) / 2)); }
   .list-head { display: flex; align-items: center; gap: 16px; padding: 20px calc(var(--pad) + 16px) 18px; }
   .list-head h1 { margin-right: auto; }
+  /* Its words only where the head has room for them. */
+  .button.share { padding: 0 16px 0 12px; }
   .caption { display: none; }
   .segment { width: fit-content; display: flex; padding: 3px; border-radius: 999px; background: var(--raised); }
   .segment button { height: 30px; padding: 0 16px; border-radius: 999px; font-weight: 500; color: var(--text-quiet); white-space: nowrap; }
@@ -263,6 +265,8 @@
 
   .axis { height: 36px; }
   .add-first { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 16px 16px 0; padding-top: 24px; border-top: 1px solid var(--line); }
+  /* With no rows above there is nothing to part from. */
+  .add-first:first-child { border: 0; padding-top: 0; margin-top: 0; }
   .axis-in { position: relative; display: block; font-size: 12px; line-height: 16px; color: var(--text-faint); }
   .ticks > span { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; }
   .ticks > span.last { right: 0; transform: none; }
@@ -286,6 +290,11 @@
     .gridlines i, .cross { bottom: 18px; }
   }
 
+  @container main (max-width: 799px) {
+    .button.share { width: 36px; padding: 0; justify-content: center; }
+    .share span { display: none; }
+  }
+
   /* A phone: rows as in the app, no shared time line. */
   @container main (max-width: 599px) {
     .list-head { flex-wrap: wrap; row-gap: 12px; padding-bottom: 12px; }
@@ -305,6 +314,8 @@
     .row.offline { grid-template-columns: minmax(0, 1fr) auto; }
     .offline .graph { display: none; }
     .row .vals.gone { grid-column: 2; grid-row: 1; margin: 0; padding: 0; }
+    /* The button needs a line of its own. */
+    .row .vals.gone.machines-asks { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; margin-top: 8px; }
   }
   @container main (max-width: 399px) {
     .list-head { padding-left: 16px; padding-right: 16px; }

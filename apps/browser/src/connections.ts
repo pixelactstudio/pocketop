@@ -12,6 +12,14 @@ export const LOST_MS = 8_000;
 // one that `Connection` never takes, which drops the answer.
 const ASK = JSON.stringify({ id: 0, request: { type: 'alerts' } });
 
+function isWelcome(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { type?: unknown } | null)?.type === 'welcome';
+  } catch {
+    return false;
+  }
+}
+
 /** A browser cannot set headers on a WebSocket, so the token is the first message. */
 export function socketTransport(
   url: string,
@@ -21,6 +29,7 @@ export function socketTransport(
   return (_target, listener) => {
     const socket = open(url);
     let isClosed = false;
+    let isWelcomed = false;
     let quiet: ReturnType<typeof setTimeout> | undefined;
     // A frozen server keeps its socket open for good, so silence has to be told apart here.
     const listen = () => {
@@ -36,8 +45,11 @@ export function socketTransport(
     };
     socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', token: token() }));
     socket.onmessage = ({ data }) => {
-      listen();
-      listener.message(String(data));
+      const text = String(data);
+      // Before `welcome`, a call would be taken for the answer to a question of SSH.
+      isWelcomed ||= isWelcome(text);
+      if (isWelcomed) listen();
+      listener.message(text);
     };
     socket.onclose = () => {
       clearTimeout(quiet);
@@ -74,6 +86,9 @@ export function pauseWhenHidden(
 
 const connections = new Map<string, Connection>();
 
+/** Told when a machine turns out to be another one of the list. */
+export const movedListeners = new Set<(from: string, to: string) => void>();
+
 export function connectionTo(id: string, token: () => string, refused: (token: string) => void): Connection {
   let connection = connections.get(id);
   if (connection) return connection;
@@ -82,7 +97,14 @@ export function connectionTo(id: string, token: () => string, refused: (token: s
   // There is no certificate or key here: the page is served by the machine that it connects to.
   connection = new Connection(transport, { hosts: [id], fingerprint: '', key: '', device: '' }, undefined, 'browser');
   const made = connection;
-  made.subscribe(() => troubleOf(made.state) === 'login' && refused(sent));
+  let moved: string | null = null;
+  made.subscribe(() => {
+    if (troubleOf(made.state) === 'login') refused(sent);
+    // Once, however often the state changes while it says so.
+    if (made.state.moved === moved) return;
+    moved = made.state.moved;
+    if (moved) for (const tell of movedListeners) tell(id, moved);
+  });
   connections.set(id, made);
   return made;
 }
@@ -95,6 +117,11 @@ export function forget(id: string): void {
 
 export const startAll = (): void => connections.forEach((connection) => connection.start());
 export const stopAll = (): void => connections.forEach((connection) => connection.stop());
+/**
+ * For a hidden tab. One that waits for an answer stays: the user may be looking the password up, and
+ * the server gives up by itself after a few minutes.
+ */
+export const pauseAll = (): void => connections.forEach((connection) => connection.state.ask || connection.stop());
 
 /** After a change of the login: what was received belongs to the one before. */
 export function dropAll(): void {

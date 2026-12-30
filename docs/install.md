@@ -223,7 +223,7 @@ no helper, so paired devices cannot end processes there.
 
 ## The page in the browser
 
-There is nothing more to install: [`pocketop web`](web.md) shows this computer and your paired machines
+There is nothing more to install: [`pocketop web`](web.md) shows this computer and your other machines
 on a page in the browser.
 
 ## Paired devices

@@ -72,13 +72,14 @@ does not protect.
 
 ### All machines
 
-The first page lists this computer and your paired machines. Each has its processor use over the last
+The first page lists this computer and your other machines. Each has its processor use over the last
 hour, day or week, its memory, fullest disk, network, temperature and uptime. Move the pointer over a
 graph, or use the arrow keys, to read all machines at the same moment.
 
 | At the top | Does |
 |---|---|
-| **Add a machine** | [Pairs another one](#add-a-machine) |
+| **Add a machine** | [Adds another one](#add-a-machine) |
+| **Show on another device** | [One code for your machines](#show-on-another-device) |
 | The bell | Shows what is firing on all machines |
 | **Find a machine**, or `/` | Filters the list, when there is more than one |
 | The settings button | Opens the [settings of this browser](#settings-of-this-browser) |
@@ -94,6 +95,8 @@ With more than one machine, **Compare** shows them in a table that sorts by any 
 | **Running** | Processes, as programs, as families or one by one, services, containers, open ports and the log |
 | **Alerts** | What is firing and why, past alerts, rules, and receivers with the quiet hours |
 | **Settings** | [The settings of that machine](#settings-of-a-machine): its name and connection, what it records, and what it is |
+
+A machine [over SSH](#over-ssh) that asks for something says **Answer** in the list.
 
 - **Live**, at the top, opens the night watch: a black screen with the processor use and what happened
   since you opened it. It keeps the screen on, if the browser can.
@@ -116,7 +119,7 @@ away, add a [receiver](alerts.md#receivers).
 
 | Page | Shows |
 |---|---|
-| **General** | The name of a paired machine on this page, its connection with **Connect again**, what it sends as usage data, what this browser may do there and how to change that, and **Remove this machine**. It is there when the machine does not answer too |
+| **General** | The name of another machine on this page, its connection with **Connect again**, what it sends as usage data, what this browser may do there and how to change that, and **Remove this machine**, or for this computer **Hide from this page**. It is there when the machine does not answer too |
 | **Recording** | What the machine records, for how long it keeps it and how often it reads. Change it here, or see [the lines for its config file](#change-the-recording-in-the-config-file) |
 | **About** | The hardware and the network, Pocketop on that machine, and what it cannot measure |
 
@@ -129,20 +132,62 @@ The button at the top right opens them. All but the sign-in stays in this browse
 | Theme | Follows the system, or is always dark or light |
 | Temperature | Shows temperatures in °C or °F, everywhere but under **Alerts** |
 | Price of 1 kWh | Shows on the page **Power** what the energy costs. You can also set it there |
+| Your devices | Opens [Devices](#devices) and [Show on another device](#show-on-another-device) |
 | Sign out | Ends the login of this browser. It is not there where you [need no link](#who-needs-a-link) |
 
 ## Add a machine
 
-The other machine needs Pocketop with its agent, and this computer has to reach it: in the same local
-network, or over [Tailscale](https://tailscale.com).
+Click **Add a machine**. These are the ways:
 
-1. In the page, click **Add a machine**. Under the command, you choose what this computer may do there.
-   All is switched on. Switch off what you do not want. With none, that machine only lets itself be looked
-   at.
+| To connect | It needs | What this browser may do there |
+|---|---|---|
+| [Your machines in Tailscale](#from-your-tailscale-and-ssh-config) | Tailscale on both with the same account, the agent there, and once `sudo pocketop devices trust` there | Look, or what [`[people]`](configuration.md#people) says |
+| Local network, [with a link](#with-a-link) | The agent there, and `pocketop pair` | What you choose when pairing |
+| Another private network, such as WireGuard | The same, with `pocketop pair --network wg0` | The same |
+| [SSH](#over-ssh) | `pocketop` there, and an account that `ssh` gets into | What that account may do |
+| [A link from another device](#show-on-another-device) | A device that is in already and may let others in | What that device gives, at most its own rights |
+
+The [Android app](android.md) always pairs with a link, over any of the networks.
+
+### From your Tailscale and SSH config
+
+The page offers what it finds:
+
+- **In your Tailscale:** your other computers, and those with tags, that are on and where something
+  answers on port 7677. Click **Add**, or **Add all**. The machine has to let your devices in: run
+  `sudo pocketop devices trust` there once, or say yes when `pocketop setup` asks. Otherwise the page
+  shows the command. A machine is missing here when Pocketop is not installed there, or its access for
+  devices is off: `sudo pocketop pair` there offers to turn it on.
+- **From your SSH config:** the hosts in `~/.ssh/config`, without patterns and Git servers. **Add**
+  connects [over SSH](#over-ssh).
+
+### Over SSH
+
+Type `server`, `me@server` or `me@server:2222` under **Over SSH**. The machine needs `pocketop` and no
+open port. For its history and alerts, the account has to be one that may
+[use the agent](security.md#who-has-which-rights).
+
+When SSH asks for a password, a code or whether to trust a host key, the page shows the question. A
+password [is not saved](security.md#over-ssh). With a key, none is needed: `ssh-copy-id me@server` sets
+one up.
+
+The machine is added once Pocketop has answered there. Until then it is not in your list.
+
+A machine that is paired and has SSH too is reached at its addresses first, and over SSH when those do not
+answer or do not let this computer in. When a server turns out to be a machine of your list, the page asks
+whether to join them.
+
+### With a link
+
+The other machine needs Pocketop with its agent, and this computer has to reach it.
+
+1. Under **With a link**, choose what this computer may do there. All is switched on. Switch off what you
+   do not want. With none, that machine only lets itself be looked at.
 2. Run the command on the other machine. With all rights it is
-   `sudo pocketop pair --allow-kill --allow-services --allow-alerts --allow-logs --allow-settings`. It
-   asks how this computer reaches the machine, if there is a choice. Then it shows a QR code and a link.
-3. Copy the link, paste it under **Paste the link**, and click **Add the machine**.
+   `sudo pocketop pair --allow-kill --allow-services --allow-alerts --allow-logs --allow-settings --allow-invite`.
+   It asks how this computer reaches the machine, if there is a choice. Then it shows a QR code and a link.
+3. Copy the link, paste it under **Pairing link**, and click **Add the machine**. A link with several
+   machines adds all of them.
 
 The link works once, for five minutes. To that machine, this browser is a
 [paired device](install.md#paired-devices), like a phone. `pocketop devices` there lists it with the name
@@ -151,11 +196,30 @@ of this computer, followed by `, browser`.
 To end processes and restart services there, that machine also needs the helper:
 `sudo pocketop install --helper`. The page connects to a machine only while the page is open and in view.
 
+## Show on another device
+
+**Show on another device** makes one code for several machines. Choose them, and whether the other device
+may **Only look** or do **The same as this browser**. Then scan the QR code with the
+[Android app](android.md), or copy the link and paste it under **Add a machine** on another computer. It
+works once, for five minutes, and whoever has it gets in.
+
+A machine takes part when it answers, has a new enough Pocketop, and lets this browser
+[let devices in](security.md#letting-other-devices-in). The page says why one does not, with the command
+where one helps. For this computer and machines over SSH, the code only lets a device look.
+
+## Devices
+
+**Settings of this browser**, **Devices** lists what gets into your machines, by name, so two devices with
+the same name are one line. **Remove** takes a device out of all machines that let this browser do it. It
+cannot where the device may do more than this browser, or is in
+[without pairing](security.md#without-pairing). The page says where, and why.
+
 ## What the page may do
 
 Whoever is signed in may do everything that the page can do: look, read logs, end processes, restart
 services, change alert rules, receivers, quiet hours, what is recorded and usage data, send a test
-message, and add, rename and remove machines. The machine sets the limits.
+message, add, rename and remove machines, and remove devices and let others in. The machine sets the
+limits.
 
 ### This computer
 
@@ -167,6 +231,7 @@ The page acts with the rights of the user who runs it, never with more:
 - Of what is recorded, it can only change the quiet hours, under **Alerts**. The rest takes an
   administrator, [in the config file](#change-the-recording-in-the-config-file).
 - It reads the log as that user, so on Linux you may see only a part of it.
+- It can remove [devices](#devices) from this computer, and let another one look.
 
 ### Change the recording in the config file
 
@@ -186,8 +251,9 @@ that value [counts as not set](configuration.md#from-the-app).
 
 ### Another machine
 
-That machine decides what this computer may do there: the rights that it got when you
-[added the machine](#add-a-machine). To change them, run these on the other machine:
+That machine decides what this computer may do there: over SSH, what the account may do, and otherwise
+the rights that this computer got when you [added the machine](#add-a-machine). To change these, run on
+the other machine:
 
 ```sh
 sudo pocketop install --helper   # once, for processes and services
@@ -200,7 +266,7 @@ On Windows, leave out `sudo`, and use a PowerShell that runs as administrator fo
 ### Never from the page
 
 - Forcing a process to end. **End process** only asks it to close.
-- Pairing devices with a machine, or changing their rights.
+- Changing the rights of a device, or giving one more than this browser has there.
 
 ### Windows and macOS
 
@@ -302,7 +368,8 @@ The [Android app](android.md) needs none of this. It connects to your machines i
   one.
 - On a computer that you share, add `--no-open` when you get a link, and copy it yourself. Otherwise
   others can read it in the list of running programs.
-- This computer keeps a key for each paired machine, in a file that only you can read.
+- This computer keeps a key for each machine that it reaches through its agent, in a file that only you
+  can read. SSH passwords are kept in memory only.
 - Removing a machine in the page does not revoke it there.
 
 [Security](security.md#the-page-in-the-browser) has all of it, and [where the files
@@ -312,7 +379,11 @@ are](security.md#what-is-kept-where).
 
 Open it, click **Settings**, then **Remove this machine**. The page forgets the machine and its key, and
 shows a command: `pocketop devices revoke` with the ID of this browser. Run it on that machine. Until
-then, the machine still lets the key in.
+then, the machine still lets the key in. There is nothing to run for a machine that you only reach over
+SSH, or that lets you in [without pairing](security.md#without-pairing).
+
+This computer cannot be removed. **Hide from this page**, at the same place, leaves it out of the list, and
+**Add a machine** brings it back.
 
 ## Other things it does not do
 
@@ -320,7 +391,7 @@ then, the machine still lets the key in.
 |---|---|
 | Get notifications, use widgets, lock with your fingerprint, or tag machines | The [Android app](android.md) |
 | Force a process to end, send another signal or change a priority | The [terminal interface](tui.md) on that machine |
-| Pair devices and change their rights | `pocketop pair` and `pocketop devices` on that machine |
+| Change the rights of a device | `pocketop devices` on that machine |
 
 ## When it does not work
 
@@ -358,6 +429,7 @@ then, the machine still lets the key in.
 | Only an administrator may change this | [Change it in the config file](#change-the-recording-in-the-config-file). The page shows the lines |
 | A machine does not answer | Check that it is on, that `pocketop status` finds the agent there, and that this computer reaches it. A [firewall](install.md#paired-devices) may block TCP port 7677 |
 | A machine does not know this browser any more | Somebody revoked it, or the agent was removed with its data. Add it again |
+| A machine only lets paired devices in, or SSH did not work | See [Adding a machine](troubleshooting.md#adding-a-machine) |
 | Something else answers for a machine | Its certificate is not the one from pairing. That is expected after a new installation of the agent: remove the machine and add it again. Otherwise, find out why first |
 | Not the same version, or Update Pocketop | Update Pocketop as the page says |
 | Too many pages are open | Close other tabs of Pocketop |

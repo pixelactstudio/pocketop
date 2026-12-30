@@ -49,7 +49,7 @@ function rowOf({ machine, connection, state }: { machine: Machine; connection: C
 type Row = ReturnType<typeof rowOf>;
 
 /** Sorted by state, what needs a look comes first. */
-const TROUBLES: Partial<Record<Trouble, number>> = { certificate: 7, revoked: 4, version: 3, offline: 2, connecting: 1 };
+const TROUBLES: Partial<Record<Trouble, number>> = { asking: 8, certificate: 7, revoked: 4, version: 3, offline: 2, connecting: 1 };
 
 function rank({ trouble, alerts }: Row): number {
   if (trouble) return TROUBLES[trouble] ?? 2;
@@ -72,6 +72,14 @@ const COLUMNS: Column<Row>[] = [
 function StateWords({ row }: { row: Row }) {
   const { machine, state, trouble, alerts } = row;
   const id = machine.id;
+  if (trouble === 'asking') {
+    return (
+      <Link to="/machines/$id" params={{ id }} className="machines-warning">
+        <i className="machines-dot" />
+        Answer SSH
+      </Link>
+    );
+  }
   if (trouble) {
     const seen = state.live.time && trouble !== 'connecting' ? `, seen ${clock(state.live.time)}` : '';
     const words = TROUBLE[trouble].short + seen;
@@ -195,7 +203,7 @@ export default function All() {
         >
           {(row) => <MachineRow key={row.machine.id} row={row} />}
         </Table>
-        {rows.some(shown) ? null : <Nothing>No machine with that name</Nothing>}
+        {rows.some(shown) ? null : <Nothing>{rows.length ? 'No machine with that name' : 'No machine here yet'}</Nothing>}
       </div>
     </div>
   );

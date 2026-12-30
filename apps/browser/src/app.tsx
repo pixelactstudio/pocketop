@@ -48,7 +48,7 @@ function SignedIn({ isOldLink }: { isOldLink: boolean }) {
     return <Bare>{isGone ? <Message title={TROUBLE.stopped.title} text={TROUBLE.stopped.help} /> : null}</Bare>;
   }
   return (
-    <AppContext value={{ machines, owner: session.owner(), reload: async () => void (await reload()) }}>
+    <AppContext value={{ machines, owner: session.owner(), computer: session.computer(), reload: async () => void (await reload()) }}>
       <ShellContext value={{ search: '', isListOpen: false, openList: () => {}, isOldLink }}>
         <RouterProvider router={router} />
       </ShellContext>

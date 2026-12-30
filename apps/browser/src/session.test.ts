@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createSession, KEY, takeCode } from './session.ts';
+import { createSession, isByAccount, isByPerson, KEY, takeCode } from './session.ts';
 
 function storage(token?: string) {
   const items = new Map<string, string>(token ? [[KEY, token]] : []);
@@ -194,4 +194,16 @@ test('another tab signs this one in and out', () => {
   store.removeItem(KEY);
   session.changed();
   assert.deepEqual(session.get(), { is: 'out', why: 'ended' });
+});
+
+test('knows who decides what this browser may do on a machine', () => {
+  const both = { id: 'a', name: 'box', hosts: ['box:7677'], ssh: 'me@box' };
+  assert.equal(isByAccount({ id: 'this', name: 'here' }, 'this'), true);
+  assert.equal(isByAccount({ id: 'a', name: 'box', ssh: 'me@box' }, ''), true);
+  // Paired as well: the way that it is reached now decides.
+  assert.equal(isByAccount(both, 'ssh'), true);
+  assert.equal(isByAccount(both, 'ab12'), false);
+  assert.equal(isByPerson({ ...both, joined: true }, 'ab12'), true);
+  assert.equal(isByPerson({ ...both, joined: true }, 'ssh'), false);
+  assert.equal(isByPerson(both, 'ab12'), false);
 });

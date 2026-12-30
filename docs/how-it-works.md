@@ -32,7 +32,8 @@ flowchart TB
 - A **[face](faces.md)** can take the place of the interface. It is any program, and gets the
   same data and actions from `pocketop api`, which is the interface without its screen.
 - **`pocketop web`** serves the page to the browser. For its own computer it runs `pocketop api`, so it
-  knows what a face knows, and acts as you. To a paired machine it connects as the Android app does.
+  knows what a face knows, and acts as you. To another machine it connects as the Android app does, or it runs
+  `pocketop api` there [over SSH](web.md#over-ssh).
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 

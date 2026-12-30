@@ -105,7 +105,8 @@ pocketop web --tailscale on   # your phone and other computers reach it, over Ta
 pocketop web --link           # a link for a browser that Pocketop cannot recognise as yours
 ```
 
-To add another machine, run `pocketop pair` there and paste its link into the page.
+To add another machine, pick one that the page finds in your Tailscale or your SSH config, type a server to
+reach over SSH, or run `pocketop pair` there and paste its link.
 [docs/web.md](docs/web.md) says what the page can do, how to keep it on, and how
 [Tailscale](https://tailscale.com) passes it on.
 

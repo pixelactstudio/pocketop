@@ -7,7 +7,7 @@ import { Command } from '../parts/states.tsx';
 import { Head } from './head.tsx';
 import './machines.css';
 
-/** `who` is null when the machine refuses the key already. */
+/** `who` is null when the machine holds no key of this browser that works. */
 export type Removed = { id: string; name: string; who: string | null };
 
 export const RemovedContext = createContext<(removed: Removed) => void>(() => {});
