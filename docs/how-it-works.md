@@ -146,6 +146,7 @@ message is sent.
 | CPU, memory | `/proc/stat`, `/proc/meminfo` | System counters |
 | Processes | A list that a small program writes in the kernel, and `/proc/<pid>` | Process list |
 | Disks | `/proc/mounts`, `/proc/diskstats`, `statvfs` | Volumes and their counters |
+| Health of disks | What UDisks2 has, over the system bus. Without UDisks2 it is not known | The health log of NVMe drives |
 | Network | Counters of all interfaces, over netlink | Counters of each interface |
 | Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
 | How programs end | An eBPF program in the kernel | |
@@ -171,6 +172,8 @@ Some work is left out on purpose:
   time, none of its files are read.
 - Who opened a UDP port only to send something is only looked up while a screen shows it. Those ports come
   and go, and are not recorded.
+- The health of disks is asked for every ten minutes, by a thread of its own that ends after the answer. A
+  drive that fails can make it wait for long, and nothing else waits for it.
 - A sleeping GPU is not asked, because that would wake it and drain the battery.
 - While no screen shows disks, how full they are is read every third time, and the owner of a port that was
   known before is checked every fourth time.

@@ -1,7 +1,7 @@
 //! Asks systemd for its services over the system bus, and hears from it when one of them changes.
 //! Starting `systemctl` for it costs many times as much, and the agent looks twice a minute.
 //!
-//! It needs only this, so it needs no D-Bus library. The format is described in the
+//! It needs only this and [the health of drives](crate::health), so it needs no D-Bus library. The format is described in the
 //! [specification](https://dbus.freedesktop.org/doc/dbus-specification.html).
 
 use std::collections::HashSet;
@@ -22,6 +22,9 @@ const AT_ONCE: usize = 100;
 const METHOD_CALL: u8 = 1;
 const METHOD_RETURN: u8 = 2;
 const SIGNAL: u8 = 4;
+
+/// The bus would start a service that does not run. What is not there is not needed.
+const NO_AUTO_START: u8 = 2;
 
 const PATH: u8 = 1;
 const MEMBER: u8 = 3;
@@ -55,7 +58,8 @@ pub(crate) struct News {
 }
 
 impl Bus {
-    pub(crate) fn connect() -> io::Result<Self> {
+    /// Only to ask something.
+    pub(crate) fn open() -> io::Result<Self> {
         let mut stream = UnixStream::connect(BUS)?;
         stream.set_read_timeout(Some(PATIENCE))?;
         stream.set_write_timeout(Some(PATIENCE))?;
@@ -81,8 +85,13 @@ impl Bus {
             is_told: false,
             news: News::default(),
         };
-        let of_bus = ["/org/freedesktop/DBus", "org.freedesktop.DBus"];
-        bus.call(of_bus, of_bus[1], "Hello", "", &[])?;
+        bus.call(OF_BUS, OF_BUS[1], "Hello", "", &[])?;
+        Ok(bus)
+    }
+
+    /// Also hears what is new about services.
+    pub(crate) fn connect() -> io::Result<Self> {
+        let mut bus = Self::open()?;
         // Before the first list, so that nothing gets lost between the two.
         let listen = |bus: &mut Self| -> io::Result<()> {
             for rule in [
@@ -97,7 +106,7 @@ impl Bus {
                     &mut rule_text,
                     &format!("type='signal',sender='{SYSTEMD}',{rule}"),
                 );
-                bus.call(of_bus, of_bus[1], "AddMatch", "s", &rule_text)?;
+                bus.call(OF_BUS, OF_BUS[1], "AddMatch", "s", &rule_text)?;
             }
             bus.call(OF_SYSTEMD, MANAGER, "Subscribe", "", &[])?;
             Ok(())
@@ -203,8 +212,8 @@ impl Bus {
     }
 
     /// Returns the body of the answer. An answer to an earlier call that comes before it is thrown
-    /// away.
-    fn call(
+    /// away. Only an error of the kind `Other` leaves the connection as it was.
+    pub(crate) fn call(
         &mut self,
         target: [&str; 2],
         interface: &str,
@@ -228,9 +237,11 @@ impl Bus {
     }
 }
 
+/// The bus itself.
+pub(crate) const OF_BUS: [&str; 2] = ["/org/freedesktop/DBus", "org.freedesktop.DBus"];
 const OF_SYSTEMD: [&str; 2] = ["/org/freedesktop/systemd1", SYSTEMD];
 
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+pub(crate) const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 type Value = [&'static str; 2];
 const UNIT_FILE_STATE: Value = [UNIT, "UnitFileState"];
 const STATE_CHANGE: Value = [UNIT, "StateChangeTimestamp"];
@@ -351,11 +362,11 @@ pub(crate) fn units(body: &[u8]) -> Option<Vec<Unit<'_>>> {
     Some(units)
 }
 
-fn pad(message: &mut Vec<u8>, to: usize) {
+pub(crate) fn pad(message: &mut Vec<u8>, to: usize) {
     message.resize(message.len().next_multiple_of(to), 0);
 }
 
-fn text(message: &mut Vec<u8>, value: &str) {
+pub(crate) fn text(message: &mut Vec<u8>, value: &str) {
     pad(message, 4);
     message.extend((value.len() as u32).to_le_bytes());
     message.extend(value.as_bytes());
@@ -371,7 +382,7 @@ fn call(
     signature: &str,
     body: &[u8],
 ) -> Vec<u8> {
-    let mut message = vec![b'l', METHOD_CALL, 0, 1];
+    let mut message = vec![b'l', METHOD_CALL, NO_AUTO_START, 1];
     message.extend((body.len() as u32).to_le_bytes());
     message.extend(serial.to_le_bytes());
     // The length of the header fields comes here.
@@ -460,29 +471,33 @@ fn receive(bus: &mut impl Read) -> io::Result<Message> {
 }
 
 /// Reads the values of a message one after the other. Nothing when it ends early.
-struct Cursor<'a> {
+pub(crate) struct Cursor<'a> {
     bytes: &'a [u8],
-    at: usize,
+    pub(crate) at: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn align(&mut self, to: usize) {
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, at: 0 }
+    }
+
+    pub(crate) fn align(&mut self, to: usize) {
         self.at = self.at.next_multiple_of(to);
     }
 
-    fn bytes(&mut self, count: usize) -> Option<&'a [u8]> {
+    pub(crate) fn bytes(&mut self, count: usize) -> Option<&'a [u8]> {
         let end = self.at.checked_add(count)?;
         let bytes = self.bytes.get(self.at..end)?;
         self.at = end;
         Some(bytes)
     }
 
-    fn number(&mut self) -> Option<u32> {
+    pub(crate) fn number(&mut self) -> Option<u32> {
         self.align(4);
         Some(u32::from_le_bytes(self.bytes(4)?.try_into().ok()?))
     }
 
-    fn long(&mut self) -> Option<u64> {
+    pub(crate) fn long(&mut self) -> Option<u64> {
         self.align(8);
         Some(u64::from_le_bytes(self.bytes(8)?.try_into().ok()?))
     }
@@ -493,12 +508,12 @@ impl<'a> Cursor<'a> {
         str::from_utf8(&text[..length]).ok()
     }
 
-    fn text(&mut self) -> Option<&'a str> {
+    pub(crate) fn text(&mut self) -> Option<&'a str> {
         let length = self.number()? as usize;
         self.ended(length)
     }
 
-    fn signature(&mut self) -> Option<&'a str> {
+    pub(crate) fn signature(&mut self) -> Option<&'a str> {
         let length = self.bytes(1)?[0];
         self.ended(length.into())
     }

@@ -1,11 +1,11 @@
-// One disk: how full it is against the limit of its rule, what is read and written, and how it
-// filled up over time.
+// One disk: how full it is against the limit of its rule, what is read and written, what its drive
+// says about itself, and how it filled up over time.
 import { aboutDisk } from '@pocketop/client/alert-me.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { gaps } from '@pocketop/client/events.ts';
 import { partOf, share, since, size, speed } from '@pocketop/client/format.ts';
 import { curve, percent, type Live } from '@pocketop/client/live.ts';
-import { diskLimit } from '@pocketop/client/measures.ts';
+import { diskLimit, healthFacts } from '@pocketop/client/measures.ts';
 import { summary } from '@pocketop/client/range.ts';
 import { saidOf } from '@pocketop/client/said.ts';
 import { niceTop } from '@pocketop/client/series.ts';
@@ -19,6 +19,7 @@ import { Icon } from '../parts.tsx';
 import { DetailHead } from '../parts/detail.tsx';
 import { RecordedGraph } from '../parts/graph.tsx';
 import { Section } from '../parts/page.tsx';
+import { Facts } from '../parts/rows.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { useScale } from '../prefs.ts';
@@ -88,6 +89,9 @@ export default function Disk() {
             {limit ? <b style={{ left: `${Math.min(100, limit.percent)}%` }} /> : null}
           </div>
           {gone ? null : <Now mount={mount} disk={disk} />}
+          <Section title="Health" aside={disk.health ? <span className="quiet">{disk.health.drives.map(clean).join(', ')}</span> : null}>
+            <Facts rows={healthFacts(disk.health, state.level).map(({ name, value, second }) => [name, second ? `${value}. ${second}` : value])} />
+          </Section>
           <AlertMe wishes={aboutDisk(mount, used)} />
         </>
       ) : null}

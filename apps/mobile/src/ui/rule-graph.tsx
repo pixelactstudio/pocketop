@@ -70,7 +70,8 @@ export function RuleStage(props: Props) {
   const watched = targetOf(props.form);
   if (!watched) return null;
   if (startsOf(watched.what)) return <Starts {...props} watched={watched} />;
-  if (watched.what.startsWith('process')) return props.rule ? <Fired rule={props.rule} /> : null;
+  // A graph of what is only true or not shows nothing.
+  if (watched.what.startsWith('process') || watched.what === 'disk.failing') return props.rule ? <Fired rule={props.rule} /> : null;
   return <Numbers {...props} watched={watched} />;
 }
 

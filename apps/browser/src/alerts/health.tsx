@@ -7,7 +7,7 @@ import { fine, type Nearness } from '@pocketop/client/health.ts';
 import { watchedWords } from '@pocketop/client/measures.ts';
 import { needsOf } from '@pocketop/client/readings.ts';
 import { nowText, valueText } from '@pocketop/client/sentence.ts';
-import { same, testsOf } from '@pocketop/client/condition.ts';
+import { asksFailing, same, testsOf } from '@pocketop/client/condition.ts';
 import { boundsOf, laneName, lately, metricOf } from '@pocketop/client/watching.ts';
 import type { Alert, AlertRule } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
@@ -83,7 +83,7 @@ function Row({ one, groups }: { one: Nearness; groups: Groups }) {
         <b>{test ? (value === null ? '–' : nowText(test.what, value, scale).replace(/ free$/, '')) : stateText(state, value)}</b>
       </td>
       <td>
-        <span>{test ? `${test.compare.startsWith('<') ? 'below ' : ''}${valueText(test.what, test.limit, scale)}` : '–'}</span>
+        <span>{test && !asksFailing(test) ? `${test.compare.startsWith('<') ? 'below ' : ''}${valueText(test.what, test.limit, scale)}` : '–'}</span>
         {lasting ? <span className="alerts-lasting quiet">for {period(lasting)}</span> : null}
       </td>
     </tr>

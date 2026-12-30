@@ -59,6 +59,7 @@ plays games or uses all of its swap.
 |---|---|---|---|---|
 | disk almost full | `disk.used_percent > 90 and disk.free_bytes < 10GB` | 10m | 1d | warning |
 | disk full | `disk.used_percent > 97 and disk.free_bytes < 2GB` | 1m | 6h | critical |
+| disk failing | `disk.failing > 0` | 1m | 1d | critical |
 | memory almost full | `memory.used_percent > 95` | 10m | 6h | warning |
 | processor busy for hours | `cpu.used_percent > 95` | 2h | 1d | warning |
 | overheating | `temperature.celsius > 97 and temperature.celsius < 120` | 15m | 6h | warning |
@@ -68,9 +69,15 @@ plays games or uses all of its swap.
 | process fills the memory | `process.memory_percent > 50 and memory.used_percent > 90` | 15m | 1d | warning |
 | battery almost empty | `battery.percent < 10 and battery.discharging > 0` | 2m | 2h | warning |
 
-The disk rules leave out `/boot`, `/boot/efi` and `/efi`. Sensors above 120 °C are ignored, because
+The first two disk rules leave out `/boot`, `/boot/efi` and `/efi`. Sensors above 120 °C are ignored, because
 that is what many report when nothing is connected. A preset about something that is turned off
 under `[collectors]` is off too.
+
+`disk failing` only repeats what the drive says about itself: a SATA drive that expects to fail, or an
+NVMe drive that has few spare blocks left, is degraded or can only be read. An old or worn drive, or one
+with a few bad sectors, is no reason, because many work for years like that. When a drive fails, each
+disk on it has an alert of its own. Where the [health is not known](calculations.md#disk-health), this
+rule stays silent, so its silence does not mean that a drive is well.
 
 To change a preset, write a rule with the same name. It replaces the preset as a whole, so also
 repeat what should stay, such as `for`, `cooldown` and `except`. To leave some out, or all:
@@ -128,9 +135,11 @@ the condition in single quotes when it has a name in it.
 What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `cpu.watts`,
 `memory.used_percent`, `memory.used_bytes`, `swap.used_percent`, `disk.used_percent`,
 `disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `disk.busy_percent`,
-`disk.inodes_used_percent`, `network.down_rate`, `network.up_rate`, `temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`,
-`gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`, `battery.health_percent`,
-`battery.cycles`, `process.cpu_percent`, `process.memory_bytes` and `process.memory_percent`.
+`disk.inodes_used_percent`, `disk.failing`, `disk.wear_percent`, `network.down_rate`,
+`network.up_rate`, `temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`,
+`gpu.celsius`, `gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`,
+`battery.health_percent`, `battery.cycles`, `process.cpu_percent`, `process.memory_bytes` and
+`process.memory_percent`.
 
 - A process is found by its name or by the program it runs. When several have the same name, each is
   looked at alone and not their sum. Both sides of `and` must hold for the same one.
@@ -150,6 +159,9 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `
   waits, and `pocketop status` says so. The rule works whatever is set under `[collectors]`.
 - `cpu.watts` and `fan.rpm` are only there on Linux, and only when the hardware tells them.
 - `disk.busy_percent` and `disk.inodes_used_percent` are only there on Linux.
+- `disk.failing` is 1 when a drive below the disk says that it is failing, otherwise 0. `disk.wear_percent`
+  is how much of the life of an SSD is used, and can pass 100. Both are only there where the
+  [health is known](calculations.md#disk-health).
 - `battery.discharging` is 1 while the battery runs down, otherwise 0. Without it, a rule about
   `battery.percent` also fires while the battery is being charged.
 - `battery.health_percent` is how much of its original capacity a full battery still holds. It and

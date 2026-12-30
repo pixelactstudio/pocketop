@@ -252,23 +252,31 @@ fn draw_disks_card(frame: &mut Frame, app: &App, area: Rect) {
     let title = counted("Disks", disks.len().min(height), disks.len());
     let inner = draw_panel(frame, area, section(title, theme::DISK));
     let has_two = height >= disks.len() * 2;
+    let has_health = height >= disks.len() * 3;
     let mut rows = inner.rows();
     for disk in disks {
         let Some(line) = rows.next() else { break };
         let percent = percent(disk.used, disk.total);
         let color = theme::level(percent / 100.0);
         let name = Line::from(disk.mount.clone()).fg(theme::TEXT);
-        let free = format!(
-            "{} free",
-            format::bytes(disk.total.saturating_sub(disk.used))
-        );
+        // That the drive says it fails matters more than what is left on it.
+        let more = match is_failing(disk) {
+            true => "failing ".fg(theme::BAD).bold(),
+            false => {
+                let free = format::bytes(disk.total.saturating_sub(disk.used));
+                format!("{free} free ").fg(theme::DIM)
+            }
+        };
         let mut right = Line::from(format!("{percent:>3.0}%").fg(color).bold());
-        if name.width() + free.len() + 7 <= line.width.into() {
-            right.spans.insert(0, format!("{free} ").fg(theme::DIM));
+        if is_failing(disk) || name.width() + more.width() + 6 <= line.width.into() {
+            right.spans.insert(0, more);
         }
         draw_split(frame, line, name, right);
         if has_two && let Some(line) = rows.next() {
             frame.render_widget(bar(theme::DISK, percent, line.width), line);
+        }
+        if has_health && let Some(line) = rows.next() {
+            frame.render_widget(health(disk, line.width.into()), line);
         }
     }
 }
@@ -481,14 +489,14 @@ fn heights(app: &App, panel: Panel, area: Rect) -> Option<Heights> {
         Panel::Network => (6, 10, NO_LIMIT),
         Panel::Disks => {
             let count = snapshot.disks.len();
-            let most = lines(count * 2).max(3);
-            // In a small window the other panels need the second line of each disk more.
-            let liked = if area.height < 30 {
-                lines(count.max(1))
-            } else {
-                most
+            // In a small window the other panels need the second line of each disk more. The third
+            // one is only for what is left over.
+            let (liked, most) = match area.height {
+                ..30 => (count.max(1), count * 2),
+                _ => (count * 2, count * 3),
             };
-            (lines(count.clamp(1, 3)), liked, most)
+            let most = lines(most).max(3);
+            (lines(count.clamp(1, 3)), lines(liked).max(3), most)
         }
         Panel::Gpus if snapshot.gpus.is_empty() => return None,
         // It likes to show all cards, and can use a line for each of their programs.
@@ -528,7 +536,7 @@ fn stack(area: Rect, panels: &[(Panel, Heights)]) -> Vec<(Panel, Rect)> {
     for limit in limits {
         for (panel, height, heights) in &mut placed {
             let wanted = limit(*heights) - *height;
-            // A second line for each disk, or for none.
+            // Another line for each disk, or for none.
             if *panel != Panel::Disks || wanted <= spare {
                 let extra = wanted.min(spare);
                 *height += extra;
@@ -1212,6 +1220,7 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
     let disks = &app.snapshot.disks;
     let height = area.height as usize - 2;
     let with_rates = height >= disks.len() * 2;
+    let with_health = height >= disks.len() * 3;
     let title = counted("Disks", disks.len().min(height), disks.len());
     let inner = draw_panel(frame, area, section(title, theme::DISK));
     let shown = disks.iter().take(height);
@@ -1227,15 +1236,12 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
             .inodes_used_percent
             .filter(|used| *used > 80.0)
             .map(|used| format!("inodes {used:.0}%").fg(theme::WARN));
-        match &inodes {
-            Some(inodes) if !with_rates => {
-                let width = line.width.saturating_sub(inodes.width() as u16 + 1);
-                draw_split(
-                    frame,
-                    line,
-                    space(&label, disk, width),
-                    Line::from(inodes.clone()),
-                );
+        // With more lines, they say it.
+        let failing = (!with_rates && is_failing(disk)).then(|| "failing".fg(theme::BAD).bold());
+        match failing.or(inodes.clone()) {
+            Some(warning) if !with_rates => {
+                let width = line.width.saturating_sub(warning.width() as u16 + 1);
+                draw_split(frame, line, space(&label, disk, width), Line::from(warning));
             }
             _ => frame.render_widget(space(&label, disk, line.width), line),
         }
@@ -1258,9 +1264,18 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
             if let Some(inodes) = inodes.clone() {
                 more.extend([" ".into(), inodes]);
             }
-            let more = Line::from(more);
+            let mut more = Line::from(more);
             // Below the bar, so that the names of the disks stand alone.
             let indent = longest as u16 + 1;
+            if !with_health {
+                let used = usize::from(indent) + rates.width() + more.width() + 3;
+                let room = usize::from(line.width).saturating_sub(used);
+                let health = health(disk, room);
+                if health.width() <= room || is_failing(disk) {
+                    more.push_span("  ");
+                    more.spans.extend(health.spans);
+                }
+            }
             let wanted = rates.width() + 1 + more.width();
             let line = match wanted + usize::from(indent) <= line.width.into() {
                 true => Rect {
@@ -1272,14 +1287,57 @@ fn draw_disks(frame: &mut Frame, app: &App, area: Rect) {
             };
             if wanted <= line.width.into() {
                 draw_split(frame, line, rates, more);
-            } else if inodes.is_some() {
-                // Running out of inodes matters more than the traffic of this moment.
+            } else if inodes.is_some() || is_failing(disk) {
+                // A warning matters more than the traffic of this moment.
                 frame.render_widget(more, line);
             } else {
                 frame.render_widget(rates, line);
             }
         }
+        if with_health && let Some(line) = rows.next() {
+            let indent = (longest as u16 + 1).min(line.width);
+            let line = Rect {
+                x: line.x + indent,
+                width: line.width - indent,
+                ..line
+            };
+            frame.render_widget(health(disk, line.width.into()), line);
+        }
     }
+}
+
+fn is_failing(disk: &Disk) -> bool {
+    disk.health.as_ref().is_some_and(|health| health.failing)
+}
+
+/// What the drive below a disk says about itself, the most important first, as much as fits.
+fn health(disk: &Disk, width: usize) -> Line<'static> {
+    let mut line = Line::from("health ".fg(theme::DIM));
+    let Some(health) = &disk.health else {
+        line.push_span("not known".fg(theme::DIM));
+        return line;
+    };
+    line.push_span(match health.failing {
+        true => "failing".fg(theme::BAD).bold(),
+        false => "ok".fg(theme::TEXT),
+    });
+    let some = |count: Option<u64>, one: &str, many: &str| {
+        let count = count.filter(|count| *count > 0)?;
+        Some(format!("{count} {}", if count == 1 { one } else { many }))
+    };
+    let more = [
+        some(health.bad_sectors, "bad sector", "bad sectors"),
+        some(health.media_errors, "error", "errors"),
+        health.wear_percent.map(|wear| format!("{wear}% worn")),
+        some(health.hours, "hour in use", "hours in use"),
+    ];
+    for text in more.into_iter().flatten() {
+        if line.width() + 2 + text.len() > width {
+            break;
+        }
+        line.push_span(format!("  {text}").fg(theme::DIM));
+    }
+    line
 }
 
 /// How full a disk is, and what is left, because that is the question.

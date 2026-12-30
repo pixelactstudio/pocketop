@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crate::Disk;
 #[cfg(target_os = "linux")]
 use crate::aside::{Answers, Many, PATIENCE};
+use crate::health::Health;
 #[cfg(target_os = "linux")]
 use crate::kept::Kept;
 use crate::processes::{elapsed, rate};
@@ -25,6 +26,7 @@ pub(crate) struct Disks {
     /// The counters of each disk at the last reading.
     totals: HashMap<String, Counters>,
     read_at: Option<Instant>,
+    health: Health,
 }
 
 #[derive(Clone)]
@@ -32,6 +34,8 @@ struct Found {
     mount: String,
     /// The same for everything that is on one disk.
     disk: String,
+    /// Where [`Health`] looks for its drives. Empty when that cannot be found out.
+    devices: Vec<String>,
     size: Size,
     counters: Counters,
 }
@@ -65,6 +69,8 @@ impl Disks {
         // On Windows, drive letters go before folders, so that a disk with both shows its letter.
         let is_folder = |found: &Found| cfg!(windows) && found.mount.len() > r"C:\".len();
         found.sort_by(|a, b| (is_folder(a), &a.mount).cmp(&(is_folder(b), &b.mount)));
+        self.health
+            .refresh(found.iter().map(|found| &found.devices));
         let mut totals = HashMap::new();
         let mut disks = Vec::new();
         for found in found {
@@ -84,6 +90,7 @@ impl Disks {
                 write_rate: rate(now.written.saturating_sub(before.written), elapsed),
                 busy: last.and_then(|last| busiest(&last.busy, &now.busy, elapsed)),
                 inodes_used_percent: found.size.inodes,
+                health: self.health.of(&found.devices),
             });
             totals.insert(found.disk, now);
         }
@@ -188,6 +195,7 @@ impl Source {
                 } else {
                     mount.path.clone()
                 },
+                devices: mount.devices.clone(),
                 mount: mount.path.clone(),
             })
         });
@@ -470,9 +478,15 @@ impl Source {
 fn found(disk: &sysinfo::Disk) -> Found {
     let mount = disk.mount_point().to_string_lossy().into_owned();
     let usage = disk.usage();
+    #[cfg(windows)]
+    let volume = volume(&mount);
     Found {
         #[cfg(windows)]
-        disk: volume(&mount).unwrap_or_else(|| mount.clone()),
+        devices: volume.iter().cloned().collect(),
+        #[cfg(not(windows))]
+        devices: Vec::new(),
+        #[cfg(windows)]
+        disk: volume.unwrap_or_else(|| mount.clone()),
         #[cfg(not(windows))]
         disk: disk.name().to_string_lossy().into_owned(),
         size: Size {

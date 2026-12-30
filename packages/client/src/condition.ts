@@ -43,6 +43,8 @@ export const WATCHED: readonly Watched[] = [
   { area: 'Disk', label: 'Writing', name: 'disk.write_rate', thing: 'disk' },
   { area: 'Disk', label: 'Busy', name: 'disk.busy_percent', thing: 'disk', level: 4 },
   { area: 'Disk', label: 'Used inodes', name: 'disk.inodes_used_percent', thing: 'disk', level: 4 },
+  { area: 'Disk', label: 'Failing', name: 'disk.failing', thing: 'disk', level: 8 },
+  { area: 'Disk', label: 'Wear', name: 'disk.wear_percent', thing: 'disk', level: 8 },
   { area: 'Network', label: 'Download', name: 'network.down_rate', thing: 'network' },
   { area: 'Network', label: 'Upload', name: 'network.up_rate', thing: 'network' },
   { area: 'Heat', label: 'Temperature', name: 'temperature.celsius', thing: 'sensor' },
@@ -120,6 +122,8 @@ export function watch(simple: Simple, what: string): Simple {
     next.number = '';
     next.unit = { _bytes: 'GB', _rate: 'MB' }[measure(what)] ?? '';
   }
+  // There is only one thing to ask, so there is nothing to choose.
+  if (what === 'disk.failing') return { ...next, compare: '>', number: '0' };
   return next;
 }
 
@@ -226,6 +230,10 @@ export function holds({ compare, limit }: Test, value: number): boolean {
       return value <= limit;
   }
 }
+
+/** For what is either true or not, 1 or 0: whether the test asks for it to be true. */
+export const asks = (test: Test, what: string): boolean => test.what === what && holds(test, 1) && !holds(test, 0);
+export const asksFailing = (test: Test): boolean => asks(test, 'disk.failing');
 
 /** The same as in the agent: `nginx` is `nginx.service`, `code` is `code.exe`, and `C:` is `C:\`. */
 export function same(one: string, other: string): boolean {

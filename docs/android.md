@@ -110,6 +110,10 @@ For a rule about one thing, open the disk, the program or the service in the app
 about this**. The rule opens already filled in, and you only save it. When there is a rule for that
 thing already, it opens that one. This needs the right to change alert rules.
 
+The page of a disk also says how its drive is: whether it reports a failure, how worn it is, how long
+it was in use, and its errors. `Not known` does not mean that it is well, see
+[disk health](calculations.md#disk-health).
+
 ## Good to know
 
 - **Machines with an alert** stand at the top of the list, until you put the machines in your own order.

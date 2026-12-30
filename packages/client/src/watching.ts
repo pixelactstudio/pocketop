@@ -86,6 +86,7 @@ const UNIT_WORDS: Record<string, string> = {
   'disk.write_rate': 'written',
   'disk.busy_percent': 'busy',
   'disk.inodes_used_percent': 'of inodes',
+  'disk.wear_percent': 'worn',
   'network.down_rate': 'down',
   'network.up_rate': 'up',
 };
@@ -205,9 +206,12 @@ export function nearestTrack(tracks: Track[], least: boolean): Track | null {
   return best ?? tracks[0] ?? null;
 }
 
-/** The metric of a condition on a value, or null when the history has no numbers for it. */
+/**
+ * The metric of a condition on a value, or null when the history has no numbers for a graph of it.
+ * That a disk is failing is recorded, but only as true or not.
+ */
 export const metricOf = (what: string): Metric | null =>
-  what.includes(' ') || what.startsWith('process.') ? null : (what as Metric);
+  what.includes(' ') || what.startsWith('process.') || what === 'disk.failing' ? null : (what as Metric);
 
 /**
  * How often a rule about a service or a container that failed or stopped would have fired, from

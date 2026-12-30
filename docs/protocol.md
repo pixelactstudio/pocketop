@@ -125,6 +125,7 @@ that is missing in `permissions` is one that this agent does not know, and count
 | 5 | The request `why` |
 | 6 | The request `whyAt` |
 | 7 | The metrics `battery.health_percent` and `battery.cycles` |
+| 8 | The metrics `disk.failing` and `disk.wear_percent` |
 
 A field that is missing in an answer is one that this agent does not know. So an agent without
 `utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when

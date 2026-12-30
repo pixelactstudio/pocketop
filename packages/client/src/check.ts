@@ -10,6 +10,7 @@ import type {
   Cpu,
   Culprit,
   Disk,
+  DiskHealth,
   Event,
   Fan,
   Finding,
@@ -147,6 +148,15 @@ export const isMemory = object<Memory>({
   free: optional(number),
 });
 
+export const isDiskHealth = object<DiskHealth>({
+  drives: array(string, 100),
+  failing: boolean,
+  wearPercent: optional(number),
+  hours: optional(number),
+  mediaErrors: optional(number),
+  badSectors: optional(number),
+});
+
 export const isDisk = object<Disk>({
   mount: string,
   total: number,
@@ -155,6 +165,7 @@ export const isDisk = object<Disk>({
   writeRate: number,
   busy: optional(number),
   inodesUsedPercent: optional(number),
+  health: optional(isDiskHealth),
 });
 
 export const isNetwork = object<Network>({

@@ -138,6 +138,9 @@ newer ones have that.
 
 **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./pocketop-amd64.rpm`
 
+To hear when a disk is failing, the machine needs UDisks2, which most desktops have and many servers do
+not: see [disk health](calculations.md#disk-health).
+
 On ARM, the files are called `pocketop-arm64`. The packages start the agent. If `pocketop` says that
 you may not use it, the package was installed without sudo. Then run `sudo pocketop install` once.
 

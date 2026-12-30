@@ -60,6 +60,10 @@ export function valuesOf(live: Live, what: string): Value[] {
       return each(disks, mount, (disk) => disk.busy ?? null);
     case 'disk.inodes_used_percent':
       return each(disks, mount, (disk) => disk.inodesUsedPercent ?? null);
+    case 'disk.failing':
+      return each(disks, mount, ({ health }) => (health ? Number(health.failing) : null));
+    case 'disk.wear_percent':
+      return each(disks, mount, (disk) => disk.health?.wearPercent ?? null);
     case 'network.down_rate':
       return each(networks, name, (network) => network.downRate);
     case 'network.up_rate':

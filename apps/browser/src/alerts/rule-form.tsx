@@ -3,8 +3,10 @@
 import { SEVERITIES, SOURCES } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import {
+  asksFailing,
   COMPARE,
   type Compare,
+  limitOf,
   meaning,
   NAMES,
   parse,
@@ -107,7 +109,7 @@ function Condition({ simple, onChange }: { simple: Simple; onChange: (simple: Si
   const id = useId();
   const all = watchable(state.level);
   const { what, which, compare, number, unit } = simple;
-  const isState = what.includes(' ');
+  const isState = what.includes(' ') || asksFailing({ what, compare, limit: limitOf(simple) });
   const units = unitsOf(what);
   const shown = (one: string) => (what.endsWith('rate') ? `${one}/s` : one);
   const now = !isState && !watchedBy(simple).thing ? optionValue(state.live, what, which, scale) : undefined;

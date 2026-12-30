@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { AlertRule, RuleSettings } from '@pocketop/protocol';
 
-import { EMPTY } from './condition.ts';
+import { EMPTY, watch } from './condition.ts';
 import { formOf, withSimple } from './rules.ts';
 import { limitText, moreLine, nameOf, nowText, ruleLine, ruleSentence, ruleShort, sentenceOf } from './sentence.ts';
 
@@ -36,6 +36,8 @@ test('a rule as one line', () => {
     ['process.memory_percent > 50 and memory.used_percent > 90', '15m', 'Above 50%, when 90% is in use, for 15 min'],
     ['battery.percent < 10 and battery.discharging > 0', '2m', 'Below 10%, while it runs down, for 2 min'],
     ['disk.used_percent["/srv/media"] > 90', null, '/srv/media above 90%'],
+    ['disk.failing > 0', '1m', 'Says that it is failing, for 1 min'],
+    ['disk.wear_percent > 90', null, 'Above 90% worn'],
     ['service["nginx.service"] stopped', '1m', 'nginx stopped, for 1 min'],
     ['container["shop"] stopped', null, 'shop stopped'],
     ['something from later', '1m', 'something from later, for 1 min'],
@@ -50,6 +52,10 @@ test('a rule as one line', () => {
 });
 
 test('a rule as a sentence', () => {
+  assert.equal(
+    ruleSentence(rule('disk.failing > 0', { lasting: '1m', severity: 'critical' }), 'C'),
+    'When a disk says that it is failing for 1 min, send a critical message to phone and family.',
+  );
   const full = rule('disk.used_percent > 97 and disk.free_bytes < 2GB', { lasting: '1m', severity: 'critical' }, { goesTo: ['phone'] });
   assert.equal(
     ruleSentence(full, 'C'),
@@ -82,6 +88,15 @@ test('the words of a form', () => {
   assert.equal(
     words(formOf(rule('service failed', { lasting: '5m' }).settings)),
     'When any service has failed for 5 min send a warning to the usual receivers',
+  );
+  const failing = 'When a disk says that it is failing for 1 min send a critical to the usual receivers';
+  assert.equal(words(formOf(rule('disk.failing > 0', { lasting: '1m', severity: 'critical' }).settings)), failing);
+  const chosen = withSimple(watch({ ...EMPTY, compare: '<', number: '5' }, 'disk.failing'));
+  assert.equal(chosen.when, 'disk.failing > 0');
+  assert.equal(words({ ...formOf(null), ...chosen, lasting: '1m', severity: 'critical' }), failing);
+  assert.equal(
+    words(formOf(rule('disk.failing < 1', { lasting: '1m' }).settings)),
+    'When the failing, 1 or 0, of a disk is below 1 for 1 min send a warning to the usual receivers',
   );
   const text = formOf(rule('temperature.celsius > 97 and temperature.celsius < 120', { lasting: '15m' }).settings);
   assert.equal(words(text), 'for 15 min send a warning to the usual receivers');

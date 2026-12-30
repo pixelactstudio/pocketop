@@ -176,7 +176,6 @@ process with lsof.
 |---|---|
 | An iPhone app | Netdata, on a paid plan |
 | An HTTP API | Glances, Netdata, Beszel |
-| Disk health (SMART) | Glances, Netdata, Beszel |
 | Intel graphics on Linux | btop, bottom, Glances, Netdata, Beszel |
 | FreeBSD | btop, htop, bottom (not officially), Glances, Netdata, Beszel |
 | Container logs | Beszel |

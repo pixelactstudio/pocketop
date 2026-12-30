@@ -13,12 +13,13 @@ The agent is the program `pocketop` itself, started as `pocketop agent` by the s
 starts. On Linux it is the systemd service `pocketop.service`, on Windows the service `pocketop`. It needs no
 other service, no database server and no container, and it works without the internet.
 
-All day, it does seven things:
+All day, it does eight things:
 
 | It | How often |
 |---|---|
 | Reads processor, memory, disks, network and sensors | Every 10 seconds |
 | Reads processes, services and ports | Every 30 seconds |
+| Asks for the [health of the disks](calculations.md#disk-health) | Every 10 minutes |
 | Compares all of it with your [alert rules](alerts.md) | With each reading |
 | Writes the [history](history.md) to its database | Once a minute |
 | Asks GitHub whether there is a [newer version](configuration.md#updates) | Once a day, unless you turn it off |

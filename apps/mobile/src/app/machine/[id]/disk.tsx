@@ -1,5 +1,5 @@
-// One disk: how full it is against the limit of its rule, what is read and written, and how it
-// filled up over time.
+// One disk: how full it is against the limit of its rule, what is read and written, what its drive
+// says about itself, and how it filled up over time.
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { aboutDisk } from '@pocketop/client/alert-me.ts';
@@ -14,6 +14,7 @@ import { niceTop } from '@pocketop/client/series.ts';
 import { useAlerts, useMachineState } from '@/machines';
 import { AlertMe } from '@/ui/alert-me';
 import { AlertLine } from '@/ui/alerts';
+import { DiskHealthFacts } from '@/ui/disk-health';
 import { KeyLine } from '@/ui/graphs/frame';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
@@ -161,6 +162,7 @@ function Now({ mount }: { mount: string }) {
           state={state}
           wishes={() => aboutDisk(mount, used)}
         />
+        <DiskHealthFacts health={disk.health} level={state.level} />
         <Recorded mount={mount} />
       </Sheet>
     </>

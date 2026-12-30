@@ -1,7 +1,7 @@
 // Rules in words: as a line in a list, as a sentence, and as the words that can be tapped.
 import type { Alert, AlertRule } from '@pocketop/protocol';
 
-import { holds, limitOf, problemOf, testsOf, type Compare, type Test, type Tests } from './condition.ts';
+import { asks, asksFailing, limitOf, problemOf, testsOf, type Compare, type Test, type Tests } from './condition.ts';
 import { capacity, count, heat, listed, period, periodMs, share, since, size, speed, type Scale } from './format.ts';
 import type { RuleForm } from './rules.ts';
 
@@ -31,6 +31,8 @@ const WORDS: Record<string, Words> = {
   'disk.write_rate': { name: 'writing', after: 'written', any: 'a disk', does: (amount) => `writes ${amount}` },
   'disk.busy_percent': { name: 'busy time', any: 'a disk' },
   'disk.inodes_used_percent': { name: 'used inodes', any: 'a disk' },
+  'disk.failing': { name: 'failing, 1 or 0,', any: 'a disk' },
+  'disk.wear_percent': { name: 'wear', after: 'worn', any: 'a disk', does: (amount) => `is ${amount} worn` },
   'network.down_rate': { name: 'download', after: 'down', any: 'a network', does: (amount) => `receives ${amount}` },
   'network.up_rate': { name: 'upload', after: 'up', any: 'a network', does: (amount) => `sends ${amount}` },
   'temperature.celsius': { name: 'temperature', any: 'a sensor' },
@@ -75,6 +77,7 @@ export function valueText(what: string, value: number, scale: Scale): string {
 
 /** A value as it is now: `91%`, `512 GB free`, `186 MB/s`. */
 export function nowText(what: string, value: number, scale: Scale): string {
+  if (what === 'disk.failing') return value > 0 ? 'Failing' : 'Not failing';
   if (what.endsWith('percent')) return share(value);
   if (what.endsWith('rate')) return speed(value);
   if (what.endsWith('bytes')) return `${size(value)}${what === 'disk.free_bytes' ? ' free' : ''}`;
@@ -88,7 +91,7 @@ export function limitText({ what, limit }: Test, lasting: string | null, scale: 
 
 const withoutKind = (name: string): string => name.replace(/\.service$/, '');
 const isPercentOfProcess = (what: string) => what === 'process.cpu_percent';
-const runsDown = (test: Test) => test.what === 'battery.discharging' && holds(test, 1) && !holds(test, 0);
+const runsDown = (test: Test) => asks(test, 'battery.discharging');
 
 /** Without the upper end that only leaves out sensors that are not connected. */
 const mainTests = ({ tests }: Tests): Test[] =>
@@ -114,6 +117,7 @@ function conditionLine(condition: Tests, scale: Scale): string {
   const main = mainTests(condition);
   const line = main.map((test, index) => {
     if (runsDown(test)) return 'while it runs down';
+    if (asksFailing(test)) return 'says that it is failing';
     if (index > 0 && test.what === 'memory.used_percent') return `when ${valueText(test.what, test.limit, scale)} is in use`;
     const { what, limit } = test;
     const value =
@@ -170,7 +174,9 @@ function conditionSentence(condition: Tests, scale: Scale, mark: (text: string) 
       const subject = words.any ? which || words.any : `the ${words.name}`;
       const does = runsDown(test)
         ? 'runs down'
-        : (words.does?.(mark(`${AMOUNT[compare]} ${value}`)) ?? `is ${mark(`${POSITION[compare]} ${value}`)}`);
+        : asksFailing(test)
+          ? 'says that it is failing'
+          : (words.does?.(mark(`${AMOUNT[compare]} ${value}`)) ?? `is ${mark(`${POSITION[compare]} ${value}`)}`);
       const text = subject === last ? does : `${subject} ${does}`;
       last = subject;
       return text;
@@ -227,6 +233,10 @@ export function sentenceOf(form: RuleForm, scale: Scale): Word[] {
         add(state === 'failed' ? 'has' : 'is');
       }
       add(state, 'what');
+    } else if (asksFailing({ what, compare, limit: limitOf(simple) })) {
+      add('When');
+      add(which.trim() || 'a disk', 'which');
+      add('says that it is failing', 'what');
     } else {
       const { name, any } = WORDS[what]!;
       add('When the');

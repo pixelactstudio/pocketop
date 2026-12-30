@@ -24,9 +24,10 @@ export const NEWS: readonly News[] = [
     day: '2026-12-30',
     after: '0.2.0',
     items: [
+      { icon: 'disk', title: 'Know when a disk is failing', second: 'With an alert, and with how worn each SSD is', picture: 'health' },
       { icon: 'machine', title: 'Put your machines in your own order', second: 'Hold one in the list and drag it', picture: 'order' },
       { icon: 'program', title: 'See what crashed, and when', second: 'In the events of each machine that runs Linux', picture: 'crashes' },
-      { icon: 'updates', title: 'Updates say how they go', second: 'How far they are, and what came of them', picture: 'updates' },
+      { icon: 'updates', title: 'Updates say how they go', second: 'How far they are, and what came of them' },
       { icon: 'device', title: 'Foldable phones and tablets', second: 'Two pages, one on each side of the fold' },
       { icon: 'keep', title: 'Pin a graphics card', second: 'The overview then always shows that one' },
       { icon: 'network', title: 'A page for each network interface', second: 'With its own graph, history and addresses' },

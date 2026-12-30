@@ -123,7 +123,7 @@ A device may only look, until an administrator allows more:
 
 The agent keeps this on the machine and nowhere else:
 
-- CPU, memory, disks, network, GPU, temperatures and battery, every 10 seconds
+- CPU, memory, disks and their health, network, GPU, temperatures and battery, every 10 seconds
 - Every process, every 30 seconds: name, command line, user, service, container, and how much
   CPU, memory, disk and network it used
 - The remote addresses that programs exchange data with, and how much
