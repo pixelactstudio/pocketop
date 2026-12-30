@@ -212,6 +212,7 @@ fn answers_fit() {
         addresses: Vec::new(),
         utc_offset: None,
         update: Some("2".into()),
+        fingerprint: Some("3".into()),
     };
     assert_fits::<Status>(
         status,
@@ -226,6 +227,7 @@ fn answers_fit() {
             "addresses",
             "utcOffset",
             "update",
+            "fingerprint",
         ],
     );
     let details = core::ProcessDetails {
