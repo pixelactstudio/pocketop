@@ -52,7 +52,11 @@ impl Terminal {
         drop(pair.slave);
 
         let terminal = Self {
-            screen: Arc::new(Mutex::new(vt100::Parser::new(SIZE.rows, SIZE.cols, 0))),
+            screen: Arc::new(Mutex::new(vt100::Parser::new(
+                SIZE.rows.try_into().unwrap(),
+                SIZE.cols.try_into().unwrap(),
+                0,
+            ))),
             keyboard: Arc::new(Mutex::new(pair.master.take_writer().unwrap())),
         };
         let mut output = pair.master.try_clone_reader().unwrap();
