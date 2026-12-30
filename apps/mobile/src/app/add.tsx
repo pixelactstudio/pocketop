@@ -52,7 +52,7 @@ function Ways() {
   );
 }
 
-function Install() {
+export function Install() {
   const say = useSay();
   const [system, setSystem] = useState<keyof typeof INSTALL>('Linux');
   const command = INSTALL[system];

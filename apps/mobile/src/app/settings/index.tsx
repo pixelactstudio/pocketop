@@ -1,11 +1,19 @@
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { use, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { ENERGY_STEP, kwhByPart, POWER, type Parts } from '@pocketop/client/energy.ts';
 import { inSteps } from '@pocketop/client/fired.ts';
 import { date, energy, midnight, money } from '@pocketop/client/format.ts';
 
+
+import LockSettings from '@/app/settings/lock';
+import WhatIsNew from '@/app/settings/news';
+import Notifications from '@/app/settings/notifications';
+import Report from '@/app/settings/report';
+import Updates from '@/app/settings/update';
+import Usage from '@/app/settings/usage';
+import Widgets from '@/app/settings/widgets';
 import { NEWS, timeOf } from '@/lib/news';
 import { CURRENCIES, locksWhen, priceOf, tellsWhat, widgetsRead } from '@/lib/settings';
 import { phoneSends } from '@/lib/telemetry';
@@ -16,6 +24,8 @@ import { Field, OptionRow } from '@/ui/alerts';
 import { useBackground } from '@/ui/background';
 import { TopBar } from '@/ui/bars';
 import { Button, Chips } from '@/ui/button';
+import { Choosing, useFirstChosen, useMarked } from '@/ui/choosing';
+import { ListAndPage } from '@/ui/list-page';
 import { useNow } from '@/ui/now';
 import { Page } from '@/ui/page';
 import { useBack } from '@/ui/use-back';
@@ -35,8 +45,37 @@ const TAP_MS = 800;
 
 type Open = 'theme' | 'scale' | 'price' | 'switched-on' | null;
 
+/** The pages that a row of the settings opens. */
+const PAGES: Record<string, () => ReactElement> = {
+  notifications: Notifications,
+  widgets: Widgets,
+  lock: LockSettings,
+  usage: Usage,
+  update: Updates,
+  news: WhatIsNew,
+  report: Report,
+};
+
 export default function Settings() {
+  return (
+    <ListAndPage
+      render={({ page }) => {
+        const Shown = PAGES[page]!;
+        return <Shown />;
+      }}
+    >
+      <List />
+    </ListAndPage>
+  );
+}
+
+function List() {
   const router = useRouter();
+  const choosing = use(Choosing);
+  const marked = useMarked();
+  useFirstChosen({ page: 'notifications', params: {} }, () => true);
+  const is = (page: string) => marked((chosen) => chosen.page === page);
+  const go = (page: string) => (choosing ? choosing.choose({ page, params: {} }) : router.push(`/settings/${page}`));
   const settings = useSettings();
   const { theme, scale, cost, every } = settings;
   const { held, last } = useBackground();
@@ -81,14 +120,16 @@ export default function Settings() {
             icon="bell"
             title="Notifications"
             second={tellsWhat({ ...settings.tell, on: settings.tell.on && android.allowed })}
-            onPress={() => router.push('/settings/notifications')}
+            selected={is('notifications')}
+            onPress={() => go('notifications')}
           />
           <ListRow
             icon="widgets"
             title="Widgets"
             second={widgetsRead(every, held, last, now)}
             sign={held && every !== 0 ? 'warning' : undefined}
-            onPress={() => router.push('/settings/widgets')}
+            selected={is('widgets')}
+            onPress={() => go('widgets')}
           />
           <ListRow icon="theme" title="Theme" value={THEMES[theme]} onPress={() => setOpen('theme')} />
           <ListRow icon="heat" title="Temperature" value={`°${scale}`} onPress={() => setOpen('scale')} />
@@ -106,7 +147,8 @@ export default function Settings() {
             icon="lock"
             title="Lock with fingerprint"
             second={locksWhen(settings, android.canLock)}
-            onPress={() => router.push('/settings/lock')}
+            selected={is('lock')}
+            onPress={() => go('lock')}
           />
           <ListRow
             icon="device"
@@ -118,13 +160,15 @@ export default function Settings() {
             icon="monitoring"
             title="Usage data"
             second={phoneSends(consent)}
-            onPress={() => router.push('/settings/usage')}
+            selected={is('usage')}
+            onPress={() => go('usage')}
           />
           <ListRow
             icon="updates"
             title="Updates"
             second={update?.text ?? (newer ? `Version ${newer} is out` : `Version ${INSTALLED}`)}
-            onPress={() => router.push('/settings/update')}
+            selected={is('update')}
+            onPress={() => go('update')}
           />
         </View>
         <View>
@@ -139,8 +183,8 @@ export default function Settings() {
             value="Simple Icons, Lucide"
             onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/packages/client/src/logos.ts`)}
           />
-          <FactRow name="What is new" value={date(timeOf(NEWS[0]!.day))} onPress={() => router.push('/settings/news')} />
-          <FactRow name="Report a problem" value="GitHub" onPress={() => router.push('/settings/report')} />
+          <FactRow name="What is new" value={date(timeOf(NEWS[0]!.day))} selected={is('news')} onPress={() => go('news')} />
+          <FactRow name="Report a problem" value="GitHub" selected={is('report')} onPress={() => go('report')} />
           <Text kind="secondLine" color="textQuiet" style={styles.note}>
             No account. This app connects to your machines directly, with no server in between.
           </Text>

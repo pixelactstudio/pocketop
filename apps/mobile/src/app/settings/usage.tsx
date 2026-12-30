@@ -8,6 +8,7 @@ import { anyOn, machineLine, wishForAll } from '@/lib/machine-telemetry';
 import { choose, switches, type Switches } from '@/lib/telemetry';
 import { readMachinesAgain, useMachineSwitches, wishFor } from '@/machine-telemetry';
 import { changeConsent, useConsent, usePhoneNumber } from '@/telemetry';
+import { useGoBack } from '@/ui/choosing';
 import { TopBar } from '@/ui/bars';
 import { Page } from '@/ui/page';
 import { ListRow, SectionTitle } from '@/ui/rows';
@@ -18,6 +19,7 @@ import { useBack } from '@/ui/use-back';
 
 export default function Usage() {
   const router = useRouter();
+  const back = useGoBack();
   const on = switches(useConsent());
   const number = usePhoneNumber();
   const machines = useMachineSwitches();
@@ -32,7 +34,7 @@ export default function Usage() {
   };
 
   return (
-    <Page top={<TopBar title="Usage data" onBack={() => router.back()} />}>
+    <Page top={<TopBar title="Usage data" onBack={back} />}>
       <Sheet>
         <View>
           <Text kind="paragraph" color="textQuiet" style={styles.says}>

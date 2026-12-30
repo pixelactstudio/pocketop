@@ -1,5 +1,4 @@
 // One thing that kept coming back: how often in the last 7 days, when, and each time as a row.
-import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 import { clean, cleanText } from '@pocketop/client/check.ts';
 import { pastAlerts } from '@pocketop/client/events.ts';
@@ -7,6 +6,7 @@ import { capital, saidOf, thingKey, timesText } from '@pocketop/client/said.ts';
 
 import { ALERT_EVENTS } from '@/lib/notifications';
 import { useAlerts } from '@/machines';
+import { useParams } from '@/ui/choosing';
 import { FiredStrip } from '@/ui/alert-stage';
 import { TimeRows } from '@/ui/fired-list';
 import { Stage } from '@/ui/fold';
@@ -23,7 +23,7 @@ const DAY = 86_400_000;
 const MOST_EVENTS = 1000;
 
 export default function Repeated() {
-  const { rule = '', subject = '' } = useLocalSearchParams<{ rule?: string; subject?: string }>();
+  const { rule = '', subject = '' } = useParams<{ rule?: string; subject?: string }>();
   const { connection } = useEntry();
   const frame = useFrame(connection);
   const alerts = useAlerts(connection);

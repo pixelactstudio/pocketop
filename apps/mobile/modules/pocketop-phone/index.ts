@@ -1,5 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
+import type { Fold } from '../../src/lib/form.ts';
 import type { AndroidMessage, Channel, Tap } from '../../src/lib/messages.ts';
 import type { Problem } from '../../src/lib/update.ts';
 import type { WidgetKind, WidgetThere } from '../../src/lib/widget-setup.ts';
@@ -59,6 +60,8 @@ export type Updating = {
 };
 
 type Events = {
+  /** `fold()` says something else. */
+  onFold: () => void;
   /** A message was answered with "Ignore for a day". It is in `ignored()`. */
   onIgnored: () => void;
   /** `isLocked()` is another one. */
@@ -97,6 +100,20 @@ declare class PocketopPhone extends NativeModule<Events> {
   /** What was ignored on a message, until `forgetIgnored` says that it is saved. */
   ignored(): Tap[];
   forgetIgnored(ids: string[]): void;
+
+  /**
+   * The fold in the window of the app, or null without one. It is known a moment after the app is on
+   * the screen.
+   */
+  fold(): Fold | null;
+
+  /**
+   * True once after the activity was started anew, and not the app: for another density, as between
+   * the two screens of some foldables. JavaScript lived through it.
+   */
+  restarted(): boolean;
+  /** How many links were tapped while the app was there. */
+  links(): number;
 
   /** The phone has a screen lock. Without one, there is nothing to ask for. */
   canLock(): boolean;

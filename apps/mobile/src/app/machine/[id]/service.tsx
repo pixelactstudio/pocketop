@@ -1,5 +1,4 @@
 // One service: whether it runs, what it uses, the end of its log, and restarting it.
-import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process, Service } from '@pocketop/protocol';
@@ -14,6 +13,7 @@ import { asked } from '@pocketop/client/log.ts';
 import { useMachineState } from '@/machines';
 import { AlertMe } from '@/ui/alert-me';
 import { Button, Chips } from '@/ui/button';
+import { useParams } from '@/ui/choosing';
 import { useConfirmed } from '@/ui/confirmed';
 import { Last30Days } from '@/ui/last-30-days';
 import { LABELS, LiveUse } from '@/ui/live-use';
@@ -41,7 +41,7 @@ const CHIPS = ['cpu', 'memory'] as const;
 const belongs = (name: string) => (process: Process) => process.service === name && process.container === null;
 
 export default function ServicePage() {
-  const { name = '' } = useLocalSearchParams<{ name?: string }>();
+  const { name = '' } = useParams<{ name?: string }>();
   const { connection } = useEntry();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);

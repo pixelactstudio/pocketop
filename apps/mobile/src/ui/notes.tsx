@@ -20,6 +20,7 @@ export function Toast({
   text,
   action,
   bottom = space.margin,
+  left = 0,
   onDone,
 }: {
   text: string;
@@ -27,6 +28,8 @@ export function Toast({
   action?: { label: string; onPress: () => void };
   /** From the lower edge, above the tabs where there are tabs. */
   bottom?: number;
+  /** Where the page begins that says it, of two beside each other. */
+  left?: number;
   onDone: () => void;
 }) {
   const theme = useTheme();
@@ -42,7 +45,7 @@ export function Toast({
       entering={still ? FadeIn.duration(MS.fade) : FadeInDown.duration(MS.change)}
       exiting={FadeOut.duration(MS.change)}
       pointerEvents="box-none"
-      style={[styles.place, { bottom }]}
+      style={[styles.place, { bottom, left: left + space.margin }]}
     >
       <View style={[styles.toast, { backgroundColor: theme.chosen }]} accessibilityLiveRegion="polite">
         <Icon name="done" color="onChosen" />

@@ -1,9 +1,10 @@
 // The number of a page and what stands beside it, above the graph.
-import type { ReactNode } from 'react';
+import { use, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Stage } from './fold.tsx';
 import { Arrow, Icon } from './icon.tsx';
+import { PaneWidth, useRoom } from './panes.ts';
 import { SIGNS } from './rows.tsx';
 import { Text } from './text.tsx';
 import { LAYERS, space, useTheme, type Color } from './theme.ts';
@@ -16,11 +17,14 @@ const MOST = 1.5;
 
 /** How wide a list beside the number may be, and whether the two have to move together. */
 function useBeside() {
-  const { width, fontScale } = useWindowDimensions();
+  const width = useRoom();
+  const pane = use(PaneWidth);
+  const { fontScale } = useWindowDimensions();
   const content = width - 2 * space.margin;
   const wide = Math.min(148, Math.round(content * 0.4));
   // No room left of it for a number with "MB/s down" behind it in one line.
-  const tight = content - space.margin - wide < 200 * Math.min(fontScale, 1.3);
+  // A page of an unfolded phone is 376 wide, and the design has one line there.
+  const tight = content - space.margin - wide < (pane === null ? 200 : 188) * Math.min(fontScale, 1.3);
   return { wide, tight, scale: Math.min(fontScale, MOST) };
 }
 
@@ -244,7 +248,8 @@ const GROUPS = [
 export function Threads({ atLimit, busy, some, idle }: Record<(typeof GROUPS)[number]['key'], number>) {
   const theme = useTheme();
   const counts = { atLimit, busy, some, idle };
-  const { width, fontScale } = useWindowDimensions();
+  const width = useRoom();
+  const { fontScale } = useWindowDimensions();
   // Four in a row where their words fit, else two and two.
   const two = (width - 2 * space.margin) / 4 < 92 * fontScale;
   const present = GROUPS.filter(({ key }) => counts[key] > 0);

@@ -1,10 +1,10 @@
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Channel } from '@/lib/messages';
 import type { Tell } from '@/lib/settings';
 import { changeSettings, useSettings } from '@/settings';
+import { useGoBack } from '@/ui/choosing';
 import { TopBar } from '@/ui/bars';
 import { Page } from '@/ui/page';
 import { ListRow, SectionTitle } from '@/ui/rows';
@@ -18,7 +18,7 @@ import phone from '../../../modules/pocketop-phone';
 const OFF_IN_ANDROID = 'Turned off in the settings of Android';
 
 export default function TellMe() {
-  const router = useRouter();
+  const back = useGoBack();
   const { tell } = useSettings();
   const change = (parts: Partial<Tell>) => changeSettings({ tell: { ...tell, ...parts } });
   const [android, setAndroid] = useState(() => phone.messages());
@@ -49,7 +49,7 @@ export default function TellMe() {
     };
   };
   return (
-    <Page top={<TopBar title="Notifications" onBack={() => router.back()} />}>
+    <Page top={<TopBar title="Notifications" onBack={back} />}>
       <Sheet>
         <ListRow
           icon="bell"

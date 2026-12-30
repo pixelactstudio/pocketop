@@ -1,6 +1,5 @@
 // One process: what it uses now, what it is, what was recorded for its program, and the one thing
 // that can be done with it.
-import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process } from '@pocketop/protocol';
@@ -17,6 +16,7 @@ import { LAST_PROCESS, numberOf } from '@/lib/links';
 import { useMachineState } from '@/machines';
 import { AlertMe } from '@/ui/alert-me';
 import { Button, Chips } from '@/ui/button';
+import { useParams } from '@/ui/choosing';
 import { useConfirmed } from '@/ui/confirmed';
 import { LABELS, LiveUse } from '@/ui/live-use';
 import { LogText } from '@/ui/logs';
@@ -45,7 +45,7 @@ const find = (live: Live, pid: number, started: number): Process | undefined =>
 type Which = { pid: number; started: number; name: string };
 
 export default function ProcessPage() {
-  const params = useLocalSearchParams<{ pid?: string; started?: string; name?: string }>();
+  const params = useParams<{ pid?: string; started?: string; name?: string }>();
   const [pid, started] = [numberOf(params.pid, LAST_PROCESS) ?? 0, numberOf(params.started) ?? 0];
   const { connection } = useEntry();
   const frame = useFrame(connection);
