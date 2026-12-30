@@ -6,6 +6,7 @@ mod metrics;
 mod release;
 mod report;
 mod service;
+mod setup;
 mod telemetry;
 #[cfg(windows)]
 mod unraised;
@@ -41,6 +42,13 @@ enum Command {
         /// Also install the helper that lets paired devices end processes and restart services
         #[arg(long)]
         helper: bool,
+    },
+    /// Ask the questions of the first start again: containers, look, alerts and phone
+    Setup {
+        /// Only give the agent access to Docker, which amounts to full control of the machine. Does
+        /// not ask
+        #[arg(long)]
+        docker: bool,
     },
     /// Remove the agent. Config and history stay
     Uninstall {
@@ -315,6 +323,9 @@ fn run(cli: Cli) -> Result {
         if !stdout().is_terminal() {
             return Err("the interface needs a terminal, but the output goes elsewhere".into());
         }
+        if cli.face.is_none() {
+            setup::first_run();
+        }
         return face::open(cli.face);
     };
     // Such as `pocketop status | head -1`: ends quietly instead of with a panic. The agent must
@@ -332,6 +343,7 @@ fn run(cli: Cli) -> Result {
             install::install(helper)?;
             client::run(telemetry::mention())
         }
+        Command::Setup { docker } => setup::run(docker),
         Command::Uninstall { purge } => install::uninstall(purge),
         Command::Update {
             automatic: Some(switch),
@@ -366,6 +378,10 @@ fn run(cli: Cli) -> Result {
                 logs: allow_logs,
                 settings: allow_settings,
             };
+            // With any of these, it is a command for a script or from this program itself.
+            if route.is_none() && permissions == Permissions::default() && !enable {
+                setup::before_pairing();
+            }
             client::run(devices::pair(route, permissions, enable))
         }
         Command::Devices { command } => client::run(async {

@@ -32,6 +32,21 @@ that is not in your search path, the script says how to start it.
 & ([scriptblock]::Create((irm https://pocketop.damnlabs.com/install.ps1))) -Cli
 ```
 
+## The first start
+
+However you installed it, `pocketop` asks a few questions when you open it for the first time while the agent
+runs. Enter skips one, and Esc skips the rest:
+
+1. **Docker:** may the agent have [access to it](#linux)? Only on Linux, and only when Docker is there.
+2. **Look:** the built-in interface, or one of the [ready-made faces](faces.md#ready-made-ones)?
+3. **Alerts:** should they go to ntfy, Discord or Slack as well?
+4. **Phone:** pair one now?
+
+Each question comes once, and only when it is not settled yet. After Ctrl-C, the next start goes on
+where you stopped. `pocketop setup` asks them again. After an
+update from version 0.2 or older, only the one about Docker comes. Because nobody may ever open the interface on
+a server, `pocketop pair` asks that one too. With `--face`, or without a terminal, nothing is asked.
+
 ## With a package manager
 
 New versions then come together with those of your other programs. The [download
@@ -144,18 +159,25 @@ To change a unit, use `sudo systemctl edit pocketop.service`. Changes in the fil
 lost with the next upgrade.
 
 **Containers:** to see them while the agent runs, give it access to Docker. This amounts to full
-control of the machine:
+control of the machine, so nothing does it without asking you. The [first start](#the-first-start) asks, and
+this does the same:
 
 ```sh
-sudo usermod -aG docker pocketop
+sudo pocketop setup --docker
+```
+
+It adds the user `pocketop` to the group `docker` and restarts the agent. To take the access away again:
+
+```sh
+sudo gpasswd -d pocketop docker
 sudo systemctl restart pocketop
 ```
 
-An [alert rule about a container](alerts.md#conditions) needs this access too.
+An [alert rule about a container](alerts.md#conditions) needs this access too. With it, the agent also
+records when they start and stop, unless `containers` is `false` under
+[`[collectors]`](configuration.md#collectors).
 
-To also record when they start and stop, set `containers = true` under
-[`[collectors]`](configuration.md#collectors). Podman has no such group: its socket
-`/run/podman/podman.sock` belongs to root unless you change that.
+Podman has no such group: its socket `/run/podman/podman.sock` belongs to root unless you change that.
 
 **Without systemd:** let your service manager run `pocketop agent`. The variables
 `POCKETOP_CONFIG`, `POCKETOP_STATE` and `POCKETOP_SOCKET` say where its files are. Set

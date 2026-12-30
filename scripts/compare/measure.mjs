@@ -277,8 +277,9 @@ const TOOLS = [
     group: "screen",
     every: "1 s",
     start: () => {
+      // Named, so that it does not ask the questions of the first start.
       const before = `${config}; (pocketop agent >/tmp/agent.log 2>&1 &); sleep 2`;
-      const ids = screen(name, "pocketop", [...AGENT, ...POCKETOP], before);
+      const ids = screen(name, "pocketop --face default", [...AGENT, ...POCKETOP], before);
       return { ids, check: () => working(`${PREFIX}-${name}`) };
     },
   })),

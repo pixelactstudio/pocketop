@@ -64,6 +64,16 @@ fn turn_off_page(user: u32) {
     }
 }
 
+/// Whether the agent can read the containers of Docker.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum Docker {
+    /// Or nothing here can give the agent access.
+    Absent,
+    Closed,
+    Open,
+}
+
 /// How to run a command of this program with the rights it needs.
 pub fn advice(command: &str) -> String {
     if cfg!(windows) {
