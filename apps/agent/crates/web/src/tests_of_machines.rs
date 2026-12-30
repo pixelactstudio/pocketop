@@ -57,6 +57,8 @@ pub struct Far {
     /// One for each connection that has ended.
     ended: mpsc::UnboundedReceiver<()>,
     /// When it says that it started. Until this is set, it does not say.
+    // Only the tests over SSH set it, and those need a Unix shell.
+    #[cfg_attr(not(unix), expect(dead_code))]
     pub started: Arc<AtomicI64>,
     dir: Directory,
 }
