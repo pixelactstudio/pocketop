@@ -1574,6 +1574,98 @@ fn an_older_file_keeps_its_records_and_gets_the_new_columns() {
     assert_eq!(store.events(ALL, &[], 9).unwrap(), both);
 }
 
+/// Events straight into the table, because recording this many takes too long.
+fn insert_events(store: &Store, kind: EventKind, count: u32) {
+    let sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3)
+        INSERT INTO event (time, kind, severity, subject, message)
+        SELECT ?1, ?2, 0, 'a-container-of-some-kind', 'a-container-of-some-kind restarted ' || i
+        FROM n";
+    let values = rusqlite::params![START, crate::kind_code(kind), count];
+    store.db.execute(sql, values).unwrap();
+}
+
+fn events_of(store: &Store, kind: EventKind) -> i64 {
+    let code = crate::kind_code(kind);
+    count(store, &format!("event WHERE kind = {code}"))
+}
+
+/// Writes, and looks for what has to go.
+fn expire(store: &mut Store, limits: &History) {
+    store.set_limits(limits);
+    store.record(reading(START, START + SECOND, 1.0));
+    store.flush().unwrap();
+}
+
+#[test]
+fn other_events_do_not_push_out_what_devices_did() {
+    let directory = Directory::new("trail-limit");
+    let limits = History::default();
+    let mut store = directory.open(&limits);
+    store.record_event(event(START, EventKind::Action));
+    store.flush().unwrap();
+
+    insert_events(&store, EventKind::Container, 100_005);
+    expire(&mut store, &limits);
+    assert_eq!(events_of(&store, EventKind::Action), 1);
+    assert_eq!(events_of(&store, EventKind::Container), 100_000);
+
+    // The trail has a limit too, and the other events do not feel it.
+    insert_events(&store, EventKind::Device, 100_005);
+    expire(&mut store, &limits);
+    let trail = events_of(&store, EventKind::Device) + events_of(&store, EventKind::Action);
+    assert_eq!(trail, 100_000);
+    assert_eq!(events_of(&store, EventKind::Action), 0, "the oldest goes");
+    assert_eq!(events_of(&store, EventKind::Container), 100_000);
+
+    // Also in memory, while nothing can be written.
+    store.record_event(event(START, EventKind::Action));
+    for _ in 0..MAX_WAITING_EVENTS + 5 {
+        store.record_event(event(START, EventKind::Container));
+    }
+    assert_eq!(store.waiting_events.len(), MAX_WAITING_EVENTS);
+    assert_eq!(store.waiting_events[0].kind, EventKind::Action);
+}
+
+#[test]
+fn only_a_flood_of_events_is_removed_for_the_size() {
+    let directory = Directory::new("flood");
+    let limits = History {
+        max_size: Size(10 * MB),
+        ..History::default()
+    };
+    let mut store = directory.open(&History::default());
+    insert_events(&store, EventKind::Action, 100);
+    insert_events(&store, EventKind::Container, 90_000);
+    for _ in 0..3 {
+        expire(&mut store, &limits);
+    }
+    assert!(store.size() <= 10 * MB, "{}", store.size());
+    assert_eq!(events_of(&store, EventKind::Action), 100);
+    let others = events_of(&store, EventKind::Container);
+    assert!(others > 0 && others < 90_000, "{others}");
+
+    // And when nothing but the trail is left to take, the limit still holds.
+    insert_events(&store, EventKind::Action, 90_000);
+    for _ in 0..3 {
+        expire(&mut store, &limits);
+    }
+    assert!(store.size() <= 10 * MB, "{}", store.size());
+    assert_eq!(events_of(&store, EventKind::Container), 0);
+    let trail = events_of(&store, EventKind::Action);
+    assert!((10_000..90_100).contains(&trail), "{trail}");
+
+    // The newest of it stay even when the limit cannot be kept without them.
+    let impossible = History {
+        max_size: Size(0),
+        ..limits
+    };
+    for _ in 0..3 {
+        expire(&mut store, &impossible);
+    }
+    assert_eq!(events_of(&store, EventKind::Action), 10_000);
+    check_file(&store);
+}
+
 #[test]
 fn event_numbers_match_their_kinds() {
     for (code, kind) in EVENT_KINDS.into_iter().enumerate() {

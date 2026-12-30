@@ -34,8 +34,16 @@ const EXPIRE_EVENTS: usize = 20;
 /// change them could hide what it did.
 const TRAIL: i64 = 30 * DAY;
 
-/// Enough for any use of the program, and small compared to the size limit.
+/// Enough for any use of the program, and small compared to the size limit. What devices did is
+/// counted apart from all other events, so that nothing else pushes it out.
 const EVENTS: i64 = 100_000;
+/// The numbers of `Device` and `Action`.
+const TRAIL_KINDS: &str = "6, 7";
+/// Events that are removed in one go when only they are left to make room.
+const EVENT_STEP: usize = 1000;
+/// Of what devices did, this many stay whatever the size limit: about 1 MB. Otherwise one that may
+/// lower the limit could hide what it did.
+const TRAIL_KEPT: usize = 10_000;
 
 /// What is known about the file, to keep recording cheap.
 pub struct State {
@@ -296,7 +304,7 @@ impl State {
         for (kinds, age) in [
             ("0, 1, 2, 3, 8, 9", events),
             ("4, 5", limits.alerts.millis()),
-            ("6, 7", events.max(TRAIL)),
+            (TRAIL_KINDS, events.max(TRAIL)),
         ] {
             let removed = db
                 .prepare_cached(&format!(
@@ -306,8 +314,14 @@ impl State {
                 .execute([now.saturating_sub(age)])?;
             self.behind |= removed == EXPIRE_EVENTS;
         }
-        db.prepare_cached("DELETE FROM event WHERE id <= (SELECT max(id) FROM event) - ?1")?
-            .execute([EVENTS])?;
+        for not in ["NOT", ""] {
+            let kinds = format!("kind {not} IN ({TRAIL_KINDS})");
+            db.prepare_cached(&format!(
+                "DELETE FROM event WHERE {kinds} AND id <=
+                 (SELECT id FROM event WHERE {kinds} ORDER BY id DESC LIMIT 1 OFFSET {EVENTS})"
+            ))?
+            .execute([])?;
+        }
         remove_sessions(db)?;
         if self.cleaned != now.div_euclid(DAY) {
             self.remove_texts(db)?;
@@ -364,7 +378,24 @@ impl State {
                 }
             }
         }
-        // shortcut: 100,000 events can stay above a limit of a few MB, count their size if so.
+        // Events last, the oldest first, and what devices did after all others.
+        for (not, keep) in [("NOT", 0), ("", TRAIL_KEPT)] {
+            let kinds = format!("kind {not} IN ({TRAIL_KINDS})");
+            let oldest = format!(
+                "DELETE FROM event WHERE id IN
+                 (SELECT id FROM event WHERE {kinds} ORDER BY id LIMIT {EVENT_STEP})
+                 AND id <= (SELECT id FROM event WHERE {kinds} ORDER BY id DESC LIMIT 1 OFFSET {keep})"
+            );
+            loop {
+                let (pages, free) = pages(db)?;
+                if pages - free <= goal {
+                    return Ok(());
+                }
+                if db.prepare_cached(&oldest)?.execute([])? == 0 {
+                    break;
+                }
+            }
+        }
         Ok(())
     }
 }
