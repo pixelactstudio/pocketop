@@ -21,7 +21,7 @@ android {
 
 dependencies {
   implementation 'com.facebook.react:react-android'
-  implementation 'androidx.work:work-runtime:2.11.2'
+  implementation 'androidx.work:work-runtime:2.12.0'
   // The version that expo-secure-store uses.
   implementation 'androidx.biometric:biometric:1.1.0'
   // Where the fold of a foldable phone is, and how far it is folded. Apache-2.0.
