@@ -132,11 +132,37 @@ Access for [paired devices](install.md#paired-devices).
 | Setting | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | `false` keeps all devices out |
-| `interface` | `"auto"` | `auto` listens only in the networks that you choose when pairing, and on nothing until you pair a device. `tailscale`, `lan` or the name of an interface listens there all the time, and nowhere else. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
+| `interface` | `"auto"` | `auto` listens only in the networks that you choose when pairing, and in Tailscale while [`[people]`](#people) names somebody there. Without either, on nothing. `tailscale`, `lan` or the name of an interface listens there all the time, and nowhere else. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
 | `port` | `7677` | TCP port |
 
 Up to version 0.2, `enabled` was `false` and `interface` was `"tailscale"`, and the config file that came with
 it says so. An update does not change your file. `pocketop pair` asks whether to turn access on there.
+
+## `[people]`
+
+People whose devices get in without pairing, because [Tailscale](https://tailscale.com) says whose they
+are. It is for [`pocketop web`](web.md) on another computer: the
+Android app pairs with a code.
+
+```toml
+[people.maya]
+is = ["tailscale:maya@example.com"]
+may = ["kill", "logs"]
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `is` | required | How to recognize them: `tailscale:` and the login of their account, as `tailscale whois <address>` shows it |
+| `may` | `[]` | What their devices may do besides looking: `kill`, `services`, `alerts`, `logs`, `settings` and `invite`, the [rights of paired devices](install.md#paired-devices). `look` can be written too, and changes nothing |
+
+- The name, here `maya`, is your choice. The log and the list of devices show it.
+- `sudo pocketop devices trust` adds your own account, to look only.
+- A device with tags in Tailscale belongs to nobody, so it does not get in this way.
+- Only connections through Tailscale count, so none while [`interface`](#remote) names another network.
+- A paired device keeps the rights of its pairing.
+- To end it, remove the section.
+
+[Security](security.md#without-pairing) says what you trust with this.
 
 ## `[telemetry]`
 
