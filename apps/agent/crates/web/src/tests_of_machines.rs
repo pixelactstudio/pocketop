@@ -66,7 +66,7 @@ impl Far {
             interface: loopback.name.clone(),
             port: 0,
         };
-        let remote = Remote::start(&config, host_name, &dir.0, sender)
+        let remote = Remote::start(&config, Default::default(), host_name, &dir.0, sender)
             .await
             .unwrap();
         let (seen, calls) = mpsc::unbounded_channel();

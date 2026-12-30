@@ -268,7 +268,7 @@ Windows reports each transfer as an event, and the agent adds them up.
 | `daemon` | The agent: when to read, what to add up, who gets it |
 | `store` | The history |
 | `alerts` | Conditions, rules and receivers |
-| `remote` | Paired devices and the helper |
+| `remote` | Devices that connect, and the helper |
 | `ipc` | The local socket |
 | `config` | The config file |
 | `tui` | The interface |

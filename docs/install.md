@@ -40,11 +40,13 @@ runs. Enter skips one, and Esc skips the rest:
 1. **Docker:** may the agent have [access to it](#linux)? Only on Linux, and only when Docker is there.
 2. **Look:** the built-in interface, or one of the [ready-made faces](faces.md#ready-made-ones)?
 3. **Alerts:** should they go to ntfy, Discord or Slack as well?
-4. **Phone:** pair one now?
+4. **Your other computers:** may your devices in Tailscale look at this one
+   [without pairing](configuration.md#people)? Only when Tailscale is connected.
+5. **Phone:** pair one now?
 
 Each question comes once, and only when it is not settled yet. After Ctrl-C, the next start goes on
 where you stopped. `pocketop setup` asks them again. After an
-update from version 0.2 or older, only the one about Docker comes. Because nobody may ever open the interface on
+update from version 0.2 or older, only the ones about Docker and your other computers come. Because nobody may ever open the interface on
 a server, `pocketop pair` asks that one too. With `--face`, or without a terminal, nothing is asked.
 
 ## With a package manager
@@ -240,7 +242,8 @@ It asks two things, and then shows the code to scan with the app:
    list too. It only asks when there is more than one.
 2. **What may the device do?** Look, and whatever you choose here.
 
-The agent opens its port only in the networks you chose. To keep all devices out, set `enabled = false` under
+The agent opens its port only in the networks you chose. To let your own computers look without pairing,
+run `sudo pocketop devices trust`. To keep all devices out, set `enabled = false` under
 [`[remote]`](configuration.md#remote) in the config.
 
 If the device cannot connect, a firewall may block TCP port 7677. Open it only for the network you

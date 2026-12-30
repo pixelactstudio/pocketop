@@ -39,6 +39,12 @@ enabled = true
 interface = "auto" # or only one, whatever is chosen: tailscale, lan or the name of an interface
 port = 7677
 
+# Whose devices get in without pairing, because Tailscale says whose they are. They may only look,
+# unless `may` lists more: kill, services, alerts, logs, settings, invite.
+# [people.maya]
+# is = ["tailscale:maya@example.com"]
+# may = []
+
 [telemetry]
 # Usage data and crash reports, which show the makers of Pocketop what to improve. They are not linked
 # to your name or account. `pocketop telemetry` explains them, and turns them on and off too. Without

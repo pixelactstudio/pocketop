@@ -94,7 +94,8 @@ flowchart TB
 | Somewhere else | The [Android app](android.md), or the page [through Tailscale](web.md#from-a-phone-or-another-computer) |
 
 **The agent has no web server.** It opens no port until you [pair a
-device](install.md#paired-devices), and then only in the network you choose. The page in the browser comes
+device](install.md#paired-devices) or [let devices in without pairing](configuration.md#people), and then only
+in the networks that this takes. The page in the browser comes
 from [`pocketop web`](web.md), a program of its own that runs as you, only when you start it or have it start
 with your login, and listens on this computer only. Only [Tailscale can pass it
 on](web.md#from-a-phone-or-another-computer), if you say so.
@@ -106,8 +107,9 @@ agent, and finds the right socket by itself.
 ## Who may connect
 
 On the machine, the user who installed it and administrators. Nobody else can open the socket. Over the
-network, nobody until you pair a device, and then that device may only look, until an administrator allows
-more. [Security](security.md) has the whole picture.
+network, nobody until you pair a device or name somebody in [`[people]`](configuration.md#people), and then
+their devices may only look, until an administrator allows more. [Security](security.md) has the whole
+picture.
 
 ## Where to read on
 

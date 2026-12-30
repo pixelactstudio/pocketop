@@ -741,7 +741,7 @@ fn worker(fixture: &Fixture) -> Worker {
         alerts: watch::channel(Vec::new()).0,
         rules: watch::channel(Vec::new()).0,
         receivers: watch::channel(Vec::new()).0,
-        remote: watch::channel(config.remote.clone()).0,
+        remote: watch::channel((config.remote.clone(), config.people.clone())).0,
         updates: watch::channel(config.updates.check).0,
         recording: fixture.recording.clone(),
         commands: fixture.shown_commands.clone(),

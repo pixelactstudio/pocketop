@@ -51,9 +51,10 @@ async fn serve_devices(interface: String) -> io::Result<()> {
     };
     let state = env::temp_dir().join("pocketop-demo");
     let (sessions, mut inbox) = channel(4);
-    let remote = pocketop_remote::Remote::start(&config, "atlas", &state, sessions)
-        .await
-        .map_err(io::Error::other)?;
+    let remote =
+        pocketop_remote::Remote::start(&config, Default::default(), "atlas", &state, sessions)
+            .await
+            .map_err(io::Error::other)?;
     let permissions = Permissions {
         alerts: true,
         ..Permissions::default()

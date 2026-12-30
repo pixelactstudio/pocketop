@@ -14,7 +14,7 @@ explains a command, and `pocketop --version` prints the version.
 | `pocketop install` | Installs the agent as a service, or upgrades it. Needs an administrator |
 | `pocketop install --owner <user>` | Lets this user use the agent, by name or number, instead of the one who runs it. Linux and macOS |
 | `pocketop install --helper` | Also installs the [helper](security.md#the-helper), which lets paired devices end processes and restart services |
-| `pocketop setup` | Asks the questions of the [first start](install.md#the-first-start) again: Docker, look, alerts and phone |
+| `pocketop setup` | Asks the questions of the [first start](install.md#the-first-start) again: Docker, look, alerts, your other computers and phone |
 | `pocketop setup --docker` | Only gives the agent [access to Docker](install.md#linux), without a question. Needs an administrator |
 | `pocketop update` | Gets the newest release and [installs it](install.md#upgrade). `--check` only says whether there is one |
 | `pocketop update --automatic on` | Lets the system do that every night, without asking. `off` stops it. Needs an administrator |
@@ -172,11 +172,12 @@ computer pairs the same way, and is a device too. A device can be named by its n
 | `pocketop pair --allow-invite` | The device may [let other devices in](security.md#letting-other-devices-in) and remove them. Needs an administrator |
 | `pocketop pair --enable` | Also turns access on in the [config](configuration.md#remote), if it is off there. Needs an administrator |
 | `pocketop devices` | Shows the devices in a menu: pick one to change what it may do, or to remove it. In a script, the same as `list` |
-| `pocketop devices list` | Lists the devices, with what they may do and when they were last connected. `--json` for programs |
+| `pocketop devices list` | Lists the devices, with what they may do and when they were last connected, also those that are in without pairing. `--json` for programs |
 | `pocketop devices allow` | Asks which device, and shows its rights to switch them on and off. Needs an administrator, unless it may only look afterwards |
 | `pocketop devices allow <device> --kill` | Gives a right: `--kill`, `--services`, `--alerts`, `--logs`, `--settings` or `--invite`, also several. With `--only`, it loses all others |
 | `pocketop devices deny <device> --kill` | Takes a right away |
 | `pocketop devices revoke <device>` | Forgets a device. It cannot connect any more. Asks which one if you name none |
+| `pocketop devices trust` | Lets the devices of your Tailscale account look at this machine [without pairing](configuration.md#people). Needs an administrator |
 
 In a terminal on Linux and macOS, these commands start `sudo` by themselves when they need an administrator. In a
 script they ask nothing.

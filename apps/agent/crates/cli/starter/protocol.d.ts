@@ -132,6 +132,11 @@ export type Device = {
   paired: number;
   lastSeen: number | null;
   online: boolean;
+  /**
+   * The name under `people` in the config file, for a device that is not paired and comes in
+   * because of whose it is.
+   */
+  person: string | null;
 };
 
 export type Disk = {

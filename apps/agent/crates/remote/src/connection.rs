@@ -1,22 +1,26 @@
 //! One connection: TLS, WebSocket, the proof, and then the messages of the session.
 
+use std::future::pending;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use pocketop_config::Right;
 use pocketop_core::protocol::{Access, LEVEL, Permissions, VERSION};
 use pocketop_ipc::Session;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot};
-use tokio::time::{Instant, interval_at, timeout};
+use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::task::spawn_blocking;
+use tokio::time::{Instant, interval_at, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::{WebSocketStream, accept_hdr_async_with_config};
 
-use crate::gate::{Denied, Place, random};
+use crate::gate::{Answer, Denied, Person, Place, random};
 use crate::{Shared, encode};
 
 /// Bytes per message before and after the device has proven who it is.
@@ -35,6 +39,8 @@ pub struct Times {
     pub ping: Duration,
     /// A device that says nothing for so long is gone. It has to answer pings.
     pub silence: Duration,
+    /// How often to ask again whose device it is, when that is why it is here.
+    pub recheck: Duration,
 }
 
 pub const TIMES: Times = Times {
@@ -43,7 +49,15 @@ pub const TIMES: Times = Times {
     send: Duration::from_secs(30),
     ping: Duration::from_secs(20),
     silence: Duration::from_secs(60),
+    recheck: Duration::from_secs(5 * 60),
 };
+
+/// Where a connection comes from.
+pub struct Peer {
+    pub address: SocketAddr,
+    /// The interface that it came in through.
+    pub interface: String,
+}
 
 #[derive(Serialize)]
 #[serde(
@@ -76,19 +90,21 @@ type Problem = Box<dyn std::error::Error + Send + Sync>;
 pub async fn serve(
     shared: Arc<Shared>,
     stream: impl AsyncRead + AsyncWrite + Unpin,
+    peer: Peer,
     place: Place,
     cut: oneshot::Receiver<()>,
 ) {
     tokio::select! {
         biased;
         _ = cut => {}
-        _ = talk(&shared, stream, &place) => {}
+        _ = talk(&shared, stream, &peer, &place) => {}
     }
 }
 
 async fn talk(
     shared: &Shared,
     stream: impl AsyncRead + AsyncWrite + Unpin,
+    peer: &Peer,
     place: &Place,
 ) -> Result<(), Problem> {
     let times = &shared.times;
@@ -118,7 +134,16 @@ async fn talk(
     .await??;
 
     let fingerprint = &shared.identity.fingerprint;
-    let device = match shared.gate.admit(place, answer, &nonce, fingerprint) {
+    let person = match answer {
+        Some(Answer::Join { .. }) if !shared.gate.is_blocked(peer.address.ip()) => {
+            whose(shared, peer).await
+        }
+        _ => None,
+    };
+    let device = match shared
+        .gate
+        .admit(place, answer, person.clone(), &nonce, fingerprint)
+    {
         Ok(device) => device,
         Err(Denied::Broken) => return Ok(()),
         Err(reason) => {
@@ -153,8 +178,12 @@ async fn talk(
     let (outbox, mut messages) = mpsc::channel(QUEUE);
     let session = Session {
         access: Access::Device {
-            id: device.id,
-            name: device.name,
+            id: device.id.clone(),
+            // The log says who it was, and the device chose its name itself.
+            name: match &device.person {
+                Some(person) => format!("{} ({person})", device.name),
+                None => device.name,
+            },
             permissions: device.permissions,
         },
         calls: inbox,
@@ -188,9 +217,63 @@ async fn talk(
         timeout(times.answer, to.close()).await??;
         Ok::<_, Problem>(())
     };
+    // Whoever is no longer one of these people there has no access here either.
+    let leave = async {
+        if device.person.is_none() {
+            return pending().await;
+        }
+        loop {
+            sleep(times.recheck).await;
+            if whose(shared, peer).await != person {
+                return shared.gate.send_away(&device.id);
+            }
+        }
+    };
     tokio::select! {
         end = read => end,
         end = write => end,
+        () = leave => Ok(()),
+    }
+}
+
+/// The person from the config file whose device is at the other end. Each provider only counts for
+/// what comes in through its own interface.
+async fn whose(shared: &Shared, peer: &Peer) -> Option<Person> {
+    let address = peer.address;
+    let interface = peer.interface.clone();
+    let providers = shared.providers.clone();
+    let people = shared.people.clone();
+    if people.is_empty() {
+        return None;
+    }
+    // They start other programs, and go on when the connection is gone. So this many at once.
+    static ASKING: Semaphore = Semaphore::const_new(8);
+    let place = ASKING.acquire().await.ok()?;
+    let ask = spawn_blocking(move || {
+        let _place = place;
+        providers.iter().find_map(|provider| {
+            (provider.interface)().filter(|own| own.name == interface)?;
+            let id = (provider.person)(address)?;
+            let mut people = people.iter();
+            let (name, person) = people.find(|(_, person)| person.is(provider.name, &id))?;
+            Some(Person {
+                name: name.clone(),
+                permissions: permissions(&person.may),
+            })
+        })
+    });
+    ask.await.ok()?
+}
+
+fn permissions(may: &[Right]) -> Permissions {
+    let has = |right| may.contains(&right);
+    Permissions {
+        kill: has(Right::Kill),
+        services: has(Right::Services),
+        alerts: has(Right::Alerts),
+        logs: has(Right::Logs),
+        settings: has(Right::Settings),
+        invite: has(Right::Invite),
     }
 }
 

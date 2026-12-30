@@ -232,6 +232,9 @@ enum Devices {
         #[command(flatten)]
         rights: Rights,
     },
+    /// Let all devices of your Tailscale account look at this machine without pairing. Only an
+    /// administrator can do this
+    Trust,
 }
 
 #[derive(clap::Args)]
@@ -418,6 +421,7 @@ fn run(cli: Cli) -> Result {
                 Some(Devices::Deny { device, rights }) => {
                     devices::change(device, rights.into(), Change::Take).await
                 }
+                Some(Devices::Trust) => devices::trust().await,
             }
         }),
         Command::Face(Faces::List) => face::list(),
