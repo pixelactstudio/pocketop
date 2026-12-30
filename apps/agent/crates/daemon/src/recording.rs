@@ -234,6 +234,10 @@ fn put_in_order(ages: [&mut Period; 3], in_file: [bool; 3]) {
 
 /// Whether the config file sets a field to something else than the default.
 fn is_in(file: &Config, field: &str) -> bool {
+    // Up to version 0.2, `pocketop install` wrote `containers = false`, so neither value is a choice.
+    if field == "containers" {
+        return false;
+    }
     map(&values(file)).get(field) != map(&values(&Config::default())).get(field)
 }
 
@@ -430,6 +434,17 @@ mod tests {
         // The same value in other words is no change.
         let what = fixture.change(|values| values.keep_raw = "72h".into());
         assert_eq!(what.unwrap(), "");
+    }
+
+    #[test]
+    fn containers_can_be_changed_over_the_file_of_an_older_version() {
+        let mut fixture = Fixture::new("containers");
+        assert!(fixture.used().collectors.containers);
+        fixture.write("[collectors]\ncontainers = false");
+        assert!(!fixture.used().collectors.containers);
+        assert_eq!(fixture.changes.recording(&fixture.file).in_file, [""; 0]);
+        fixture.change(|values| values.containers = true).unwrap();
+        assert!(fixture.used().collectors.containers);
     }
 
     #[test]

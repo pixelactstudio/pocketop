@@ -151,14 +151,9 @@ pub async fn pair(route: Option<Route>, permissions: Permissions, enable: bool) 
         return unexpected();
     };
     mention_helper(permissions);
-    println!("\nScan this code with the Pocketop app, or open the link on the device.\n");
-    if stdout().is_terminal() {
-        enable_colors();
-        println!("{}\n", qr_code(&pairing.link)?);
-    }
-    println!("{}\n", pairing.link);
+    println!("\nScan this code with the Pocketop app, or open the link on the device.");
     println!(
-        "It works once, {}, and expires in {}. The device may: {}.",
+        "It works once, {}, and expires in {}. The device may: {}.\n",
         match route {
             Route::Tailscale => "over Tailscale",
             Route::Lan => "in the local network",
@@ -166,6 +161,17 @@ pub async fn pair(route: Option<Route>, permissions: Permissions, enable: bool) 
         duration(pairing.expires - now()),
         allowed(permissions)
     );
+    println!("{}\n", pairing.link);
+    // Last, so that all of it stays in sight.
+    if stdout().is_terminal() {
+        enable_colors();
+        let code = qr_code(&pairing.link)?;
+        println!("{code}\n");
+        if prompt::rows() < code.lines().count() + 3 {
+            println!("Make this window taller to see the whole code.");
+        }
+    }
+    println!("Waiting for the device. Ctrl-C stops that.");
     while now() < pairing.expires {
         sleep(Duration::from_secs(1)).await;
         // One that pairs again keeps its ID.

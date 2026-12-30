@@ -19,6 +19,9 @@ flowchart TB
 - The **agent** has its own account, without the rights of an administrator. It can read a lot, so
   treat its account like that of one. [Install](install.md#what-the-agent-may-do) lists what it may
   do.
+- With **access to Docker**, the agent could do anything on the machine, because Docker can. It only asks for
+  the list of containers, but whoever took over the agent could do more. So it has no access until you
+  [allow it](install.md#linux).
 - The **interface** has your rights and no others. What you do in it, such as ending a process, never
   goes through the agent.
 - Only the user who installed the agent, and administrators, can connect to it on the machine.

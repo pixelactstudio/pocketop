@@ -34,6 +34,13 @@ impl Terminal {
             // It would come before the file of the user.
             command.env_remove("POCKETOP_CONFIG");
         }
+        // Where the questions of the first start were already asked.
+        let state = env::temp_dir().join("pocketop-terminal-test");
+        fs::create_dir_all(&state).unwrap();
+        fs::write(state.join("setup-asked"), "docker\nlook\nalerts\nphone").unwrap();
+        // And without the face of whoever runs this.
+        command.env(Home::VARIABLE, &state);
+        command.env("POCKETOP_STATE", state);
         for (name, value) in environment {
             command.env(name, value);
         }
@@ -201,6 +208,13 @@ fn a_broken_face_leaves_the_interface() {
     for (name, manifest, problem) in [
         ("future", "api = 999\nrun = ['a']", "version 999"),
         ("lost", "api = 1\nrun = ['no-such-program']", "cannot start"),
+        // What Windows says when a library is missing.
+        #[cfg(windows)]
+        (
+            "unloadable",
+            "api = 1\nrun = ['cmd', '/c', 'exit -1073741515']",
+            "0xC0000135",
+        ),
     ] {
         let home = Home::new(name, "[ui]\nface = \"mine\"", manifest);
         let place = [(Home::VARIABLE, home.0.to_str().unwrap())];
@@ -208,6 +222,79 @@ fn a_broken_face_leaves_the_interface() {
         terminal.wait_for(name, &["This is the built-in interface", problem]);
         program.kill().unwrap();
     }
+}
+
+/// With an agent of its own.
+#[test]
+#[cfg(target_os = "linux")]
+fn the_first_start_asks_once() {
+    let directory = env::temp_dir().join(format!("pocketop-setup-{}", process::id()));
+    fs::create_dir(&directory).unwrap();
+    let path = |name: &str| directory.join(name).to_str().unwrap().to_owned();
+    let (config, state, socket) = (path("config.toml"), path("state"), path("agent.sock"));
+    // As in the config file of version 0.2.
+    fs::write(&config, "[remote]\nenabled = false\n").unwrap();
+    let environment = [
+        ("POCKETOP_CONFIG", &*config),
+        ("POCKETOP_STATE", &*state),
+        ("POCKETOP_SOCKET", &*socket),
+        ("POCKETOP_INGEST", ""),
+    ];
+    let mut agent = Command::new(env!("CARGO_BIN_EXE_pocketop"))
+        .arg("agent")
+        .envs(environment)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while !PathBuf::from(&socket).exists() && start.elapsed() < Duration::from_secs(20) {
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    let (terminal, mut program) = Terminal::open(&[], &environment);
+    terminal.wait_for(
+        "Look",
+        &[
+            "3 short questions, and then",
+            "1 of 3: Look",
+            "> built-in",
+            "  timeline",
+        ],
+    );
+    terminal.press("\r");
+    terminal.wait_for("Alerts", &["alerts go as well?", "> Nowhere else"]);
+    terminal.press("j\r");
+    terminal.wait_for("Topic", &["address of the topic"]);
+    // Whoever stops here goes on here the next time.
+    program.kill().unwrap();
+    let (terminal, mut program) = Terminal::open(&[], &environment);
+    terminal.wait_for("Again", &["2 short questions", "1 of 2: Alerts"]);
+    terminal.press("j\r");
+    terminal.wait_for("Topic", &["address of the topic"]);
+    terminal.press("http://127.0.0.1:1/topic\r");
+    terminal.wait_for("No server", &["That did not work", "press Enter to skip"]);
+    terminal.press("\r");
+    terminal.wait_for("Phone", &["Connect a phone?", "> Not now"]);
+    terminal.press("\r");
+    terminal.wait_for("Interface", &["CPU", "Memory", "Quit"]);
+    program.kill().unwrap();
+    // One that does not work does not stay.
+    let edits = fs::read_to_string(path("state/alert-edits.json")).unwrap();
+    assert!(!edits.contains("127.0.0.1"), "{edits}");
+
+    let (terminal, mut program) = Terminal::open(&[], &environment);
+    terminal.wait_for("Not again", &["CPU", "Memory", "Quit"]);
+    program.kill().unwrap();
+
+    let (terminal, mut program) = Terminal::open(&["setup"], &environment);
+    terminal.wait_for("On request", &["How should Pocketop look?"]);
+    terminal.press("\x1b");
+    assert!(program.wait().unwrap().success());
+
+    agent.kill().unwrap();
+    agent.wait().unwrap();
+    fs::remove_dir_all(&directory).unwrap();
 }
 
 /// With an agent of its own, on the loopback interface.

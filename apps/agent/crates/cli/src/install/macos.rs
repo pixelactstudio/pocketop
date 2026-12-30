@@ -7,7 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt, lchown};
 use std::path::Path;
 use std::process::Command;
 
-use super::{advice, confirm_purge, shortcut};
+use super::{Docker, advice, confirm_purge, shortcut};
 use crate::{Result, client};
 
 const PROGRAM: &str = "/usr/local/bin/pocketop";
@@ -65,7 +65,10 @@ pub fn install(helper: bool) -> Result {
     let _ = output("/bin/launchctl", &["bootout", SERVICE]);
     output("/bin/launchctl", &["bootstrap", "system", PLIST])?;
     client::run(client::wait_for_agent())?;
-    println!("The agent is running as {name}. `pocketop` opens the interface.");
+    println!(
+        "The agent is running as {name}. `pocketop` opens the interface, and first asks what you want to \
+         set up."
+    );
     // Homebrew makes its own.
     if program == PROGRAM {
         shortcut::add(Path::new(SHORTCUT), Path::new(PROGRAM));
@@ -145,6 +148,22 @@ pub fn package_manager(_: &Path) -> Option<&'static str> {
 
 pub fn set_automatic_updates(_: bool) -> Result {
     Err("there are no automatic updates on macOS. Use `pocketop update`".into())
+}
+
+/// The agent runs as the user, who can use Docker anyway.
+pub fn docker() -> Docker {
+    let own = std::env::home_dir().map(|home| home.join(".docker/run/docker.sock"));
+    let is_there =
+        Path::new("/var/run/docker.sock").exists() || own.is_some_and(|own| own.exists());
+    if installed() && is_there {
+        Docker::Open
+    } else {
+        Docker::Absent
+    }
+}
+
+pub fn allow_docker() -> Result {
+    Ok(())
 }
 
 pub fn has_helper() -> bool {

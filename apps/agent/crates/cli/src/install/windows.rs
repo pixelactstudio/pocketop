@@ -77,7 +77,7 @@ use windows_service::service::{
 };
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
-use super::{advice, confirm_purge, search_path, shortcut};
+use super::{Docker, advice, confirm_purge, search_path, shortcut};
 use crate::{Result, client, update};
 
 pub const AGENT: &str = "pocketop";
@@ -196,7 +196,8 @@ pub fn install(helper: bool) -> Result {
     client::run(client::wait_for_agent())?;
     println!(
         "\nThe agent is running. Your user and administrators can use it.\n\
-         Open a new terminal and run `pocketop` for the interface."
+         Open a new terminal and run `pocketop` for the interface.\n\
+         It first asks what you want to set up."
     );
     // `uninstall` removes it with the folder.
     shortcut::add(&places.program_dir.join("pkt.exe"), &places.program);
@@ -389,6 +390,16 @@ fn remove_updates(places: &Places) -> Result {
         println!("remove the scheduled task {UPDATES}");
         places.run("schtasks.exe", &["/Delete", "/TN", UPDATES, "/F"])?;
     }
+    Ok(())
+}
+
+/// Only administrators and the group `docker-users` can use the pipe of Docker, and the account of a
+/// service is in neither.
+pub fn docker() -> Docker {
+    Docker::Absent
+}
+
+pub fn allow_docker() -> Result {
     Ok(())
 }
 
