@@ -1,8 +1,8 @@
 // The marks at the start of a row: programs, systems and circles with a sign.
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { markOf, SIGN_OF, type Fallback, type Kind } from '@pocketop/client/kinds.ts';
 
-import { markOf, SIGN_OF, type Fallback, type Kind } from '../lib/kinds.ts';
 import { Icon, type IconName } from './icon.tsx';
 import { Logo } from './logo.tsx';
 import { logoPath, SYSTEMS } from './logos.ts';

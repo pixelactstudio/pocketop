@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use pocketop_core::{
     Event, EventKind, GroupBy, HistoryQuery, Metric, Point, ProcessUsage, ProcessesAt, Run, Series,
-    TimeRange, UsagePoint, UsageQuery, UsageSeries, UsageTotal,
+    Text, TimeRange, UsagePoint, UsageQuery, UsageSeries, UsageTotal,
 };
 use rusqlite::{CachedStatement, Connection, OptionalExtension, params};
 
@@ -33,6 +33,7 @@ struct Entry {
     started: i64,
     appeared: i64,
     ended: i64,
+    exact: bool,
 }
 
 impl Entry {
@@ -62,6 +63,35 @@ impl Entry {
             || (now >= NOT_NEW && now.abs_diff(then) <= LATE as u64)
     }
 }
+
+/// A process that started or ended in a range.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Lived {
+    pub pid: u32,
+    pub parent: Option<u32>,
+    /// Unix milliseconds, known to the second.
+    pub started: i64,
+    /// Nothing while it still runs.
+    pub ended: Option<i64>,
+    /// Whether it ended right then. Otherwise it was seen for the last time then.
+    pub exact: bool,
+    pub name: String,
+    pub service: Option<String>,
+    pub container: Option<String>,
+}
+
+/// A time in which nothing was recorded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gap {
+    pub range: TimeRange,
+    /// The end of the last process scan before it, or 0 without one.
+    pub scanned: i64,
+}
+
+const SECOND: i64 = 1000;
+
+/// Shorter holes are not worth a mention, such as an update of the agent.
+const GAP: i64 = MINUTE;
 
 struct Row<'a> {
     tier: Tier,
@@ -277,7 +307,7 @@ impl Store {
                     pid: row.get(2)?,
                     started: row.get::<_, i64>(3)? as u64,
                     parent: row.get(4)?,
-                    command: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                    command: row.get::<_, Option<String>>(5)?.unwrap_or_default().into(),
                     ..ProcessUsage::default()
                 };
                 let usage = used.remove(&row.get(0)?).unwrap_or_default();
@@ -300,7 +330,7 @@ impl Store {
                     .get(&app)
                     .map_or(OTHER_NAME, String::as_str)
                     .split('\n');
-                let mut part = || parts.next().unwrap_or_default().to_owned();
+                let mut part = || Text::from(parts.next().unwrap_or_default());
                 process.name = part();
                 process.user = part();
                 process.service = Some(part()).filter(|text| !text.is_empty());
@@ -473,6 +503,150 @@ impl Store {
             .collect())
     }
 
+    /// The processes that started or ended in a range, in no order. The last minute may be
+    /// missing, because it is not written yet. At most about `limit`.
+    pub fn lived(&self, range: TimeRange, limit: usize) -> Result<Vec<Lived>, Error> {
+        let range = sensible(range);
+        let mut apps = HashMap::new();
+        self.texts("app", |id, key| {
+            apps.insert(id, key.to_owned());
+        })?;
+        // A process can appear a while after its start, when it used too little to get a line of
+        // its own at first.
+        let mut statement = self.db.prepare_cached(
+            "SELECT id, pid, started, appeared, ended, exact, parent, app FROM session
+             WHERE ended >= ?1 AND appeared < ?2 LIMIT ?3",
+        )?;
+        let mut rows = statement.query(params![
+            range.from,
+            range.to.saturating_add(10 * MINUTE),
+            limit as i64,
+        ])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            entries.push((
+                Entry {
+                    id: row.get(0)?,
+                    pid: row.get(1)?,
+                    started: row.get::<_, i64>(2)?.saturating_mul(1000),
+                    appeared: row.get(3)?,
+                    ended: row.get(4)?,
+                    exact: row.get(5)?,
+                },
+                row.get::<_, Option<u32>>(6)?,
+                row.get::<_, u32>(7)?,
+            ));
+        }
+        // The newest entry of each process first, as in `runs`. It says what the process is now.
+        entries.sort_by_key(|(entry, ..)| (entry.pid, std::cmp::Reverse(entry.id)));
+        let mut lived: Vec<Lived> = Vec::new();
+        let mut first: Option<Entry> = None;
+        for (entry, parent, app) in entries {
+            if first.as_ref().is_some_and(|first| entry.goes_on_as(first)) {
+                first = Some(entry);
+                continue;
+            }
+            let mut parts = apps.get(&app).map_or("", String::as_str).split('\n');
+            let mut part = || parts.next().unwrap_or_default().to_owned();
+            let name = part();
+            let _user = part();
+            lived.push(Lived {
+                pid: entry.pid,
+                parent,
+                started: entry.started,
+                ended: (entry.ended != RUNNING).then_some(entry.ended.max(entry.started)),
+                exact: entry.exact,
+                name,
+                service: Some(part()).filter(|text| !text.is_empty()),
+                container: Some(part()).filter(|text| !text.is_empty()),
+            });
+            first = Some(entry);
+        }
+        // Only now, because a process that moved or changed its name has an entry that ended.
+        lived.retain(|one| {
+            one.started > range.from - SECOND || one.ended.is_some_and(|ended| ended < range.to)
+        });
+        Ok(lived)
+    }
+
+    /// How many processes of each program ran in a range, by name and container.
+    pub fn starts(&self, range: TimeRange) -> Result<HashMap<(String, String), u32>, Error> {
+        let range = sensible(range);
+        let mut apps = HashMap::new();
+        self.texts("app", |id, key| {
+            let mut parts = key.split('\n');
+            let name = parts.next().unwrap_or_default().to_owned();
+            apps.insert(id, (name, parts.nth(2).unwrap_or_default().to_owned()));
+        })?;
+        let mut statement = self.db.prepare_cached(
+            "SELECT app, count(*) FROM session WHERE ended >= ?1 AND appeared < ?2 GROUP BY app",
+        )?;
+        let mut rows = statement.query(params![range.from, range.to])?;
+        let mut starts = HashMap::new();
+        while let Some(row) = rows.next()? {
+            if let Some(app) = apps.get(&row.get(0)?) {
+                *starts.entry(app.clone()).or_default() += row.get::<_, u32>(1)?;
+            }
+        }
+        Ok(starts)
+    }
+
+    /// From when on single processes are kept. Before that there are only sums by app.
+    pub fn processes_since(&self) -> Result<Option<i64>, Error> {
+        // As `remove_sessions` sees it.
+        let kept: Option<i64> = self
+            .db
+            .prepare_cached(
+                "SELECT ifnull((SELECT start FROM scan_quarter
+                     WHERE +id >= (SELECT min(id) FROM scan_minute) ORDER BY start LIMIT 1),
+                 (SELECT min(start) FROM scan_raw))",
+            )?
+            .query_row([], |row| row.get(0))?;
+        let waiting = self
+            .waiting
+            .iter()
+            .filter_map(|sample| sample.scan.as_ref());
+        Ok(kept.into_iter().chain(waiting.map(|scan| scan.start)).min())
+    }
+
+    /// The times in a range in which nothing was recorded.
+    pub fn gaps(&self, range: TimeRange) -> Result<Vec<Gap>, Error> {
+        let range = sensible(range);
+        let mut recorded = Vec::new();
+        for kind in [METRICS, SCANS] {
+            self.rows(kind, range, Tier::Raw, |row| {
+                recorded.push((row.start, row.stop, kind == SCANS));
+                Ok(())
+            })?;
+        }
+        for sample in &self.waiting {
+            recorded.push((sample.start, sample.end, false));
+            recorded.extend(
+                sample
+                    .scan
+                    .as_ref()
+                    .map(|scan| (scan.start, scan.end, true)),
+            );
+        }
+        recorded.sort_unstable();
+        let mut gaps = Vec::new();
+        let (mut until, mut scanned) = (range.from, 0);
+        for (start, stop, is_scan) in recorded.into_iter().chain([(range.to, range.to, false)]) {
+            if start.min(range.to) - until > GAP {
+                let range = TimeRange {
+                    from: until,
+                    to: start.min(range.to),
+                };
+                gaps.push(Gap { range, scanned });
+            }
+            until = until.max(stop);
+            if is_scan {
+                scanned = scanned.max(stop);
+            }
+        }
+        Ok(gaps)
+    }
+
     /// Processes of a program that ran in a range, the one that started last comes first. What they
     /// used counts from their start, as far back as there are records about single processes. The
     /// last minute may be missing, because it is not written yet.
@@ -488,7 +662,7 @@ impl Store {
         // The newest entry of each process first. The numbers of the entries go up, whatever the
         // clock does.
         let mut statement = self.db.prepare_cached(
-            "SELECT id, pid, started, appeared, ended FROM session
+            "SELECT id, pid, started, appeared, ended, exact FROM session
              WHERE ended >= ?1 AND appeared < ?2 AND app IN (SELECT value FROM json_each(?3))
              ORDER BY pid, id DESC",
         )?;
@@ -500,6 +674,7 @@ impl Store {
                 started: row.get::<_, i64>(2)?.saturating_mul(1000),
                 appeared: row.get(3)?,
                 ended: row.get(4)?,
+                exact: row.get(5)?,
             })
         };
         // The entries of each run, the last one first.
@@ -565,6 +740,7 @@ impl Store {
                 started: last.started,
                 // The start is only known to the second.
                 ended: (last.ended != RUNNING).then_some(last.ended.max(last.started)),
+                exact: last.exact,
                 cpu_ms: 0,
                 memory_peak: 0,
             }
@@ -720,6 +896,26 @@ impl Store {
             add(sample.scan.as_ref().map(|scan| scan.start));
         }
         Ok(oldest)
+    }
+
+    /// End of the measurement or scan that was recorded last, also when the clock was set back since
+    /// then. Events do not count.
+    pub fn newest(&self) -> Result<Option<i64>, Error> {
+        let waiting = self.waiting.back().map(|sample| sample.end);
+        let mut newest = waiting;
+        for kind in KINDS {
+            // Averages are only of what is older, so they count when nothing else is left.
+            for level in ["raw", "quarter"] {
+                let sql = format!("SELECT stop FROM {kind}_{level} ORDER BY id DESC LIMIT 1");
+                let mut query = self.db.prepare_cached(&sql)?;
+                let stop: Option<i64> = query.query_row([], |row| row.get(0)).optional()?;
+                if let Some(stop) = stop {
+                    newest = waiting.or(newest.max(Some(stop)));
+                    break;
+                }
+            }
+        }
+        Ok(newest)
     }
 
     /// Calls `each` for rows that cover a range, so that every moment comes exactly once: from

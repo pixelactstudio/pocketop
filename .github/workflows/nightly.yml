@@ -1,15 +1,20 @@
-# Builds main every night and replaces the release `nightly` with it, so its links never change.
+# Builds main after each push to it. The release `nightly` is replaced with the build, so its links never
+# change. The build also gets a release of its own, named after its version, which stays.
 name: Nightly
 
 on:
-  schedule:
-    - cron: "17 2 * * *"
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency: nightly
+# One build at a time, and GitHub keeps only the newest run waiting, so they never pile up. The running
+# one is not cancelled, or a busy day would leave no time for any build to finish.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -30,26 +35,24 @@ jobs:
         run: |
           private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
           build=true
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            if [ "$(git rev-parse -q --verify 'refs/tags/nightly^{commit}')" = "$GITHUB_SHA" ]; then
-              echo "::notice::Nothing changed since the last nightly build."
-              build=false
-            fi
-            # Nobody could download it, and macOS counts ten times against the free minutes.
-            if [ "$private" = true ]; then
-              echo "::notice::The repository is private, so nightly builds only start by hand."
-              build=false
-            fi
+          # Nobody could download it, and macOS counts ten times against the free minutes.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$private" = true ]; then
+            echo "::notice::The repository is private, so nightly builds only start by hand."
+            build=false
           fi
           # Newer than the last release, older than the next one, also for apt and dnf.
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/agent/Cargo.toml | head -n 1)
-          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+          # The push that makes a release can get here before its tag is there.
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null ||
+            ! git diff --quiet HEAD^ HEAD -- .release-please-manifest.json; then
             version=${version%.*}.$((${version##*.} + 1))
           fi
           {
             echo "build=$build"
             echo "private=$private"
-            echo "version=$version-nightly.$(date -u +%Y%m%d)"
+            # The day of the commit, so that a run that is started again keeps it. The run number tells the
+            # builds of one day apart, and is what Android compares.
+            echo "version=$version-nightly.$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d).$GITHUB_RUN_NUMBER"
           } | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -97,13 +100,21 @@ jobs:
         if: needs.check.outputs.private == 'false'
         with:
           subject-path: dist/*
-      # Uploads first, as a draft. The old build is only gone for the moment of the exchange.
-      - name: Replace the nightly release
+      # Uploads first, as a draft. The old build is only gone for the moment of the exchange. Then the
+      # same files go into a release of their own, which stays, as the history of the nightly builds.
+      - name: Publish the nightly releases
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
+          # An old run that is started again must not replace a newer build.
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...nightly" --jq .status)" = ahead ]; then
+            echo "::notice::The nightly release is already newer than this build."
+            exit 0
+          fi
+          # Installed nightly builds ask for this file, because the address of the release has no version.
+          echo "$VERSION" > dist/VERSION
           draft=nightly-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
           gh release create "$draft" dist/* --draft --prerelease --target "$GITHUB_SHA" --title "Nightly $VERSION" \
             --notes "Built from the latest changes in \`main\`, at $GITHUB_SHA. It can have bugs that no release has."
@@ -111,3 +122,14 @@ jobs:
             gh release delete nightly --cleanup-tag --yes
           fi
           gh release edit "$draft" --tag nightly --target "$GITHUB_SHA" --draft=false --prerelease
+          # After `nightly`, so that a failure here never holds up an update.
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            exit 0
+          fi
+          # The list of changes starts at the nightly build before, or at the last release for the first one.
+          previous=$(gh release list --exclude-drafts --limit 100 --json tagName \
+            --jq 'map(.tagName | select(test("-nightly\\."))) | first // empty')
+          previous=${previous:-$(gh release view --json tagName --jq .tagName)}
+          gh release create "v$VERSION" dist/* --prerelease --target "$GITHUB_SHA" --title "Nightly $VERSION" \
+            --notes "A nightly build of \`main\`. It can have bugs that no release has." \
+            --generate-notes --notes-start-tag "$previous"

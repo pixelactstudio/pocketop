@@ -5,12 +5,13 @@
 //! to 7.3, with GCC and with Clang and link-time optimisation). `tcp_sendmsg`,
 //! `tcp_cleanup_rbuf` and `skb_consume_udp` do not. `Meter::start` checks that all of them run.
 
-use super::asm::{
+use pocketop_bpf::asm::{
     Assembler, Helper, If, Instruction, Label, Math,
     Register::{self, *},
     Size,
 };
-use super::btf::{Btf, Function};
+use pocketop_bpf::btf::{Btf, Function};
+use pocketop_bpf::sys::Plain;
 use std::net::Ipv4Addr;
 use std::os::fd::BorrowedFd;
 
@@ -31,6 +32,10 @@ pub struct Bytes {
     pub down: u64,
     pub up: u64,
 }
+
+// SAFETY: both are only numbers, without gaps between them.
+unsafe impl Plain for Key {}
+unsafe impl Plain for Bytes {}
 
 /// The tables, in the order in which they are tried. The second one takes what did not fit into
 /// the first, without the address.

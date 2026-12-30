@@ -1,11 +1,11 @@
 // Battery: how full it is and until when it lasts, what goes in or out, and what was recorded.
 import { View } from 'react-native';
+import { batteryEnd, batterySince, batteryTimes } from '@pocketop/client/battery.ts';
+import { clock, count, power, share, span } from '@pocketop/client/format.ts';
+import { samplesOf } from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse } from '@pocketop/client/programs.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { batteryEnd, batterySince, batteryTimes } from '@/lib/battery';
-import { clock, count, power, share, span } from '@/lib/format';
-import { samplesOf } from '@/lib/measures';
-import { niceTop } from '@/lib/series';
-import { busiestPrograms, byUse } from '@/lib/programs';
 import { useMachineState } from '@/machines';
 import { AheadGraph } from '@/ui/graphs/ahead';
 import { Lane } from '@/ui/graphs/lanes';
@@ -14,7 +14,7 @@ import { useNow } from '@/ui/now';
 import { MachinePage } from '@/ui/page';
 import { ProgramRows, useOpenRunning } from '@/ui/program-rows';
 import { RecordedSection } from '@/ui/recorded-section';
-import { SectionTitle } from '@/ui/rows';
+import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
 import { useFrame, usePick, useWatch } from '@/ui/use-live';
@@ -111,6 +111,13 @@ function Now() {
         )}
       </Groups>
       <Sheet>
+        {battery.health === null && battery.cycles === null ? null : (
+          <View>
+            <SectionTitle title="Capacity" />
+            {battery.health === null ? null : <FactRow name="Holds" value={`${share(battery.health)} of its original capacity`} />}
+            {battery.cycles === null ? null : <FactRow name="Charge cycles" value={count(battery.cycles)} />}
+          </View>
+        )}
         {programs.length > 0 ? (
           <View>
             <SectionTitle title="Using it now" link={{ label: `All ${count(processes)}`, onPress: all }} />

@@ -21,7 +21,7 @@ services?: Array<string>, } | { "type": "status" } | { "type": "history", query:
 /**
  * Only this program, such as to see which addresses it talked to.
  */
-app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "usageOver", query: UsageQuery, } | { "type": "runs", range: TimeRange, app: string, limit: number, } | { "type": "logActivity", range: TimeRange, service: string | null, } | { "type": "names", addresses: Array<string>, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "receivers" } | { "type": "recording" } | { "type": "setRecording", 
+app: string | null, } | { "type": "events", range: TimeRange, kinds: Array<EventKind>, limit: number, } | { "type": "usageOver", query: UsageQuery, } | { "type": "runs", range: TimeRange, app: string, limit: number, } | { "type": "logActivity", range: TimeRange, service: string | null, } | { "type": "names", addresses: Array<string>, } | { "type": "alerts" } | { "type": "alertRules" } | { "type": "receivers" } | { "type": "recording" } | { "type": "why" } | { "type": "whyAt", time: number, } | { "type": "setRecording", 
 /**
  * All values as the client got them.
  */
@@ -29,4 +29,8 @@ from: RecordingValues, values: RecordingValues, } | { "type": "setRule", before:
 /**
  * Guards against a PID that was given to another process. Devices have to say it.
  */
-started?: number | null, } | { "type": "logs", query: LogQuery, } | { "type": "telemetry" } | { "type": "setTelemetry", usage?: boolean | null, crashes?: boolean | null, } | { "type": "telemetryReport" } | { "type": "used", what: Array<string>, } | { "type": "crashed", crash: Crash, } | { "type": "testReceiver", name: string, } | { "type": "pair", route: Route | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };
+started?: number | null, } | { "type": "logs", query: LogQuery, } | { "type": "telemetry" } | { "type": "setTelemetry", usage?: boolean | null, crashes?: boolean | null, } | { "type": "telemetryReport" } | { "type": "used", what: Array<string>, } | { "type": "crashed", crash: Crash, } | { "type": "testReceiver", name: string, } | { "type": "pairingOptions" } | { "type": "pair", route: Route | null, 
+/**
+ * Names from `pairingOptions`. They count more than `route`.
+ */
+networks?: Array<string> | null, permissions: Permissions, } | { "type": "devices" } | { "type": "setPermissions", device: string, permissions: Permissions, } | { "type": "revoke", device: string, };

@@ -27,6 +27,8 @@ const OFFERS: &[(&str, &str)] = &[
         "Disk: how many inodes are used",
         "disk.inodes_used_percent > 90",
     ),
+    ("Disk: a drive says that it fails", "disk.failing > 0"),
+    ("Disk: how worn an SSD is", "disk.wear_percent > 90"),
     ("Service: is not running", "service[\"\"] stopped"),
     ("Service: any of them failed", "service failed"),
     ("Process: is not running", "process[\"\"] stopped"),
@@ -61,6 +63,11 @@ const OFFERS: &[(&str, &str)] = &[
     ("Battery: charge left", "battery.percent < 20"),
     ("Battery: power", "battery.watts > 40"),
     ("Battery: runs down", "battery.discharging > 0"),
+    (
+        "Battery: what it holds of its original capacity",
+        "battery.health_percent < 60",
+    ),
+    ("Battery: charge cycles", "battery.cycles > 1000"),
 ];
 
 const AND: &str = " and ";
@@ -218,7 +225,10 @@ fn names(term: &str, now: &Snapshot) -> Vec<String> {
     let term = term.trim_start();
     let quantity = &term[..term.find(|c| !is_name(c)).unwrap_or(term.len())];
     let mut names: Vec<String> = match quantity.split('.').next() {
-        Some("process") => now.processes.iter().map(|item| item.name.clone()).collect(),
+        Some("process") => {
+            let processes = now.processes.iter();
+            processes.map(|item| item.name.to_string()).collect()
+        }
         Some("service") => now.services.iter().map(|item| item.name.clone()).collect(),
         Some("container") => {
             let containers = now.containers.iter();

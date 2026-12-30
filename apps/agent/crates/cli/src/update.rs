@@ -26,15 +26,16 @@ pub fn update(only_check: bool) -> Result {
         }
         Ok(())
     };
-    let tag = if NIGHTLY {
-        println!("This is the nightly build {OWN}. A new one comes every night.");
-        "nightly".to_owned()
-    } else if let Some(newer) = updates::newer()? {
-        println!("{newer} is out. This is {OWN}.");
-        format!("v{newer}")
-    } else {
-        println!("This is {OWN}, the newest release.");
+    let Some(newer) = updates::newer()? else {
+        let newest = if NIGHTLY { "nightly build" } else { "release" };
+        println!("This is {OWN}, the newest {newest}.");
         return mention_agent();
+    };
+    println!("{newer} is out. This is {OWN}.");
+    let tag = if NIGHTLY {
+        "nightly".to_owned()
+    } else {
+        format!("v{newer}")
     };
     if let Some((command, for_agent)) = package {
         // The repositories only have releases.
@@ -76,13 +77,6 @@ pub fn update(only_check: bool) -> Result {
     let archive = Release::of(&tag)?.download(&format!("{name}.{}", release::ARCHIVE))?;
     release::unpack(&archive, &work.0)?;
     let new = work.0.join(name).join(format!("pocketop{EXE_SUFFIX}"));
-    if NIGHTLY {
-        let version = Command::new(&new).arg("--version").output()?;
-        if String::from_utf8_lossy(&version.stdout).trim_end() == format!("pocketop {OWN}") {
-            println!("There is no newer one yet.");
-            return Ok(());
-        }
-    }
     if is_of_agent {
         run_install(&new)
     } else {

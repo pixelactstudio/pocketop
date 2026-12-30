@@ -1,10 +1,11 @@
 // The last minute of what one process, service or container uses, by the chosen measure.
-import type { State } from '../lib/connection.ts';
-import { cores, size, speed } from '../lib/format.ts';
-import { curve, type Live } from '../lib/live.ts';
-import type { Measure } from '../lib/programs.ts';
-import { niceTop } from '../lib/series.ts';
-import { coresTop, topName } from '../lib/used.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { cores, size, speed } from '@pocketop/client/format.ts';
+import { curve, type Live } from '@pocketop/client/live.ts';
+import type { Measure } from '@pocketop/client/programs.ts';
+import { niceTop } from '@pocketop/client/series.ts';
+import { coresTop, topName } from '@pocketop/client/used.ts';
+
 import { LastMinute } from './last-minute.tsx';
 
 export const LABELS: Record<Measure, string> = { cpu: 'CPU', memory: 'Memory', disk: 'Disk', network: 'Network' };

@@ -13,17 +13,18 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LogLine as Line } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { clock, clockExactly, count, day } from '@pocketop/client/format.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
 import { copy } from '@/copy';
-import { clean } from '@/lib/check';
-import type { State } from '@/lib/connection';
-import { clock, clockExactly, count, day } from '@/lib/format';
 import { numberOf } from '@/lib/links';
-import { bySource, minutesOf, type Numbered } from '@/lib/log';
+import { bySource, minutesOf, type Numbered } from '@pocketop/client/log.ts';
 import { TopBar } from '@/ui/bars';
 import { Button, Chip, Chips, IconButton } from '@/ui/button';
 import { LogLine, LogMap, LogText, NewLines } from '@/ui/logs';
-import { useAnswer, useEntry } from '@/ui/machine';
+import { useAnswer, useEntry, useNightWatch } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { LostLine, MachinePage, MayNot, OldMachine, Page, useSay } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
@@ -141,6 +142,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
   });
 
   const [chosen, setChosen] = useState<{ line: Line; open: boolean } | null>(null);
+  const watchNight = useNightWatch();
   const [picking, setPicking] = useState<number | null>(null);
   const { bottom } = useSafeAreaInsets();
   const newestFirst = [...log.lines].reverse();
@@ -153,6 +155,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
           <TopBar
             title="Logs"
             sub={machine.name}
+            onHoldLive={watchNight}
             onBack={searching ? stopSearch : () => router.back()}
             live={searching ? undefined : !online ? 'connecting' : paused ? 'paused' : 'live'}
             search={typed === null ? undefined : { label: 'Search the lines', value: typed, onChange: setTyped }}
@@ -197,7 +200,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
           bottom={14}
           after={
             <Chip
-              label={source === null ? 'Service' : clean(source)}
+              label={source === null ? 'Service' : clean(shortService(source))}
               chosen={source !== null}
               more
               onPress={() => setPicking(start)}
@@ -206,7 +209,7 @@ function Reader({ state, from, at }: { state: State; from: string | null; at: nu
         />
         {!log.loaded ? (
           log.error ? (
-            <Says text={log.error} />
+            <Says text={cleanText(log.error, 300)} onRetry={log.retry} />
           ) : (
             <Waiting state={state} />
           )
@@ -316,7 +319,7 @@ function OneLine({
           label="Copy the line"
           kind="quiet"
           onPress={() =>
-            copy(`${when} ${clean(source)}: ${message}`).then(() => {
+            copy(`${when} ${clean(source)}: ${message}`, true).then(() => {
               onClose();
               say({ text: 'Copied' });
             })

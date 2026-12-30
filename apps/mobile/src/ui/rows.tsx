@@ -1,12 +1,14 @@
 // Rows of the sheet. They have no card and no line around them.
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useState, type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import type { Fallback } from '@pocketop/client/kinds.ts';
 
-import type { Fallback } from '../lib/kinds.ts';
+import { textLeft, treeBoxes } from '../lib/tree.ts';
+
 import { Switch } from './controls.tsx';
 import { Arrow, Icon, type IconName } from './icon.tsx';
 import { Circle, Mark, SystemMark } from './mark.tsx';
+import { useForm } from './panes.ts';
 import { Text } from './text.tsx';
 import { space, useTheme, type Color } from './theme.ts';
 
@@ -23,7 +25,9 @@ export function RowFrame({
   label,
   role,
   state,
+  selected,
   onPress,
+  onLongPress,
   style,
   children,
 }: PropsWithChildren<{
@@ -31,11 +35,14 @@ export function RowFrame({
   label: string;
   role?: AccessibilityRole;
   state?: AccessibilityState;
+  /** In a list whose chosen row has its page beside it. */
+  selected?: boolean;
   onPress?: () => void;
+  onLongPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }>) {
   const theme = useTheme();
-  if (!onPress) {
+  if (!onPress && !onLongPress) {
     return (
       <View accessible accessibilityLabel={label} style={[styles.row, style]}>
         {children}
@@ -45,15 +52,23 @@ export function RowFrame({
   return (
     <Pressable
       accessibilityRole={role ?? 'button'}
-      accessibilityState={state}
+      accessibilityState={selected === undefined ? state : { ...state, selected }}
       accessibilityLabel={label}
       disabled={state?.disabled}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [styles.row, style, pressed && { backgroundColor: theme.pressed }]}
     >
+      {selected ? <ChosenMark /> : null}
       {children}
     </Pressable>
   );
+}
+
+/** Lies behind the chosen row. */
+export function ChosenMark() {
+  const theme = useTheme();
+  return <View style={[styles.this, { left: 8, backgroundColor: theme.raised }]} />;
 }
 
 /** The name of a row and its second line. */
@@ -63,7 +78,9 @@ export function Words({
   color = 'text',
   secondColor = 'textQuiet',
   lines = 1,
+  secondLines = 1,
   beside,
+  keeps,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -72,18 +89,23 @@ export function Words({
   secondColor?: Color;
   /** Of the title. */
   lines?: number;
+  secondLines?: number;
   /** After the title, such as a sign or a tag. */
   beside?: ReactNode;
+  /** Never narrower than a good part of the row, so that the value gives way first. */
+  keeps?: boolean;
 }>) {
   // With large system text both lines may take one more, not a cut end.
   const large = useWindowDimensions().fontScale > 1.15;
+  // Names of one kind differ at their end, so where there is one line, the middle gives way.
+  const cut = (most: number) => ({ numberOfLines: most, ellipsizeMode: most === 1 ? ('middle' as const) : undefined });
   const name = (
-    <Text kind="rowName" color={color} numberOfLines={large ? lines + 1 : lines} style={beside ? styles.shrink : undefined}>
+    <Text kind="rowName" color={color} {...cut(large ? lines + 1 : lines)} style={beside ? styles.shrink : undefined}>
       {title}
     </Text>
   );
   return (
-    <View style={styles.words}>
+    <View style={[styles.words, keeps && styles.keeps]}>
       {beside ? (
         <View style={styles.nameLine}>
           {name}
@@ -93,7 +115,7 @@ export function Words({
         name
       )}
       {second ? (
-        <Text kind="secondLine" color={secondColor} numberOfLines={large ? 2 : 1}>
+        <Text kind="secondLine" color={secondColor} {...cut(large ? secondLines + 1 : secondLines)}>
           {second}
         </Text>
       ) : null}
@@ -139,6 +161,7 @@ const spoken = (...parts: (string | false | null | undefined)[]) => parts.filter
 export function ListRow({
   icon,
   title,
+  lines,
   second,
   value,
   unit,
@@ -148,10 +171,13 @@ export function ListRow({
   arrow = true,
   old = false,
   danger = false,
+  selected,
   onPress,
 }: {
   icon: IconName;
   title: string;
+  /** Of the title. */
+  lines?: number;
   second?: string;
   value?: string;
   /** A quieter word after the value, such as "down". */
@@ -167,19 +193,31 @@ export function ListRow({
   old?: boolean;
   /** Takes something away and asks first. */
   danger?: boolean;
+  /** See `RowFrame`. */
+  selected?: boolean;
   onPress?: () => void;
 }) {
   const color: Color = old ? 'textQuiet' : danger ? 'critical' : 'text';
+  // A pane can be narrower than a phone. With large text, a long value then wraps and not the title
+  // in the middle of a word.
+  const large = useForm().form !== 'phone';
   const words = (
     <>
       <Circle icon={icon} color={old ? 'textQuiet' : danger ? 'critical' : (iconColor ?? 'text')} />
-      <Words title={title} second={second} color={color} secondColor={old ? 'textFaint' : 'textQuiet'} />
+      <Words
+        title={title}
+        lines={lines}
+        second={second}
+        color={color}
+        secondColor={old ? 'textFaint' : 'textQuiet'}
+        keeps={large && value !== undefined}
+      />
     </>
   );
   if (toggle && onPress) {
     return (
       <View>
-        <RowFrame label={spoken(title, second)} onPress={onPress}>
+        <RowFrame label={spoken(title, second)} selected={selected} onPress={onPress}>
           {words}
           <View style={styles.switchRoom} />
         </RowFrame>
@@ -194,13 +232,14 @@ export function ListRow({
       label={spoken(title, second, value, unit, sign, old && 'from before the connection was lost')}
       role={toggle ? 'switch' : undefined}
       state={toggle ? { checked: toggle.on, disabled: toggle.disabled } : undefined}
+      selected={selected}
       onPress={toggle ? () => toggle.onChange(!toggle.on) : onPress}
     >
       {words}
-      <View style={styles.right}>
+      <View style={[styles.right, large && styles.shrink]}>
         {sign ? <Icon name={SIGNS[sign].icon} size={16} color={SIGNS[sign].color} /> : null}
         {value === undefined ? null : (
-          <Text kind="rowValue" color={old ? 'textQuiet' : 'text'}>
+          <Text kind="rowValue" color={old ? 'textQuiet' : 'text'} style={large && styles.wraps}>
             {value}
             {unit ? (
               <Text kind="rowValue" color="textQuiet">
@@ -226,6 +265,7 @@ export function ProcessRow({
   other,
   state,
   fold,
+  selected,
   onPress,
 }: {
   /** Of the program, for its mark. */
@@ -241,6 +281,8 @@ export function ProcessRow({
   state?: 'failed' | 'stopped' | 'old';
   /** For a group in a list, which folds and unfolds. */
   fold?: 'folded' | 'open';
+  /** See `RowFrame`. Such a row has no arrow. */
+  selected?: boolean;
   onPress?: () => void;
 }) {
   const old = state === 'old';
@@ -249,6 +291,7 @@ export function ProcessRow({
     <RowFrame
       label={spoken(title, second, state === 'failed' && 'failed', state === 'stopped' && 'stopped', value, other)}
       state={fold ? { expanded: fold === 'open' } : undefined}
+      selected={selected}
       onPress={onPress}
     >
       <Mark name={name} inside={inside} kind={kind} dim={old ? 0.6 : state === 'stopped' ? 0.5 : 1} />
@@ -270,7 +313,7 @@ export function ProcessRow({
         )}
         {fold ? (
           <Arrow name={fold === 'open' ? 'fold' : 'unfold'} color="textQuiet" />
-        ) : onPress ? (
+        ) : onPress && selected === undefined ? (
           <Arrow />
         ) : null}
       </View>
@@ -278,28 +321,31 @@ export function ProcessRow({
   );
 }
 
-const BRANCH = [
-  { left: 68, line: 36, end: 18 },
-  { left: 96, line: 76, end: 6 },
-  { left: 124, line: 104, end: 6 },
-] as const;
-
-/** A process below the one that started it. Deeper than three levels stays on the third. */
+/** A process below the one that started it, with the lines that say so. */
 export function TreeRow({
   level,
-  chosen = false,
   more = false,
+  through = 0,
+  headless = false,
+  chosen = false,
   title,
   second,
   value,
   other,
+  selected,
   onPress,
 }: {
   level: number;
-  /** The process one came from. */
-  chosen?: boolean;
+  /** See `RowFrame`. */
+  selected?: boolean;
   /** Another one follows on the same level, so the line goes on. */
   more?: boolean;
+  /** The lines of the levels above that go on, see `treeRows`. */
+  through?: number;
+  /** Nothing stands above the first level, which then has no line. */
+  headless?: boolean;
+  /** The process one came from. */
+  chosen?: boolean;
   title: string;
   second?: string;
   value: string;
@@ -307,25 +353,18 @@ export function TreeRow({
   onPress?: () => void;
 }) {
   const theme = useTheme();
-  const { left, line, end } = BRANCH[Math.min(3, Math.max(1, level)) - 1]!;
+  const left = textLeft(level);
   return (
     <RowFrame
       label={spoken(`level ${level}`, chosen && 'the process you came from', title, second, value, other)}
+      selected={selected}
       onPress={chosen ? undefined : onPress}
       style={[styles.tree, { paddingLeft: left }]}
     >
       {chosen ? <View style={[styles.this, { left: left - 12, backgroundColor: theme.raised }]} /> : null}
-      <View style={[styles.branch, { left: line - 1 }]}>
-        <Svg width={end + 2} height={more ? 56 : 30}>
-          <Path
-            d={`M1 0V21C1 24.9 4.1 28 8 28H${end + 1}${more ? 'M1 21V56' : ''}`}
-            fill="none"
-            stroke={theme.chevron}
-            strokeWidth={1.5}
-            strokeLinecap="round"
-          />
-        </Svg>
-      </View>
+      {treeBoxes({ level, more, through }, theme.chevron, headless).map(({ key, style }) => (
+        <View key={key} style={style} />
+      ))}
       <Words title={title} second={second} />
       <View style={styles.right}>
         <Values value={value} other={other} />
@@ -339,7 +378,7 @@ export function TreeRow({
 export function FileRow({ name, path }: { name: string; path: string }) {
   return (
     <View accessible accessibilityLabel={`${name}, in ${path}`} style={styles.file}>
-      <Text kind="rowName" numberOfLines={1}>
+      <Text kind="rowName" numberOfLines={1} ellipsizeMode="middle">
         {name}
       </Text>
       <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle">
@@ -349,13 +388,13 @@ export function FileRow({ name, path }: { name: string; path: string }) {
   );
 }
 
-/** A program that listens on a port. */
+/** A program that listens on one port, or on several. */
 export function PortRow({
   name,
   inside,
   title = name,
   second,
-  port,
+  value,
   protocol,
   isNew = false,
   onPress,
@@ -365,18 +404,19 @@ export function PortRow({
   inside?: string | null;
   title?: string;
   second?: string;
-  port: number;
+  /** `443`, or `5 ports` with their numbers as the second line. */
+  value: string;
   protocol: string;
   /** Was not there yesterday. */
   isNew?: boolean;
   onPress?: () => void;
 }) {
   return (
-    <RowFrame label={spoken(title, isNew && 'new', `port ${port} ${protocol}`, second)} onPress={onPress}>
+    <RowFrame label={spoken(title, isNew && 'new', value.includes(' ') ? value : `port ${value}`, protocol, second)} onPress={onPress}>
       <Mark name={name} inside={inside} />
       <Words title={title} second={second} beside={isNew ? <Tag label="New" /> : undefined} />
       <View style={styles.right}>
-        <Values value={String(port)} other={protocol} />
+        <Values value={value} other={protocol} />
         {onPress ? <Arrow /> : null}
       </View>
     </RowFrame>
@@ -416,6 +456,7 @@ export function ContainerRow({
   cores,
   memory,
   state,
+  selected,
   onPress,
 }: {
   name: string;
@@ -429,6 +470,8 @@ export function ContainerRow({
   cores?: { value: string; share: number; says?: string };
   memory?: { value: string; share: number };
   state?: 'unhealthy' | 'stopped';
+  /** See `RowFrame`. Such a row shows no arrow. */
+  selected?: boolean;
   onPress?: () => void;
 }) {
   const theme = useTheme();
@@ -442,6 +485,7 @@ export function ContainerRow({
         !stopped && cores && (cores.says ?? `${cores.value} cores`),
         !stopped && memory && `${memory.value} of memory`,
       )}
+      selected={selected}
       onPress={onPress}
       style={styles.container}
     >
@@ -475,7 +519,12 @@ export function ContainerRow({
             ))}
           </View>
         ) : null}
-        {onPress ? <Arrow /> : null}
+        {/* Its place stays, for the columns to stand below their titles. */}
+        {onPress ? (
+          <View style={selected !== undefined && styles.unseen}>
+            <Arrow />
+          </View>
+        ) : null}
       </View>
     </RowFrame>
   );
@@ -518,7 +567,7 @@ export function EventRow({
   return (
     <RowFrame label={spoken(severity !== 'info' && severity, title, time)} onPress={onPress} style={styles.event}>
       <Circle icon={severity === 'info' && icon ? icon : sign.icon} color={sign.color} />
-      <Words title={title} lines={2} />
+      <Words title={title} lines={3} />
       <Text color="textQuiet">{time}</Text>
     </RowFrame>
   );
@@ -538,7 +587,7 @@ export function SectionTitle({
 }) {
   return (
     <View style={styles.section}>
-      <Text kind="section" accessibilityRole="header" numberOfLines={1} style={styles.grow}>
+      <Text kind="section" accessibilityRole="header" numberOfLines={1} style={styles.sectionTitle}>
         {title}
       </Text>
       {note ? <Text color="textQuiet">{note}</Text> : null}
@@ -560,22 +609,60 @@ export function SectionTitle({
   );
 }
 
+/** Title of a group of open ports. The addresses that it listens on are long, so the eye shows them. */
+export function PlaceTitle({ title, count, addresses }: { title: string; count: number; addresses: string[] }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.place}>
+      <View style={styles.placeLine}>
+        <Text kind="section" accessibilityRole="header" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
+          {title}
+        </Text>
+        <Text kind="section" color="textQuiet">
+          {count}
+        </Text>
+        <View style={styles.grow} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`Addresses of ${title}`}
+          onPress={() => setOpen(!open)}
+          style={styles.eye}
+        >
+          <View style={[styles.eyeCircle, open && { backgroundColor: theme.raised }]}>
+            <Icon name="eye" color={open ? 'text' : 'textQuiet'} />
+          </View>
+        </Pressable>
+      </View>
+      {open ? (
+        <Text kind="logLine" color="textQuiet" selectable style={styles.addresses}>
+          {addresses.join('\n')}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** Last line of the Overview: the system, its kernel, and how long it runs. */
 export function FootLine({
   system,
   kernel,
   longterm = false,
   up,
+  flag = false,
 }: {
   system: string;
   kernel?: string;
   longterm?: boolean;
   up?: string;
+  /** For a machine that has not stopped for a long time. */
+  flag?: boolean;
 }) {
   return (
     <View
       accessible
-      accessibilityLabel={spoken(system, kernel, longterm && 'long term support', up)}
+      accessibilityLabel={spoken(system, kernel, longterm && 'long term support', up, flag && 'a flag for 100 days')}
       style={styles.foot}
     >
       <SystemMark system={system} />
@@ -583,6 +670,7 @@ export function FootLine({
       {kernel ? <Text color="textFaint">{kernel}</Text> : null}
       {longterm ? <LongtermMark /> : null}
       <View style={styles.grow} />
+      {flag ? <Icon name="flag" size={14} color="accent" /> : null}
       {up ? <Text color="textQuiet">{up}</Text> : null}
     </View>
   );
@@ -594,20 +682,27 @@ export function FactRow({
   value,
   second,
   longterm = false,
+  selected,
   onPress,
+  onLongPress,
 }: {
   name: string;
   value: string;
   second?: string;
   longterm?: boolean;
+  /** See `RowFrame`. */
+  selected?: boolean;
   onPress?: () => void;
+  onLongPress?: () => void;
 }) {
   // With large system text the name may take one more line, not a cut end.
   const large = useWindowDimensions().fontScale > 1.15;
   return (
     <RowFrame
       label={spoken(name, value, longterm && 'long term support', second)}
+      selected={selected}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={styles.fact}
     >
       {/* A name stays whole and a long value wraps. With a second line the name takes what is left. */}
@@ -636,16 +731,18 @@ const styles = StyleSheet.create({
   words: { flex: 1, gap: 1 },
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   shrink: { flexShrink: 1 },
+  keeps: { minWidth: '40%' },
+  wraps: { flexShrink: 1, textAlign: 'right' },
   grow: { flex: 1 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   values: { alignItems: 'flex-end', gap: 1 },
   signLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   noArrow: { width: 10 },
+  unseen: { opacity: 0 },
   switchRoom: { width: 44 },
   switch: { position: 'absolute', right: space.margin, top: 0, bottom: 0, width: 44, alignItems: 'flex-end', justifyContent: 'center' },
   tree: { minHeight: 56 },
   this: { position: 'absolute', right: 8, top: 2, bottom: 2, borderRadius: 14 },
-  branch: { position: 'absolute', top: 0, bottom: 0 },
   file: { minHeight: 48, paddingHorizontal: space.margin, paddingVertical: 3, justifyContent: 'center', gap: 1 },
   tag: { minHeight: 20, borderRadius: 10, paddingHorizontal: 7, justifyContent: 'center' },
   lts: { minHeight: 16, borderRadius: 5, paddingHorizontal: 4, justifyContent: 'center' },
@@ -658,8 +755,15 @@ const styles = StyleSheet.create({
   waitingMark: { width: 40, height: 40, borderRadius: 12 },
   waiting: { flex: 1, gap: 8 },
   event: { minHeight: 60, paddingVertical: 8 },
-  section: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.margin, gap: 8 },
+  // With large system text a note or a link goes below the title, which stays whole.
+  section: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', alignItems: 'center', paddingHorizontal: space.margin, columnGap: 8 },
+  sectionTitle: { flexGrow: 1, flexShrink: 1 },
   link: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  place: { paddingBottom: 4 },
+  placeLine: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: space.margin, paddingRight: 4 },
+  eye: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  eyeCircle: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  addresses: { paddingHorizontal: space.margin, paddingBottom: 8 },
   foot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, paddingHorizontal: space.margin },
   fact: { minHeight: 44, gap: 6 },
   factName: { flexGrow: 1, maxWidth: '60%' },

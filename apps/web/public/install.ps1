@@ -6,7 +6,7 @@
 #
 #   & ([scriptblock]::Create((irm https://pocketop.damnlabs.com/install.ps1))) -Nightly
 #
-#   -Nightly  the build of last night instead of the latest release
+#   -Nightly  the newest build of main instead of the latest release
 #   -Cli      only the program, for you alone. No agent, no administrator
 #   -From     another address of the files, for tests
 #

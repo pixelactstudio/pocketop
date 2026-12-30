@@ -11,7 +11,8 @@ Pocketop is a system monitor for Linux and Windows. One program does two jobs:
   back later, and sends alerts.
 
 The interface also works without the agent, only without history, alerts and network use per
-process. An [Android app](android.md) can pair with the agent. macOS builds, but gets best-effort support only.
+process. [`pocketop web`](web.md) shows this computer and your other machines on a page in the browser, and
+an [Android app](android.md) can pair with the agent. macOS builds, but gets best-effort support only.
 
 There are no accounts and there is no cloud. What Pocketop records stays on your machine. To make it better,
 it sends [usage data and crash reports](telemetry.md), which are not linked to your name and easy to turn off.
@@ -33,6 +34,7 @@ It also asks GitHub once a day whether there is [a newer version](install.md#upg
 
 - [Terminal interface](tui.md): tabs, keys and themes
 - [Faces](faces.md): ten other interfaces, and how to choose one
+- [In the browser](web.md): the page of `pocketop web`
 - [Android app](android.md): how to install and pair it
 - [Alerts](alerts.md): rules, receivers and quiet hours
 - [Commands](commands.md): everything the command line can do
@@ -53,7 +55,7 @@ It also asks GitHub once a day whether there is [a newer version](install.md#upg
 - [History](history.md): what is kept, where, and for how long
 - [Security](security.md): who may do what, and what leaves the machine
 - [Usage data and crash reports](telemetry.md): what is sent to the makers, and how to turn it off
-- [Device protocol](protocol.md): how the Android app connects
+- [Device protocol](protocol.md): how the Android app and the page connect to a machine
 
 ## What each system reports
 
@@ -68,3 +70,4 @@ It also asks GitHub once a day whether there is [a newer version](install.md#upg
 | Open ports | yes | yes | no |
 | Logs | journal | event log | no |
 | Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | no |
+| Programs that crash or run out of memory | yes, Linux 5.11 or newer | no | no |

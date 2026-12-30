@@ -2,17 +2,18 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { ReceiverInfo } from '@pocketop/protocol';
+import { rulesTo } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { plural } from '@pocketop/client/format.ts';
+import { kindLabel } from '@pocketop/client/receivers.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import type { State } from '@/lib/connection';
-import { plural } from '@/lib/format';
 import { tellsNow } from '@/lib/messages';
-import { kindLabel } from '@/lib/receivers';
 import { useSettings } from '@/settings';
 import { ReceiverRow } from '@/ui/alerts';
 import { IconButton } from '@/ui/button';
 import { useAnswer, useEntry } from '@/ui/machine';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { ReceiverKinds } from '@/ui/receiver-kinds';
 import { SectionTitle, WaitingRow } from '@/ui/rows';
@@ -22,7 +23,6 @@ import { space } from '@/ui/theme';
 import { useBack } from '@/ui/use-back';
 import { useFrame } from '@/ui/use-live';
 import { Says } from '@/ui/waiting';
-
 import phone from '../../../../modules/pocketop-phone';
 
 export default function Receivers() {
@@ -58,7 +58,7 @@ function List({ state }: { state: State }) {
   const items: Item[] = data ? [...data.map((receiver) => ({ receiver })), { end: true }] : [];
 
   const row = ({ name, kind, inFile, problem }: ReceiverInfo) => {
-    const takes = rules.data?.filter(({ on, goesTo }) => on && goesTo.includes(name)).length;
+    const takes = rules.data ? rulesTo(rules.data, name).length : undefined;
     return (
       <ReceiverRow
         name={kind}
@@ -100,7 +100,7 @@ function List({ state }: { state: State }) {
           {tells ? ' This phone tells you on its own too, up to 15 minutes later.' : ''}
         </Text>
       )}
-      {receivers.error && data ? <Says text={cleanText(receivers.error, 300)} /> : null}
+      {receivers.error && data ? <Says text={cleanText(receivers.error, 300)} onRetry={receivers.reload} /> : null}
       {may || !online ? null : <MayNot missing="alerts" state={state} />}
     </>
   );
@@ -118,7 +118,6 @@ function List({ state }: { state: State }) {
       }
     >
       <SheetList
-        above={<LostLine state={state} />}
         data={items}
         keyExtractor={(item) => ('receiver' in item ? `receiver ${item.receiver.name}` : 'end')}
         extraData={[rules.data, tells, forbids, may, online]}

@@ -3,15 +3,17 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
+import { firedParts, rangeOf } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { same, testsOf } from '@pocketop/client/condition.ts';
+import { thingOf, type PastAlert } from '@pocketop/client/events.ts';
+import { capacity, clock, since, span, when } from '@pocketop/client/format.ts';
+import { ticksOf } from '@pocketop/client/measures.ts';
+import { needsOf, valuesOf } from '@pocketop/client/readings.ts';
+import { capital, saidOf } from '@pocketop/client/said.ts';
+import { nowText, valueText } from '@pocketop/client/sentence.ts';
+import { boundsOf, isRoom, metricOf, unitWord } from '@pocketop/client/watching.ts';
 
-import { clean, cleanText } from '../lib/check.ts';
-import { same, testsOf } from '../lib/condition.ts';
-import { thingOf, type PastAlert } from '../lib/events.ts';
-import { capacity, clock, since, span, when } from '../lib/format.ts';
-import { ticksOf } from '../lib/measures.ts';
-import { needsOf, valuesOf } from '../lib/readings.ts';
-import { nowText, valueText } from '../lib/sentence.ts';
-import { boundsOf, isRoom, metricOf, unitWord } from '../lib/watching.ts';
 import { useSettings } from '../settings.ts';
 import { ThirtyDays } from './graphs/days.tsx';
 import { KeyLine } from './graphs/frame.tsx';
@@ -25,19 +27,9 @@ import { space, useTheme } from './theme.ts';
 import { usePick, useWatch } from './use-live.ts';
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const POINTS = 240;
 
-/** The time that the graph shows: the last day, or more around an alert that is longer ago. */
-function rangeOf({ from, to }: PastAlert, now: number) {
-  const end = to === null ? now : Math.min(now, Math.round(to + (to - from) / 4 + HOUR));
-  const length = end - from < 20 * HOUR ? DAY : Math.max(7 * DAY, Math.round((end - from) * 1.2));
-  return { from: end - length, to: end };
-}
-
 const spanName = ({ from, to }: { from: number; to: number }) => (to - from > 36 * HOUR ? 'Week' : 'Day');
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function AlertStage({
   alert,
@@ -63,16 +55,16 @@ export function AlertStage({
   return <StateStage alert={alert} fired={fired} onPress={onPress} />;
 }
 
-function Lasted({ alert }: { alert: PastAlert }) {
+export function Lasted({ alert }: { alert: PastAlert }) {
   const now = useNow();
   const firing = alert.to === null;
   return <SmallFigure value={span((alert.to ?? now) - alert.from)} label={firing ? 'firing' : 'lasted'} />;
 }
 
-/** `media disk, since 05:20`, and for one that is over `media disk, 05:20 to 08:14`. */
+/** `Media disk, since 05:20`, and for one that is over `Media disk, 05:20 to 08:14`. */
 function useSaid({ rule, from, to }: PastAlert): string {
   const now = useNow();
-  return `${clean(rule)}, ${to === null ? since(from, now) : `${when(from, now)} to ${when(to, now)}`}`;
+  return `${capital(clean(rule))}, ${to === null ? since(from, now) : `${when(from, now)} to ${when(to, now)}`}`;
 }
 
 function ValueStage({
@@ -170,30 +162,30 @@ function StateStage({
   onPress?: () => void;
 }) {
   const now = useNow();
-  const said = useSaid(alert);
-  const message = cleanText(alert.message, 200);
-  const thing = thingOf(message);
-  const rest = capital(message.slice(thing.length + 2)) || message;
+  const { thing, what } = saidOf(cleanText(alert.message, 200));
   const firing = alert.to === null;
   const kind = firing ? ({ critical: 'failed', warning: 'warning', info: 'info' } as const)[alert.severity] : 'ended';
   return (
     <View>
       <StateWord
         state={kind}
-        word={onPress ? message : rest}
-        second={onPress ? said : thing}
+        word={what || capital(clean(alert.rule))}
+        second={onPress && firing ? `${thing}, ${since(alert.from, now)}` : thing}
         onPress={onPress}
       >
         <Lasted alert={alert} />
       </StateWord>
-      <FiredStrip
-        range={rangeOf(alert, now)}
-        fired={fired}
-        severity={alert.severity}
-        // Only when the rule fired is known, not whether the thing ran at all other times.
-        word={null}
-        mark={onPress ? undefined : alert.from}
-      />
+      {/* The tab has one strip for all alerts of the week. */}
+      {onPress ? null : (
+        <FiredStrip
+          range={rangeOf(alert, now)}
+          fired={fired}
+          severity={alert.severity}
+          // Only when the rule fired is known, not whether the thing ran at all other times.
+          word={null}
+          mark={alert.from}
+        />
+      )}
     </View>
   );
 }
@@ -206,6 +198,9 @@ export function FiredStrip({
   word,
   mark,
   keys = true,
+  axis = spanName(range),
+  height,
+  ground = 'stage',
 }: {
   range: { from: number; to: number };
   fired: readonly { from: number; to: number | null }[];
@@ -215,20 +210,15 @@ export function FiredStrip({
   /** A moment that stands out. */
   mark?: number;
   keys?: boolean;
+  /** What the labels below name. */
+  axis?: 'Day' | 'Week' | 'Year';
+  height?: number;
+  ground?: 'stage' | 'sheet';
 }) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const bad = severity === 'critical' ? 'critical' : severity === 'warning' ? 'warningFill' : 'accent';
-  const parts: { from: number; to: number; state: 'running' | 'failed' }[] = [];
-  let end = range.from;
-  for (const one of [...fired].sort((a, b) => a.from - b.from)) {
-    const [from, to] = [Math.max(one.from, end), Math.min(one.to ?? range.to, range.to)];
-    if (to <= from) continue;
-    if (from > end) parts.push({ from: end, to: from, state: 'running' });
-    parts.push({ from, to, state: 'failed' });
-    end = to;
-  }
-  if (range.to > end) parts.push({ from: end, to: range.to, state: 'running' });
+  const parts = firedParts(fired, range);
   const times = parts.filter(({ state }) => state === 'failed').length;
   const x = mark === undefined ? 0 : ((mark - range.from) / (range.to - range.from)) * width;
   const pill = (children: ReactNode) => (
@@ -244,8 +234,9 @@ export function FiredStrip({
         parts={parts}
         bad={bad}
         quiet={word === null ? 'track' : 'layer3'}
-        ground="stage"
-        ticks={ticksOf(spanName(range), range).ticks}
+        ground={ground}
+        height={height}
+        ticks={ticksOf(axis, range).ticks}
         label={`Fired ${times} ${times === 1 ? 'time' : 'times'} in the time that is shown`}
       />
       {mark !== undefined && width > 0 ? (

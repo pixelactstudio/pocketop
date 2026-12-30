@@ -1,45 +1,48 @@
 // One alert, firing or over: its value or state, what was said and ran then, who got a message, and
 // when the same happened before.
-import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule, Event, ReceiverInfo } from '@pocketop/protocol';
+import { byOf, findAlert, toldAt, toldText, waited as hasWaited } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { testsOf } from '@pocketop/client/condition.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { pastAlerts, type PastAlert } from '@pocketop/client/events.ts';
+import { clock, clockExactly, date, dateAndYear, day, midnight, weekday } from '@pocketop/client/format.ts';
+import { topApps, type By } from '@pocketop/client/measures.ts';
+import { kindLabel } from '@pocketop/client/receivers.ts';
+import { minutesAhead } from '@pocketop/client/recording.ts';
+import { shortService } from '@pocketop/client/running.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { ruleShort } from '@pocketop/client/sentence.ts';
+import { thingLabel } from '@pocketop/client/watching.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { testsOf } from '@/lib/condition';
-import type { State } from '@/lib/connection';
-import { pastAlerts, thingOf, type PastAlert } from '@/lib/events';
-import { clock, clockExactly, date, dateAndYear, day, midnight, weekday } from '@/lib/format';
-import { topApps, type By } from '@/lib/measures';
 import { numberOf } from '@/lib/links';
 import { ALERT_EVENTS } from '@/lib/notifications';
-import { kindLabel } from '@/lib/receivers';
-import { isQuiet, minutesAhead } from '@/lib/recording';
-import { ruleShort } from '@/lib/sentence';
-import { thingLabel } from '@/lib/watching';
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
+import { useParams } from '@/ui/choosing';
 import { AlertStage } from '@/ui/alert-stage';
 import { ReceiverRow } from '@/ui/alerts';
-import { FiredList } from '@/ui/fired-list';
+import { TimeRows, WhenFired } from '@/ui/fired-list';
 import { Stage } from '@/ui/fold';
 import { LogLine } from '@/ui/logs';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { LostLine, MachinePage } from '@/ui/page';
+import { MachinePage } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
 import { useFrame } from '@/ui/use-live';
-import { Says } from '@/ui/waiting';
+import { Says, Waiting } from '@/ui/waiting';
 
 const DAY = 86_400_000;
 const MOST_EVENTS = 5000;
 const MOST_BEFORE = 5;
 
 export default function AlertPage() {
-  const { rule: name = '', subject = '', since = '' } = useLocalSearchParams<{
+  const { rule: name = '', subject = '', since = '' } = useParams<{
     rule?: string;
     subject?: string;
     since?: string;
@@ -58,38 +61,23 @@ export default function AlertPage() {
     return connection.events({ from: Math.min(newYear, (at || to) - DAY), to }, MOST_EVENTS, ALERT_EVENTS);
   });
 
-  // A rule on memory has no subject, but its events name the thing of its message.
-  const same = pastAlerts(events.data ?? [], alerts).filter(
-    (one) => one.rule === name && (subject === '' || one.subject === subject),
-  );
-  // A link can carry the time since the condition held, and the rule fires only later, after as long
-  // as it waits. So it is the first one that was not over then.
-  const alert = at
-    ? [...same].reverse().find(({ from, to }) => (to ?? Infinity) >= at && from - at < DAY)
-    : same.find(({ to }) => to === null);
+  const { alert, same } = findAlert(pastAlerts(events.data ?? [], alerts), name, subject, at);
   const rule = rules.data?.find(({ settings }) => settings.name === name) ?? null;
 
   return (
-    <MachinePage title={clean(name)} state={frame}>
+    <MachinePage title={capital(clean(name))} state={frame}>
       {alert && (rules.data || rules.error || frame.old || !online) ? (
         <Shown alert={alert} rule={rule} same={same} events={events.data ?? []} state={frame} />
+      ) : events.error ? (
+        <Sheet>
+          <Says text={cleanText(events.error, 300)} onRetry={events.reload} />
+        </Sheet>
+      ) : events.data && !events.loading && !alert ? (
+        <Sheet>
+          <Says text="This alert is not recorded any more." />
+        </Sheet>
       ) : (
-        <>
-          <LostLine state={frame} />
-          <Sheet>
-            {events.error ? (
-              <Says text={cleanText(events.error, 300)} />
-            ) : events.data && !events.loading && !alert ? (
-              <Says text="This alert is not recorded any more." />
-            ) : (
-              <>
-                <WaitingRow />
-                <WaitingRow />
-                <WaitingRow />
-              </>
-            )}
-          </Sheet>
-        </>
+        <Waiting state={frame} />
       )}
     </MachinePage>
   );
@@ -109,7 +97,6 @@ function Shown({
   events: Event[];
   state: State;
 }) {
-  const open = useOpenPage();
   const now = useNow();
   const online = state.status === 'online';
   const condition = rule ? testsOf(rule.settings.when) : null;
@@ -122,7 +109,6 @@ function Shown({
   return (
     <>
       <Stage>
-        <LostLine state={state} />
         <AlertStage alert={alert} rule={rule} fired={same} old={!online} />
       </Stage>
       <Sheet>
@@ -133,25 +119,17 @@ function Shown({
         {before.length > 0 ? (
           <View>
             <SectionTitle title="Before" note={`${times} in ${year}`} />
-            <FiredList
-              alerts={before.slice(0, MOST_BEFORE)}
+            <WhenFired
+              alerts={before}
               range={{ from: new Date(year, 0, 1).getTime(), to: Math.max(now, new Date(year + 1, 0, 1).getTime()) }}
               axis="Year"
-              named={false}
-              onOpen={({ rule, subject, from }) => open('alert', { rule, subject, since: String(from) })}
             />
+            <TimeRows alerts={before.slice(0, MOST_BEFORE)} />
           </View>
         ) : null}
       </Sheet>
     </>
   );
-}
-
-/** What "What ran at …" names first. */
-function byOf(what: string | null): By {
-  const area = what?.split('.')[0];
-  if (area === 'memory' || area === 'swap') return 'memory';
-  return area === 'disk' || area === 'network' ? area : 'cpu';
 }
 
 /** The last lines of a service around the moment it failed. */
@@ -161,7 +139,7 @@ function Said({ alert, state }: { alert: PastAlert; state: State }) {
   const online = state.status === 'online';
   const may = state.permissions.logs;
   const old = state.tooOldFor.includes('logs');
-  const { data, error } = useAnswer(
+  const { data, error, reload } = useAnswer(
     may && !old ? `said ${alert.subject} ${alert.from}` : null,
     online,
     () => connection.logs({ service: alert.subject, before: alert.from + 60_000, limit: 3 }),
@@ -184,7 +162,7 @@ function Said({ alert, state }: { alert: PastAlert; state: State }) {
           />
         ))
       ) : error ? (
-        <Says text={cleanText(error, 300)} />
+        <Says text={cleanText(error, 300)} onRetry={reload} />
       ) : (
         <WaitingRow />
       )}
@@ -237,26 +215,12 @@ function MessageTo({
     connection.recording(),
   );
   const status = useAnswer('status', online, () => connection.status());
-  // The alert began before the rule fired, when the rule waits for a while.
-  const told = events
-    .filter(
-      (event) =>
-        event.kind === 'alertFiring' &&
-        event.subject === alert.rule &&
-        (event.about ?? thingOf(event.message)) === (alert.subject || thingOf(alert.message)) &&
-        event.time >= alert.from &&
-        event.time <= (alert.to ?? now),
-    )
-    .reduce((first, event) => Math.min(first, event.time), Infinity);
-  const time = told === Infinity ? alert.from : told;
-  // What is not critical waits for the end of the quiet hours, so this was not the time. They follow
-  // the clock on the wall of the machine. Where one of the two is unknown, no time stands here.
+  const time = toldAt(events, alert, now);
+  // What is not critical waits for the end of the quiet hours, so this was not the time.
   const hours = recording.data?.values.quietHours;
   const ahead = minutesAhead(status.data?.utcOffset, now);
-  const waited =
-    alert.severity !== 'critical' &&
-    (hours === undefined || (hours !== null && (ahead === null || isQuiet(hours, time, ahead))));
-  const near = midnight(time) === midnight(now) ? clock(time) : `${time > midnight(now, -6) ? weekday(time) : date(time)} ${clock(time)}`;
+  const waited = hasWaited(alert.severity, hours, time, ahead);
+  const near = toldText(time, now);
   const known = (name: string): ReceiverInfo | undefined => receivers.data?.find((one) => one.name === name);
 
   return (
@@ -313,10 +277,10 @@ function ThisAlert({ alert, rule, what }: { alert: PastAlert; rule: AlertRule | 
       <SectionTitle title="This alert" />
       <FactRow
         name="Rule"
-        value={cleanText(rule ? ruleShort(rule, scale) : alert.rule, 200)}
+        value={capital(cleanText(rule ? ruleShort(rule, scale) : alert.rule, 200))}
         onPress={rule ? () => open('rule', { name: alert.rule }) : undefined}
       />
-      {label && alert.subject ? <FactRow name={label} value={clean(alert.subject)} onPress={pages[label]} /> : null}
+      {label && alert.subject ? <FactRow name={label} value={clean(shortService(alert.subject))} onPress={pages[label]} /> : null}
       <FactRow name={alert.to === null ? 'Fires since' : 'Fired'} value={stamp(alert.from)} />
       {alert.to === null ? null : <FactRow name="Ended" value={stamp(alert.to)} />}
     </View>

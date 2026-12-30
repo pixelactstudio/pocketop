@@ -35,6 +35,11 @@ addresses: Array<string>,
  */
 problems: Array<string>, 
 /**
+ * SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+ * when access for devices is off, and from an older agent.
+ */
+fingerprint: string | null, 
+/**
  * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
  * follow it. Missing when the machine does not know, and from an older agent.
  */

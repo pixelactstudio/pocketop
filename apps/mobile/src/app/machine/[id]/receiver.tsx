@@ -4,17 +4,18 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { ReceiverInfo } from '@pocketop/protocol';
+import { rulesTo } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { plural } from '@pocketop/client/format.ts';
+import { kindLabel, knownKind, nameProblem, receiverOf, RECEIVERS, type Kind } from '@pocketop/client/receivers.ts';
 
 import { copy } from '@/copy';
-import { clean, cleanText } from '@/lib/check';
-import type { State } from '@/lib/connection';
-import { plural } from '@/lib/format';
-import { kindLabel, knownKind, nameProblem, receiverOf, RECEIVERS, type Kind } from '@/lib/receivers';
 import { Field, ReceiverRow, Result } from '@/ui/alerts';
 import { Button } from '@/ui/button';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { ReceiverKinds } from '@/ui/receiver-kinds';
 import { FactRow, WaitingRow } from '@/ui/rows';
@@ -40,14 +41,11 @@ export default function Receiver() {
         ? RECEIVERS[chosen].label
         : 'New receiver';
   return (
-    <MachinePage title={title} state={state}>
+    <MachinePage title={title} state={state} form>
       {state.old ? (
         <OldMachine says={OLD_RULES} state={state} />
       ) : (
-        <>
-          <LostLine state={state} />
-          <Contents key={`${name} ${kind}`} name={name ?? null} kind={chosen} replacing={!!replace} state={state} />
-        </>
+        <Contents key={`${name} ${kind}`} name={name ?? null} kind={chosen} replacing={!!replace} state={state} />
       )}
     </MachinePage>
   );
@@ -84,7 +82,7 @@ function Contents({
     return (
       <Sheet>
         {receivers.error ? (
-          <Says text={cleanText(receivers.error, 300)} />
+          <Says text={cleanText(receivers.error, 300)} onRetry={receivers.reload} />
         ) : receivers.data && !receivers.loading ? (
           <Says text="This receiver no longer exists." />
         ) : !online && state.status !== 'connecting' ? (
@@ -137,7 +135,7 @@ function One({ receiver, only, state }: { receiver: ReceiverInfo; only: boolean;
   const removal = useAct();
   const [sent, setSent] = useState(false);
   const [asking, setAsking] = useState(false);
-  const takes = rules.data?.filter(({ on, goesTo }) => on && goesTo.includes(name)).length;
+  const takes = rules.data ? rulesTo(rules.data, name).length : undefined;
   const known = knownKind(kind);
 
   const send = async () => {

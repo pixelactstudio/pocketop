@@ -7,7 +7,7 @@
 #
 #   curl -fsSL https://pocketop.damnlabs.com/install.sh | sh -s -- --nightly
 #
-#   --nightly  the build of last night instead of the latest release
+#   --nightly  the newest build of main instead of the latest release
 #   --cli      only the program, for you alone, in ~/.local/bin. No agent, no sudo
 #
 # Source: https://github.com/pixelactstudio/pocketop
@@ -86,6 +86,8 @@ main() {
 		cp "$program" "$HOME/.local/bin/pocketop.new"
 		mv "$HOME/.local/bin/pocketop.new" "$HOME/.local/bin/pocketop"
 		echo "Installed $version in ~/.local/bin"
+		# The short name, unless another program has it.
+		command -v pkt >/dev/null || ln -s pocketop "$HOME/.local/bin/pkt" 2>/dev/null || true
 		case :$PATH: in
 		*:"$HOME/.local/bin":*) echo "Run: pocketop" ;;
 		*) echo "That is not in your PATH. Run: ~/.local/bin/pocketop" ;;

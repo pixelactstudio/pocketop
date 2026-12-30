@@ -1,7 +1,9 @@
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import { cleanText } from '@pocketop/client/check.ts';
+import { when } from '@pocketop/client/format.ts';
+import { saidOf } from '@pocketop/client/said.ts';
 
-import { when } from '@/lib/format';
 import { bringBack, idOf, ignoredNow } from '@/lib/notifications';
 import { useMachines } from '@/machines';
 import { changeNotifications, useNotifications } from '@/notifications';
@@ -26,7 +28,7 @@ export default function Ignored() {
           {ignored.map((one) => (
             <IgnoredRow
               key={idOf(one)}
-              title={one.message}
+              title={saidOf(cleanText(one.message, 200)).line}
               machine={names.get(one.machine) ?? ''}
               until={
                 one.until === 'always'

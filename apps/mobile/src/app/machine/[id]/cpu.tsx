@@ -1,17 +1,17 @@
 // CPU: now, per thread and by program, and what was recorded.
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { count, plural, share } from '@pocketop/client/format.ts';
+import { loadText, processorFacts, processorName, samplesOf, together } from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse, threads } from '@pocketop/client/programs.ts';
 
-import { clean } from '@/lib/check';
-import { count, plural, share } from '@/lib/format';
-import { loadText, processorName, samplesOf, together } from '@/lib/measures';
-import { busiestPrograms, byUse, threads } from '@/lib/programs';
 import { useMachineState } from '@/machines';
 import { LastMinute } from '@/ui/last-minute';
 import { useEntry } from '@/ui/machine';
 import { MachinePage } from '@/ui/page';
 import { ProgramRows, useOpenRunning } from '@/ui/program-rows';
 import { figuresOf, RecordedSection } from '@/ui/recorded-section';
-import { SectionTitle } from '@/ui/rows';
+import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure, Threads } from '@/ui/stage';
 import { useFrame, useWatch } from '@/ui/use-live';
@@ -50,6 +50,7 @@ function Now() {
   }
   const old = state.status !== 'online';
   const { processes, programs } = busiestPrograms(state.live);
+  const facts = processorFacts(cpu);
   return (
     <>
       <Groups>
@@ -68,13 +69,20 @@ function Now() {
         </View>
       </Groups>
       <Sheet>
-        {cpu.cores.length > 0 ? (
+        {cpu.cores.length > 0 || facts.length > 0 ? (
           <View>
-            <SectionTitle
-              title={plural(cpu.cores.length, 'thread')}
-              note={`busiest ${share(Math.max(...cpu.cores))}`}
-            />
-            <Threads {...threads(cpu.cores)} />
+            {cpu.cores.length > 0 ? (
+              <>
+                <SectionTitle
+                  title={plural(cpu.cores.length, 'thread')}
+                  note={`busiest ${share(Math.max(...cpu.cores))}`}
+                />
+                <Threads {...threads(cpu.cores)} />
+              </>
+            ) : null}
+            {facts.map((fact) => (
+              <FactRow key={fact.name} {...fact} />
+            ))}
           </View>
         ) : null}
         {programs.length > 0 ? (

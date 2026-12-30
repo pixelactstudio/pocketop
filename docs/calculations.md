@@ -44,7 +44,8 @@ CPU % = CPU time used / time between readings × 100
 ```
 
 This differs from the CPU of the machine: on 16 cores, a process with 1600% fills all of it. Task Manager
-shows the part of the whole machine instead, so 100% here are 6.25% there.
+shows the part of the whole machine instead, so 100% here are 6.25% there. The programs on the overview
+of the terminal interface do the same, so that they add up to the number of the machine.
 
 On a Linux machine with little to do, all processes together can show more than the machine. The kernel
 measures the time of a process exactly, but that of the machine only by looking at each core up to a
@@ -130,6 +131,36 @@ programs cannot have it. `df` leaves it out of the percentage, so it can show a 
 - On Windows, the reads and writes of a process include the network and other programs. Windows does
   not count them apart.
 
+### Disk health
+
+Drives watch themselves (SMART). Pocketop repeats what they say, and judges nothing itself:
+
+- **Failing:** a SATA drive says yes or no. An NVMe drive has a list of warnings, and any of them counts,
+  except that it is too hot.
+- **Worn:** how much of the life of an SSD is used, as its maker counts it. At 100% it has done what it
+  was made for, and can go on for years. All NVMe drives tell it. For SATA there is no standard, so it
+  is only there for drives from Intel and Samsung. Hard disks have none.
+- **Hours in use**, and what went wrong: **data errors** of an NVMe drive, which it could not read back
+  correctly, and **bad sectors** of a SATA drive.
+
+A disk on LUKS, LVM, a RAID or Btrfs can be on several drives. It fails when one of them does, and then
+the values are those of the drives that fail. Otherwise wear and hours are the highest of them, and
+errors and bad sectors the sum.
+
+| | What it takes |
+|---|---|
+| Linux | [UDisks2](https://storaged.org/doc/udisks2-api/latest/) must be running, and for NVMe drives it must be 2.10 or newer, which Debian 12 does not have. Most desktops have it, many servers do not: `sudo apt install udisks2` or `sudo dnf install udisks2` |
+| Windows | Only NVMe drives. For others, Windows wants an administrator |
+| macOS | Not there |
+
+UDisks2 reads the drives every ten minutes, and leaves those alone that sleep. Pocketop asks it for what it
+has, as often. It never reads a drive itself, starts no test and does not start UDisks2, so it wakes no
+drive and needs no more rights.
+
+**Not known is not the same as well.** It says `not known` without UDisks2, for many USB cases and RAID
+cards, in most virtual machines, for ZFS and Btrfs disks of which one drive says nothing, and before
+UDisks2 has read the drive for the first time.
+
 ## Network
 
 **The machine** counts physical interfaces only. What goes through a VPN, a bridge or a container also
@@ -180,6 +211,17 @@ time left = (full − energy left) / power    charging
 ```
 
 On Windows, percent and time left come from the system, and there are no watts.
+
+How worn it is comes from what it holds when it is full, and what it was built for:
+
+```text
+health = full now / full when new × 100     rounded, at most 100
+```
+
+A new battery often holds a little more than it was built for, which counts as 100. When a battery does
+not tell one of the two, or says 0, there is no value. Charge cycles are what the battery counts, and 0
+means that it does not. Both change over months, so they are read every 10 minutes. Windows shows
+several batteries as one, so their capacities are added up, and there are no cycles.
 
 ## Between two recordings
 
@@ -282,4 +324,5 @@ core.
 
 ## Colors
 
-Bars and numbers with a limit are green below 60%, yellow below 85% and red from there on.
+Bars and graphs with a limit have the color that the [theme](tui.md#themes) gives their part of the
+computer below 75%, yellow below 90% and red from there on. Numbers with a limit are plain text below 75%.

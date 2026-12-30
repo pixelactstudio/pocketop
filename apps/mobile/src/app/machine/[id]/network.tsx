@@ -1,14 +1,13 @@
 // Network: now, per interface and by program, what was recorded, and how much data each app used.
 import { View } from 'react-native';
-import type { Program } from '@pocketop/protocol';
+import type { Network, Program } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { midnight, size, speed, speedParts } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { addressLine, samplesOf } from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse, containerOrName, slices } from '@pocketop/client/programs.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { midnight, size, speed, speedParts } from '@/lib/format';
-import { sum } from '@/lib/live';
-import { samplesOf, together } from '@/lib/measures';
-import { busiestPrograms, byUse, containerOrName, slices } from '@/lib/programs';
-import { summary } from '@/lib/range';
-import { combine, niceTop } from '@/lib/series';
 import { useMachineState } from '@/machines';
 import { DataFigures, useDataSpan } from '@/ui/data-used';
 import { LastMinute } from '@/ui/last-minute';
@@ -16,17 +15,18 @@ import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage } from '@/ui/page';
 import { ofWhom, useOpenPage, useOpenProgram } from '@/ui/program-rows';
-import { RecordedSection } from '@/ui/recorded-section';
+import { RecordedTraffic } from '@/ui/recorded-traffic';
 import { SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
+import { space } from '@/ui/theme';
 import { useFrame, usePick, useWatch } from '@/ui/use-live';
 import { TitleOfTwoColumns, TwoValuesRow } from '@/ui/values';
 import { Says, Waiting } from '@/ui/waiting';
 
 const NEEDS = { networks: true, busiest: true };
 
-export default function Network() {
+export default function NetworkPage() {
   const { connection } = useEntry();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);
@@ -84,18 +84,7 @@ function Now() {
         </View>
       </Groups>
       <Sheet>
-        <View>
-          <TitleOfTwoColumns title="Interfaces" first="Down" last="Up" />
-          {[...physical, ...networks.filter((one) => !one.physical)].map((one) => (
-            <TwoValuesRow
-              key={one.name}
-              title={clean(one.name)}
-              second={one.physical ? undefined : 'Not added to the total'}
-              first={speed(one.downRate)}
-              last={speed(one.upRate)}
-            />
-          ))}
-        </View>
+        <Interfaces networks={networks} />
         {using.length > 0 ? (
           <View>
             <TitleOfTwoColumns title="Using it now" first="Down" last="Up" />
@@ -121,48 +110,41 @@ function Now() {
             })}
           </View>
         ) : null}
-        <Recorded />
+        <RecordedTraffic />
         <DataUsed />
       </Sheet>
     </>
   );
 }
 
-/** Of the interfaces that are added up, as the machine says now which those are. */
-function Recorded() {
-  const { connection } = useEntry();
+/** Each with its address. A tap opens its page. */
+function Interfaces({ networks }: { networks: Network[] }) {
+  const open = useOpenPage();
+  const virtual = networks.filter((one) => !one.physical);
+  const rows = (of: Network[]) =>
+    of.map((one) => (
+      <TwoValuesRow
+        key={one.name}
+        title={clean(one.name)}
+        lines={2}
+        second={one.addresses?.length ? clean(addressLine(one.addresses)!) : undefined}
+        secondLines={2}
+        first={speed(one.downRate)}
+        last={speed(one.upRate)}
+        onPress={() => open('interface', { name: one.name })}
+      />
+    ));
   return (
-    <RecordedSection
-      id="network"
-      by="network"
-      label="Download and upload over time"
-      load={async ({ range, points }) => {
-        const all = await connection.history({ range, points, metrics: ['network.down_rate', 'network.up_rate'] });
-        const physical = new Set(connection.state.live.networks.filter((one) => one.physical).map((one) => one.name));
-        const own = all.filter(({ label }) => physical.size === 0 || physical.has(label));
-        const of = (metric: string) => combine(own.filter((series) => series.metric === metric), 'sum');
-        return { down: of('network.down_rate'), up: of('network.up_rate') };
-      }}
-      draw={({ down, up }) => {
-        const [received, sent] = [summary(down), summary(up)];
-        const top = niceTop(Math.max(1024, received?.peak ?? 0, sent?.peak ?? 0), 1024);
-        const figure = (name: string, first: number, second: number) => {
-          const { number, unit } = speedParts(first);
-          return { name, value: number, unit: `${unit} down`, second: { value: speed(second), unit: 'up' } };
-        };
-        return {
-          samples: together([down, up]),
-          top,
-          scale: { upper: speed(top) },
-          value: ({ values: [first, second] }) =>
-            (first ?? 0) >= (second ?? 0) ? `${speed(first ?? 0)} down` : `${speed(second!)} up`,
-          figures:
-            received && sent
-              ? [figure('Average', received.average, sent.average), figure('Peak', received.peak, sent.peak)]
-              : undefined,
-        };
-      }}
-    />
+    <View>
+      <TitleOfTwoColumns title="Interfaces" first="Down" last="Up" />
+      {rows(networks.filter((one) => one.physical))}
+      {virtual.length > 0 ? (
+        <View style={{ marginTop: space.groups }}>
+          <SectionTitle title="Virtual" note="Not added to the total" />
+          {rows(virtual)}
+        </View>
+      ) : null}
+    </View>
   );
 }
 

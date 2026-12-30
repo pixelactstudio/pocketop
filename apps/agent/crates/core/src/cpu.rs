@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use crate::Cpu;
+use crate::kept::Kept;
 
 /// Time since the system started, of one core or of all together.
 #[derive(Clone, Copy)]
@@ -16,13 +17,27 @@ struct Times {
     steal: u64,
 }
 
-#[derive(Default)]
 pub(crate) struct Usage {
+    file: Kept,
+    /// The clock of each core.
+    clocks: Vec<Kept>,
     all: Option<Times>,
     /// By the number of the core. Nothing for one that is switched off.
     cores: Vec<Option<Times>>,
     /// The last result, and when it was worked out.
     last: Option<(Instant, Cpu)>,
+}
+
+impl Default for Usage {
+    fn default() -> Self {
+        Self {
+            file: Kept::new("/proc/stat"),
+            clocks: Vec::new(),
+            all: None,
+            cores: Vec::new(),
+            last: None,
+        }
+    }
 }
 
 /// The kernel counts in hundredths of a second, so less time says nothing.
@@ -31,29 +46,28 @@ const SHORTEST: Duration = Duration::from_millis(200);
 impl Usage {
     /// How busy all cores together and each one were, the wait and the steal. Without a reading
     /// before, usage is zero, and wait and steal are unknown.
-    pub(crate) fn read(&mut self) -> Cpu {
+    pub(crate) fn read(&mut self, buffer: &mut Vec<u8>) -> Cpu {
         if let Some((at, last)) = &self.last
             && at.elapsed() < SHORTEST
         {
             return last.clone();
         }
         let at = Instant::now();
-        let used = self.update(&std::fs::read_to_string("/proc/stat").unwrap_or_default());
+        let text = self.file.read(buffer).unwrap_or_default();
+        let used = self.update(text);
         self.last = Some((at, used.clone()));
         used
     }
 
     /// Mean clock in MHz of the cores that were switched on at the last reading.
-    pub(crate) fn clock(&self) -> Option<u32> {
-        let online = self.cores.iter().enumerate().filter(|(_, on)| on.is_some());
-        let khz = online.filter_map(|(core, _)| {
+    pub(crate) fn clock(&mut self, buffer: &mut Vec<u8>) -> Option<u32> {
+        for core in self.clocks.len()..self.cores.len() {
             let path = format!("/sys/devices/system/cpu/cpu{core}/cpufreq/scaling_cur_freq");
-            std::fs::read_to_string(path)
-                .ok()?
-                .trim()
-                .parse::<f64>()
-                .ok()
-        });
+            self.clocks.push(Kept::new(path));
+        }
+        let online = self.clocks.iter_mut().zip(&self.cores);
+        let online = online.filter(|(_, on)| on.is_some());
+        let khz = online.filter_map(|(clock, _)| clock.number::<f64>(buffer));
         // Virtual machines mostly have no cpufreq.
         mean(khz.map(|khz| khz / 1000.0)).or_else(|| {
             let text = std::fs::read_to_string("/proc/cpuinfo").ok()?;
@@ -62,7 +76,7 @@ impl Usage {
     }
 
     fn update(&mut self, text: &str) -> Cpu {
-        let mut now = Self::default();
+        let (mut all, mut cores) = (None, Vec::new());
         for line in text.lines() {
             let Some((name, times)) = line
                 .strip_prefix("cpu")
@@ -71,26 +85,28 @@ impl Usage {
                 break;
             };
             if name.is_empty() {
-                now.all = parse(times);
+                all = parse(times);
             } else if let Ok(number) = name.parse::<u16>() {
-                let length = now.cores.len().max(usize::from(number) + 1);
-                now.cores.resize(length, None);
-                now.cores[usize::from(number)] = parse(times);
+                let length = cores.len().max(usize::from(number) + 1);
+                cores.resize(length, None);
+                cores[usize::from(number)] = parse(times);
             }
         }
         // Those with the highest numbers can be switched off, too.
-        let length = now.cores.len().max(self.cores.len());
-        now.cores.resize(length, None);
+        let length = cores.len().max(self.cores.len());
+        cores.resize(length, None);
         let before = self.cores.iter().copied().chain(std::iter::repeat(None));
-        let cores = before.zip(&now.cores);
         let cpu = Cpu {
-            usage: percent(self.all, now.all),
-            cores: cores.map(|(old, new)| percent(old, *new)).collect(),
-            io_wait: share(self.all, now.all, |times| times.io_wait),
-            steal: share(self.all, now.all, |times| times.steal),
+            usage: percent(self.all, all),
+            cores: before
+                .zip(&cores)
+                .map(|(old, new)| percent(old, *new))
+                .collect(),
+            io_wait: share(self.all, all, |times| times.io_wait),
+            steal: share(self.all, all, |times| times.steal),
             ..Cpu::default()
         };
-        *self = now;
+        (self.all, self.cores) = (all, cores);
         cpu
     }
 }

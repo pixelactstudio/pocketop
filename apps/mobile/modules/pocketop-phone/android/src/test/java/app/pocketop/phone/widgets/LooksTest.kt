@@ -120,7 +120,7 @@ class LooksTest {
   fun `all machines`() {
     val all = look(Kind.ALL) as AllMachines
     assertEquals("4 machines, 2 alerts", all.title)
-    assertEquals("Service nginx: failed", all.headline)
+    assertEquals("nginx failed", all.headline)
     assertEquals("forge, and 1 more alert", all.second)
     assertTrue(all.headlineLink.startsWith("pocketop:///machine/id-forge/alert?"))
     assertEquals("08:14" to false, all.age.time to all.age.isOld)
@@ -309,7 +309,7 @@ class LooksTest {
   @Test
   fun `an ignored alert is gone at once`() {
     val firing = look(Kind.ALERTS) as AlertsLook
-    assertEquals(listOf("2 alerts", "Service nginx: failed", "critical"), listOf(firing.title, firing.second, firing.severity))
+    assertEquals(listOf("2 alerts", "nginx failed", "critical"), listOf(firing.title, firing.second, firing.severity))
     val ignored = data.without(data.machines.flatMap { it.alerts }.map { it.id }.toSet())
     val fine = look(Kind.ALERTS, from = ignored) as AlertsLook
     assertEquals(listOf("All fine", "4 machines", null, 0), listOf(fine.title, fine.second, fine.severity, fine.spans.size))

@@ -1,10 +1,10 @@
 // What a widget is set to: what of it has to be read, and what the page that sets it up can offer.
 import type { Service } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { Live } from '@pocketop/client/live.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
-import { clean, cleanText } from './check.ts';
-import type { Live } from './live.ts';
 import { NOTHING_MORE, pickOf, type Reading, type Wants } from './reading.ts';
-import { shortService } from './running.ts';
 import type { Shows } from './widgets.ts';
 
 /** `space` is the disk space, `number` the one with one number. The names are also in Widgets.kt. */

@@ -483,6 +483,7 @@ impl Machine {
                 "0",
                 100.0 - 40.0 * noise("battery", time, 5.0 * HOUR),
             );
+            put("battery.health_percent", "0", 63.0);
         }
         all
     }
@@ -546,6 +547,7 @@ impl Machine {
                     "mount": mount, "total": *size as u64,
                     "used": (size * get("disk.used_percent", mount) / 100.0) as u64,
                     "readRate": get("disk.read_rate", mount), "writeRate": get("disk.write_rate", mount),
+                    "health": {"drives": ["nvme0n1"], "failing": false, "wearPercent": 6, "hours": 9_140, "mediaErrors": 0},
                 })
             })
             .collect();
@@ -588,7 +590,7 @@ impl Machine {
             .collect();
         let batteries: &[Value] = &if self.kind == Kind::Quiet {
             vec![
-                json!({"percent": get("battery.percent", "0"), "state": "discharging", "watts": 9.4, "secondsLeft": 11_400}),
+                json!({"percent": get("battery.percent", "0"), "state": "discharging", "watts": 9.4, "secondsLeft": 11_400, "health": 63.0, "cycles": null}),
             ]
         } else {
             Vec::new()

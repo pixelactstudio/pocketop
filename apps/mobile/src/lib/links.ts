@@ -37,5 +37,5 @@ export function numberOf(text: string | undefined, most = LAST_TIME): number | n
  * and then stumble over an `&` in a name, but leaves alone what is a path already.
  */
 export function pageOf(link: string): string | null {
-  return /^pocketop:\/\/(\/(?:machine\/.*|widget\?.*)?)$/i.exec(link)?.[1] ?? null;
+  return /^pocketop:\/\/(\/(?:machine\/.*|widget\?.*|settings\/update)?)$/i.exec(link)?.[1] ?? null;
 }

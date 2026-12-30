@@ -484,6 +484,18 @@ fn services_match_with_and_without_their_ending() {
 }
 
 #[test]
+fn what_passes_on_a_crash_fires_only_when_a_rule_names_it() {
+    let crash = "systemd-coredump@7-24639-0.service";
+    let mut run = Simulation::new(&rule("when = 'service failed'"));
+    run.services(MINUTE, &[(crash, ServiceState::Failed)]);
+    assert_eq!(run.sent(), []);
+    let named = format!("when = 'service[\"{crash}\"] failed'");
+    let mut run = Simulation::new(&rule(&named));
+    run.services(MINUTE, &[(crash, ServiceState::Failed)]);
+    assert_eq!(run.sent().len(), 1);
+}
+
+#[test]
 fn processes_are_found_by_name_and_program_and_judged_one_by_one() {
     let process = |name: &str, command: &str, cpu, memory| Process {
         name: name.into(),
@@ -791,6 +803,14 @@ fn healthy_machine() -> pocketop_core::Snapshot {
         mount: mount.into(),
         total,
         used,
+        // Old and worn, but it works. The others do not say.
+        health: (mount == "/srv").then(|| DiskHealth {
+            wear_percent: Some(104),
+            hours: Some(80_000),
+            media_errors: Some(3),
+            bad_sectors: Some(8),
+            ..DiskHealth::default()
+        }),
         ..Disk::default()
     };
     let sensor = |label: &str, celsius| Temperature {
@@ -864,6 +884,7 @@ fn presets_find_what_is_wrong() {
     let memory = machine.memory.as_mut().unwrap();
     memory.used = memory.total - memory.total / 50;
     machine.disks[0].used = machine.disks[0].total - (1 << 30);
+    machine.disks[3].health.as_mut().unwrap().failing = true;
     machine.temperatures[0].celsius = 99.0;
     machine.gpus.push(Gpu {
         name: "GPU".into(),

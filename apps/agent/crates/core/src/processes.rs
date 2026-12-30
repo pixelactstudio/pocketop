@@ -10,6 +10,10 @@ use crate::Process;
 #[cfg(windows)]
 mod accounts;
 #[cfg(target_os = "linux")]
+mod ends;
+#[cfg(target_os = "linux")]
+mod kernel;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
 mod private;
@@ -111,15 +115,18 @@ impl Processes {
                 Process {
                     pid: process.pid().as_u32(),
                     parent: process.parent().map(|pid| pid.as_u32()),
-                    command,
-                    name,
+                    command: command.into(),
+                    name: name.into(),
                     user: process
                         .user_id()
                         .map(|id| user_name(id).unwrap_or_else(|| id.to_string()))
                         .or_else(|| by_environment(process))
-                        .unwrap_or_default(),
+                        .unwrap_or_default()
+                        .into(),
                     #[cfg(windows)]
-                    service: services.get(&process.pid().as_u32()).cloned(),
+                    service: services
+                        .get(&process.pid().as_u32())
+                        .map(|name| name.as_str().into()),
                     // Milliseconds per second, so a tenth of that is the percentage.
                     cpu: (rate(cpu_time.saturating_sub(before), elapsed) / 10.0) as f32,
                     #[cfg(windows)]

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Telemetry } from '@pocketop/protocol';
+import type { Action } from '@pocketop/client/connection.ts';
 
-import type { Action } from './connection.ts';
 import {
   anyOn,
   checkWishes,

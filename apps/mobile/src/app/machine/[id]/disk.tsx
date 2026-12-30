@@ -1,16 +1,20 @@
-// One disk: how full it is against the limit of its rule, what is read and written, and how it
-// filled up over time.
+// One disk: how full it is against the limit of its rule, what is read and written, what its drive
+// says about itself, and how it filled up over time.
 import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import { aboutDisk } from '@pocketop/client/alert-me.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { partOf, share, since, size, speed } from '@pocketop/client/format.ts';
+import { percent } from '@pocketop/client/live.ts';
+import { diskLimit, momentText, samplesOf, together } from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { saidOf } from '@pocketop/client/said.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { partOf, share, since, size, speed } from '@/lib/format';
-import { percent } from '@/lib/live';
-import { diskLimit, momentText, samplesOf, together } from '@/lib/measures';
-import { summary } from '@/lib/range';
-import { niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
+import { AlertMe } from '@/ui/alert-me';
 import { AlertLine } from '@/ui/alerts';
+import { DiskHealthFacts } from '@/ui/disk-health';
 import { KeyLine } from '@/ui/graphs/frame';
 import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
@@ -66,7 +70,7 @@ function Firing({ mount }: { mount: string }) {
   return (
     <AlertLine
       severity={alert.severity === 'critical' ? 'critical' : 'warning'}
-      text={clean(said!.message)}
+      text={saidOf(cleanText(said!.message, 200)).line}
       since={since(alert.since, now)}
       onPress={() => open('alert', { rule: alert.rule, subject: alert.subject, since: String(alert.since) })}
     />
@@ -119,6 +123,9 @@ function Now({ mount }: { mount: string }) {
             below={partOf(disk.used, disk.total)}
             old={state.status !== 'online'}
           >
+            {disk.inodesUsedPercent != null ? (
+              <SmallFigure value={share(disk.inodesUsedPercent)} label="inodes used" />
+            ) : null}
             <SmallFigure value={size(Math.max(0, disk.total - disk.used))} label="free" />
           </Headline>
           <View
@@ -135,7 +142,10 @@ function Now({ mount }: { mount: string }) {
           </View>
         </View>
         <View>
-          <SectionTitle title="Read and written now" />
+          <SectionTitle
+            title="Read and written now"
+            note={disk.busy != null ? `${share(disk.busy)} busy` : undefined}
+          />
           <KeyLine
             entries={[
               { color: 'accent', name: `${speed(disk.readRate)} read` },
@@ -146,6 +156,13 @@ function Now({ mount }: { mount: string }) {
         </View>
       </Groups>
       <Sheet>
+        <AlertMe
+          about={clean(mount)}
+          second="When it gets too full"
+          state={state}
+          wishes={() => aboutDisk(mount, used)}
+        />
+        <DiskHealthFacts health={disk.health} level={state.level} />
         <Recorded mount={mount} />
       </Sheet>
     </>

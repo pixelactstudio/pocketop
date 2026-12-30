@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Needs } from '@pocketop/protocol';
-
-import { clean, cleanText } from '../lib/check.ts';
+import { SEVERITIES } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
 import {
   COMPARE,
   isState,
@@ -18,14 +18,17 @@ import {
   WATCHED,
   watchedBy,
   type Simple,
-} from '../lib/condition.ts';
-import type { State } from '../lib/connection.ts';
-import { periodMs } from '../lib/format.ts';
-import { needsOf } from '../lib/readings.ts';
-import { kindLabel } from '../lib/receivers.ts';
-import { withSimple, type RuleForm } from '../lib/rules.ts';
-import { LASTING, nameOf, type Part } from '../lib/sentence.ts';
-import { optionValue } from '../lib/watching.ts';
+} from '@pocketop/client/condition.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { periodMs } from '@pocketop/client/format.ts';
+import { batteryName } from '@pocketop/client/measures.ts';
+import { needsOf } from '@pocketop/client/readings.ts';
+import { kindLabel } from '@pocketop/client/receivers.ts';
+import { withSimple, type RuleForm } from '@pocketop/client/rules.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { LASTING, nameOf, type Part } from '@pocketop/client/sentence.ts';
+import { optionValue } from '@pocketop/client/watching.ts';
+
 import { useMachineState } from '../machines.ts';
 import { useSettings } from '../settings.ts';
 import { CheckRow, Field, OptionRow } from './alerts.tsx';
@@ -151,7 +154,7 @@ function Which({ simple, onChange, onClose }: OfSimple) {
     if (!isState(what)) return optionValue(live, what, name, scale);
     if (thing === 'container') return live.containers.find((one) => one.name === name)?.running ? 'Running' : 'Stopped';
     if (thing !== 'service') return undefined;
-    return clean(live.services.find((one) => same(one.name, name))?.state ?? '');
+    return capital(clean(live.services.find((one) => same(one.name, name))?.state ?? ''));
   };
   return (
     <View>
@@ -166,7 +169,7 @@ function Which({ simple, onChange, onClose }: OfSimple) {
       {names.map((name) => (
         <OptionRow
           key={name}
-          title={clean(name)}
+          title={thing === 'battery' ? batteryName(name) || 'Battery' : clean(name)}
           value={now(name)}
           chosen={which !== '' && same(name, which)}
           onPress={() => choose(name)}
@@ -282,12 +285,6 @@ function Lasting({ form, onChange, onClose }: Props) {
     </View>
   );
 }
-
-const SEVERITIES = [
-  ['info', 'Listed last, waits for the end of the quiet hours'],
-  ['warning', 'The usual one, waits for the end of the quiet hours'],
-  ['critical', 'Listed first, is sent during the quiet hours too'],
-] as const;
 
 function HowBad({ form, onChange, onClose }: Props) {
   return SEVERITIES.map(([severity, second]) => (

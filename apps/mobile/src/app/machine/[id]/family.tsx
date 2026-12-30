@@ -1,18 +1,19 @@
 // What a process belongs to: its container, its service, or the processes that started each other,
 // with all of them below each other.
-import { useLocalSearchParams } from 'expo-router';
 import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { cores, coresParts, plural, size, sizeParts } from '@pocketop/client/format.ts';
+import { familyOf, MEASURES, type Family, type Measure } from '@pocketop/client/programs.ts';
+import { shortService, shownValues } from '@pocketop/client/running.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { inHeldTree, treeRows } from '@pocketop/client/used.ts';
 
-import { clean } from '@/lib/check';
-import { cores, coresParts, plural, size, sizeParts } from '@/lib/format';
 import { LAST_PROCESS, numberOf } from '@/lib/links';
-import { familyOf, MEASURES, type Family, type Measure } from '@/lib/programs';
-import { inHeldOrder, shownValues } from '@/lib/running';
-import { treeRows } from '@/lib/used';
 import { useMachineState } from '@/machines';
 import { Chips } from '@/ui/button';
+import { useParams } from '@/ui/choosing';
 import { KeyLine } from '@/ui/graphs/frame';
 import { LABELS } from '@/ui/live-use';
 import { LogText } from '@/ui/logs';
@@ -29,9 +30,6 @@ import { Says, Waiting } from '@/ui/waiting';
 const NEEDS = { processes: true };
 const CHIPS = ['cpu', 'memory'] as const;
 
-type Rows = ReturnType<typeof treeRows>;
-const inHeldTree = (now: Rows, held: Rows) => inHeldOrder(now, held, (row) => row.process.pid);
-
 export default function FamilyPage() {
   const { connection } = useEntry();
   const frame = useFrame(connection);
@@ -43,7 +41,7 @@ export default function FamilyPage() {
 }
 
 function Body() {
-  const params = useLocalSearchParams<{ pid?: string; started?: string }>();
+  const params = useParams<{ pid?: string; started?: string }>();
   const [pid, started] = [numberOf(params.pid, LAST_PROCESS) ?? 0, numberOf(params.started) ?? 0];
   const { connection } = useEntry();
   const state = useMachineState(connection, NEEDS);
@@ -71,7 +69,7 @@ function Body() {
   const count = plural(family.use.processes, 'process', 'processes');
   const below =
     family.kind !== 'process'
-      ? `${family.kind === 'container' ? 'Container' : 'Service'} ${clean(family.name)}, ${count}`
+      ? `${capital(family.kind)} ${clean(shortService(family.name))}, ${count}`
       : family.starter
         ? `Started by ${clean(family.starter.name)}, ${count}`
         : count;
@@ -111,17 +109,19 @@ function Body() {
           />
         </>
       }
-      renderItem={({ item: { process, level, more }, index }) => (
+      renderItem={({ item: { process, level, more, through }, index }) => (
         <>
           {index === 0 && hasHead ? <Head family={family} chosen={chosen} old={old} /> : null}
           <Line
             pid={process.pid}
             started={process.started}
             name={process.name}
-            second={process.pid === pid ? `${process.pid}, this process` : String(process.pid)}
+            second={process.pid === pid ? `Process ${process.pid}, this one` : `Process ${process.pid}`}
             chosen={process.pid === pid}
             level={level}
             more={more}
+            through={through}
+            headless={!hasHead}
             {...shownValues(process, chosen === 'memory' ? 'Memory' : 'CPU')}
           />
           {index === rows.length - 1 && group ? (
@@ -148,11 +148,11 @@ function Head({ family, chosen, old }: { family: Family; chosen: Measure; old: b
       name={kind === 'process' ? (starter?.name ?? name) : name}
       kind={kind === 'process' ? 'program' : kind}
       inside={kind === 'container' ? first?.name : (starter?.container ?? starter?.service)}
-      title={clean(kind === 'process' ? (starter?.name ?? name) : name)}
+      title={clean(kind === 'process' ? (starter?.name ?? name) : shortService(name))}
       second={
         kind === 'process'
-          ? `process ${starter?.pid}, started them`
-          : `${kind}, ${plural(use.processes, 'process', 'processes')}`
+          ? `Process ${starter?.pid}, started them`
+          : `${capital(kind)}, ${plural(use.processes, 'process', 'processes')}`
       }
       {...shownValues(use, chosen === 'memory' ? 'Memory' : 'CPU')}
       state={old ? 'old' : undefined}
@@ -173,6 +173,8 @@ const Line = memo(function Line({
   chosen,
   level,
   more,
+  through,
+  headless,
   value,
   other,
 }: {
@@ -183,6 +185,8 @@ const Line = memo(function Line({
   chosen: boolean;
   level: number;
   more: boolean;
+  through: number;
+  headless: boolean;
   value: string;
   other: string;
 }) {
@@ -192,6 +196,8 @@ const Line = memo(function Line({
       level={level}
       chosen={chosen}
       more={more}
+      through={through}
+      headless={headless}
       title={clean(name)}
       second={second}
       value={value}

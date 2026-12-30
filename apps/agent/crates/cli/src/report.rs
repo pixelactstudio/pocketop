@@ -8,7 +8,7 @@ use std::fmt::Write;
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use pocketop_config::{Config, Error, Face, Ui};
 use pocketop_core::protocol::Status;
@@ -106,7 +106,7 @@ pub async fn write() -> Result {
     let text = text(&status, &names);
 
     let name = format!("pocketop-report-{}.txt", now() / 1000);
-    let path = env::current_dir()?.join(&name);
+    let path = folder()?.join(&name);
     // Never over another file, nor through a link.
     OpenOptions::new()
         .write(true)
@@ -128,6 +128,21 @@ pub async fn write() -> Result {
         path.display()
     );
     Ok(())
+}
+
+/// The one of the terminal. But where Windows opens a terminal as administrator is no place for it.
+fn folder() -> Result<PathBuf> {
+    let folder = env::current_dir()?;
+    #[cfg(windows)]
+    {
+        let system = install::known_folder(&windows::Win32::UI::Shell::FOLDERID_System)?;
+        if folder.as_os_str().eq_ignore_ascii_case(&system)
+            && let Some(home) = env::home_dir()
+        {
+            return Ok(home);
+        }
+    }
+    Ok(folder)
 }
 
 fn text(status: &Result<Status>, names: &[String]) -> String {
@@ -275,7 +290,7 @@ fn interface() -> String {
         true => name.to_owned(),
         false => "an own one".into(),
     };
-    let mut known = READY_MADE.to_vec();
+    let mut known = READY_MADE.map(|(name, _)| name).to_vec();
     known.push(Face::DEFAULT);
     let mut text = rows(&[
         ("face", one_of(&ui.face, &known)),

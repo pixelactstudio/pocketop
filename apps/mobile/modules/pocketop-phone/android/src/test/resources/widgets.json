@@ -13,7 +13,7 @@
      "id": "[\"id-forge\",\"service failed\",\"nginx.service\"]",
      "link": "pocketop:///machine/id-forge/alert?rule=service%20failed&subject=nginx.service&since=1766474040000",
      "severity": "critical",
-     "message": "Service nginx: failed",
+     "message": "nginx failed",
      "disk": null
     }
    ],

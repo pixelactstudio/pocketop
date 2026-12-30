@@ -1,17 +1,19 @@
 // One service: whether it runs, what it uses, the end of its log, and restarting it.
-import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process, Service } from '@pocketop/protocol';
+import { aboutService } from '@pocketop/client/alert-me.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { clockExactly, coresParts, plural, since, size } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { MEASURES, type Measure } from '@pocketop/client/programs.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { clockExactly, coresParts, plural, since, size } from '@/lib/format';
-import { asked } from '@/lib/log';
-import { sum } from '@/lib/live';
-import { MEASURES, type Measure } from '@/lib/programs';
-import { shortService } from '@/lib/running';
+import { asked } from '@pocketop/client/log.ts';
 import { useMachineState } from '@/machines';
+import { AlertMe } from '@/ui/alert-me';
 import { Button, Chips } from '@/ui/button';
+import { useParams } from '@/ui/choosing';
 import { useConfirmed } from '@/ui/confirmed';
 import { Last30Days } from '@/ui/last-30-days';
 import { LABELS, LiveUse } from '@/ui/live-use';
@@ -23,7 +25,7 @@ import { useNow } from '@/ui/now';
 import { Stage } from '@/ui/fold';
 import { MachinePage, MayNot } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
-import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
+import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { SmallFigure } from '@/ui/stage';
 import { Text } from '@/ui/text';
@@ -39,7 +41,7 @@ const CHIPS = ['cpu', 'memory'] as const;
 const belongs = (name: string) => (process: Process) => process.service === name && process.container === null;
 
 export default function ServicePage() {
-  const { name = '' } = useLocalSearchParams<{ name?: string }>();
+  const { name = '' } = useParams<{ name?: string }>();
   const { connection } = useEntry();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);
@@ -130,6 +132,7 @@ function Body({ name }: { name: string }) {
         <Log name={name} />
         {runs ? null : restart}
         <Facts service={service} />
+        <AlertMe about={short} second="When it fails or stops" state={state} wishes={() => aboutService(name)} />
         {runs ? restart : null}
         <Last30Days kind="service" name={name} state={runs ? 'running' : service.state === 'failed' ? 'failed' : 'stopped'} />
       </Sheet>
@@ -169,7 +172,7 @@ function Log({ name }: { name: string }) {
   const now = useNow();
   const old = frame.tooOldFor.includes('logs');
   const may = frame.permissions.logs;
-  const { data, error } = useAnswer(
+  const { data, error, reload } = useAnswer(
     old || !may ? null : `log ${name} ${now}`,
     frame.status === 'online',
     async () => {
@@ -195,7 +198,9 @@ function Log({ name }: { name: string }) {
           onPress={all}
         />
       ))}
-      {data?.length === 0 || (error && !data) ? <Says text={error ?? 'It wrote nothing that is still kept.'} /> : null}
+      {!data && !error ? <WaitingRow /> : null}
+      {!data && error ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
+      {data?.length === 0 ? <Says text="It wrote nothing that is still kept." /> : null}
     </View>
   );
 }

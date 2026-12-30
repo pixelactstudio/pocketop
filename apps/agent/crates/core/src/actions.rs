@@ -80,6 +80,90 @@ pub fn send_signal(pid: u32, started: u64, signal: Signal) -> Result<(), String>
     }
 }
 
+/// The nice value of a process on Linux and macOS: from -20 to 19, and the higher it is, the more
+/// the process lets others go first. Nothing when it cannot be read.
+pub fn priority(pid: u32) -> Option<i32> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        // 0 would mean Pocketop itself.
+        if pid == 0 {
+            return None;
+        }
+        // SAFETY: gives the place of the last error of this thread, which is always there.
+        #[cfg(target_os = "linux")]
+        let error = unsafe { libc::__errno_location() };
+        #[cfg(target_os = "macos")]
+        let error = unsafe { libc::__error() };
+        // -1 is a priority as well as the sign of a failure, so clear the last error first.
+        // SAFETY: the place is valid, and `getpriority` takes no pointers.
+        let (nice, failed) = unsafe {
+            *error = 0;
+            let nice = libc::getpriority(libc::PRIO_PROCESS, pid);
+            (nice, nice == -1 && *error != 0)
+        };
+        (!failed).then_some(nice)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Gives a process another nice value. Like [`send_signal`], only a program that the user runs
+/// does this, with their own rights.
+pub fn set_priority(pid: u32, started: u64, nice: i32) -> Result<(), String> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        // 0 would mean Pocketop itself.
+        if pid == 0 {
+            return Err(ENDED.into());
+        }
+        running(pid, started)?;
+        renice(pid, nice).map_err(|error| explain_priority(&error))?;
+        // Linux gives every thread a priority of its own, and a new thread takes that of the one
+        // that starts it. A thread that cannot follow was already set to go after the others.
+        #[cfg(target_os = "linux")]
+        for thread in std::fs::read_dir(format!("/proc/{pid}/task"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if let Some(thread) = thread.file_name().to_str().and_then(|id| id.parse().ok()) {
+                let _ = renice(thread, nice);
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (pid, started, nice);
+        Err("This system has no nice values.".into())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn renice(id: u32, nice: i32) -> std::io::Result<()> {
+    // SAFETY: takes no pointers.
+    if unsafe { libc::setpriority(libc::PRIO_PROCESS, id, nice) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn explain_priority(error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        Some(libc::ESRCH) => ENDED.into(),
+        // The process of someone else.
+        Some(libc::EPERM) => "You do not have permission to change this process.".into(),
+        // Their own, but a lower number than it has.
+        Some(libc::EACCES) => "You do not have permission to raise its priority.".into(),
+        _ => format!("The priority could not be changed: {error}"),
+    }
+}
+
 fn check(pid: u32) -> Result<(), String> {
     // 0 and 4 are the kernel on Windows, 1 starts everything else on the others.
     if pid <= 1 || (cfg!(windows) && pid == 4) {
@@ -148,13 +232,7 @@ fn deliver(pid: u32, started: u64, signal: libc::c_int) -> Result<(), String> {
         }
         None
     };
-    let mut buffer = [0; 4096];
-    let stat = crate::procfs::stat(pid, &mut buffer).ok_or(ENDED)?;
-    // The program that read the start time can have rounded it the other way.
-    if (crate::procfs::boot_time() + stat.started).abs_diff(started) > 1 {
-        return Err(ENDED.into());
-    }
-    if stat.kernel {
+    if running(pid, started)?.kernel {
         return Err("This is a part of the kernel, which cannot be ended.".into());
     }
     // SAFETY: a missing signal description is allowed.
@@ -177,22 +255,41 @@ fn deliver(pid: u32, started: u64, signal: libc::c_int) -> Result<(), String> {
     }
 }
 
+/// Fails unless the PID still belongs to the process that started at `started`.
+#[cfg(target_os = "linux")]
+fn running(pid: u32, started: u64) -> Result<crate::procfs::Stat, String> {
+    let mut buffer = [0; 4096];
+    let stat = crate::procfs::stat(pid, &mut buffer).ok_or(ENDED)?;
+    // The program that read the start time can have rounded it the other way.
+    if (crate::procfs::boot_time() + stat.started).abs_diff(started) > 1 {
+        return Err(ENDED.into());
+    }
+    Ok(stat)
+}
+
+/// Fails unless the PID still belongs to the process that started at `started`.
 #[cfg(target_os = "macos")]
-fn deliver(pid: u32, started: u64, signal: libc::c_int) -> Result<(), String> {
+fn running(pid: u32, started: u64) -> Result<(), String> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-    let id = libc::pid_t::try_from(pid).map_err(|_| ENDED)?;
     let mut system = System::new().map_err(|error| error.to_string())?;
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
         true,
         ProcessRefreshKind::nothing(),
     );
-    // macOS has no way to hold on to a process, so a PID that is used again right now is missed.
     system
         .process(Pid::from_u32(pid))
         .filter(|process| process.start_time() == started)
         .ok_or(ENDED)?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn deliver(pid: u32, started: u64, signal: libc::c_int) -> Result<(), String> {
+    let id = libc::pid_t::try_from(pid).map_err(|_| ENDED)?;
+    // macOS has no way to hold on to a process, so a PID that is used again right now is missed.
+    running(pid, started)?;
     // SAFETY: takes no pointers.
     if unsafe { libc::kill(id, signal) } == 0 {
         Ok(())
@@ -557,5 +654,34 @@ mod tests {
         send_signal(id, started, Signal::Usr1).unwrap();
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGUSR1));
         assert!(send_signal(1, 0, Signal::Usr1).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn changes_the_priority_of_the_right_process_only() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let id = child.id();
+        let mut buffer = [0; 4096];
+        let stat = crate::procfs::stat(id, &mut buffer).unwrap();
+        let started = crate::procfs::boot_time() + stat.started;
+        let before = priority(id).unwrap();
+
+        assert_eq!(set_priority(id, started - 100, 19), Err(ENDED.into()));
+        assert_eq!(priority(id), Some(before));
+        set_priority(id, started, 19).unwrap();
+        assert_eq!(priority(id), Some(19));
+        // Going back takes rights that the one who runs the tests may or may not have.
+        match set_priority(id, started, before) {
+            Ok(()) => assert_eq!(priority(id), Some(before)),
+            Err(error) => assert!(error.starts_with("You do not have permission"), "{error}"),
+        }
+
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(set_priority(id, started, 19), Err(ENDED.into()));
+        assert_eq!(set_priority(0, started, 19), Err(ENDED.into()));
     }
 }

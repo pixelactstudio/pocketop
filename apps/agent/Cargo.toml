@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
@@ -11,15 +11,18 @@ publish = false
 
 [workspace.dependencies]
 pocketop-alerts = { path = "crates/alerts" }
+pocketop-bpf = { path = "crates/bpf" }
 pocketop-config = { path = "crates/config" }
 pocketop-core = { path = "crates/core" }
 pocketop-daemon = { path = "crates/daemon" }
 pocketop-ipc = { path = "crates/ipc" }
+pocketop-lean = { path = "crates/lean" }
 pocketop-remote = { path = "crates/remote" }
 pocketop-store = { path = "crates/store" }
 pocketop-telemetry = { path = "crates/telemetry" }
 pocketop-traffic = { path = "crates/traffic" }
 pocketop-tui = { path = "crates/tui" }
+pocketop-web = { path = "crates/web" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.55.0", features = ["rt", "macros", "sync", "time", "net", "io-util"] }

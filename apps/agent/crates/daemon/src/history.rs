@@ -13,6 +13,7 @@ use pocketop_store::Store;
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 
 use crate::changes::event;
+use crate::last_run::Since;
 use crate::problems::Problems;
 
 pub const THREAD: &str = "history";
@@ -32,6 +33,7 @@ enum Job {
     Event(Event),
     Settings(Settings),
     Ask(Query),
+    Flush,
     Close(Sender<()>),
 }
 
@@ -54,7 +56,13 @@ pub struct History(Sender<Job>);
 
 impl History {
     /// `uptime` is that of the machine, in seconds.
-    pub fn start(path: PathBuf, config: &Config, uptime: u64, problems: Problems) -> Self {
+    pub fn start(
+        path: PathBuf,
+        config: &Config,
+        uptime: u64,
+        since: Since,
+        problems: Problems,
+    ) -> Self {
         let (jobs, queue) = channel();
         let mut keeper = Keeper {
             path,
@@ -63,7 +71,7 @@ impl History {
             opened_at: None,
             why: String::new(),
             flushed_at: Instant::now(),
-            started: Some((now(), uptime)),
+            started: Some((now(), uptime, since)),
             problems,
         };
         let work = move || keeper.run(&queue);
@@ -80,6 +88,11 @@ impl History {
 
     pub fn event(&self, event: Event) {
         let _ = self.0.send(Job::Event(event));
+    }
+
+    /// Writes what was recorded so far, before a question that reads only what is written.
+    pub fn flush(&self) {
+        let _ = self.0.send(Job::Flush);
     }
 
     pub fn set_config(&self, config: &Config) {
@@ -126,8 +139,9 @@ struct Keeper {
     /// Why there is no store.
     why: String,
     flushed_at: Instant,
-    /// When the agent started, and how long the machine was up then. Taken when it is recorded.
-    started: Option<(i64, u64)>,
+    /// When the agent started, how long the machine was up then, and what happened before. Taken
+    /// when it is recorded.
+    started: Option<(i64, u64, Since)>,
     problems: Problems,
 }
 
@@ -176,6 +190,7 @@ impl Keeper {
                     self.open();
                 }
                 Job::Ask(query) => queries.push_back(query),
+                Job::Flush => self.flush(),
                 Job::Close(done) => {
                     self.flush();
                     // Another agent may be waiting for the file.
@@ -202,13 +217,14 @@ impl Keeper {
         match Store::open(&self.path, &self.settings.limits) {
             Ok(mut store) => {
                 self.problems.clear("history");
-                if let Some((time, uptime)) = self.started.take() {
-                    for event in started(&store, time, uptime) {
+                if let Some((time, uptime, since)) = self.started.take() {
+                    for event in started(&store, time, uptime, since) {
                         store.record_event(event);
                     }
                 }
                 self.store = Some(store);
-                self.flushed_at = Instant::now();
+                // At once, so that another power cut does not take the news of the one before.
+                self.flush();
             }
             Err(error) => {
                 self.why = format!("Nothing is recorded, because the database fails: {error}");
@@ -236,47 +252,87 @@ impl Keeper {
     }
 }
 
-/// The start of the agent, and the time before it without records.
-fn started(store: &Store, time: i64, uptime: u64) -> Vec<Event> {
+/// The start of the agent, the time before it without records, and whether the machine or the
+/// agent ended in between.
+fn started(store: &Store, time: i64, uptime: u64, since: Since) -> Vec<Event> {
     let all = TimeRange { from: 0, to: time };
-    let scan = store.processes_at(time).ok().flatten();
+    let measured = store.newest().ok().flatten();
     let last_event = store.events(all, &[], 1).unwrap_or_default();
-    let last = scan
-        .map(|scan| scan.range.to)
+    let last = measured
         .into_iter()
         .chain(last_event.first().map(|event| event.time))
         .max();
-    let agent = |message| {
-        event(
-            time,
-            EventKind::Agent,
-            Severity::Info,
-            String::new(),
-            message,
-        )
-    };
+    let agent = |severity, message| event(time, EventKind::Agent, severity, String::new(), message);
     let mut events = Vec::new();
     if let Some(last) = last.filter(|last| time - last > GAP) {
-        let booted = time - uptime as i64 * 1_000;
-        let why = if booted > last {
+        let restarted = match since {
+            Since::Unknown => time - uptime as i64 * 1_000 > last,
+            Since::Stopped | Since::Killed => false,
+            Since::Down | Since::ShutDown | Since::Restarted => true,
+        };
+        let why = if restarted {
             "the machine was off or restarted"
         } else {
             "the agent was not running"
         };
-        events.push(agent(gap(time - last, why)));
+        events.push(agent(Severity::Info, gap(time - last, why)));
     }
-    events.push(agent("The agent started".into()));
+    let news = match since {
+        Since::Unknown | Since::Stopped => None,
+        Since::Killed => Some((
+            Severity::Warning,
+            "The agent ended without being stopped, while the machine kept running",
+        )),
+        Since::Down => Some((
+            Severity::Warning,
+            "The machine went down without a clean shutdown",
+        )),
+        Since::ShutDown => Some((
+            Severity::Info,
+            "The machine restarted after a clean shutdown",
+        )),
+        Since::Restarted => Some((
+            Severity::Info,
+            "The machine restarted. It is not known whether it shut down cleanly",
+        )),
+    };
+    if let Some((severity, what)) = news {
+        // With a clock that was set back, some records are from after this start, and how long
+        // before it the last one was made is not known.
+        let ever = TimeRange {
+            from: 0,
+            to: i64::MAX,
+        };
+        let newest = store.events(ever, &[], 1).unwrap_or_default();
+        let is_ahead = newest.first().is_some_and(|event| event.time > time);
+        let message = match last.filter(|last| !is_ahead && *last <= time) {
+            Some(last) => {
+                let ago = length(time - last);
+                format!("{what}. The last record was made {ago} before the agent started")
+            }
+            None => what.into(),
+        };
+        events.push(agent(severity, message));
+    }
+    events.push(agent(Severity::Info, "The agent started".into()));
     events
 }
 
 pub fn gap(millis: i64, why: &str) -> String {
+    format!("Nothing was recorded for {}: {why}", length(millis))
+}
+
+/// Such as `40 s` or `2 h 5 min`.
+pub fn length(millis: i64) -> String {
+    if millis < 60_000 {
+        return format!("{} s", millis / 1_000);
+    }
     let minutes = millis / 60_000;
-    let length = match (minutes / 1_440, minutes / 60 % 24, minutes % 60) {
+    match (minutes / 1_440, minutes / 60 % 24, minutes % 60) {
         (0, 0, minutes) => format!("{minutes} min"),
         (0, hours, minutes) => format!("{hours} h {minutes} min"),
         (days, hours, _) => format!("{days} d {hours} h"),
-    };
-    format!("Nothing was recorded for {length}: {why}")
+    }
 }
 
 #[cfg(test)]
@@ -292,7 +348,7 @@ mod tests {
         let mut store = Store::open(&path, &pocketop_config::History::default()).unwrap();
         let now = now();
         let messages = |store: &Store, uptime| {
-            let events = started(store, now, uptime).into_iter();
+            let events = started(store, now, uptime, Since::Unknown).into_iter();
             events.map(|event| event.message).collect::<Vec<_>>()
         };
         let start = "The agent started";
@@ -319,6 +375,53 @@ mod tests {
 
         store.record_event(agent(now - 5_000));
         assert_eq!(messages(&store, 60), [start], "only an update");
+
+        let after = |since| {
+            let events = started(&store, now, 60, since).into_iter();
+            let events = events.map(|event| (event.severity, event.message));
+            events.collect::<Vec<_>>()
+        };
+        let quiet = [(Severity::Info, start.to_owned())];
+        assert_eq!(after(Since::Stopped), quiet);
+        let last = "The last record was made 5 s before the agent started";
+        for (since, severity, what) in [
+            (
+                Since::Down,
+                Severity::Warning,
+                "The machine went down without a clean shutdown",
+            ),
+            (
+                Since::Killed,
+                Severity::Warning,
+                "The agent ended without being stopped, while the machine kept running",
+            ),
+            (
+                Since::ShutDown,
+                Severity::Info,
+                "The machine restarted after a clean shutdown",
+            ),
+            (
+                Since::Restarted,
+                Severity::Info,
+                "The machine restarted. It is not known whether it shut down cleanly",
+            ),
+        ] {
+            let news = (severity, format!("{what}. {last}"));
+            assert_eq!(after(since), [news, quiet[0].clone()]);
+        }
+        // Measurements count too, also without a list of processes.
+        store.record(Sample {
+            start: now - 12_000,
+            end: now - 2_000,
+            ..Sample::default()
+        });
+        let events = started(&store, now, 60, Since::Down);
+        assert!(events[0].message.contains("was made 2 s before"));
+
+        // The clock was set back.
+        store.record_event(agent(now + HOUR));
+        let events = started(&store, now, 60, Since::Down);
+        assert!(events[0].message.ends_with("without a clean shutdown"));
         drop(store);
         let _ = std::fs::remove_file(&path);
     }
@@ -327,7 +430,13 @@ mod tests {
     fn without_a_database_there_is_a_reason() {
         let problems = Problems::default();
         let path = std::env::temp_dir().join("pocketop-no-such-directory/history.db");
-        let history = History::start(path, &Config::default(), 0, problems.clone());
+        let history = History::start(
+            path,
+            &Config::default(),
+            0,
+            Since::Unknown,
+            problems.clone(),
+        );
         history.record(Sample::default());
         history.event(event(
             0,
@@ -345,7 +454,13 @@ mod tests {
         let path = std::env::temp_dir().join(format!("pocketop-first-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let problems = Problems::default();
-        let history = History::start(path.clone(), &Config::default(), 0, problems);
+        let history = History::start(
+            path.clone(),
+            &Config::default(),
+            0,
+            Since::Unknown,
+            problems,
+        );
         let places = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
         let turn = || async { places.clone().acquire_owned().await.unwrap() };
 

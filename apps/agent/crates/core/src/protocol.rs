@@ -9,7 +9,7 @@ use crate::{
     Battery, Busiest, Container, Cpu, Disk, Event, EventKind, Fan, Gpu, GroupBy, HistoryQuery,
     LogLine, LogQuery, Memory, Needs, Network, Port, Process, ProcessDetails, ProcessesAt, Run,
     Series, Service, Severity, Snapshot, Temperature, TimeRange, UsageQuery, UsageSeries,
-    UsageTotal,
+    UsageTotal, Why, WhyAt,
 };
 
 /// Goes up when something that existed changes or goes away, not when something is added.
@@ -23,7 +23,12 @@ pub const VERSION: u32 = 1;
 /// runs, fans, watts of the processor, the busiest programs and the services that `watch` names.
 /// 3: usage data and crash reports.
 /// 4: the metrics for how busy a disk is and how many of its inodes are used.
-pub const LEVEL: u32 = 4;
+/// 5: the request `why`.
+/// 6: the request `whyAt`.
+/// 7: the metrics for how worn a battery is.
+/// 8: the metrics for the health of a disk.
+/// 9: devices with the right `invite` may list, pair and remove devices. `pair` names networks.
+pub const LEVEL: u32 = 9;
 
 wire! {
     /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.
@@ -45,6 +50,8 @@ wire! {
         pub logs: bool,
         /// Change what is recorded and for how long.
         pub settings: bool,
+        /// Let other devices in, with at most its own rights, and remove such devices.
+        pub invite: bool,
     }
 
     #[derive(Copy, Eq)]
@@ -77,6 +84,9 @@ wire! {
         pub addresses: Vec<String>,
         /// What is missing and why, such as network use per process without permission.
         pub problems: Vec<String>,
+        /// SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+        /// when access for devices is off, and from an older agent.
+        pub fingerprint: Option<String>,
         /// Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
         /// follow it. Missing when the machine does not know, and from an older agent.
         pub utc_offset: Option<i32>,
@@ -243,6 +253,22 @@ wire! {
         pub expires: i64,
     }
 
+    pub struct PairingOptions {
+        /// False when the config file turns access for devices off.
+        pub enabled: bool,
+        /// The networks a device can use right now, the best one first.
+        pub networks: Vec<PairingNetwork>,
+    }
+
+    pub struct PairingNetwork {
+        pub route: Route,
+        /// `tailscale`, `lan` or the name of an interface, as `pair` takes it.
+        #[serde(default)]
+        pub name: String,
+        /// Of this machine, without a port.
+        pub address: String,
+    }
+
     pub struct Device {
         pub id: String,
         pub name: String,
@@ -251,6 +277,9 @@ wire! {
         pub paired: i64,
         pub last_seen: Option<i64>,
         pub online: bool,
+        /// The name under `people` in the config file, for a device that is not paired and comes in
+        /// because of whose it is.
+        pub person: Option<String>,
     }
 
     /// What changed since the update before. Missing sections did not change.
@@ -340,6 +369,14 @@ pub enum Request {
     AlertRules,
     Receivers,
     Recording,
+    /// What is out of the ordinary, compared with the week before, and which programs cause it.
+    /// Alerts and events are not part of it.
+    Why,
+    /// What happened around a moment in the past, in Unix milliseconds. A request of its own, so
+    /// that an agent that does not know it does not answer about now instead.
+    WhyAt {
+        time: i64,
+    },
 
     /// Changes what is recorded. A shorter time or a smaller size deletes older history for good.
     /// Fails when `from` is not what counts now, because then somebody else was faster.
@@ -423,8 +460,15 @@ pub enum Request {
     TestReceiver {
         name: String,
     },
+    /// Over which networks a device could be paired.
+    PairingOptions,
+    /// Without `networks` and `route`, the device can use Tailscale and the local network, as far as
+    /// the machine is in them. When a device asks, the networks that it uses itself.
     Pair {
         route: Option<Route>,
+        /// Names from `pairingOptions`. They count more than `route`.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        networks: Option<Vec<String>>,
         permissions: Permissions,
     },
     Devices,
@@ -500,8 +544,11 @@ pub enum Reply {
     LogActivity(Vec<LogMinute>),
     Names(Vec<HostName>),
     Recording(Box<Recording>),
+    Why(Why),
+    WhyAt(Box<WhyAt>),
     Telemetry(Telemetry),
     TelemetryReport(String),
+    PairingOptions(PairingOptions),
     Pairing(Pairing),
     Devices(Vec<Device>),
     ProcessDetails(Box<ProcessDetails>),
@@ -538,6 +585,8 @@ pub enum Message {
         agent: bool,
         /// Why the agent cannot be used, when it is there but does not work.
         problem: Option<String>,
+        /// See [`LEVEL`]. Missing from an older version.
+        level: Option<u32>,
     },
 }
 
@@ -571,6 +620,8 @@ impl Access {
             | Request::Runs { .. }
             | Request::Names { .. }
             | Request::Recording
+            | Request::Why
+            | Request::WhyAt { .. }
             | Request::Alerts
             | Request::AlertRules
             | Request::Receivers
@@ -617,18 +668,55 @@ impl Access {
             Request::RestartService { .. } => {
                 matches!(self, Self::Device { permissions, .. } if permissions.services)
             }
-            Request::Devices | Request::Revoke { .. } => {
-                matches!(self, Self::Local { .. })
-            }
+            // Which devices it may remove, the agent decides: none that may do more than itself.
+            Request::PairingOptions | Request::Devices | Request::Revoke { .. } => match self {
+                Self::Local { .. } => true,
+                Self::Device { permissions, .. } => permissions.invite,
+            },
             // Only `pocketop api` does this, with the rights of the user. The agent never does.
             Request::ForceKill { .. } => false,
             // Otherwise any program of the user could pair with itself, and end processes and
             // restart services with the rights of the helper.
-            Request::Pair { permissions, .. } | Request::SetPermissions { permissions, .. } => {
+            Request::Pair { permissions, .. } => match self {
+                Self::Local { admin } => *admin || *permissions == Permissions::default(),
+                Self::Device {
+                    permissions: own, ..
+                } => own.invite && permissions.is_within(*own),
+            },
+            Request::SetPermissions { permissions, .. } => {
                 let gives_rights = *permissions != Permissions::default();
                 matches!(self, Self::Local { admin } if *admin || !gives_rights)
             }
         }
+    }
+}
+
+impl Permissions {
+    pub const ALL: Self = Self {
+        kill: true,
+        services: true,
+        alerts: true,
+        logs: true,
+        settings: true,
+        invite: true,
+    };
+
+    /// Whether `other` may do all of this too.
+    pub fn is_within(self, other: Self) -> bool {
+        let Self {
+            kill,
+            services,
+            alerts,
+            logs,
+            settings,
+            invite,
+        } = self;
+        (!kill || other.kill)
+            && (!services || other.services)
+            && (!alerts || other.alerts)
+            && (!logs || other.logs)
+            && (!settings || other.settings)
+            && (!invite || other.invite)
     }
 }
 
@@ -815,6 +903,7 @@ mod tests {
         };
         let pair = Request::Pair {
             route: None,
+            networks: None,
             permissions: Permissions::default(),
         };
         let revoke = Request::Revoke { device: "1".into() };
@@ -838,7 +927,13 @@ mod tests {
         assert!(device(false, true).allows(&restart) && !device(false, true).allows(&kill));
         let user = Access::Local { admin: false };
         let admin = Access::Local { admin: true };
-        for request in [&pair, &revoke, &raise, &Request::Devices] {
+        for request in [
+            &pair,
+            &revoke,
+            &raise,
+            &Request::Devices,
+            &Request::PairingOptions,
+        ] {
             assert!(!device(true, true).allows(request), "{request:?}");
             assert!(admin.allows(request), "{request:?}");
         }
@@ -851,6 +946,32 @@ mod tests {
             assert!(editor.allows(request) && user.allows(request));
         }
         assert!(!editor.allows(&kill) && !editor.allows(&raise));
+
+        let host = with(Permissions {
+            invite: true,
+            kill: true,
+            ..Permissions::default()
+        });
+        let pair_with = |permissions| Request::Pair {
+            route: None,
+            networks: None,
+            permissions,
+        };
+        for request in [&pair, &revoke, &Request::Devices, &Request::PairingOptions] {
+            assert!(host.allows(request), "{request:?}");
+        }
+        let same = Permissions {
+            kill: true,
+            invite: true,
+            ..Permissions::default()
+        };
+        assert!(host.allows(&pair_with(same)));
+        assert!(!host.allows(&pair_with(Permissions::ALL)));
+        assert!(
+            !host.allows(&raise),
+            "it changes no rights, also not its own"
+        );
+        assert!(!user.allows(&pair_with(same)) && admin.allows(&pair_with(same)));
 
         let query = LogQuery::default();
         let range = TimeRange { from: 0, to: 1 };

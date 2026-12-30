@@ -1,17 +1,18 @@
 // Everything that ran at a moment of the past.
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useState } from 'react';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { clock, count, day, share } from '@pocketop/client/format.ts';
+import { appName } from '@pocketop/client/measures.ts';
+import { asProcesses } from '@pocketop/client/past.ts';
+import { rowsOfProcesses, shortService, shownValues, type Sort, SORTS } from '@pocketop/client/running.ts';
 
-import { clean } from '@/lib/check';
-import { clock, count, day, share } from '@/lib/format';
 import { numberOf } from '@/lib/links';
-import { appName } from '@/lib/measures';
-import { asProcesses } from '@/lib/past';
-import { rowsOfProcesses, SORTS, shownValues, type Sort } from '@/lib/running';
 import { TopBar } from '@/ui/bars';
 import { Chips } from '@/ui/button';
 import { useAnswer, useEntry } from '@/ui/machine';
-import { Page } from '@/ui/page';
+import { LostLine, Page } from '@/ui/page';
+import { usePull } from '@/ui/pull';
 import { useOpenPage } from '@/ui/program-rows';
 import { ProcessRow } from '@/ui/rows';
 import { SheetList } from '@/ui/sheet-list';
@@ -24,12 +25,19 @@ const NEEDS = { processes: true };
 
 export default function At() {
   const router = useRouter();
-  const { machine } = useEntry();
+  const { machine, connection } = useEntry();
+  const frame = useFrame(connection);
   const time = numberOf(useLocalSearchParams<{ time?: string }>().time) ?? 0;
   return (
     <Page
       scrolls={false}
-      top={<TopBar title="What ran" sub={machine.name} onBack={() => router.back()} live="recorded" time={clock(time)} />}
+      pull={usePull(connection, frame, true)}
+      top={
+        <>
+          <TopBar title="What ran" sub={machine.name} onBack={() => router.back()} live="recorded" time={clock(time)} />
+          <LostLine state={frame} live={false} />
+        </>
+      }
     >
       <Body time={time} />
     </Page>
@@ -42,7 +50,7 @@ function Body({ time }: { time: number }) {
   const online = frame.status === 'online';
   useWatch(connection, NEEDS);
   const [sort, setSort] = useState<Sort>('CPU');
-  const { data, error } = useAnswer(`everything at ${time}`, online, async () => {
+  const { data, error, reload } = useAnswer(`everything at ${time}`, online, async () => {
     const at = await connection.processesAt(time);
     const around = await connection.history({
       range: { from: at.range.from - 60_000, to: at.range.to + 60_000 },
@@ -63,7 +71,7 @@ function Body({ time }: { time: number }) {
     setRunning(new Set(connection.state.live.processes.map((one) => `${one.pid} ${one.started}`)));
   }
 
-  if (!data) return error ? <Says text={error} /> : <Waiting state={frame} />;
+  if (!data) return error ? <Says text={cleanText(error, 300)} onRetry={reload} /> : <Waiting state={frame} />;
 
   const { at, processes } = data;
   const rows = rowsOfProcesses(processes, sort);
@@ -95,7 +103,7 @@ function Body({ time }: { time: number }) {
             name={name}
             inside={container ?? service}
             title={clean(name)}
-            second={`${clean(container ?? service ?? user)}${ended ? ', ended since' : ''}`}
+            second={`${clean(container ?? (service === null ? user : shortService(service)))}${ended ? ', ended since' : ''}`}
             value={value}
             other={other}
             pid={at.exact && !ended && item.processes.length === 1 ? pid : null}

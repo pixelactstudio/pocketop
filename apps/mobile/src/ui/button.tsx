@@ -1,9 +1,10 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { use, type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Icon, Spinner, type IconName } from './icon.tsx';
 import { MS } from './motion.ts';
+import { PaneWidth } from './panes.ts';
 import { Text } from './text.tsx';
 import { useTheme, type Color } from './theme.ts';
 
@@ -70,11 +71,14 @@ export function IconButton({
   icon,
   label,
   isNew = false,
+  chosen = false,
   off = false,
   onPress,
 }: {
   icon: IconName;
   label: string;
+  /** What it does is on. */
+  chosen?: boolean;
   /** Something is there that the user has not seen. */
   isNew?: boolean;
   off?: boolean;
@@ -85,14 +89,14 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={isNew ? `${label}, something new` : label}
-      accessibilityState={{ disabled: off }}
+      accessibilityState={{ disabled: off, selected: chosen }}
       disabled={off}
       onPress={onPress}
       style={[styles.hit, off && styles.off]}
     >
       {({ pressed }) => (
-        <View style={[styles.circle, { backgroundColor: pressed ? theme.raised : theme.sheet }]}>
-          <Icon name={icon} />
+        <View style={[styles.circle, { backgroundColor: chosen ? theme.chosen : pressed ? theme.raised : theme.sheet }]}>
+          <Icon name={icon} color={chosen ? 'onChosen' : 'text'} />
           {isNew ? (
             <View style={[styles.newRing, { backgroundColor: theme.sheet }]}>
               <View style={[styles.newDot, { backgroundColor: theme.accent }]} />
@@ -104,11 +108,15 @@ export function IconButton({
   );
 }
 
+/** A sign before the words of a chip, and what it means for TalkBack. */
+export type ChipMark = { icon: IconName; label: string };
+
 /** Changes what a page shows. The page stays. */
 export function Chip({
   label,
   chosen = false,
   count,
+  mark,
   more = false,
   check = false,
   onPress,
@@ -116,6 +124,7 @@ export function Chip({
   label: string;
   chosen?: boolean;
   count?: number;
+  mark?: ChipMark;
   /** Opens a sheet with more to choose from. */
   more?: boolean;
   /** Several of the row can be chosen. */
@@ -124,11 +133,13 @@ export function Chip({
 }) {
   const theme = useTheme();
   const words = chosen ? 'onChosen' : 'textQuiet';
+  // A page of an unfolded phone is narrower than a phone, and the five of the overview stay in sight.
+  const pane = use(PaneWidth);
   return (
     <Pressable
       accessibilityRole={more ? 'button' : check ? 'checkbox' : 'radio'}
       accessibilityState={more ? {} : { checked: chosen }}
-      accessibilityLabel={count === undefined ? label : `${label}, ${count}`}
+      accessibilityLabel={[label, count, mark?.label].filter((part) => part !== undefined).join(', ')}
       onPress={onPress}
       hitSlop={{ top: 4, bottom: 4 }}
     >
@@ -136,6 +147,7 @@ export function Chip({
         <Animated.View
           style={[
             styles.chip,
+            pane !== null && pane < 400 && styles.nearer,
             {
               backgroundColor: chosen ? theme.chosen : pressed ? theme.raised : 'transparent',
               opacity: chosen && pressed ? 0.85 : 1,
@@ -144,6 +156,7 @@ export function Chip({
             },
           ]}
         >
+          {mark ? <Icon name={mark.icon} size={16} color={words} /> : null}
           <Text kind="textMedium" color={words}>
             {label}
           </Text>
@@ -161,7 +174,9 @@ export function Chip({
 export function Chips<T extends string>({
   label,
   options,
+  names,
   counts,
+  marks,
   value,
   onChange,
   top = 16,
@@ -172,7 +187,10 @@ export function Chips<T extends string>({
   /** What is chosen here, for TalkBack. */
   label: string;
   options: readonly T[];
+  /** What stands on them, where the options themselves are not words. */
+  names?: Record<T, string>;
   counts?: Partial<Record<T, number>>;
+  marks?: Partial<Record<T, ChipMark>>;
   value: T;
   onChange: (value: T) => void;
   /** 16 and 20 below a graph, 8 and 14 above the lines of a log, 10 and 20 above events. */
@@ -183,21 +201,24 @@ export function Chips<T extends string>({
   /** Such as the chip that says by what is counted. It stands at the right when there is room. */
   end?: ReactNode;
 }>) {
+  const pane = use(PaneWidth);
+  const narrow = pane !== null && pane < 400;
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
-      contentContainerStyle={[styles.chips, { paddingTop: top, paddingBottom: bottom }]}
+      contentContainerStyle={[styles.chips, narrow && styles.close, { paddingTop: top, paddingBottom: bottom }]}
       // A row of chips is as high as its chips, not as high as the room it gets.
       style={styles.stay}
     >
       {options.map((option) => (
         <Chip
           key={option}
-          label={option}
+          label={names?.[option] ?? option}
           count={counts?.[option]}
+          mark={marks?.[option]}
           chosen={option === value}
           onPress={() => onChange(option)}
         />
@@ -293,7 +314,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
+  nearer: { paddingHorizontal: 6 },
   chips: { paddingHorizontal: 16, gap: 3, flexGrow: 1 },
+  close: { gap: 1 },
   stay: { flexGrow: 0, flexShrink: 0 },
   end: { flexGrow: 1, flexDirection: 'row', justifyContent: 'flex-end' },
   segments: { flexDirection: 'row', borderRadius: 22, padding: 4 },

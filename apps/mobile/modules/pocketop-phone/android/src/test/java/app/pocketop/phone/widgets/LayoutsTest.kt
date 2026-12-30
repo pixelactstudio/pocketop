@@ -104,7 +104,7 @@ class LayoutsTest {
     assertEquals(184f, wide.getValue("atlas").x, 0.5f)
     assertEquals(62f + 4, wide.getValue("Memory").y, 1f)
     val alerts = pieces(of(Kind.ALERTS), 186f, 92f, Fake(1f))
-    assertEquals(46f, words(alerts).getValue("Service nginx: failed").y, 0.5f)
+    assertEquals(46f, words(alerts).getValue("nginx failed").y, 0.5f)
     assertEquals(Box(20f, 77f, 146f, 6f), alerts.last { it.draws is Draws.Shapes }.box)
   }
 

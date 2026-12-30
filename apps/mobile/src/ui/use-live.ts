@@ -3,11 +3,12 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Alert, AlertRule, Needs } from '@pocketop/protocol';
+import { testsOf } from '@pocketop/client/condition.ts';
+import type { Connection, State } from '@pocketop/client/connection.ts';
+import { needsOf } from '@pocketop/client/readings.ts';
+import { presentText } from '@pocketop/client/watching.ts';
 
-import { testsOf } from '../lib/condition.ts';
-import type { Connection, State } from '../lib/connection.ts';
-import { needsOf } from '../lib/readings.ts';
-import { presentText } from '../lib/watching.ts';
+import { watchAWhile } from '../machines.ts';
 import { useSettings } from '../settings.ts';
 
 const nothing = () => () => {};
@@ -15,7 +16,7 @@ const nothing = () => () => {};
 /** Streams these values while the screen is visible, without rendering anything. */
 export function useWatch(connection: Connection, needs: Partial<Needs>): void {
   const focused = useIsFocused();
-  useEffect(() => (focused ? connection.watch(needs) : undefined), [focused, connection, needs]);
+  useEffect(() => (focused ? watchAWhile(connection, needs) : undefined), [focused, connection, needs]);
 }
 
 /** Renders again only when what `pick` returns is something else, so it must not make new objects. */

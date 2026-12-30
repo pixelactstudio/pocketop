@@ -17,6 +17,7 @@ use tokio::sync::Semaphore;
 
 use super::*;
 use crate::collecting::Live;
+use crate::last_run::Since;
 
 struct Fixture {
     agent: Arc<Agent>,
@@ -45,7 +46,13 @@ fn fixture(name: &str) -> Fixture {
     let shown_commands = watch::channel(Commands::Redacted);
     let recording = watch::channel(recording::Changes::open(&directory).recording(&config));
     let agent = Agent {
-        history: History::start(directory.join("history.db"), &config, 0, problems.clone()),
+        history: History::start(
+            directory.join("history.db"),
+            &config,
+            0,
+            Since::Unknown,
+            problems.clone(),
+        ),
         notifier: Arc::new(Notifier::start(&config, "test", &directory)),
         problems,
         own: Arc::new(Mutex::new(Own::new())),
@@ -219,13 +226,7 @@ async fn to_turn_off_what_is_off_is_not_recorded_again() {
 async fn a_refusal_ends_nothing_and_changes_nothing() {
     let fixture = fixture("refused");
     let mut client = Client::connect(&fixture, LOCAL);
-    let everything = Permissions {
-        kill: true,
-        services: true,
-        alerts: true,
-        logs: true,
-        settings: true,
-    };
+    let everything = Permissions::ALL;
     for request in [
         Request::Kill { pid: 5, started: 5 },
         Request::RestartService { name: "a".into() },
@@ -257,13 +258,7 @@ async fn a_refusal_ends_nothing_and_changes_nothing() {
 async fn a_right_that_was_taken_away_meanwhile_does_not_reach_the_helper() {
     let fixture = fixture("late");
     // It asked with all rights. Now there is no remote access any more.
-    let phone = device(Permissions {
-        kill: true,
-        services: true,
-        alerts: true,
-        logs: true,
-        settings: true,
-    });
+    let phone = device(Permissions::ALL);
     let kill = Request::Kill { pid: 5, started: 5 };
     assert!(fixture.agent.permits(&phone, &kill));
     assert_eq!(fixture.agent.act(&phone, &kill).await, Reply::Denied);
@@ -331,13 +326,7 @@ fn a_device_has_one_turn_for_all_its_connections() {
 #[tokio::test]
 async fn a_device_that_is_not_paired_any_more_gets_nothing() {
     let fixture = fixture("revoked");
-    let everything = Permissions {
-        kill: true,
-        services: true,
-        alerts: true,
-        logs: true,
-        settings: true,
-    };
+    let everything = Permissions::ALL;
     let mut client = Client::connect(&fixture, device(everything));
     let request = Request::Status;
     client.calls.send(Call { id: 1, request }).await.unwrap();
@@ -580,6 +569,7 @@ async fn strange_questions_get_an_answer() {
     assert!(status.memory > 0 && status.database_bytes > 0);
     let pairing = Request::Pair {
         route: None,
+        networks: None,
         permissions: Permissions::default(),
     };
     let Reply::Failed(why) = ask(agent, &LOCAL, pairing).await else {
@@ -684,6 +674,7 @@ async fn names_are_only_for_what_a_client_has_seen() {
                 down_bytes: 1 << 20,
                 up_bytes: 0,
             }],
+            ended: Vec::new(),
         }),
     };
     agent.history.record(traffic);
@@ -750,7 +741,7 @@ fn worker(fixture: &Fixture) -> Worker {
         alerts: watch::channel(Vec::new()).0,
         rules: watch::channel(Vec::new()).0,
         receivers: watch::channel(Vec::new()).0,
-        remote: watch::channel(config.remote.clone()).0,
+        remote: watch::channel((config.remote.clone(), config.people.clone())).0,
         updates: watch::channel(config.updates.check).0,
         recording: fixture.recording.clone(),
         commands: fixture.shown_commands.clone(),

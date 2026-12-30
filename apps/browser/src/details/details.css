@@ -1,0 +1,78 @@
+/* Styles of the pages of one measurement. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `details-`. */
+@layer components {
+  /* The head of a page on the dark stage, above its number and graph. */
+  .details-top { flex: none; padding: 14px var(--pad) 0; }
+  .details-stage { flex: none; }
+  /* The page's head names what is measured, so the number does not name it again. Hidden and not
+     removed: what stands beside the number lines up with it. */
+  .details-stage .what { visibility: hidden; }
+  .details-stage .times:last-child { padding-bottom: 8px; }
+  .details-all { min-height: 36px; margin: 0; padding: 0 4px; }
+  .details-all .title { font-size: 14px; font-weight: 500; color: var(--text-quiet); }
+
+  /* Two columns where there is room. */
+  .details-two { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 24px 56px; }
+  @container main (min-width: 900px) {
+    .details-two:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .details-link { text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+
+  /* Every core by its number. Numbers only: no boxes and no bars. */
+  .details-cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); column-gap: 20px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .details-cores li { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding: 4px 0; font-size: 14px; line-height: 20px; }
+  .details-cores span { color: var(--text-faint); }
+  .details-cores .idle b { font-weight: 400; color: var(--text-quiet); }
+
+  /* Which colour is which, above a graph of layers. */
+  .details-keys { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; line-height: 18px; color: var(--text-quiet); overflow-wrap: anywhere; }
+  .details-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .details-keys i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+  .details-stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .details-loss { display: block; margin-bottom: 8px; }
+  .details-problem { color: var(--critical); max-width: 36rem; }
+  .details-stack .form > div > .form-field + .form-field { margin-top: 8px; }
+  .details-keys b { color: var(--text); font-weight: 600; }
+  .headline .details-keys { padding-top: 6px; }
+
+  /* Tables of rates and amounts: the numbers take what they need, the names the rest. */
+  .details-rate { width: 104px; }
+  .details-name { display: block; font-size: 16px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
+  .details-address { display: flex; align-items: center; gap: 6px; max-width: 100%; border-radius: 4px; text-align: left; font-size: 13px; line-height: 20px; color: var(--text-quiet); }
+  .details-address span { min-width: 0; overflow-wrap: anywhere; }
+  .details-address .icon { color: var(--text-faint); }
+  .details-address:hover, .details-address:hover .icon { color: var(--text); }
+  tbody th:has(.details-name) { padding: 6px 12px 6px 0; }
+  @container main (max-width: 399px) {
+    .details-rate { width: 84px; }
+  }
+
+  /* Where a disk has the place of the list, what stands above the list goes too. */
+  .machine:has(.split.open) .details-disks-stage { display: none; }
+  @media (max-width: 1199px) {
+    .machine:has(.split.open) .details-disks-top { display: none; }
+  }
+  .details-alert { margin: 0; padding: 0; width: fit-content; max-width: 100%; }
+  /* How full one disk is, and the limit of its rule. */
+  .details-full { position: relative; flex: none; height: 10px; border-radius: 5px; background: var(--track); }
+  .details-full i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  .details-full.warning i { background: var(--warning-fill); }
+  .details-full.critical i { background: var(--critical); }
+  .details-full b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
+  .details-keys .details-first { background: var(--accent); }
+  .details-keys .details-second { background: var(--accent-second); }
+  .details-keys .details-charging { background: var(--charging); }
+  /* A live graph on the sheet, from edge to edge. */
+  .details-live { --stage: var(--sheet); --pad: var(--in-left); margin: 0 calc(-1 * var(--in-right)) 0 calc(-1 * var(--in-left)); }
+  .details-choice[aria-pressed='true'] { background: var(--raised); }
+  .details-choice[aria-pressed='true'] .circle { background: var(--track); }
+  .details-note { padding: 0 var(--pad) 16px; }
+  .details-degrees { width: 76px; }
+  .details-degrees.details-wide { width: 116px; }
+  @container main (max-width: 499px) {
+    .details-wide { display: none; }
+  }
+  .details-sensor { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding-block: 8px; border-radius: 8px; text-align: left; font-size: 15px; font-weight: 500; }
+  .details-sensor span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .details-sensor:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+}

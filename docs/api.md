@@ -25,7 +25,7 @@ echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 | [`usage`](#usage) | Who used what in a time: by app, user, service, container or remote address | yes |
 | [`usageOver`](#usageover) | The same for a few names in steps, ready for a graph | yes |
 | [`runs`](#runs) | Every start and end of a program | yes |
-| [`events`](#events) | What happened: services, containers, ports, alerts, devices | yes |
+| [`events`](#events) | What happened: services, containers, ports, crashes, alerts, devices | yes |
 | [`processDetails`](#processdetails) | Path, folder, files, ports, connections and control group of one process | no |
 | [`logs`](#logs) | The journal or the event log | no |
 | [`logActivity`](#logactivity) | How many lines the log has in each minute, and how many are warnings and errors | no |
@@ -33,11 +33,13 @@ echo '{"id":1,"request":{"type":"status"}}' | pocketop api
 | [`kill`, `forceKill`](#kill-and-forcekill) | Ends a process | no |
 | [`restartService`](#restartservice) | Restarts a service | no |
 | [`alerts`](#alerts) | What is firing now | yes |
+| [`why`](#why) | What is out of the ordinary, and which programs cause it | yes |
+| [`whyAt`](#whyat) | What happened around a moment in the past | yes |
 | [`alertRules`, `setRule`, `switchRule`, `removeRule`](#rules) | Lists and changes the alert rules | yes |
 | [`receivers`, `setReceiver`, `removeReceiver`, `testReceiver`](#receivers) | Lists and changes where alerts go | yes |
 | [`recording`, `setRecording`](#what-is-recorded) | Shows and changes what is recorded, and for how long | yes |
 | [`telemetry`, `setTelemetry`, `telemetryReport`](#usage-data-and-crash-reports) | Shows and changes what is sent to the makers of Pocketop | yes |
-| [`pair`, `devices`, `setPermissions`, `revoke`](#paired-devices) | Phones that may connect | yes |
+| [`pairingOptions`, `pair`, `devices`, `setPermissions`, `revoke`](#paired-devices) | Phones that may connect | yes |
 
 | Message | Tells you |
 |---|---|
@@ -85,7 +87,7 @@ special:
 | Reply | Means |
 |---|---|
 | `done` | It worked, and there is nothing to tell. For `watch` and everything that changes something |
-| `pairing` | The answer to `pair` |
+| `pairingOptions`, `pairing` | The answers to `pairingOptions` and `pair` |
 | `failed` | It did not work. `value` is a sentence for the user, so show it |
 | `denied` | This needs an administrator. Only requests about paired devices and `setRecording` get it |
 
@@ -103,8 +105,8 @@ Says where the numbers come from. It arrives soon after the start, and again whe
 or goes:
 
 ```json
-{ "type": "source", "agent": true, "problem": null }
-{ "type": "source", "agent": false, "problem": null }
+{ "type": "source", "agent": true, "problem": null, "level": 9 }
+{ "type": "source", "agent": false, "problem": null, "level": 9 }
 ```
 
 `agent` is `false` when there is none. Then `pocketop api` reads the machine itself, with your rights:
@@ -139,7 +141,7 @@ Starts the live numbers. Name what is on the screen now, and nothing else:
 | `disks` | List of `Disk` | Size, use, and what is read and written |
 | `networks` | List of `Network` | Add up only those with `physical`, or VPNs and containers count twice |
 | `temperatures` | List of `Temperature` | Every sensor. `critical` when the hardware names a limit |
-| `batteries` | List of `Battery` | Charge, state, watts and seconds left |
+| `batteries` | List of `Battery` | Charge, state, watts, seconds left, and how worn it is |
 | `gpus` | List of `Gpu` | A card that is `asleep` has no values. `programs` has the memory of the card that each program uses, when the driver tells it |
 | `processes` | `ProcessChanges` | The expensive one. Only changes arrive, see below |
 | `services` | List of `Service` | systemd units or Windows services |
@@ -288,6 +290,8 @@ Values of one or more metrics over a time, ready for a graph:
 | `disk.read_rate`, `disk.write_rate` | Bytes per second | Where it is mounted |
 | `disk.busy_percent` | 0 to 100: the time in which the disk had something to do. Only on Linux | Where it is mounted |
 | `disk.inodes_used_percent` | 0 to 100. Only on Linux, and not where the number of files has no limit | Where it is mounted |
+| `disk.failing` | 1 when a drive says that it is failing, otherwise 0. Only where the [health is known](calculations.md#disk-health) | Where it is mounted |
+| `disk.wear_percent` | How much of the life of an SSD is used. Can pass 100 | Where it is mounted |
 | `network.down_rate`, `network.up_rate` | Bytes per second | Interface, only physical ones |
 | `temperature.celsius` | °C | Sensor |
 | `fan.rpm` | Turns per minute. Only on Linux | Fan |
@@ -295,6 +299,8 @@ Values of one or more metrics over a time, ready for a graph:
 | `gpu.celsius`, `gpu.watts` | °C, watts | Name of the card |
 | `battery.percent`, `battery.watts` | 0 to 100, watts | Number of the battery |
 | `battery.discharging` | 1 while it runs down, otherwise 0 | Number of the battery |
+| `battery.health_percent` | 0 to 100. What a full battery holds of its original capacity, where the system tells it | Number of the battery |
+| `battery.cycles` | How many charge cycles it has been through, where the battery counts them | Number of the battery |
 
 ### processesAt
 
@@ -384,8 +390,8 @@ backup run, and how long did it take?":
 ```json
 { "id": 16, "request": { "type": "runs", "range": { "from": 1767139200000, "to": 1767225600000 }, "app": "backup", "limit": 10 } }
 { "type": "reply", "id": 16, "reply": { "type": "runs", "value": [
-  { "pid": 127423, "started": 1767182406000, "ended": 1767182410676, "cpuMs": 306, "memoryPeak": 5783552 },
-  { "pid": 127380, "started": 1767182402000, "ended": 1767182404677, "cpuMs": 92, "memoryPeak": 5783552 }
+  { "pid": 127423, "started": 1767182406000, "ended": 1767182410676, "exact": true, "cpuMs": 306, "memoryPeak": 5783552 },
+  { "pid": 127380, "started": 1767182402000, "ended": 1767182404677, "exact": false, "cpuMs": 92, "memoryPeak": 5783552 }
 ] } }
 ```
 
@@ -394,8 +400,12 @@ backup run, and how long did it take?":
 | `app` | The program, as `usage` calls it |
 | `limit` | At most this many, up to 200 |
 
-`ended` is `null` while it still runs. Unlike in the list of processes, `started` is in milliseconds here. The
-last minute can be missing, because it is not written yet.
+`ended` is `null` while it still runs. When `exact` is `true`, the process ended right then. Otherwise nobody
+saw the end: `ended` is when the process was last seen, and it went on for up to one `everyProcesses` after that,
+or for longer if the agent itself stopped. Only Linux 5.11 or newer [tells the end](how-it-works.md#how-programs-end).
+
+Unlike in the list of processes, `started` is in milliseconds here. The last minute can be missing, because it is
+not written yet.
 
 ### events
 
@@ -414,10 +424,22 @@ What happened, newest first:
 
 | Field | |
 |---|---|
-| `kinds` | `agent`, `service`, `container`, `port`, `alertFiring`, `alertResolved`, `device` and `action`. Empty means all |
+| `kinds` | `agent`, `service`, `container`, `port`, `alertFiring`, `alertResolved`, `device`, `action`, `crash` and `outOfMemory`. Empty means all. More can come, so show a kind that you do not know by its `message` |
 | `limit` | At most this many, up to 1000. For more, ask again with `to` set to the oldest `time` you have |
 
 For an alert, `subject` is the name of the rule, and `about` which disk, sensor, process or service it was.
+
+A `crash` is a program that ended by its own error, and `outOfMemory` one that the kernel ended because memory ran
+out. Both come only from Linux 5.11 or newer, with the severity `warning`. `subject` is the program, and `about` its
+container, or else its service, or `null`. `time` is the exact end. When a program does this again and again, one event
+stands for many: the `message` has the number, and `time` is the last one.
+
+```json
+{ "type": "reply", "id": 6, "reply": { "type": "events", "value": [{
+  "time": 1767201000000, "kind": "crash", "severity": "warning", "subject": "Xorg", "about": "sddm.service",
+  "message": "Xorg of sddm.service crashed: it used memory that is not its own (SIGSEGV). It was process 1234"
+}] } }
+```
 
 ### status
 
@@ -430,13 +452,87 @@ The agent itself, and the machine it runs on:
   "started": 1766710600000, "cpu": 0.2, "memory": 17825792, "databaseBytes": 88080384,
   "oldest": 1735689600000, "clients": 1, "address": null,
   "addresses": ["192.168.1.20"], "utcOffset": 60, "update": "1.2.0",
-  "problems": ["Network use per process needs more rights."]
+  "problems": ["Network use per process needs more rights."],
+  "fingerprint": "-KvvzfYJ1rpXfDdy2U2EAOO2ZnEvNJJcJW-mZPkA7gY"
 } } }
 ```
 
 `oldest` is where a view of the past can begin. `problems` lists what is missing and why, so show it
 somewhere. `address` is where paired devices connect, if that is on, and `addresses` are all that the machine has.
 `utcOffset` is how many minutes the clock on its wall is ahead of UTC now. `update` is the version of a newer release, or `null`.
+`fingerprint` is the certificate that devices recognize the machine by, or `null` when access for devices is off.
+
+### why
+
+What the machine does out of the ordinary, as [`pocketop why`](commands.md#what-is-going-on) says it: the last 10
+minutes against the seven days before.
+
+```json
+{ "id": 8, "request": { "type": "why" } }
+{ "type": "reply", "id": 8, "reply": { "type": "why", "value": {
+  "recorded": true, "known": 604800000,
+  "unusual": [{
+    "metric": "cpu.used_percent", "says": "The processor was 75% busy", "usual": "19%",
+    "programs": [{ "name": "rustc", "now": "300% of one core", "usual": "2% of one core" }]
+  }],
+  "ordinary": []
+} } }
+```
+
+`usual` is what a reading stays below for 95% of the time. `known` is the history that this comes from, in
+milliseconds. When `recorded` is `false` (nothing from the last 10 minutes) or `known` is under an hour, nothing
+is compared and both lists are empty, so check these two before you say that all is ordinary. `ordinary` has
+the processor and the memory when they are not unusual. `programs` are known for a metric, not for each disk or
+interface, so they are on its last finding. Alerts and events are not part of it.
+
+### whyAt
+
+What happened around a moment in the past, as [`pocketop why --at`](commands.md#what-happened-back-then)
+says it: the five minutes before `time` and the five after it. `time` is in Unix milliseconds. A time in
+the future, or before the history, gets `failed` with a sentence that says so.
+
+```json
+{ "id": 9, "request": { "type": "whyAt", "time": 1790000000000 } }
+{ "type": "reply", "id": 9, "reply": { "type": "whyAt", "value": {
+  "range": { "from": 1789999700000, "to": 1790000300000 },
+  "processesSince": 1789300000000,
+  "gaps": [{ "from": 1790000200000, "to": 1790000300000 }],
+  "events": [{
+    "time": 1790000012000, "kind": "crash", "severity": "warning", "subject": "xserver",
+    "message": "xserver of display.service crashed: it stopped itself after it found a mistake (SIGABRT). It was process 4242",
+    "about": "display.service"
+  }],
+  "programs": [
+    { "time": 1790000010000, "change": "started", "names": ["init", "devd"], "count": 16,
+      "service": null, "container": "web", "newContainer": true, "before": null },
+    { "time": 1790000012000, "change": "started", "names": ["xserver"], "count": 1,
+      "service": "display.service", "container": null, "newContainer": false, "before": 1790000008000 }
+  ],
+  "leftOut": { "starts": 512, "ends": 600, "often": [{ "name": "rustc", "starts": 266 }], "events": 0 },
+  "why": { "recorded": true, "known": 604800000, "unusual": [], "ordinary": [] }
+} } }
+```
+
+It holds facts that are close in time, and does not say that one caused another.
+
+- `programs` are starts and ends of programs that rarely run, at most 15 lines, oldest first: the processes of
+  one container or service, or else of one program. `names` has at most three, or eight for a new container.
+- `change` is `started`, `ended` (at `time`), `lastSeen` (seen for the last time at `time`, and ended before
+  the next look) or `booted` (the machine came up, with `count` programs). `before` is when one like it ended
+  or was last seen, at most a minute before.
+- All other recorded starts and ends are only counted in `leftOut`. Of the processes that started between two
+  looks at them, only the 10 that used the most are recorded.
+- `processesSince` is from when on single processes are kept, or `null` without any before the end of
+  `range`. With less than a day of them before `range`, `newContainer` stays `false`.
+- `events` are at most 100 and those of the agent about how a gap ended. `leftOut.events` counts the rest.
+- `gaps` are times with nothing recorded, such as when the machine was off. `why` is as in [`why`](#why), for
+  these ten minutes against the week before them.
+
+Lines of the log are not in the reply, because not everyone who may ask this may read them. Ask for them
+with [`logs`](#logs), with `after` and `before` from `range` and `"severity": "critical"`.
+
+An older agent does not know `whyAt`. A device sees that from a [`level`](protocol.md#levels) under 6, and
+`pocketop api` then answers `failed`.
 
 ## Look closer
 
@@ -489,6 +585,9 @@ The journal on Linux and the event log on Windows, oldest first:
 | `after`, `before` | Only lines after or before this time |
 | `severity` | Only lines that are at least this severe: `warning`, or `critical` for errors |
 | `search` | Only lines with this text in `message` or `source`. Upper and lower case are the same |
+
+On Linux, a very long `message`, such as the report of a crash, is cut after 4 KB and ends with `…`. A
+search looks at its first 16 KB.
 
 A service that does not exist has no lines, and that is no mistake.
 
@@ -597,7 +696,7 @@ The request `alerts` gives all that are firing. You rarely need it, because the
 |---|---|---|
 | `preset` | Pocketop | yes, it then becomes `changed` |
 | `changed` | Pocketop, and somebody changed it | yes. Removing it brings the original back |
-| `own` | Somebody made it, here or in the app | yes |
+| `own` | Somebody made it, here, in the app or on the page in the browser | yes |
 | `file` | The config file | no, only there |
 
 `setRule` makes a rule. To change one, put its old name into `before`, because the name itself can change
@@ -652,12 +751,12 @@ These need the agent. [Configuration](configuration.md) explains the values, whi
 { "type": "reply", "id": 34, "reply": { "type": "recording", "value": {
   "values": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
   },
   "before": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
   },
   "inFile": []
@@ -677,12 +776,12 @@ one sets quiet hours:
 { "id": 35, "request": { "type": "setRecording",
   "from": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": null
   },
   "values": {
     "history": true, "temperatures": true, "gpus": true, "processes": true, "traffic": true, "services": true,
-    "ports": true, "containers": false, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
+    "ports": true, "containers": true, "everySystem": "10s", "everyProcesses": "30s", "keepRaw": "2d", "keepMinute": "14d",
     "keepQuarterHour": "1y", "keepEvents": "90d", "keepAlerts": "1y", "maxSize": "500MB", "quietHours": "22:00-07:00"
   }
 } }
@@ -741,24 +840,35 @@ The terminal interface sends two more. `used` counts what is used of it, by name
 
 ## Paired devices
 
-The same as the [commands](commands.md#paired-devices) of these names. They need the agent and
-`[remote]` in the config. Otherwise they fail and say so. Giving a right needs an administrator. Without
-one, the reply is `denied`.
+The same as the [commands](commands.md#paired-devices) of these names. They need the agent. When
+[`[remote]`](configuration.md#remote) is off in the config, they fail and say so, except `pairingOptions`, where
+`enabled` is `false` then. Giving a right needs an administrator. Without one, the reply is `denied`.
 
 ```json
-{ "id": 30, "request": { "type": "pair", "route": "tailscale", "permissions": { "kill": false, "services": false, "alerts": false } } }
+{ "id": 29, "request": { "type": "pairingOptions" } }
+{ "type": "reply", "id": 29, "reply": { "type": "pairingOptions", "value": { "enabled": true, "networks": [
+  { "route": "tailscale", "name": "tailscale", "address": "100.64.0.7" },
+  { "route": "lan", "name": "lan", "address": "192.168.1.5" }
+] } } }
+{ "id": 30, "request": { "type": "pair", "route": null, "networks": ["tailscale", "lan"], "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "type": "reply", "id": 30, "reply": { "type": "pairing", "value": { "link": "pocketop://pair?v=1&h=100.64.0.7:7677&f=…&c=…&n=workstation", "expires": 1767225900000 } } }
 { "id": 31, "request": { "type": "devices" } }
 { "type": "reply", "id": 31, "reply": { "type": "devices", "value": [{
-  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false },
-  "paired": 1767000000000, "lastSeen": 1767225000000, "online": false
+  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false, "invite": false },
+  "paired": 1767000000000, "lastSeen": 1767225000000, "online": false, "person": null
 }] } }
 { "id": 32, "request": { "type": "setPermissions", "device": "63f2f2255d2f", "permissions": { "kill": false, "services": false, "alerts": false } } }
 { "id": 33, "request": { "type": "revoke", "device": "63f2f2255d2f" } }
 ```
 
+`networks` are those that a device can use now. `pair` takes any of their names. Without `networks`, the device can use
+Tailscale and the local network, as far as the machine is in them. `route` is the older way to name one of these two.
+`setPermissions` sets all rights at once. `person` is a name under
+[`[people]`](configuration.md#people) for a device that gets in without pairing. It cannot be changed or removed here.
+
 Show the `link` as a QR code. It works once and is as good as a password, so do not store it. `logs` lets a phone
-read the log, and `settings` lets it change what is recorded.
+read the log, `settings` lets it change what is recorded, and `invite` lets it pair and remove other devices, with at
+most its own rights.
 
 ## Versions
 
@@ -800,6 +910,13 @@ export type Battery = {
   watts: number | null;
   /** Until empty when discharging, until full when charging. */
   secondsLeft: number | null;
+  /**
+   * How much of its original capacity a full battery still holds, as a whole number from 0 to
+   * 100. Nothing when the system does not tell.
+   */
+  health: number | null;
+  /** How many charge cycles it has been through. Nothing when the battery does not count them. */
+  cycles: number | null;
 };
 
 export type BatteryState = "charging" | "discharging" | "full" | "idle";
@@ -813,6 +930,8 @@ export type Busiest = {
 
 /** Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID. */
 export type Call = { id: number; request: Request };
+
+export type Change = "started" | "ended" | "lastSeen" | "booted";
 
 export type Connection = {
   protocol: PortProtocol;
@@ -879,6 +998,15 @@ export type CrashImage = {
   size: number;
 };
 
+/** A program that is behind a finding. */
+export type Culprit = {
+  name: string;
+  /** Such as `300% of one core` or `8.5 MB/s`. */
+  now: string;
+  /** Its average in the week before, in the same form. */
+  usual: string;
+};
+
 export type Device = {
   id: string;
   name: string;
@@ -887,6 +1015,11 @@ export type Device = {
   paired: number;
   lastSeen: number | null;
   online: boolean;
+  /**
+   * The name under `people` in the config file, for a device that is not paired and comes in
+   * because of whose it is.
+   */
+  person: string | null;
 };
 
 export type Disk = {
@@ -903,6 +1036,33 @@ export type Disk = {
    * where there is no fixed number.
    */
   inodesUsedPercent?: number | null;
+  /**
+   * What the drives below say about themselves. Missing when it is not known, which does not
+   * mean that they are well.
+   */
+  health?: DiskHealth | null;
+};
+
+/** The health of the drives that a disk is on (SMART). */
+export type DiskHealth = {
+  /**
+   * What the system calls the drives that the values are about, such as `nvme0n1`: those that
+   * fail, or all when none does.
+   */
+  drives: Array<string>;
+  /** A drive says that it is failing, or about to. */
+  failing: boolean;
+  /**
+   * Percent of the life of an SSD that is used, as its maker counts it. It can pass 100. The
+   * highest one of several drives.
+   */
+  wearPercent?: number | null;
+  /** Hours in use. The most of several drives. */
+  hours?: number | null;
+  /** How often an NVMe drive could not read data that it had stored. */
+  mediaErrors?: number | null;
+  /** Sectors of a SATA drive that are broken or could not be read. */
+  badSectors?: number | null;
 };
 
 /** Something that happened, as opposed to something that was measured. */
@@ -910,12 +1070,13 @@ export type Event = {
   time: number;
   kind: EventKind;
   severity: Severity;
-  /** The service, container, port, rule or device it is about. */
+  /** The service, container, port, rule, device or program it is about. */
   subject: string;
   message: string;
   /**
    * For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
-   * for alerts that were recorded before this was kept.
+   * for alerts that were recorded before this was kept. For a program that crashed or was
+   * killed: its container, or else its service, if it has one.
    */
   about: string | null;
 };
@@ -928,12 +1089,29 @@ export type EventKind =
   | "alertFiring"
   | "alertResolved"
   | "device"
-  | "action";
+  | "action"
+  | "crash"
+  | "outOfMemory";
 
 export type Fan = {
   label: string;
   /** Turns per minute. */
   rpm: number;
+};
+
+/** One reading, compared with what is usual on this machine. */
+export type Finding = {
+  metric: Metric;
+  /** Such as `The processor was 75% busy`. */
+  says: string;
+  /** What it stays below for 95% of the time, such as `19%`. */
+  usual: string;
+  /**
+   * The programs that use so much more than usual that they matter, at most three. They are
+   * known for a metric, not for each disk or interface, so they are on its last finding.
+   * Findings with the same programs behind them list them once.
+   */
+  programs: Array<Culprit>;
 };
 
 export type Gpu = {
@@ -966,6 +1144,15 @@ export type HistoryQuery = {
 
 /** The name that belongs to an address, as the machine finds it. */
 export type HostName = { address: string; name: string | null };
+
+export type LeftOut = {
+  starts: number;
+  ends: number;
+  /** Of the programs that often run, those that started most, at most five. */
+  often: Array<Often>;
+  /** Events that did not fit in `events`: the least severe, furthest from the moment. */
+  events: number;
+};
 
 export type LogLine = {
   /** Unix milliseconds. */
@@ -1033,6 +1220,8 @@ export type Message =
       agent: boolean;
       /** Why the agent cannot be used, when it is there but does not work. */
       problem: string | null;
+      /** See [`LEVEL`]. Missing from an older version. */
+      level: number | null;
     };
 
 /** A number the machine reports. One metric can have several readings, one per label. */
@@ -1050,6 +1239,8 @@ export type Metric =
   | "disk.write_rate"
   | "disk.busy_percent"
   | "disk.inodes_used_percent"
+  | "disk.failing"
+  | "disk.wear_percent"
   | "network.down_rate"
   | "network.up_rate"
   | "temperature.celsius"
@@ -1060,7 +1251,9 @@ export type Metric =
   | "fan.rpm"
   | "battery.percent"
   | "battery.watts"
-  | "battery.discharging";
+  | "battery.discharging"
+  | "battery.health_percent"
+  | "battery.cycles";
 
 /**
  * Which metrics to collect. Everything is off by default, so a caller pays only for what it
@@ -1100,11 +1293,28 @@ export type Network = {
   addresses?: Array<string> | null;
 };
 
+export type Often = { name: string; starts: number };
+
 export type Pairing = {
   /** Works once. The QR code shows the same text. */
   link: string;
   /** Unix milliseconds. */
   expires: number;
+};
+
+export type PairingNetwork = {
+  route: Route;
+  /** `tailscale`, `lan` or the name of an interface, as `pair` takes it. */
+  name: string;
+  /** Of this machine, without a port. */
+  address: string;
+};
+
+export type PairingOptions = {
+  /** False when the config file turns access for devices off. */
+  enabled: boolean;
+  /** The networks a device can use right now, the best one first. */
+  networks: Array<PairingNetwork>;
 };
 
 export type Permissions = {
@@ -1118,6 +1328,8 @@ export type Permissions = {
   logs: boolean;
   /** Change what is recorded and for how long. */
   settings: boolean;
+  /** Let other devices in, with at most its own rights, and remove such devices. */
+  invite: boolean;
 };
 
 export type Point = {
@@ -1241,6 +1453,35 @@ export type Program = {
   upRate: number | null;
 };
 
+/**
+ * Programs that started or ended together: those of one container or service, or else
+ * processes of one program.
+ */
+export type ProgramChange = {
+  /** Of the first one. For starts and exact ends it is known to the second. */
+  time: number;
+  change: Change;
+  /**
+   * The ones that run rarely first, then by start. At most three, or eight for a new
+   * container.
+   */
+  names: Array<string>;
+  /** Processes, including those that are not named. */
+  count: number;
+  service: string | null;
+  container: string | null;
+  /**
+   * Nothing of this container ran in the week before. Only said with a day or more of
+   * single processes before the range.
+   */
+  newContainer: boolean;
+  /**
+   * For a start: when one like it, of the same program, service and container, ended or
+   * was last seen, at most a minute before.
+   */
+  before: number | null;
+};
+
 export type Reading = {
   metric: Metric;
   /** Which disk, interface, sensor or core. Empty when there is only one. */
@@ -1347,8 +1588,11 @@ export type Reply =
   | { type: "logActivity"; value: Array<LogMinute> }
   | { type: "names"; value: Array<HostName> }
   | { type: "recording"; value: Recording }
+  | { type: "why"; value: Why }
+  | { type: "whyAt"; value: WhyAt }
   | { type: "telemetry"; value: Telemetry }
   | { type: "telemetryReport"; value: string }
+  | { type: "pairingOptions"; value: PairingOptions }
   | { type: "pairing"; value: Pairing }
   | { type: "devices"; value: Array<Device> }
   | { type: "processDetails"; value: ProcessDetails }
@@ -1382,6 +1626,8 @@ export type Request =
   | { type: "alertRules" }
   | { type: "receivers" }
   | { type: "recording" }
+  | { type: "why" }
+  | { type: "whyAt"; time: number }
   | {
       type: "setRecording";
       /** All values as the client got them. */
@@ -1414,7 +1660,14 @@ export type Request =
   | { type: "used"; what: Array<string> }
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
-  | { type: "pair"; route: Route | null; permissions: Permissions }
+  | { type: "pairingOptions" }
+  | {
+      type: "pair";
+      route: Route | null;
+      /** Names from `pairingOptions`. They count more than `route`. */
+      networks?: Array<string> | null;
+      permissions: Permissions;
+    }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }
   | { type: "revoke"; device: string };
@@ -1448,6 +1701,8 @@ export type Run = {
   started: number;
   /** Nothing while it still runs. */
   ended: number | null;
+  /** Whether it ended right then. Otherwise it was seen for the last time then, and ended later. */
+  exact: boolean;
   cpuMs: number;
   memoryPeak: number;
 };
@@ -1517,6 +1772,11 @@ export type Status = {
   addresses: Array<string>;
   /** What is missing and why, such as network use per process without permission. */
   problems: Array<string>;
+  /**
+   * SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+   * when access for devices is off, and from an older agent.
+   */
+  fingerprint: string | null;
   /**
    * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
    * follow it. Missing when the machine does not know, and from an older agent.
@@ -1610,5 +1870,47 @@ export type UsageTotal = {
   writtenBytes: number;
   downBytes: number;
   upBytes: number;
+};
+
+/** What the machine does out of the ordinary: the last 10 minutes against the week before. */
+export type Why = {
+  /** False when nothing was recorded in the last 10 minutes. */
+  recorded: boolean;
+  /**
+   * From how much history the usual comes, in milliseconds. Under an hour, nothing is
+   * compared.
+   */
+  known: number;
+  unusual: Array<Finding>;
+  /** How the processor and the memory did, as far as that is not unusual. */
+  ordinary: Array<Finding>;
+};
+
+/**
+ * What happened around a moment in the past: five minutes before it and five after. It
+ * holds facts that are close in time, and does not say that one caused another. Lines of
+ * the log are not part of it, see `logs`.
+ */
+export type WhyAt = {
+  range: TimeRange;
+  /**
+   * From when on single processes are kept, or nothing without any before the end of
+   * `range`. `programs` says nothing about an earlier time. With less than a day of them
+   * before `range`, it is not known well which programs rarely run.
+   */
+  processesSince: number | null;
+  /** Times in the range in which nothing was recorded, such as while the machine was off. */
+  gaps: Array<TimeRange>;
+  /**
+   * Oldest first, without ports and paired devices. When the range ends in a gap, the
+   * events of the agent that say how the gap ended are last, although they are later.
+   */
+  events: Array<Event>;
+  /** Starts and ends of programs that rarely run, oldest first. */
+  programs: Array<ProgramChange>;
+  /** The starts and ends that are not in `programs`. Threads of the kernel do not count. */
+  leftOut: LeftOut;
+  /** The load in the range compared with the week before it, as in `why`. */
+  why: Why;
 };
 ```

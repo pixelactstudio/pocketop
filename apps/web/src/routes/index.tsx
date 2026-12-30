@@ -1,22 +1,25 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
-import { AnimatePresence, motion, MotionConfig, useScroll, useTransform } from "motion/react";
+import { motion, MotionConfig, useScroll, useTransform } from "motion/react";
 import { useRef, useState } from "react";
 import history from "../../../../docs/images/history.png";
 import overview from "../../../../docs/images/overview.png";
 import processes from "../../../../docs/images/processes.png";
 import { Alerts } from "#/components/Alerts";
 import { Chips } from "#/components/Chips";
+import { Compare } from "#/components/Compare";
 import { Day } from "#/components/Day";
 import { Faces } from "#/components/Faces";
 import { Footer } from "#/components/Footer";
 import { Count, EASE, Reveal } from "#/components/motion";
 import { Phone } from "#/components/Phone";
+import { Screen } from "#/components/Screen";
 import { Start } from "#/components/Start";
 import { Totals } from "#/components/Totals";
 import phoneAlert from "#/images/phone-alert.png";
 import phoneHistory from "#/images/phone-history.png";
 import phoneOverview from "#/images/phone-overview.png";
+import { COSTS } from "#/lib/compare";
 import { baseOptions } from "#/lib/layout";
 import { GITHUB } from "#/lib/site";
 
@@ -79,6 +82,10 @@ function Home() {
         <Phones />
 
         <section className={`wrap ${SECTION}`}>
+          <Compare />
+        </section>
+
+        <section className={`wrap ${SECTION}`}>
           <Trust />
         </section>
 
@@ -89,12 +96,15 @@ function Home() {
   );
 }
 
-/** Measured by `scripts/measure-idle.mjs` in CI, on Linux with the default settings. */
-const CPU = 0.05;
-const COSTS = [
-  { to: CPU, digits: 2, unit: "%", text: "of one processor core while it records" },
-  { to: 9.6, digits: 1, unit: " MB", text: "of memory, the program itself included" },
-  { to: 5, digits: 0, unit: " MB", text: "to download. One file, nothing else to install" },
+/**
+ * From `docs/performance.md`, as in the comparison further down. The memory is that after hours, when it
+ * no longer grows. The comparison has that of the first minutes, because the others only ran that long.
+ */
+const CPU = COSTS.find(({ when }) => when === "while it records")!.of.Pocketop!.cpu;
+const WEIGHT = [
+  { to: CPU, digits: 3, unit: "%", text: "of one processor core while it records" },
+  { to: 4, digits: 0, unit: " MB", text: "of memory, after hours of recording" },
+  { to: 6, digits: 0, unit: " MB", text: "to download. One file, nothing else to install" },
   { to: 500, digits: 0, unit: " MB", text: "of disk at most, for a whole year" },
 ];
 
@@ -117,13 +127,13 @@ function Light() {
         </div>
         <Reveal delay={0.4}>
           <p className="mt-7 ml-6 max-w-[44ch] text-lg text-pretty text-quiet">
-            <span className="font-medium text-accent">That hairline is Pocketop.</span> We had to draw it thicker
-            than it is, or you would not see it.
+            <span className="font-medium text-accent">That hairline is Pocketop.</span> We had to draw it many
+            times thicker than it is, or you would not see it.
           </p>
         </Reveal>
       </div>
       <dl className="mt-16 grid gap-x-12 gap-y-12 sm:grid-cols-2 md:mt-24 lg:grid-cols-4">
-        {COSTS.map(({ to, digits, unit, text }) => (
+        {WEIGHT.map(({ to, digits, unit, text }) => (
           <div key={text} className="flex flex-col">
             <dt className="order-2 mt-3 max-w-[26ch] text-lg text-pretty text-quiet">{text}</dt>
             <dd className="text-[clamp(3rem,2.4rem+2vw,4.5rem)] leading-none font-semibold tracking-[-0.045em] whitespace-nowrap">
@@ -134,11 +144,13 @@ function Light() {
         ))}
       </dl>
       <p className="mt-14 max-w-[72ch] text-pretty text-quiet">
-        Measured on Linux with the default settings, on GitHub’s own machines. We measure every change again,
-        on Linux and Windows, and refuse any that needs more than 0.5% of a core or 20 MB of private memory.{" "}
-        <a href={`${GITHUB}/blob/main/scripts/measure-idle.mjs`} className="link">
-          Measure it yourself
-        </a>
+        Measured on a Linux desktop with the default settings and nobody watching. Memory is what the agent
+        holds itself, without its program file and its part in the kernel. On Windows we have so far only
+        measured it on GitHub’s machines: 0.16% of a core and 15 MB. Every change is measured there, on Linux and
+        Windows, and refused when it needs more than 0.5% of a core or 20 MB of private memory.{" "}
+        <Link to="/docs/$" params={{ _splat: "performance" }} className="link">
+          How we measured
+        </Link>
       </p>
     </>
   );
@@ -196,24 +208,7 @@ function Terminal() {
           />
           <p className="px-2 text-quiet max-md:min-h-18 md:text-right">{tab.text}</p>
         </div>
-        {/* Small screens scroll sideways, because the text would be too small to read. */}
-        <div className="overflow-x-auto rounded-2xl bg-[#121212]">
-          <AnimatePresence initial={false} mode="popLayout">
-            <motion.img
-              key={tab.name}
-              initial={{ opacity: 0, scale: 1.015 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.45, ease: EASE }}
-              src={tab.src}
-              alt={tab.alt}
-              width={1084}
-              height={646}
-              loading="lazy"
-              className="w-full min-w-[42rem]"
-            />
-          </AnimatePresence>
-        </div>
+        <Screen src={tab.src} alt={tab.alt} />
       </Reveal>
       <dl className="mt-14 grid grid-cols-2 gap-x-10 gap-y-8 md:grid-cols-3 lg:grid-cols-6">
         {ALSO.map(([name, text], index) => (

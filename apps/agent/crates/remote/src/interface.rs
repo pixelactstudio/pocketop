@@ -34,6 +34,24 @@ pub fn addresses() -> Vec<String> {
     found.iter().map(IpAddr::to_string).collect()
 }
 
+/// The other interfaces that a device could use, such as of WireGuard. Without those named in
+/// `known`, this machine itself, and networks that only exist inside.
+pub fn others(known: &[String]) -> Vec<Interface> {
+    others_of(&all().unwrap_or_default(), known, is_inside)
+}
+
+fn others_of(
+    all: &[Interface],
+    known: &[String],
+    is_inside: impl Fn(&Interface) -> bool,
+) -> Vec<Interface> {
+    all.iter()
+        .filter(|interface| !known.contains(&interface.name) && !is_inside(interface))
+        .filter(|interface| !interface.addresses.iter().all(IpAddr::is_loopback))
+        .filter_map(|interface| choose(&interface.name, all.to_vec(), &[]).ok())
+        .collect()
+}
+
 fn reachable(all: &[Interface], is_inside: impl Fn(&Interface) -> bool) -> Vec<IpAddr> {
     let outside = all.iter().filter(|interface| !is_inside(interface));
     let addresses = outside.flat_map(|interface| interface.addresses.iter().copied());
@@ -100,7 +118,7 @@ fn choose(wanted: &str, all: Vec<Interface>, defaults: &[String]) -> Result<Inte
     let Some(found) = found else {
         return Err(match wanted {
             "tailscale" => "Tailscale is not connected on this machine. Start it with \
-                `tailscale up`, or choose another interface for remote.interface."
+                `tailscale up`, or use another network."
                 .into(),
             "lan" => "This machine is not in a local network, or reaches it through a VPN. Set \
                 remote.interface to the name of the interface to use."
@@ -288,6 +306,18 @@ mod tests {
         );
         assert_eq!(addresses("wg0", &[]).unwrap(), "wg0 fd00::5");
         assert_eq!(addresses("vpn0", &[]).unwrap(), "vpn0 10.8.0.2");
+    }
+
+    #[test]
+    fn finds_other_networks() {
+        let known = ["enp2s0".to_owned(), "tailscale0".to_owned()];
+        let found = others_of(&machine(), &known, |one| one.name == "docker0");
+        let names: Vec<_> = found.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["ppp0", "vpn0", "wg0"],
+            "none with only public addresses"
+        );
     }
 
     #[test]

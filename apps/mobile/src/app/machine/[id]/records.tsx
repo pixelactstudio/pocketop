@@ -2,74 +2,48 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Recording, RecordingValues, Status } from '@pocketop/protocol';
-
-import { copy } from '@/copy';
-import { clean, cleanText } from '@/lib/check';
-import { Outdated } from '@/lib/connection';
-import { capacity, date, dateAndYear, partOf, period, periodMs, size } from '@/lib/format';
+import { cleanText } from '@pocketop/client/check.ts';
+import { Outdated } from '@pocketop/client/connection.ts';
+import { dateAndYear, partOf, size } from '@pocketop/client/format.ts';
 import {
+  type Amount,
+  amountName,
+  amountOf,
+  amountText,
+  choicesOf,
   COMES_WITH,
   containerProblem,
+  deleteQuestion,
   deletes,
   isInFile,
+  type Kept,
+  KEEPS,
+  limitsOf,
+  READS,
   recordedName,
   recordingProblem,
   sizeBytes,
+  type Thing,
+  THING_WORDS,
   THINGS,
-} from '@/lib/recording';
+} from '@pocketop/client/recording.ts';
+
+import { copy } from '@/copy';
 import { useMachineState } from '@/machines';
-import { AlertLine, Field, OptionRow, Result } from '@/ui/alerts';
+import { Field, OptionRow, Result } from '@/ui/alerts';
 import { Button } from '@/ui/button';
 import { Switch } from '@/ui/controls';
 import { Stage } from '@/ui/fold';
-import type { IconName } from '@/ui/icon';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
 import { StateWord } from '@/ui/notifications';
-import { lostText, MachinePage, MayNot, OldMachine, useSay } from '@/ui/page';
+import { MachinePage, MayNot, OldMachine, useSay } from '@/ui/page';
 import { FactRow, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Question, Sheet, SheetOverPage } from '@/ui/sheet';
 import { Headline } from '@/ui/stage';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
-import { Waiting } from '@/ui/waiting';
-
-type Kept = 'maxSize' | 'keepRaw' | 'keepMinute' | 'keepQuarterHour' | 'keepEvents' | 'keepAlerts';
-type Amount = Kept | 'everySystem' | 'everyProcesses';
-type Thing = (typeof THINGS)[number][0];
-
-const KEEPS: Kept[] = ['maxSize', 'keepRaw', 'keepMinute', 'keepQuarterHour', 'keepEvents', 'keepAlerts'];
-const READS: Amount[] = ['everySystem', 'everyProcesses'];
-
-const STEPS: Record<Amount, string[]> = {
-  maxSize: ['200MB', '500MB', '1GB', '2GB', '5GB'],
-  keepRaw: ['1d', '2d', '7d', '14d'],
-  keepMinute: ['7d', '14d', '30d', '90d', '1y'],
-  keepQuarterHour: ['90d', '1y', '2y', '5y', '10y'],
-  keepEvents: ['30d', '90d', '1y', '2y', '5y'],
-  keepAlerts: ['30d', '90d', '1y', '2y', '5y'],
-  everySystem: ['1s', '5s', '10s', '30s', '1m'],
-  everyProcesses: ['10s', '30s', '1m', '5m'],
-};
-
-const amountOf = (field: Amount, text: string) => (field === 'maxSize' ? sizeBytes(text) : periodMs(text));
-const shown = (field: Amount, text: string) => {
-  const bytes = field === 'maxSize' ? sizeBytes(text) : null;
-  return bytes === null ? period(clean(text)) : capacity(bytes);
-};
-
-function nameOf(field: Amount, { everySystem }: RecordingValues): string {
-  return {
-    maxSize: 'Largest size',
-    keepRaw: `Every ${period(everySystem)}`,
-    keepMinute: 'Every minute',
-    keepQuarterHour: 'Every 15 minutes',
-    keepEvents: 'Events',
-    keepAlerts: 'Alerts',
-    everySystem: 'CPU, memory, disks, network',
-    everyProcesses: 'Processes, services, ports',
-  }[field];
-}
+import { Says, Waiting } from '@/ui/waiting';
 
 /** Title of its sheet, and what stands below it. */
 function headOf(field: Amount, values: RecordingValues, bytes: number | null, machine: string): [string, string?] {
@@ -85,34 +59,9 @@ function headOf(field: Amount, values: RecordingValues, bytes: number | null, ma
     case 'keepAlerts':
       return ['Keep alerts for'];
     default:
-      return [`Keep ${nameOf(field, values).toLowerCase()} for`];
+      return [`Keep ${amountName(field, values).toLowerCase()} for`];
   }
 }
-
-/** The limits of what can be typed, as the agent has them. */
-function limitsOf(field: Amount, values: RecordingValues): string {
-  const { everySystem, keepRaw, keepMinute, keepQuarterHour } = values;
-  return {
-    maxSize: 'At least 10 MB',
-    keepRaw: `Up to ${period(keepMinute)} (every minute)`,
-    keepMinute: `From ${period(keepRaw)} (every ${period(everySystem)}) to ${period(keepQuarterHour)} (every 15 minutes)`,
-    keepQuarterHour: `From ${period(keepMinute)} (every minute) to 100 years`,
-    keepEvents: 'Up to 100 years',
-    keepAlerts: 'Up to 100 years',
-    everySystem: 'From 1 s to 10 min',
-    everyProcesses: 'From 1 s to 1 h',
-  }[field];
-}
-
-const SHOWN_THINGS: Record<Thing, { icon: IconName; title: string; second: string }> = {
-  containers: { icon: 'container', title: 'Containers', second: 'When one starts or stops' },
-  processes: { icon: 'running', title: 'Processes', second: 'Every process and what it used' },
-  traffic: { icon: 'network', title: 'Network use per program', second: 'And with which address' },
-  services: { icon: 'service', title: 'Services', second: 'When one starts, stops or fails' },
-  ports: { icon: 'ports', title: 'Open ports', second: 'When one opens or closes' },
-  temperatures: { icon: 'heat', title: 'Temperatures', second: 'Of all sensors' },
-  gpus: { icon: 'graphics', title: 'Graphics cards', second: 'Use, memory, temperature and power' },
-};
 
 const COUNTS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
 
@@ -201,7 +150,6 @@ function Current({ state, things }: { state: ReturnType<typeof useMachineState>;
         ) : undefined
       }
     >
-      {data && !online && state.status !== 'connecting' ? <AlertLine severity="connection" text={lostText(state)} /> : null}
       {/* A failed switch of the bar has no sheet to say it. */}
       {problem && !open ? <Result kind="wrong" text={problem} /> : null}
       {data ? (
@@ -212,7 +160,7 @@ function Current({ state, things }: { state: ReturnType<typeof useMachineState>;
         <Sheet>
           <View>
             {recording.error ? (
-              <Result kind="wrong" text={cleanText(recording.error, 300)} />
+              <Says text={cleanText(recording.error, 300)} onRetry={recording.reload} />
             ) : (
               [0, 1, 2, 3].map((row) => <WaitingRow key={row} />)
             )}
@@ -259,15 +207,15 @@ function Contents({
   const row = (field: Amount) => (
     <FactRow
       key={field}
-      name={nameOf(field, values)}
+      name={amountName(field, values)}
       second={
         isInFile(recording, field)
           ? 'In the config file'
           : values[field] !== before[field]
-            ? `Changed, comes with ${shown(field, before[field])}`
+            ? `Changed, comes with ${amountText(field, before[field])}`
             : undefined
       }
-      value={shown(field, values[field])}
+      value={amountText(field, values[field])}
       onPress={may ? () => onOpen({ sheet: 'field', field }) : undefined}
     />
   );
@@ -375,7 +323,7 @@ function Over({
     content = (
       <>
         {THINGS.map(([field]) => {
-          const { icon, title, second } = SHOWN_THINGS[field];
+          const { icon, title, second } = THING_WORDS[field];
           const inFile = isInFile(recording, field);
           return (
             <ListRow
@@ -451,7 +399,7 @@ function Over({
     );
   } else if (open.sheet === 'delete') {
     const { field, next } = open;
-    const question = questionOf(field, next, values, status, name);
+    const question = deleteQuestion(field, next, values, status, name);
     title = question.title;
     content = (
       <Question
@@ -464,12 +412,12 @@ function Over({
     const { field } = open;
     [title, sub] = headOf(field, values, status?.databaseBytes ?? null, name);
     if (isInFile(recording, field)) {
-      title = nameOf(field, values);
+      title = amountName(field, values);
       sub = undefined;
       content = (
         <>
-          <FactRow name="Now" value={shown(field, values[field])} />
-          <FactRow name="Comes with Pocketop" value={shown(field, COMES_WITH[field])} />
+          <FactRow name="Now" value={amountText(field, values[field])} />
+          <FactRow name="Comes with Pocketop" value={amountText(field, COMES_WITH[field])} />
           <NotAllowed
             title="In the config file"
             text="This value can only be changed there. On the machine, this command shows where the file is:"
@@ -504,37 +452,6 @@ function Over({
 
 const ACCESS = 'sudo usermod -aG docker pocketop\nsudo systemctl restart pocketop';
 
-/** The red question, with what is lost. */
-function questionOf(field: Kept, next: string, values: RecordingValues, status: Status | null, name: string) {
-  if (field === 'maxSize') {
-    return {
-      title: `At most ${shown(field, next)}?`,
-      text: `${status?.databaseBytes ? `${name} keeps ${size(status.databaseBytes)} now. ` : ''}What does not fit is deleted for good, details first: every ${period(values.everySystem)} older than 6 hours, then every minute older than 2 days, then every 15 minutes older than 30 days. A long history stays, with less detail.`,
-      action: 'Delete what does not fit',
-    };
-  }
-  const cut = Date.now() - periodMs(next)!;
-  const day = new Date(cut).getFullYear() === new Date().getFullYear() ? date(cut) : dateAndYear(cut);
-  const back = status?.oldest ? `, back to ${dateAndYear(status.oldest)}` : '';
-  const older = `On ${name}, only what is from ${day} on is kept. What is older is deleted for good.`;
-  const questions = {
-    keepRaw: {
-      title: `Keep every ${period(values.everySystem)} for ${period(next)}?`,
-      text: `On ${name}, the values of every ${period(values.everySystem)} before ${day} are deleted for good. The averages of every minute stay.`,
-      action: 'Delete older values',
-    },
-    keepMinute: {
-      title: `Keep every minute for ${period(next)}?`,
-      text: `On ${name}, the minutes before ${day} are deleted for good, and with them what each process used. The averages of 15 minutes stay${back}, with what each app used.`,
-      action: 'Delete older minutes',
-    },
-    keepQuarterHour: { title: `Keep every 15 minutes for ${period(next)}?`, text: older, action: 'Delete older averages' },
-    keepEvents: { title: `Keep events for ${period(next)}?`, text: older, action: 'Delete older events' },
-    keepAlerts: { title: `Keep alerts for ${period(next)}?`, text: older, action: 'Delete older alerts' },
-  };
-  return questions[field];
-}
-
 /** The steps of one time or size, and another one that is typed. */
 function Choice({
   field,
@@ -557,13 +474,6 @@ function Choice({
   const isSize = field === 'maxSize';
   const now = amountOf(field, values[field]);
   const usual = amountOf(field, before[field]);
-  // The steps, what comes with Pocketop and what is set, each amount once and the smallest first.
-  const options = new Map<number, string>();
-  for (const step of [...STEPS[field], before[field], values[field]]) {
-    const amount = amountOf(field, step);
-    if (amount !== null && !options.has(amount)) options.set(amount, step);
-  }
-
   const save = () => {
     const typed = isSize ? text.trim().toUpperCase() : text.trim().toLowerCase();
     onChoose(typed);
@@ -571,19 +481,17 @@ function Choice({
 
   return (
     <View>
-      {[...options]
-        .sort(([a], [b]) => a - b)
-        .map(([amount, step]) => (
-          <OptionRow
-            key={amount}
-            title={shown(field, step)}
-            second={amount === usual ? 'Comes with Pocketop' : undefined}
-            chosen={amount === now && !typing}
-            onPress={() => {
-              if (!busy) onChoose(step);
-            }}
-          />
-        ))}
+      {choicesOf(field, recording).map((step) => (
+        <OptionRow
+          key={step}
+          title={amountText(field, step)}
+          second={amountOf(field, step) === usual ? 'Comes with Pocketop' : undefined}
+          chosen={amountOf(field, step) === now && !typing}
+          onPress={() => {
+            if (!busy) onChoose(step);
+          }}
+        />
+      ))}
       {typing ? (
         <View>
           <Field

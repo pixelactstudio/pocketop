@@ -27,6 +27,13 @@ export type Battery = {
   watts: number | null;
   /** Until empty when discharging, until full when charging. */
   secondsLeft: number | null;
+  /**
+   * How much of its original capacity a full battery still holds, as a whole number from 0 to
+   * 100. Nothing when the system does not tell.
+   */
+  health: number | null;
+  /** How many charge cycles it has been through. Nothing when the battery does not count them. */
+  cycles: number | null;
 };
 
 export type BatteryState = "charging" | "discharging" | "full" | "idle";
@@ -40,6 +47,8 @@ export type Busiest = {
 
 /** Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID. */
 export type Call = { id: number; request: Request };
+
+export type Change = "started" | "ended" | "lastSeen" | "booted";
 
 export type Connection = {
   protocol: PortProtocol;
@@ -106,6 +115,15 @@ export type CrashImage = {
   size: number;
 };
 
+/** A program that is behind a finding. */
+export type Culprit = {
+  name: string;
+  /** Such as `300% of one core` or `8.5 MB/s`. */
+  now: string;
+  /** Its average in the week before, in the same form. */
+  usual: string;
+};
+
 export type Device = {
   id: string;
   name: string;
@@ -114,6 +132,11 @@ export type Device = {
   paired: number;
   lastSeen: number | null;
   online: boolean;
+  /**
+   * The name under `people` in the config file, for a device that is not paired and comes in
+   * because of whose it is.
+   */
+  person: string | null;
 };
 
 export type Disk = {
@@ -130,6 +153,33 @@ export type Disk = {
    * where there is no fixed number.
    */
   inodesUsedPercent?: number | null;
+  /**
+   * What the drives below say about themselves. Missing when it is not known, which does not
+   * mean that they are well.
+   */
+  health?: DiskHealth | null;
+};
+
+/** The health of the drives that a disk is on (SMART). */
+export type DiskHealth = {
+  /**
+   * What the system calls the drives that the values are about, such as `nvme0n1`: those that
+   * fail, or all when none does.
+   */
+  drives: Array<string>;
+  /** A drive says that it is failing, or about to. */
+  failing: boolean;
+  /**
+   * Percent of the life of an SSD that is used, as its maker counts it. It can pass 100. The
+   * highest one of several drives.
+   */
+  wearPercent?: number | null;
+  /** Hours in use. The most of several drives. */
+  hours?: number | null;
+  /** How often an NVMe drive could not read data that it had stored. */
+  mediaErrors?: number | null;
+  /** Sectors of a SATA drive that are broken or could not be read. */
+  badSectors?: number | null;
 };
 
 /** Something that happened, as opposed to something that was measured. */
@@ -137,12 +187,13 @@ export type Event = {
   time: number;
   kind: EventKind;
   severity: Severity;
-  /** The service, container, port, rule or device it is about. */
+  /** The service, container, port, rule, device or program it is about. */
   subject: string;
   message: string;
   /**
    * For an alert: which disk, sensor, process or service. The rule is in `subject`. Missing
-   * for alerts that were recorded before this was kept.
+   * for alerts that were recorded before this was kept. For a program that crashed or was
+   * killed: its container, or else its service, if it has one.
    */
   about: string | null;
 };
@@ -155,12 +206,29 @@ export type EventKind =
   | "alertFiring"
   | "alertResolved"
   | "device"
-  | "action";
+  | "action"
+  | "crash"
+  | "outOfMemory";
 
 export type Fan = {
   label: string;
   /** Turns per minute. */
   rpm: number;
+};
+
+/** One reading, compared with what is usual on this machine. */
+export type Finding = {
+  metric: Metric;
+  /** Such as `The processor was 75% busy`. */
+  says: string;
+  /** What it stays below for 95% of the time, such as `19%`. */
+  usual: string;
+  /**
+   * The programs that use so much more than usual that they matter, at most three. They are
+   * known for a metric, not for each disk or interface, so they are on its last finding.
+   * Findings with the same programs behind them list them once.
+   */
+  programs: Array<Culprit>;
 };
 
 export type Gpu = {
@@ -193,6 +261,15 @@ export type HistoryQuery = {
 
 /** The name that belongs to an address, as the machine finds it. */
 export type HostName = { address: string; name: string | null };
+
+export type LeftOut = {
+  starts: number;
+  ends: number;
+  /** Of the programs that often run, those that started most, at most five. */
+  often: Array<Often>;
+  /** Events that did not fit in `events`: the least severe, furthest from the moment. */
+  events: number;
+};
 
 export type LogLine = {
   /** Unix milliseconds. */
@@ -260,6 +337,8 @@ export type Message =
       agent: boolean;
       /** Why the agent cannot be used, when it is there but does not work. */
       problem: string | null;
+      /** See [`LEVEL`]. Missing from an older version. */
+      level: number | null;
     };
 
 /** A number the machine reports. One metric can have several readings, one per label. */
@@ -277,6 +356,8 @@ export type Metric =
   | "disk.write_rate"
   | "disk.busy_percent"
   | "disk.inodes_used_percent"
+  | "disk.failing"
+  | "disk.wear_percent"
   | "network.down_rate"
   | "network.up_rate"
   | "temperature.celsius"
@@ -287,7 +368,9 @@ export type Metric =
   | "fan.rpm"
   | "battery.percent"
   | "battery.watts"
-  | "battery.discharging";
+  | "battery.discharging"
+  | "battery.health_percent"
+  | "battery.cycles";
 
 /**
  * Which metrics to collect. Everything is off by default, so a caller pays only for what it
@@ -327,11 +410,28 @@ export type Network = {
   addresses?: Array<string> | null;
 };
 
+export type Often = { name: string; starts: number };
+
 export type Pairing = {
   /** Works once. The QR code shows the same text. */
   link: string;
   /** Unix milliseconds. */
   expires: number;
+};
+
+export type PairingNetwork = {
+  route: Route;
+  /** `tailscale`, `lan` or the name of an interface, as `pair` takes it. */
+  name: string;
+  /** Of this machine, without a port. */
+  address: string;
+};
+
+export type PairingOptions = {
+  /** False when the config file turns access for devices off. */
+  enabled: boolean;
+  /** The networks a device can use right now, the best one first. */
+  networks: Array<PairingNetwork>;
 };
 
 export type Permissions = {
@@ -345,6 +445,8 @@ export type Permissions = {
   logs: boolean;
   /** Change what is recorded and for how long. */
   settings: boolean;
+  /** Let other devices in, with at most its own rights, and remove such devices. */
+  invite: boolean;
 };
 
 export type Point = {
@@ -468,6 +570,35 @@ export type Program = {
   upRate: number | null;
 };
 
+/**
+ * Programs that started or ended together: those of one container or service, or else
+ * processes of one program.
+ */
+export type ProgramChange = {
+  /** Of the first one. For starts and exact ends it is known to the second. */
+  time: number;
+  change: Change;
+  /**
+   * The ones that run rarely first, then by start. At most three, or eight for a new
+   * container.
+   */
+  names: Array<string>;
+  /** Processes, including those that are not named. */
+  count: number;
+  service: string | null;
+  container: string | null;
+  /**
+   * Nothing of this container ran in the week before. Only said with a day or more of
+   * single processes before the range.
+   */
+  newContainer: boolean;
+  /**
+   * For a start: when one like it, of the same program, service and container, ended or
+   * was last seen, at most a minute before.
+   */
+  before: number | null;
+};
+
 export type Reading = {
   metric: Metric;
   /** Which disk, interface, sensor or core. Empty when there is only one. */
@@ -574,8 +705,11 @@ export type Reply =
   | { type: "logActivity"; value: Array<LogMinute> }
   | { type: "names"; value: Array<HostName> }
   | { type: "recording"; value: Recording }
+  | { type: "why"; value: Why }
+  | { type: "whyAt"; value: WhyAt }
   | { type: "telemetry"; value: Telemetry }
   | { type: "telemetryReport"; value: string }
+  | { type: "pairingOptions"; value: PairingOptions }
   | { type: "pairing"; value: Pairing }
   | { type: "devices"; value: Array<Device> }
   | { type: "processDetails"; value: ProcessDetails }
@@ -609,6 +743,8 @@ export type Request =
   | { type: "alertRules" }
   | { type: "receivers" }
   | { type: "recording" }
+  | { type: "why" }
+  | { type: "whyAt"; time: number }
   | {
       type: "setRecording";
       /** All values as the client got them. */
@@ -641,7 +777,14 @@ export type Request =
   | { type: "used"; what: Array<string> }
   | { type: "crashed"; crash: Crash }
   | { type: "testReceiver"; name: string }
-  | { type: "pair"; route: Route | null; permissions: Permissions }
+  | { type: "pairingOptions" }
+  | {
+      type: "pair";
+      route: Route | null;
+      /** Names from `pairingOptions`. They count more than `route`. */
+      networks?: Array<string> | null;
+      permissions: Permissions;
+    }
   | { type: "devices" }
   | { type: "setPermissions"; device: string; permissions: Permissions }
   | { type: "revoke"; device: string };
@@ -675,6 +818,8 @@ export type Run = {
   started: number;
   /** Nothing while it still runs. */
   ended: number | null;
+  /** Whether it ended right then. Otherwise it was seen for the last time then, and ended later. */
+  exact: boolean;
   cpuMs: number;
   memoryPeak: number;
 };
@@ -744,6 +889,11 @@ export type Status = {
   addresses: Array<string>;
   /** What is missing and why, such as network use per process without permission. */
   problems: Array<string>;
+  /**
+   * SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+   * when access for devices is off, and from an older agent.
+   */
+  fingerprint: string | null;
   /**
    * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
    * follow it. Missing when the machine does not know, and from an older agent.
@@ -837,4 +987,46 @@ export type UsageTotal = {
   writtenBytes: number;
   downBytes: number;
   upBytes: number;
+};
+
+/** What the machine does out of the ordinary: the last 10 minutes against the week before. */
+export type Why = {
+  /** False when nothing was recorded in the last 10 minutes. */
+  recorded: boolean;
+  /**
+   * From how much history the usual comes, in milliseconds. Under an hour, nothing is
+   * compared.
+   */
+  known: number;
+  unusual: Array<Finding>;
+  /** How the processor and the memory did, as far as that is not unusual. */
+  ordinary: Array<Finding>;
+};
+
+/**
+ * What happened around a moment in the past: five minutes before it and five after. It
+ * holds facts that are close in time, and does not say that one caused another. Lines of
+ * the log are not part of it, see `logs`.
+ */
+export type WhyAt = {
+  range: TimeRange;
+  /**
+   * From when on single processes are kept, or nothing without any before the end of
+   * `range`. `programs` says nothing about an earlier time. With less than a day of them
+   * before `range`, it is not known well which programs rarely run.
+   */
+  processesSince: number | null;
+  /** Times in the range in which nothing was recorded, such as while the machine was off. */
+  gaps: Array<TimeRange>;
+  /**
+   * Oldest first, without ports and paired devices. When the range ends in a gap, the
+   * events of the agent that say how the gap ended are last, although they are later.
+   */
+  events: Array<Event>;
+  /** Starts and ends of programs that rarely run, oldest first. */
+  programs: Array<ProgramChange>;
+  /** The starts and ends that are not in `programs`. Threads of the kernel do not count. */
+  leftOut: LeftOut;
+  /** The load in the range compared with the week before it, as in `why`. */
+  why: Why;
 };

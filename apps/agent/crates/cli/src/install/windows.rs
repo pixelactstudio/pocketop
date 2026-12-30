@@ -77,7 +77,7 @@ use windows_service::service::{
 };
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
-use super::{advice, confirm_purge, search_path};
+use super::{Docker, advice, confirm_purge, search_path, shortcut};
 use crate::{Result, client, update};
 
 pub const AGENT: &str = "pocketop";
@@ -156,7 +156,12 @@ impl Places {
     }
 }
 
-pub fn install(helper: bool) -> Result {
+pub fn install(helper: bool, owner: Option<&str>) -> Result {
+    if owner.is_some() {
+        return Err(
+            "--owner is not used on Windows: whoever runs `install` can use the agent".into(),
+        );
+    }
     let manager = manager(if helper {
         "install --helper"
     } else {
@@ -196,8 +201,11 @@ pub fn install(helper: bool) -> Result {
     client::run(client::wait_for_agent())?;
     println!(
         "\nThe agent is running. Your user and administrators can use it.\n\
-         Open a new terminal and run `pocketop` for the interface."
+         Open a new terminal and run `pocketop` for the interface.\n\
+         It first asks what you want to set up."
     );
+    // `uninstall` removes it with the folder.
+    shortcut::add(&places.program_dir.join("pkt.exe"), &places.program);
     Ok(())
 }
 
@@ -263,6 +271,10 @@ pub fn uninstall(purge: bool) -> Result {
         confirm_purge(&[&places.config_dir.display().to_string()])?;
     }
     remove_updates(&places)?;
+    // Of this account only. It runs the program too, which could then not be removed.
+    if let Err(error) = pocketop_web::turn_off(true) {
+        println!("Could not turn off the page that starts with your login: {error}");
+    }
     for name in [HELPER, AGENT] {
         stop_service(&manager, name)?;
     }
@@ -383,6 +395,16 @@ fn remove_updates(places: &Places) -> Result {
         println!("remove the scheduled task {UPDATES}");
         places.run("schtasks.exe", &["/Delete", "/TN", UPDATES, "/F"])?;
     }
+    Ok(())
+}
+
+/// Only administrators and the group `docker-users` can use the pipe of Docker, and the account of a
+/// service is in neither.
+pub fn docker() -> Docker {
+    Docker::Absent
+}
+
+pub fn allow_docker() -> Result {
     Ok(())
 }
 

@@ -73,7 +73,7 @@ test("every page of the docs is a Markdown file that can be read alone", () => {
 
     const page = pages.get(`/docs/${name}`.replace(/(\/index)?\.md$/, ""))!;
     assert.match(page, /<button[^>]*>(<svg.*?<\/svg>)?Copy Markdown/, name);
-    assert.ok(page.includes("Open in …</button>"), name);
+    assert.match(page, /<button[^>]*>Open in<svg/, name);
   }
 });
 

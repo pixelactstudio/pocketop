@@ -277,9 +277,13 @@ function install() {
   console.log(succeeds(asRoot(resolve(built), ["install"])));
   if (windows) {
     const now = searchPath();
+    const short = run("C:\\Program Files\\pocketop\\pkt.exe", ["--version"]);
+    check("pkt is short for it", short.status === 0, short.text);
     const there = now.startsWith(searchPathBefore) && now.endsWith("C:\\Program Files\\pocketop");
     return check("it is in the search path", there, now);
   }
+  const short = succeeds(run("readlink", ["/usr/local/bin/pkt"]));
+  check("pkt is short for it", short === paths.program, short);
   const owner = (path, format) => succeeds(run("sudo", ["stat", "-c", format, path]));
   const me = succeeds(run("id", ["-un"]));
   const socket = owner(paths.socket, "%U %a");
@@ -468,6 +472,9 @@ async function records() {
     const series = await ask({ type: "history", query });
     return metrics.every((metric) => series.some((s) => s.metric === metric && s.points.length > 1));
   });
+  const clock = new Date();
+  const look = pocketop("why", "--at", `${clock.getHours()}:${clock.getMinutes()}`);
+  check("what happened a moment ago", look.text.includes("Each line is a fact"), look.text);
 }
 
 /** The test opens the interface in a real terminal, and finds the agent by itself. */
@@ -487,7 +494,9 @@ async function devices() {
     await until("the agent is back", async () => (await ask({ type: "status" })).address);
   }
   const device = await (foreground ? pair() : pair("--lan", "--allow-kill", "--allow-services"));
-  check("it is in the list", succeeds(pocketop("devices", "list")).includes(device.id));
+  check("it is in the list", succeeds(pocketop("devices")).includes(device.id));
+  const unnamed = pocketop("devices", "allow");
+  check("without a terminal, it asks nothing", unnamed.status === 1 && unnamed.text.includes("--kill"), unnamed.text);
   const status = await device.call({ type: "status" });
   check("it sees the status", status.type === "status", JSON.stringify(status));
   const forbidden = await device.call({ type: "devices" });
@@ -498,6 +507,11 @@ async function devices() {
   await closeLook(device);
   if (!foreground) {
     await actions(device);
+    succeeds(pocketopAsRoot("devices", "allow", device.id, "--alerts"));
+    succeeds(pocketopAsRoot("devices", "deny", device.id, "--kill"));
+    const [{ permissions }] = await ask({ type: "devices" });
+    const isRight = permissions.alerts && permissions.services && !permissions.kill;
+    check("rights are given and taken one by one", isRight, JSON.stringify(permissions));
     await allow(device, "--alerts");
     const changed = await device.call(change);
     check("it changes alerts once it may", changed.type === "done", JSON.stringify(changed));
@@ -527,6 +541,8 @@ async function closeLook(device) {
   check("a close look at a process", isRight, JSON.stringify(details));
   const other = await device.call({ ...look, started: own.started - 100 });
   check("but not at one that is gone", other.type === "failed", JSON.stringify(other));
+  const around = await device.call({ type: "whyAt", time: Date.now() });
+  check("and at what happened", around.type === "whyAt", JSON.stringify(around));
 
   // The file with the names of this machine knows it, on most machines.
   const names = await device.call({ type: "names", addresses: ["127.0.0.1", "other", "192.0.2.1"] });
@@ -649,7 +665,7 @@ async function allow(device, ...permissions) {
   // To take rights away needs none.
   const as = permissions.length > 0 ? pocketopAsRoot : pocketop;
   const { closed } = device;
-  succeeds(as("devices", "allow", device.id, ...permissions));
+  succeeds(as("devices", "allow", device.id, "--only", ...permissions));
   const devices = await ask({ type: "devices" });
   // Nothing happens when they are the same as before.
   if (devices.find(({ id }) => id === device.id).online) return;
@@ -732,7 +748,7 @@ async function uninstall() {
     for (const name of ["pocketop", "pocketop-helper"]) check(`no service ${name}`, !service(name));
     const places = windows
       ? ["C:\\Program Files\\pocketop", "C:\\Users\\pocketop"]
-      : [paths.program, "/run/pocketop", "/run/pocketop-helper"];
+      : [paths.program, "/usr/local/bin/pkt", "/run/pocketop", "/run/pocketop-helper"];
     for (const place of places) check(`no ${place}`, !there(place));
   };
 

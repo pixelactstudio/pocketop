@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use pocketop_config::{Period, Size};
 use pocketop_core::{
-    GroupBy, HistoryQuery, Metric, ProcessUsage, Reading, RemoteUsage, Run, Scan, TimeRange,
-    UsageQuery, UsageTotal,
+    GroupBy, HistoryQuery, Metric, ProcessEnd, ProcessUsage, Reading, RemoteUsage, Run, Scan,
+    TimeRange, UsageQuery, UsageTotal,
 };
 
 use super::*;
@@ -69,7 +69,7 @@ fn process(pid: u32, name: &str) -> ProcessUsage {
         pid,
         started: START as u64 / 1000 - 1000,
         name: name.into(),
-        command: format!("/usr/bin/{name} --run"),
+        command: format!("/usr/bin/{name} --run").into(),
         user: "me".into(),
         ..ProcessUsage::default()
     }
@@ -84,6 +84,7 @@ fn scan(start: i64, end: i64, processes: Vec<ProcessUsage>) -> Sample {
             end,
             processes,
             remotes: Vec::new(),
+            ended: Vec::new(),
         }),
         ..Sample::default()
     }
@@ -176,9 +177,9 @@ impl Machine {
         let processes = (0..processes)
             .map(|pid| ProcessUsage {
                 memory: random.below(64) * random.below(64) * random.below(1024) * 4096,
-                service: pid.is_multiple_of(3).then(|| format!("unit-{}.service", pid / 9)),
+                service: pid.is_multiple_of(3).then(|| format!("unit-{}.service", pid / 9).into()),
                 parent: Some(1),
-                command: format!("/usr/lib/app-{}/bin/app --type=worker --id={pid} --config /etc/app/config.toml", pid / 3),
+                command: format!("/usr/lib/app-{}/bin/app --type=worker --id={pid} --config /etc/app/config.toml", pid / 3).into(),
                 ..process(pid + 1, &format!("app-{}", pid / 3))
             })
             .collect::<Vec<_>>();
@@ -240,7 +241,7 @@ impl Machine {
                 cpu_ms: random.below(900),
                 written_bytes: random.below(1 << 20),
                 memory: random.below(20_000) * 4096,
-                command: format!("/usr/bin/{name} -O2 -std=c++20 -I/usr/include -Isrc -DNDEBUG -fPIC -Wall -Wextra -c src/module/file-{}.cpp -o target/file.o", self.next_pid),
+                command: format!("/usr/bin/{name} -O2 -std=c++20 -I/usr/include -Isrc -DNDEBUG -fPIC -Wall -Wextra -c src/module/file-{}.cpp -o target/file.o", self.next_pid).into(),
                 ..process(self.next_pid, name)
             });
             self.next_pid += 1;
@@ -249,7 +250,7 @@ impl Machine {
         for process in &processes {
             let one = Usage::of(process, 1).amounts;
             sum = std::array::from_fn(|index| sum[index] + one[index]);
-            *self.by_app.entry(process.name.clone()).or_default() += process.cpu_ms;
+            *self.by_app.entry(process.name.to_string()).or_default() += process.cpu_ms;
         }
         self.recorded.push((end, sum));
         let remotes = (0..self.remotes)
@@ -275,6 +276,7 @@ impl Machine {
             end,
             processes,
             remotes,
+            ended: Vec::new(),
         }
     }
 
@@ -460,6 +462,8 @@ fn rows_expire_by_age_and_nothing_stays_behind() {
     assert_eq!(quarters, count(&store, "metrics_quarter"));
     let raw = count(&store, "metrics_raw");
     assert!((360..=540).contains(&raw), "an hour: {raw}");
+    let newest = store.newest().unwrap().unwrap();
+    assert!((end - HOUR..=end).contains(&newest));
     let oldest = store.oldest().unwrap().unwrap();
     assert!((end - 49 * HOUR..=end - 47 * HOUR).contains(&oldest));
     // Processes go with the minutes.
@@ -808,7 +812,12 @@ fn processes_at_any_moment() {
 #[test]
 fn bursts_are_bounded_and_still_add_up() {
     let directory = Directory::new("burst");
-    let mut store = directory.open(&short_limits(2));
+    // Fewer than the machine has, so that some are cut.
+    let limits = History {
+        names: 512,
+        ..short_limits(2)
+    };
+    let mut store = directory.open(&limits);
     let mut machine = Machine::new(700, 650, 3000, 400);
     machine.run(&mut store, START + 32 * MINUTE);
 
@@ -827,6 +836,66 @@ fn bursts_are_bounded_and_still_add_up() {
         })
         .unwrap();
     assert!(largest < 12_000, "{largest}");
+}
+
+#[test]
+fn the_config_says_how_many_are_listed_by_name() {
+    /// Processes, apps and addresses in the newest row of a table.
+    fn listed(store: &Store, table: &str) -> [usize; 3] {
+        let sql = format!("SELECT data FROM {table} ORDER BY id DESC LIMIT 1");
+        let data: Vec<u8> = store.db.query_row(&sql, [], |row| row.get(0)).unwrap();
+        let mut listed = [0; 3];
+        crate::blob::read_totals(&data, |item| {
+            listed[match item {
+                crate::blob::Item::Process(..) => 0,
+                crate::blob::Item::App(..) => 1,
+                crate::blob::Item::Remote(..) => 2,
+            }] += 1;
+        })
+        .unwrap();
+        listed
+    }
+
+    for names in [64, 3000] {
+        let directory = Directory::new(&format!("names-{names}"));
+        let limits = History {
+            names,
+            ..History::default()
+        };
+        let mut store = directory.open(&limits);
+        let processes = (1..=8000).map(|pid| ProcessUsage {
+            cpu_ms: pid.into(),
+            ..process(pid, &format!("app-{pid}"))
+        });
+        let mut sample = scan(START, START + 30 * SECOND, processes.collect());
+        sample
+            .scan
+            .as_mut()
+            .unwrap()
+            .remotes
+            .extend((0..2000u32).map(|host| RemoteUsage {
+                name: "browser".into(),
+                address: Ipv4Addr::from(0x0101_0000 + host).into(),
+                down_bytes: host.into(),
+                up_bytes: 1,
+            }));
+        store.record(sample);
+        // Ends the quarter hour.
+        store.record(scan(START + 15 * MINUTE, START + 16 * MINUTE, Vec::new()));
+        store.flush().unwrap();
+
+        // "other" can come on top, so one more.
+        let about = |wanted: usize, found: usize| (wanted..=wanted + 1).contains(&found);
+        let [processes, apps, addresses] = listed(&store, "scan_minute");
+        assert_eq!(processes, names);
+        assert!(about(names / 2, apps), "{apps}");
+        assert!(about(names / 5, addresses), "{addresses}");
+        let [processes, apps, _] = listed(&store, "scan_quarter");
+        assert_eq!(processes, 0);
+        assert!(about(names / 2, apps), "{apps}");
+        let totals = store.usage(ALL, GroupBy::App, None).unwrap();
+        assert_eq!(amounts(&totals)[0], (1..=8000).sum::<u64>());
+    }
 }
 
 #[test]
@@ -934,6 +1003,7 @@ fn runs_go_from_start_to_end() {
         pid: 1,
         started: START - 1_000_000,
         ended: None,
+        exact: false,
         cpu_ms: 8_000,
         memory_peak: memory(79),
     };
@@ -941,6 +1011,7 @@ fn runs_go_from_start_to_end() {
         pid: 2,
         started: START - 500_000,
         ended: Some(START + 5 * MINUTE),
+        exact: false,
         cpu_ms: 1_000,
         memory_peak: memory(9),
     };
@@ -950,6 +1021,94 @@ fn runs_go_from_start_to_end() {
     assert_eq!(store.runs(ALL, "server", 1).unwrap(), [second]);
     assert!(store.runs(ALL, "server", 0).unwrap().is_empty());
     assert!(store.runs(ALL, "nothing", 9).unwrap().is_empty());
+}
+
+#[test]
+fn an_end_is_exact_only_when_somebody_saw_it() {
+    let directory = Directory::new("ends");
+    let mut store = directory.open(&short_limits(2));
+    let at = |scan: i64| START + scan * 30 * SECOND;
+    let seen = ["crashed", "ended", "busy"];
+    let processes = |count: usize| {
+        let all = (1..).zip(seen).take(count);
+        all.map(|(pid, name)| process(pid, name)).collect()
+    };
+    store.record(scan(at(0), at(1), processes(3)));
+    store.flush().unwrap();
+    let mut second = scan(at(1), at(2), processes(0));
+    // It did something in the time before it ended, so the scan has it.
+    let ended = second.scan.as_mut().unwrap();
+    ended.processes.push(ProcessUsage {
+        cpu_ms: 100,
+        ..process(3, "busy")
+    });
+    let end = |pid, time| ProcessEnd {
+        pid,
+        started: process(pid, "").started,
+        time,
+    };
+    // Nobody has seen the last one before.
+    ended.ended = vec![end(1, at(1) + 4_321), end(3, at(1) + 5), end(7, at(1))];
+    store.record(second);
+    store.record(scan(at(2), at(3), vec![process(4, "other")]));
+    store.flush().unwrap();
+
+    let last = |store: &Store, name| {
+        let runs = store.runs(ALL, name, 9).unwrap();
+        assert_eq!(runs.len(), 1, "{name}");
+        (runs[0].ended, runs[0].exact)
+    };
+    assert_eq!(last(&store, "crashed"), (Some(at(1) + 4_321), true));
+    assert_eq!(last(&store, "busy"), (Some(at(1) + 5), true));
+    assert_eq!(last(&store, "ended"), (Some(at(1)), false));
+    assert_eq!(last(&store, "other"), (None, false));
+
+    // The machine went off, and another agent goes on later.
+    drop(store);
+    let mut store = directory.open(&short_limits(2));
+    store.record(scan(at(100), at(101), Vec::new()));
+    store.flush().unwrap();
+    assert_eq!(last(&store, "other"), (Some(at(3)), false));
+}
+
+#[test]
+fn what_started_and_ended_in_a_range_and_where_nothing_was_recorded() {
+    let directory = Directory::new("lived");
+    let mut store = directory.open(&short_limits(2));
+    let at = |scan: i64| START + scan * 30 * SECOND;
+    assert_eq!(store.processes_since().unwrap(), None);
+    let new = ProcessUsage {
+        started: at(1) as u64 / 1000,
+        ..process(2, "new")
+    };
+    store.record(scan(
+        at(0),
+        at(1),
+        vec![process(1, "old"), process(3, "shell")],
+    ));
+    // Also while it still waits in memory.
+    assert_eq!(store.processes_since().unwrap(), Some(at(0)));
+    // The same process as before under another name, which is no end.
+    let changed = process(3, "editor");
+    store.record(scan(at(1), at(2), vec![process(1, "old"), new, changed]));
+    store.flush().unwrap();
+    // Off for a while.
+    let still = vec![process(1, "old"), process(3, "editor")];
+    store.record(scan(at(10), at(11), still));
+    store.flush().unwrap();
+
+    assert_eq!(store.processes_since().unwrap(), Some(at(0)));
+    let lived = store.lived(range(at(1), at(8)), 100).unwrap();
+    assert_eq!(lived.len(), 1, "{lived:?}");
+    assert_eq!((lived[0].name.as_str(), lived[0].started), ("new", at(1)));
+    assert_eq!((lived[0].ended, lived[0].exact), (Some(at(2)), false));
+    let gap = Gap {
+        range: range(at(2), at(10)),
+        scanned: at(2),
+    };
+    assert_eq!(store.gaps(range(at(0), at(11))).unwrap(), [gap]);
+    let starts = store.starts(range(at(0), at(8))).unwrap();
+    assert_eq!(starts[&("new".to_owned(), String::new())], 1);
 }
 
 /// Records two processes that run all the time, with a clock that is wrong by some time for a while
@@ -1183,7 +1342,7 @@ fn secrets_never_reach_the_disk() {
 #[test]
 fn long_commands_lose_their_middle() {
     let command = format!("java {} Main", "ä".repeat(5000));
-    let short = shorten(&command);
+    let short = shorten(command.into());
     assert!(short.len() <= MAX_COMMAND, "{}", short.len());
     assert!(short.starts_with("java ä") && short.ends_with("ä Main"));
 }
@@ -1376,7 +1535,7 @@ fn what_devices_did_stays_for_a_month() {
 }
 
 #[test]
-fn an_older_file_keeps_its_events_and_gets_the_new_column() {
+fn an_older_file_keeps_its_records_and_gets_the_new_columns() {
     let directory = Directory::new("migration");
     let db = Connection::open(directory.file()).unwrap();
     db.execute_batch(MIGRATIONS[0]).unwrap();
@@ -1387,9 +1546,21 @@ fn an_older_file_keeps_its_events_and_gets_the_new_column() {
         rusqlite::params![old.time, old.subject, old.message],
     )
     .unwrap();
+    db.execute(
+        "INSERT INTO app VALUES ('server', 1, ?1)",
+        rusqlite::params![START],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO session VALUES (1, 7, ?1, 1, 1, NULL, ?2, ?3)",
+        rusqlite::params![START / 1000, START, START + MINUTE],
+    )
+    .unwrap();
     drop(db);
 
     let mut store = directory.open(&History::default());
+    let run = &store.runs(ALL, "server", 9).unwrap()[0];
+    assert_eq!((run.ended, run.exact), (Some(START + MINUTE), false));
     let new = Event {
         about: Some("/home".into()),
         ..event(START + 1, EventKind::AlertFiring)
@@ -1401,6 +1572,98 @@ fn an_older_file_keeps_its_events_and_gets_the_new_column() {
     drop(store);
     let store = directory.open(&History::default());
     assert_eq!(store.events(ALL, &[], 9).unwrap(), both);
+}
+
+/// Events straight into the table, because recording this many takes too long.
+fn insert_events(store: &Store, kind: EventKind, count: u32) {
+    let sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3)
+        INSERT INTO event (time, kind, severity, subject, message)
+        SELECT ?1, ?2, 0, 'a-container-of-some-kind', 'a-container-of-some-kind restarted ' || i
+        FROM n";
+    let values = rusqlite::params![START, crate::kind_code(kind), count];
+    store.db.execute(sql, values).unwrap();
+}
+
+fn events_of(store: &Store, kind: EventKind) -> i64 {
+    let code = crate::kind_code(kind);
+    count(store, &format!("event WHERE kind = {code}"))
+}
+
+/// Writes, and looks for what has to go.
+fn expire(store: &mut Store, limits: &History) {
+    store.set_limits(limits);
+    store.record(reading(START, START + SECOND, 1.0));
+    store.flush().unwrap();
+}
+
+#[test]
+fn other_events_do_not_push_out_what_devices_did() {
+    let directory = Directory::new("trail-limit");
+    let limits = History::default();
+    let mut store = directory.open(&limits);
+    store.record_event(event(START, EventKind::Action));
+    store.flush().unwrap();
+
+    insert_events(&store, EventKind::Container, 100_005);
+    expire(&mut store, &limits);
+    assert_eq!(events_of(&store, EventKind::Action), 1);
+    assert_eq!(events_of(&store, EventKind::Container), 100_000);
+
+    // The trail has a limit too, and the other events do not feel it.
+    insert_events(&store, EventKind::Device, 100_005);
+    expire(&mut store, &limits);
+    let trail = events_of(&store, EventKind::Device) + events_of(&store, EventKind::Action);
+    assert_eq!(trail, 100_000);
+    assert_eq!(events_of(&store, EventKind::Action), 0, "the oldest goes");
+    assert_eq!(events_of(&store, EventKind::Container), 100_000);
+
+    // Also in memory, while nothing can be written.
+    store.record_event(event(START, EventKind::Action));
+    for _ in 0..MAX_WAITING_EVENTS + 5 {
+        store.record_event(event(START, EventKind::Container));
+    }
+    assert_eq!(store.waiting_events.len(), MAX_WAITING_EVENTS);
+    assert_eq!(store.waiting_events[0].kind, EventKind::Action);
+}
+
+#[test]
+fn only_a_flood_of_events_is_removed_for_the_size() {
+    let directory = Directory::new("flood");
+    let limits = History {
+        max_size: Size(10 * MB),
+        ..History::default()
+    };
+    let mut store = directory.open(&History::default());
+    insert_events(&store, EventKind::Action, 100);
+    insert_events(&store, EventKind::Container, 90_000);
+    for _ in 0..3 {
+        expire(&mut store, &limits);
+    }
+    assert!(store.size() <= 10 * MB, "{}", store.size());
+    assert_eq!(events_of(&store, EventKind::Action), 100);
+    let others = events_of(&store, EventKind::Container);
+    assert!(others > 0 && others < 90_000, "{others}");
+
+    // And when nothing but the trail is left to take, the limit still holds.
+    insert_events(&store, EventKind::Action, 90_000);
+    for _ in 0..3 {
+        expire(&mut store, &limits);
+    }
+    assert!(store.size() <= 10 * MB, "{}", store.size());
+    assert_eq!(events_of(&store, EventKind::Container), 0);
+    let trail = events_of(&store, EventKind::Action);
+    assert!((10_000..90_100).contains(&trail), "{trail}");
+
+    // The newest of it stay even when the limit cannot be kept without them.
+    let impossible = History {
+        max_size: Size(0),
+        ..limits
+    };
+    for _ in 0..3 {
+        expire(&mut store, &impossible);
+    }
+    assert_eq!(events_of(&store, EventKind::Action), 10_000);
+    check_file(&store);
 }
 
 #[test]
@@ -1550,8 +1813,24 @@ mod measurements {
             resident()
         );
         print_tables(&store);
+        let apps = store.usage(ALL, GroupBy::App, None).unwrap();
+        let other = apps.iter().find(|total| total.name == "other");
+        println!(
+            "  CPU time in \"other\": {:.1}%",
+            100.0 * other.map_or(0, |total| total.cpu_ms) as f64 / amounts(&apps)[0] as f64
+        );
         print_times(&store, 1, machine.time);
         print_times(&store, days, machine.time);
+    }
+
+    #[test]
+    #[ignore = "a measurement that takes minutes"]
+    fn servers_with_many_processes() {
+        for processes in [500, 5000] {
+            let mut machine = Machine::new(processes, processes as usize / 2, 40, 200);
+            machine.readings = 150;
+            record_days(&format!("server-{processes}"), machine, 1);
+        }
     }
 
     #[test]

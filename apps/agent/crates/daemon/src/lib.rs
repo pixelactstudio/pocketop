@@ -4,11 +4,13 @@
 //! serves the clients. Alone, the agent wakes up only for the first two.
 
 mod agent;
+pub mod around;
 mod busiest;
 mod changes;
 mod clients;
 mod collecting;
 mod history;
+mod last_run;
 mod names;
 mod outside;
 mod own;
@@ -22,7 +24,9 @@ mod telemetry;
 mod tests;
 mod totals;
 pub mod updates;
+pub mod why;
 
+pub use last_run::shutting_down;
 pub use own::system_name;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -40,6 +44,7 @@ use agent::Agent;
 use clients::Watched;
 use collecting::{Command, Outputs, Settings, Worker};
 use history::History;
+use last_run::LastRun;
 use own::Own;
 use pocketop_core::log;
 use problems::Problems;
@@ -52,7 +57,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 ///
 /// Paths come from `pocketop_config::{path, state_dir}` and `pocketop_ipc::address`.
 pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
-    keep_heap_small();
+    pocketop_lean::keep_heap_small();
     // First, because two agents must not write to one database.
     let server = match Server::open().await {
         Err(error) if error.kind() == io::ErrorKind::AddrInUse => return Err(error),
@@ -80,10 +85,12 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     let with_edits = edits.apply(&config);
 
     let host_name = pocketop_core::host_name();
+    let (last_run, since) = LastRun::open(&state, own::uptime());
     let history = History::start(
         state.join("history.db"),
         &config,
         own::uptime(),
+        since,
         problems.clone(),
     );
     let telemetry = Telemetry::open(&state, &with_edits, has_mistake, &host_name, own::uptime());
@@ -95,7 +102,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     let (alerts, alert_updates) = watch::channel(Vec::new());
     let (rules, rule_updates) = watch::channel(Vec::new());
     let (receivers, receiver_updates) = watch::channel(Vec::new());
-    let (remote, remote_updates) = watch::channel(config.remote.clone());
+    let (remote, remote_updates) = watch::channel((config.remote.clone(), config.people.clone()));
     // With a mistake in the file, nobody knows whether it forbids that.
     let (updates, updates_wanted) = watch::channel(config.updates.check && !has_mistake);
     let (recording, recording_updates) = watch::channel(changes.recording(&in_file));
@@ -171,6 +178,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         () = stop => {}
         () = clients::welcome(&agent, &mut arrivals) => {}
     }
+    last_run.stopped();
 
     servers.shutdown().await;
     agent.set_remote(None);
@@ -186,18 +194,6 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
     }
     telemetry.stopped();
     Ok(())
-}
-
-/// Without this, glibc keeps the memory of the largest answer that a client ever got. Measured
-/// after some queries: 19 MB, and 4 MB with it. It has to come before the first thread.
-fn keep_heap_small() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: only changes options of the allocator.
-    unsafe {
-        // Large blocks go back to the system at once. A fixed value stops glibc from raising it.
-        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 << 10);
-        libc::mallopt(libc::M_ARENA_MAX, 1);
-    }
 }
 
 async fn serve_local(

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
+import { Connection } from '@pocketop/client/connection.ts';
+import type { Listener } from '@pocketop/client/transport.ts';
 
-import { isReading } from './check.ts';
-import { Connection } from './connection.ts';
 import { EMPTY_NOTIFICATIONS, follow, type Report } from './notifications.ts';
-import { feed, missed, needsFor, NOTHING_MORE, pickOf, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
+import { feed, isReading, missed, needsFor, NOTHING_MORE, pickOf, readAll, rests, rowReading, seenReading, type Keeper, type Miss, type Reading } from './reading.ts';
 import { DEFAULTS } from './settings.ts';
-import type { Listener } from './transport.ts';
 
 type Asked = { type: string; needs?: Record<string, boolean>; services?: string[]; query?: { metrics?: string[]; names?: string[]; range: object; points: number } };
 

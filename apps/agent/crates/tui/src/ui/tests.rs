@@ -3,8 +3,8 @@ use std::mem::take;
 
 use pocketop_config::{Config, Ui};
 use pocketop_core::{
-    Battery, BatteryState, Cpu, Disk, Fan, Gpu, GpuProgram, Memory, Network, Process, Snapshot,
-    Temperature,
+    Battery, BatteryState, Cpu, Disk, DiskHealth, Fan, Gpu, GpuProgram, Memory, Network, Process,
+    Snapshot, Temperature,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -53,6 +53,7 @@ fn snapshot(cores: usize) -> Snapshot {
                 write_rate: 0.0,
                 busy: None,
                 inodes_used_percent: None,
+                health: None,
             })
             .collect(),
         networks: vec![Network {
@@ -76,6 +77,8 @@ fn snapshot(cores: usize) -> Snapshot {
             state: BatteryState::Discharging,
             watts: Some(12.5),
             seconds_left: Some(7_200),
+            health: Some(63.0),
+            cycles: Some(212),
         }],
         gpus: vec![
             Gpu {
@@ -97,8 +100,8 @@ fn snapshot(cores: usize) -> Snapshot {
             .map(|pid| Process {
                 pid,
                 parent: (pid > 1).then_some(pid / 2),
-                name: format!("process-{pid}"),
-                command: format!("/bin/process-{pid} --flag"),
+                name: format!("process-{pid}").into(),
+                command: format!("/bin/process-{pid} --flag").into(),
                 user: "dev".into(),
                 cpu: pid as f32 / 2.0,
                 memory: GB,
@@ -112,6 +115,19 @@ fn snapshot(cores: usize) -> Snapshot {
 
 fn app(cores: usize) -> App {
     let mut app = App::new("test-host".into(), Ui::default(), Depth::Full);
+    for _ in 0..3 {
+        app.on_snapshot(app.needs(), snapshot(cores));
+    }
+    app
+}
+
+/// With every panel in full, as a config file can ask for.
+fn two_sides(cores: usize) -> App {
+    let config = "[ui.overview]
+        left = [\"memory\", \"processes\"]
+        right = [\"disks\", \"network\", \"gpu\", \"battery\", \"temperatures\"]";
+    let ui = Config::parse(config).unwrap().ui;
+    let mut app = App::new("test-host".into(), ui, Depth::Full);
     for _ in 0..3 {
         app.on_snapshot(app.needs(), snapshot(cores));
     }
@@ -210,30 +226,123 @@ fn a_newer_release_is_announced() {
 }
 
 #[test]
-fn overview_shows_every_metric() {
-    let screen = render(&mut app(16), 120, 40);
+fn the_overview_answers_the_first_questions() {
+    for (width, height) in [(80, 24), (113, 50), (150, 60)] {
+        let mut app = app(16);
+        let mut machine = snapshot(16);
+        machine.networks[0].down_rate = 3.0 * 1024.0 * 1024.0;
+        let mut bridge = machine.networks[0].clone();
+        (bridge.name, bridge.addresses) = ("docker0".into(), vec!["198.51.100.1".into()]);
+        bridge.physical = false;
+        machine.networks.push(bridge);
+        app.on_snapshot(app.needs(), machine);
+        let screen = render(&mut app, width, height);
+        let texts = [
+            "CPU  42%",
+            "Test CPU",
+            "Memory  75%",
+            "12.0G of 16.0G",
+            "Cache",
+            "/disk2",
+            "95%",
+            "↓ Down",
+            "3.0M/s",
+            "192.0.2.24",
+            "Hardware",
+            "Battery",
+            "77%  70°C",
+            "Programs",
+            "process-200",
+        ];
+        assert_shows(&screen, &texts);
+        assert!(
+            !screen.contains("198.51"),
+            "only containers are there: {screen}"
+        );
+        // The boxes of the row are of one size and end in one line.
+        let ends = screen.lines().map(|line| line.matches('╰').count());
+        assert_eq!(
+            ends.collect::<Vec<_>>()
+                .iter()
+                .filter(|ends| **ends == 4)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn the_box_for_the_hardware_says_how_worn_a_battery_is() {
+    let mut app = app(16);
+    assert_shows(&render(&mut app, 130, 34), &["holds 63%  50%"]);
+    // Too narrow to have both on one line.
+    let screen = render(&mut app, 100, 60);
+    assert_shows(&screen, &["Battery health", "Battery cycles"]);
+    assert!(!screen.contains("holds 63%"), "{screen}");
+    app.on_snapshot(app.needs(), {
+        let mut machine = snapshot(16);
+        (machine.batteries[0].health, machine.batteries[0].cycles) = (None, None);
+        machine
+    });
+    let screen = render(&mut app, 130, 60);
+    assert!(!screen.contains("holds") && !screen.contains("Battery cycles"));
+}
+
+#[test]
+fn the_box_of_the_processor_has_a_line_for_each_card() {
+    let shown = |cards: usize| {
+        let mut app = App::new("host".into(), Ui::default(), Depth::Full);
+        for _ in 0..60 {
+            let mut machine = snapshot(16);
+            machine.cpu.as_mut().unwrap().watts = Some(51.0);
+            machine.temperatures[3].label = "k10temp Tctl".into();
+            machine.gpus.truncate(cards);
+            if let Some(second) = machine.gpus.get_mut(1) {
+                (second.asleep, second.usage) = (false, Some(86.0));
+            }
+            app.on_snapshot(app.needs(), machine);
+        }
+        let screen = render(&mut app, 200, 60);
+        assert_shows(&screen, &["┐Test CPU┌", "87°C 51.0W", "│C8 ", "15%"]);
+        assert_shows(&screen, &["Load avg: 1.00 2.00 3.00"]);
+        assert_shows(&screen, &["│ 100% ", "│  50% ", "│   0% ", "now"]);
+        screen
+    };
+    let screen = shown(0);
+    assert!(!screen.contains("GPU"), "{screen}");
+    let screen = shown(1);
+    assert_shows(&screen, &["GPU ■", " 77%", "1.0G/4.0G", "70°C  100W"]);
+    assert!(!screen.contains("GPU0"), "{screen}");
+    assert_shows(&shown(2), &["GPU0 ■", "GPU1 ■", " 86%"]);
+}
+
+#[test]
+fn a_layout_with_two_sides_shows_every_metric() {
+    let screen = render(&mut two_sides(16), 120, 44);
     assert_shows(
         &screen,
         &[
             "CPU  42%",
-            "MEM  75%",
-            "↓1.0M/s",
+            "Memory  75%",
+            "↓ Down 1.0M/s",
+            "200 processes",
             "test-host",
             "up 1d 1h",
             "Test CPU",
-            "load 1.00 2.00 3.00",
-            "12.0G / 16.0G  75%",
+            "Load avg: 1.00 2.00 3.00",
+            "12.0G of 16.0G  75%",
             "Swap none",
             "cache 3.0G   free 1.0G",
             "50% on battery, 2h 00m left, 12.5 W",
+            "Holds 63% of its original capacity, 212 cycles",
             "eth0",
-            "700G",
+            "192.0.2.24",
             "/disk2",
-            "95.0G / 100G   95%",
+            "95%   5.0G free of 100G",
             "read 2.0K/s",
             "Busy GPU",
             "70°C 100 W",
-            "77%",
+            "77%  memory 1.0G of 4.0G",
             "asleep",
             "sensor 0",
             "90°C",
@@ -244,13 +353,85 @@ fn overview_shows_every_metric() {
 }
 
 #[test]
-fn each_interface_shows_its_rate_and_the_totals_go_first() {
-    let mut app = app(4);
+fn the_overview_says_what_is_wrong_and_opens_a_program() {
+    let mut app = demo(Screen::Overview, 80, 24);
+    let screen = render(&mut app, 80, 24);
     assert_shows(
-        &render(&mut app, 120, 40),
+        &screen,
+        &["▲ /backup is 94% full", "Programs", "Tree", "MEMORY"],
+    );
+    // The worst comes first, and what has no room is counted.
+    assert_shows(&render(&mut app, 50, 24), &["94% full", "and 1 more"]);
+    type_in(&mut app, "/postgres");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    let closed = render(&mut app, 120, 50);
+    assert_shows(&closed, &["▸ postgres", "service postgresql, 3 processes"]);
+    // Nothing is ended before it is clear which one.
+    press(&mut app, KeyCode::Char('x'));
+    assert!(app.overlay.is_none());
+    press(&mut app, KeyCode::Enter);
+    let open = render(&mut app, 120, 50);
+    assert_shows(&open, &["▾ postgres", "├─ postgres", "└─ postgres"]);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('x'));
+    assert_shows(&render(&mut app, 120, 50), &["End this process?"]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.details.is_some());
+}
+
+#[test]
+fn the_overview_lists_what_runs_in_three_ways() {
+    let mut app = app(4);
+    let screen = render(&mut app, 120, 50);
+    // 100% of one of four cores.
+    assert_shows(&screen, &["share of all 4 cores", "25.0", "  process-200"]);
+    press(&mut app, KeyCode::Char('v'));
+    let screen = render(&mut app, 120, 50);
+    assert!(!screen.contains("─ process-"), "{screen}");
+    press(&mut app, KeyCode::Char('v'));
+    assert_shows(&render(&mut app, 120, 50), &["├─ process-", "└─ process-"]);
+    press(&mut app, KeyCode::Char('t'));
+    assert_eq!(app.programs.kind, crate::programs::Kind::Programs);
+}
+
+#[test]
+fn a_large_window_has_the_list_next_to_the_boxes() {
+    let screen = render(&mut app(16), 280, 73);
+    let row = |text: &str| screen.lines().position(|line| line.contains(text)).unwrap();
+    assert_eq!(row(" Programs "), row(" Memory "), "{screen}");
+    assert!(row(" Memory ") < row(" Disks ") && row(" Disks ") < row(" Network "));
+    let texts = [
+        "COMMAND",
+        "/bin/process-200 --flag",
+        "process-160",
+        "Hardware",
+        "peak",
+    ];
+    assert_shows(&screen, &texts);
+    // Next to each other, so that no value is far away from its name.
+    let mut app = demo(Screen::Overview, 280, 73);
+    let screen = render(&mut app, 280, 73);
+    let mut lines = screen.lines();
+    assert!(lines.any(|line| line.contains("GPU ") && line.contains(" rpm")));
+}
+
+#[test]
+fn a_meter_shows_halves_and_never_hides_what_is_there() {
+    let bar = |percent| super::meter(crate::theme::CPU, "", percent, "", 5).to_string();
+    let bars = [0.0, 1.0, 50.0, 60.0, 100.0].map(bar);
+    assert_eq!(bars, ["──── ", "╾─── ", "━━── ", "━━╾─ ", "━━━━ "]);
+}
+
+#[test]
+fn each_interface_shows_its_rate_and_the_totals_go_first() {
+    let mut app = two_sides(4);
+    assert_shows(
+        &render(&mut app, 180, 40),
         &["↓ 1.0M/s ↑ 1.0K/s  total ↓ 700G ↑ 1.0G"],
     );
-    let narrow = render(&mut app, 80, 24);
+    let narrow = render(&mut app, 80, 30);
     assert_shows(&narrow, &["eth0  192.0.2.24", "↓ 1.0M/s ↑ 1.0K/s"]);
     assert!(!narrow.contains("total ↓"), "{narrow}");
     assert!(!narrow.contains("2001"), "whole or not at all: {narrow}");
@@ -271,7 +452,7 @@ fn the_processor_says_its_clock_and_only_a_wait_worth_seeing() {
 
 #[test]
 fn a_card_names_the_programs_that_use_its_memory_where_there_is_room() {
-    let mut app = app(4);
+    let mut app = two_sides(4);
     let mut machine = snapshot(4);
     let program = |name: &str| GpuProgram {
         name: name.into(),
@@ -279,13 +460,13 @@ fn a_card_names_the_programs_that_use_its_memory_where_there_is_room() {
     };
     machine.gpus[0].programs = Some(["first", "second", "third", "fourth"].map(program).into());
     app.on_snapshot(app.needs(), machine);
-    let screen = render(&mut app, 120, 40);
+    let screen = render(&mut app, 120, 60);
     assert_shows(&screen, &["first", "third", "2.0G", "Laptop GPU"]);
     assert!(!screen.contains("fourth"), "{screen}");
-    // The temperatures below come first.
-    let small = render(&mut app, 80, 24);
-    assert_shows(&small, &["Busy GPU", "Laptop GPU", "sensor 2"]);
-    assert!(!small.contains("first"), "{small}");
+    // The panels below come first.
+    let small = render(&mut app, 80, 28);
+    assert_shows(&small, &["Busy GPU", "GPU, 1 of 2", "on battery"]);
+    assert!(!small.contains("second"), "{small}");
 }
 
 #[test]
@@ -301,7 +482,7 @@ fn a_paused_screen_says_so_and_stands_still() {
     assert_shows(&render(&mut app, 80, 40), &texts);
     press(&mut app, KeyCode::Char('z'));
     let screen = render(&mut app, 120, 40);
-    assert_shows(&screen, &["CPU   7%"]);
+    assert_shows(&screen, &["CPU  7%"]);
     assert!(!screen.contains("PAUSED"), "{screen}");
 }
 
@@ -318,11 +499,11 @@ fn a_narrow_end_dialog_keeps_all_its_buttons() {
 
 #[test]
 fn a_wider_window_keeps_the_addresses() {
-    let mut app = app(4);
+    let mut app = two_sides(4);
     for width in [100, 130, 160] {
         assert_shows(&render(&mut app, width, 40), &["192.0.2.24"]);
     }
-    assert_shows(&render(&mut app, 160, 40), &["total ↓"]);
+    assert_shows(&render(&mut app, 180, 40), &["total ↓"]);
 }
 
 // Windows has no signals.
@@ -339,9 +520,27 @@ fn a_signal_can_be_chosen_in_the_dialog() {
     assert!(!screen.contains("f Force"), "{screen}");
 }
 
+// Windows has no nice values.
+#[cfg(unix)]
+#[test]
+fn a_priority_can_be_chosen_in_a_dialog() {
+    let mut app = look_at_postgres(80, 24);
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Right);
+    let texts = [
+        "Change the priority?",
+        "Nice ",
+        "Enter Set",
+        "← Lower",
+        "→ Higher",
+        "Esc Cancel",
+    ];
+    assert_shows(&render(&mut app, 80, 24), &texts);
+}
+
 #[test]
 fn a_disk_says_how_busy_it_is_and_when_its_inodes_run_out() {
-    let mut app = app(4);
+    let mut app = two_sides(4);
     let mut machine = snapshot(4);
     machine.disks[0].busy = Some(35.0);
     machine.disks[0].inodes_used_percent = Some(80.0);
@@ -355,8 +554,56 @@ fn a_disk_says_how_busy_it_is_and_when_its_inodes_run_out() {
 }
 
 #[test]
+fn a_disk_says_that_its_drive_fails_and_never_calls_an_unknown_one_ok() {
+    let mut app = two_sides(4);
+    let mut machine = snapshot(4);
+    let worn = DiskHealth {
+        drives: vec!["sda".into()],
+        wear_percent: Some(8),
+        hours: Some(17_793),
+        media_errors: Some(0),
+        ..Default::default()
+    };
+    machine.disks[0].health = Some(worn.clone());
+    machine.disks[1].health = Some(DiskHealth {
+        failing: true,
+        bad_sectors: Some(24),
+        ..worn
+    });
+    let failing = machine.clone();
+    app.on_snapshot(app.needs(), machine);
+    let screen = render(&mut app, 120, 60);
+    assert_shows(
+        &screen,
+        &[
+            "health ok  8% worn  17793 hours in use",
+            "health failing  24 bad sectors  8% worn",
+            "health not known",
+        ],
+    );
+    assert!(!screen.contains("0 errors"), "{screen}");
+    // In a smaller window it shares a line with what is read and written.
+    let screen = render(&mut app, 120, 40);
+    assert_shows(
+        &screen,
+        &[
+            "health ok",
+            "health failing",
+            "health not known",
+            "read 2.0K/s",
+        ],
+    );
+    // Also where there is one line for each disk.
+    assert_shows(&render(&mut app, 80, 24), &["failing"]);
+    // And in the narrow box of the layout from the start.
+    let mut app = self::app(4);
+    app.on_snapshot(app.needs(), failing);
+    assert_shows(&render(&mut app, 120, 40), &["failing"]);
+}
+
+#[test]
 fn fans_keep_a_place_below_the_temperatures() {
-    let mut app = app(4);
+    let mut app = two_sides(4);
     let mut machine = snapshot(4);
     let fan = |label: &str, rpm| Fan {
         label: label.into(),
@@ -364,7 +611,7 @@ fn fans_keep_a_place_below_the_temperatures() {
     };
     machine.fans = vec![fan("case fan", 940), fan("pump", 0)];
     app.on_snapshot(app.needs(), machine);
-    let screen = render(&mut app, 120, 40);
+    let screen = render(&mut app, 120, 50);
     assert_shows(
         &screen,
         &[
@@ -378,26 +625,6 @@ fn fans_keep_a_place_below_the_temperatures() {
     );
     let after = |text| screen.find(text).unwrap();
     assert!(after("sensor 0") < after("940 rpm"), "{screen}");
-}
-
-#[test]
-fn a_standard_terminal_shows_the_main_metrics() {
-    let screen = render(&mut app(16), 80, 24);
-    assert_shows(
-        &screen,
-        &[
-            "CPU",
-            "RAM",
-            "Down",
-            "Up",
-            "/disk0",
-            "Busy GPU",
-            "Laptop GPU",
-            "Temperatures, ",
-            "sensor 0",
-            "Quit",
-        ],
-    );
 }
 
 #[test]
@@ -430,13 +657,13 @@ fn the_overview_follows_the_config() {
     settle(&mut app, 100, 30);
     let screen = render(&mut app, 100, 30);
     let lines: Vec<&str> = screen.lines().collect();
-    assert_shows(lines[1], &["Processes "]);
-    assert_shows(lines[2], &["ffmpeg", "%"]);
+    assert_shows(lines[1], &["Programs ", " processes"]);
+    assert_shows(lines[2], &["NAME", "CPU%", "MEMORY"]);
     assert_shows(lines[6], &["Disks", "Memory"]);
     let start = lines[6].chars().position(|c| c == 'M');
     assert_eq!(start, Some(32), "{screen}");
     assert!(!screen.contains("Network"), "{screen}");
-    assert_shows(&render(&mut app, 60, 40), &["Processes", "Disks", "Memory"]);
+    assert_shows(&render(&mut app, 60, 40), &["Programs", "Disks", "Memory"]);
 }
 
 #[test]
@@ -498,7 +725,7 @@ fn every_tab_shows_what_it_is_for() {
                 "/backup",
                 "Firing 2",
                 "History",
-                "Rules 10",
+                "Rules 11",
                 "Receivers 2",
             ],
         ),
@@ -608,7 +835,9 @@ fn details_show_files_ports_and_connections() {
         "established",
         "Open files 6",
         "pg_control",
-        "CPU, last 24 hours",
+        "Last 24 hours",
+        "Processes it started 2",
+        "Nothing in the last minutes",
         "Control group",
         "/system.slice/postgresql.service",
     ];
@@ -751,11 +980,11 @@ fn a_click_on_a_live_graph_goes_back_to_that_moment() {
         .targets
         .iter()
         .filter_map(|(area, action)| match action {
-            Action::GoBack(time, Some(2)) => Some((*area, *time)),
+            Action::GoBack(time, Some(0)) => Some((*area, *time)),
             _ => None,
         });
     let targets: Vec<_> = targets.collect();
-    assert!(targets.len() > 40, "one per column of the download graph");
+    assert!(targets.len() > 20, "one per column of the graph");
     let (area, time) = targets[10];
     let click = ratatui::crossterm::event::MouseEvent {
         kind: ratatui::crossterm::event::MouseEventKind::Down(
@@ -767,7 +996,7 @@ fn a_click_on_a_live_graph_goes_back_to_that_moment() {
     };
     app.on_input(Event::Mouse(click));
     assert_eq!((app.screen, app.past.cursor), (Screen::History, Some(time)));
-    assert_eq!(app.past.focus, 2);
+    assert_eq!(app.past.focus, 0);
 }
 
 /// The alerts tab after `v` was pressed so often.
@@ -961,11 +1190,11 @@ fn names_can_not_break_the_screen() {
     use pocketop_core::protocol::Reply;
     let mut snapshot = demo::snapshot(NOW);
     for process in &mut snapshot.processes {
-        process.name = poison(&process.name);
-        process.command = poison(&process.command);
-        process.user = poison(&process.user);
-        process.service = Some(poison("service"));
-        process.container = Some(poison("container"));
+        process.name = poison(&process.name).into();
+        process.command = poison(&process.command).into();
+        process.user = poison(&process.user).into();
+        process.service = Some(poison("service").into());
+        process.container = Some(poison("container").into());
     }
     for service in &mut snapshot.services {
         service.name = poison(&service.name);
@@ -1096,7 +1325,7 @@ fn names_can_not_break_the_screen() {
     }
 }
 
-/// Nothing in it can control a terminal, and the border on the right is straight.
+/// Nothing in it can control a terminal, and nothing reaches into the free column on the right.
 fn check_frame(buffer: &Buffer, border: bool) {
     let screen = |y: u16| -> String {
         let row = (0..buffer.area.width).map(|x| buffer[(x, y)].symbol());
@@ -1109,7 +1338,7 @@ fn check_frame(buffer: &Buffer, border: bool) {
     for y in 1..buffer.area.height - 1 {
         let last = buffer[(buffer.area.width - 1, y)].symbol();
         assert!(
-            !border || "│╮╯┃┤".contains(last),
+            !border || " ─┃│╮╯".contains(last),
             "{last:?} in {y}: {}",
             screen(y)
         );
@@ -1225,6 +1454,9 @@ fn ansi(buffer: &Buffer) -> String {
 #[test]
 #[ignore = "writes the pictures for the documentation to POCKETOP_PICTURES"]
 fn pictures() {
+    // A large window, in the shape of the pictures of the faces.
+    const WIDTH: u16 = 173;
+    const HEIGHT: u16 = 50;
     let directory = std::path::PathBuf::from(std::env::var_os("POCKETOP_PICTURES").unwrap());
     let save = |name: &str, app: &mut App, width, height| {
         let text = ansi(&paint(app, width, height));
@@ -1236,10 +1468,10 @@ fn pictures() {
         processes.iter().any(|process| process.name == "rustc")
     };
     let calm = NOW + 4 * 3_600_000 - 1_800_000;
-    let now = (calm..).step_by(1000).find(builds).unwrap() + 25_000;
+    let now = (calm..).step_by(1000).find(builds).unwrap() + 90_000;
     // Some time passes, so the live graphs show something.
     let wait = |app: &mut App| {
-        for second in -100..=0 {
+        for second in -200..=0 {
             app.on_snapshot(app.needs(), demo::snapshot(now + second * 1000));
         }
     };
@@ -1248,18 +1480,18 @@ fn pictures() {
         app.on_source(Source::Agent { silent: false });
         app.act(Action::Show(tab));
         wait(&mut app);
-        settle(&mut app, 120, 34);
+        settle(&mut app, WIDTH, HEIGHT);
         app
     };
     for tab in Screen::TABS {
         let mut app = at(tab);
         if tab == Screen::History {
             app.act(Action::Span(4));
-            settle(&mut app, 120, 34);
+            settle(&mut app, WIDTH, HEIGHT);
             press(&mut app, KeyCode::Char('p'));
-            settle(&mut app, 120, 34);
+            settle(&mut app, WIDTH, HEIGHT);
         }
-        save(&tab.title().to_lowercase(), &mut app, 120, 34);
+        save(&tab.title().to_lowercase(), &mut app, WIDTH, HEIGHT);
         settle(&mut app, 80, 24);
         save(
             &format!("{}-80x24", tab.title().to_lowercase()),
@@ -1272,20 +1504,20 @@ fn pictures() {
     app.act(Action::Span(6));
     app.act(Action::Pane(1));
     app.act(Action::Chart(2));
-    settle(&mut app, 120, 34);
-    save("totals", &mut app, 120, 34);
+    settle(&mut app, WIDTH, HEIGHT);
+    save("totals", &mut app, WIDTH, HEIGHT);
     let mut app = at(Screen::Processes);
     type_in(&mut app, "/var/lib/postgres");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    settle(&mut app, 120, 34);
-    save("details", &mut app, 120, 34);
+    settle(&mut app, WIDTH, HEIGHT);
+    save("details", &mut app, WIDTH, HEIGHT);
     let mut app = at(Screen::Processes);
     press(&mut app, KeyCode::Char(':'));
-    settle(&mut app, 120, 34);
+    settle(&mut app, WIDTH, HEIGHT);
     type_in(&mut app, "jelly");
-    save("palette", &mut app, 120, 34);
+    save("palette", &mut app, WIDTH, HEIGHT);
     for name in Ui::THEMES {
         let ui = Config::parse(&format!("[ui]\ntheme = \"{name}\""))
             .unwrap()
@@ -1294,9 +1526,34 @@ fn pictures() {
         app.on_source(Source::Agent { silent: false });
         app.act(Action::Show(Screen::History));
         wait(&mut app);
-        settle(&mut app, 120, 34);
+        settle(&mut app, WIDTH, HEIGHT);
         app.act(Action::Span(4));
-        settle(&mut app, 120, 34);
-        save(&format!("theme-{name}"), &mut app, 120, 34);
+        settle(&mut app, WIDTH, HEIGHT);
+        save(&format!("theme-{name}"), &mut app, WIDTH, HEIGHT);
+    }
+}
+
+#[test]
+fn details_fit_every_window() {
+    for (width, height) in [
+        (40, 10),
+        (60, 30),
+        (99, 28),
+        (140, 12),
+        (200, 20),
+        (280, 73),
+    ] {
+        let mut app = look_at_postgres(width, height);
+        assert_shows(
+            &render(&mut app, width, height),
+            &["PID 902", "CPU", "Memory"],
+        );
+        // Without the agent there is no past, and nothing about the network.
+        app.on_source(Source::Here(None));
+        if let Some(details) = &mut app.details {
+            details.past.clear();
+            details.process.down_rate = None;
+        }
+        render(&mut app, width, height);
     }
 }

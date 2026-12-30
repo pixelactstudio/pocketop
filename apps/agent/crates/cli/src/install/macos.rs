@@ -7,16 +7,17 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt, lchown};
 use std::path::Path;
 use std::process::Command;
 
-use super::{advice, confirm_purge};
+use super::{Docker, advice, confirm_purge, shortcut};
 use crate::{Result, client};
 
 const PROGRAM: &str = "/usr/local/bin/pocketop";
+const SHORTCUT: &str = "/usr/local/bin/pkt";
 const CONFIG_DIR: &str = "/usr/local/etc/pocketop";
 const STATE_DIR: &str = "/usr/local/var/pocketop";
 const SERVICE: &str = "system/dev.pocketop.agent";
 const PLIST: &str = "/Library/LaunchDaemons/dev.pocketop.agent.plist";
 
-pub fn install(helper: bool) -> Result {
+pub fn install(helper: bool, owner: Option<&str>) -> Result {
     if helper {
         return Err("there is no helper for macOS".into());
     }
@@ -25,12 +26,24 @@ pub fn install(helper: bool) -> Result {
     } else {
         "install"
     })?;
-    let user: u32 = std::env::var("SUDO_UID")
-        .ok()
-        .and_then(|id| id.parse().ok())
-        .filter(|id| *id != 0)
-        .ok_or("run this with sudo from your own account. The agent will run as you")?;
-    let name = output("/usr/bin/id", &["-un", &user.to_string()])?;
+    // `--owner` wins. Without it, whoever upgrades must not take the agent over.
+    let current = fs::read_to_string(PLIST).ok();
+    let user: u32 = match owner.or_else(|| owner_in(current.as_deref()?)) {
+        // By name or number. `id` fails when there is no such user.
+        Some(user) => output("/usr/bin/id", &["-u", "--", user])?.parse()?,
+        None => std::env::var("SUDO_UID")
+            .ok()
+            .and_then(|id| id.parse().ok())
+            .unwrap_or(0),
+    };
+    if user == 0 {
+        return Err(
+            "the agent runs as a user, not as root. Run this with sudo from your own \
+             account, or name a user with --owner"
+                .into(),
+        );
+    }
+    let name = output("/usr/bin/id", &["-un", "--", &user.to_string()])?;
 
     let running = std::env::current_exe()?.canonicalize()?;
     let running = running
@@ -60,11 +73,23 @@ pub fn install(helper: bool) -> Result {
     if create_directory(STATE_DIR)? {
         lchown(STATE_DIR, Some(user), None)?;
     }
+    if owner.is_some() {
+        // What a former owner left behind. `-P` follows no links.
+        let id = user.to_string();
+        output("/usr/sbin/chown", &["-R", "-P", &id, CONFIG_DIR, STATE_DIR])?;
+    }
     fs::write(PLIST, plist(&name, &program))?;
     let _ = output("/bin/launchctl", &["bootout", SERVICE]);
     output("/bin/launchctl", &["bootstrap", "system", PLIST])?;
     client::run(client::wait_for_agent())?;
-    println!("The agent is running as {name}. `pocketop` opens the interface.");
+    println!(
+        "The agent is running as {name}. `pocketop` opens the interface, and first asks what you want to \
+         set up."
+    );
+    // Homebrew makes its own.
+    if program == PROGRAM {
+        shortcut::add(Path::new(SHORTCUT), Path::new(PROGRAM));
+    }
     Ok(())
 }
 
@@ -77,12 +102,17 @@ pub fn uninstall(purge: bool) -> Result {
     if purge {
         confirm_purge(&[CONFIG_DIR, STATE_DIR])?;
     }
+    let user = std::env::var("SUDO_UID")
+        .ok()
+        .and_then(|id| id.parse().ok());
+    super::turn_off_page(user.unwrap_or(0));
     let _ = output("/bin/launchctl", &["bootout", SERVICE]);
     remove(PLIST)?;
     // A link there belongs to Homebrew.
     if fs::symlink_metadata(PROGRAM).is_ok_and(|found| found.is_file()) {
         remove(PROGRAM)?;
     }
+    shortcut::remove(Path::new(SHORTCUT))?;
     if purge {
         remove(CONFIG_DIR)?;
         remove(STATE_DIR)?;
@@ -137,12 +167,34 @@ pub fn set_automatic_updates(_: bool) -> Result {
     Err("there are no automatic updates on macOS. Use `pocketop update`".into())
 }
 
+/// The agent runs as the user, who can use Docker anyway.
+pub fn docker() -> Docker {
+    let own = std::env::home_dir().map(|home| home.join(".docker/run/docker.sock"));
+    let is_there =
+        Path::new("/var/run/docker.sock").exists() || own.is_some_and(|own| own.exists());
+    if installed() && is_there {
+        Docker::Open
+    } else {
+        Docker::Absent
+    }
+}
+
+pub fn allow_docker() -> Result {
+    Ok(())
+}
+
 pub fn has_helper() -> bool {
     false
 }
 
 pub fn log() -> &'static str {
     "/usr/local/var/pocketop/agent.log"
+}
+
+/// Whom the agent runs as.
+fn owner_in(plist: &str) -> Option<&str> {
+    let (_, rest) = plist.split_once("<key>UserName</key><string>")?;
+    Some(rest.split_once("</string>")?.0)
 }
 
 fn plist(user: &str, program: &str) -> String {

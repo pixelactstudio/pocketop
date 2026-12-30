@@ -30,10 +30,12 @@ before that.
 
 A paired device with the right `--settings` can change what is recorded: `[collectors]`, the times
 under `[history]` with `enabled` and `max_size`, and `system` and `processes` under `[sampling]`. For
-`quiet_hours` it needs `--alerts` instead. Nothing else is within its reach. To allow it:
+`quiet_hours` it needs `--alerts` instead. Nothing else is within its reach. The
+[page in the browser](web.md#what-the-page-may-do) of another computer is such a device. On its own computer,
+it can only change `quiet_hours`, because the rest takes an administrator. To allow it:
 
 ```sh
-sudo pocketop devices allow <id> --settings
+pocketop devices allow <device> --settings
 ```
 
 The agent cannot write the config file. It keeps these changes in its state directory, in
@@ -42,7 +44,8 @@ The agent cannot write the config file. It keeps these changes in its state dire
 - A setting that has its default in the config file counts as not set there. Otherwise nothing could
   be changed, because `pocketop install` writes a file with all defaults. The change from the app
   applies.
-- Any other value in the config file wins, and the app cannot change it.
+- Any other value in the config file wins, and the app cannot change it. Only `containers` can always be
+  changed in the app, because its default was another one up to version 0.2.
 - When a level of the history would end before a finer one, because the config file has changed since,
   what is not in the config file gives way.
 - While the config file has a mistake, the app can change nothing, and earlier changes from it delete
@@ -90,13 +93,17 @@ it needs, whatever is set here. Only `traffic` also turns it off on the screens.
 |---|---|---|
 | `temperatures` | `true` | All temperature sensors and fans |
 | `gpus` | `true` | Use, memory, temperature and power of graphics cards |
-| `processes` | `true` | Every process and what it used |
+| `processes` | `true` | Every process and what it used. On Linux also programs that crash |
 | `traffic` | `true` | Network use per process and remote address. Needs `processes` too |
 | `services` | `true` | Services that start, stop or fail |
 | `ports` | `true` | Ports that open or close |
-| `containers` | `false` | Containers that start or stop. Needs access to the Docker or Podman socket, which amounts to full control of the machine |
+| `containers` | `true` | Containers that start or stop. Only works with [access to the Docker or Podman socket](install.md#linux), which amounts to full control of the machine |
 
 CPU with its power, memory, disks, network and batteries are always recorded while the history is on.
+
+Up to version 0.2, `containers` was `false`, and the config file that came with it says so. An update does
+not change your file. To record containers there, run `pocketop setup --docker`, set it to `true`, or turn it
+on in the app.
 
 ## `[history]`
 
@@ -109,9 +116,10 @@ What is kept, and for how long. [History](history.md) explains the three levels.
 | `minute` | `"14d"` | not shorter than `raw` | 1-minute averages |
 | `quarter_hour` | `"1y"` | not shorter than `minute`, up to 100y | 15-minute averages |
 | `max_size` | `"500MB"` | at least 10MB | The database never grows beyond this |
-| `events` | `"90d"` | up to 100y | Changes of services, containers and ports, and what paired devices did. The last part stays for at least 30 days |
+| `events` | `"90d"` | up to 100y | Changes of services, containers and ports, programs that crashed, and what paired devices did. The last part stays for at least 30 days |
 | `alerts` | `"1y"` | up to 100y | Alerts that fired and ended |
 | `commands` | `"redacted"` | `full`, `redacted`, `name` | How much of each command line is kept: everything, without values that look like a password, or only the name of the program |
+| `names` | `2048` | 64 to 20000 | The most processes that one interval lists by name, with half as many apps and a fifth as many remote addresses. [The rest is added up](history.md#how-it-stays-small). More of them make the history larger, so less fits into `max_size` |
 
 `commands` also decides what paired devices see of command lines. In messages of the log, both
 `redacted` and `name` hide what looks like a password. A change counts from then on: what is already
@@ -123,9 +131,38 @@ Access for [paired devices](install.md#paired-devices).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | `false` | Nothing listens on the network until this is `true` |
-| `interface` | `"tailscale"` | `tailscale`, `lan` or the name of an interface. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
+| `enabled` | `true` | `false` keeps all devices out |
+| `interface` | `"auto"` | `auto` listens only in the networks that you choose when pairing, and in Tailscale while [`[people]`](#people) names somebody there. Without either, on nothing. `tailscale`, `lan` or the name of an interface listens there all the time, and nowhere else. An address such as `0.0.0.0` is refused: the agent never listens everywhere |
 | `port` | `7677` | TCP port |
+
+Up to version 0.2, `enabled` was `false` and `interface` was `"tailscale"`, and the config file that came with
+it says so. An update does not change your file. `pocketop pair` asks whether to turn access on there.
+
+## `[people]`
+
+People whose devices get in without pairing, because [Tailscale](https://tailscale.com) says whose they
+are. It is for [`pocketop web`](web.md#from-your-tailscale-and-ssh-config) on another computer: the
+Android app pairs with a code.
+
+```toml
+[people.maya]
+is = ["tailscale:maya@example.com"]
+may = ["kill", "logs"]
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `is` | required | How to recognize them: `tailscale:` and the login of their account, as `tailscale whois <address>` shows it |
+| `may` | `[]` | What their devices may do besides looking: `kill`, `services`, `alerts`, `logs`, `settings` and `invite`, the [rights of paired devices](install.md#paired-devices). `look` can be written too, and changes nothing |
+
+- The name, here `maya`, is your choice. The log and the list of devices show it.
+- `sudo pocketop devices trust` adds your own account, to look only.
+- A device with tags in Tailscale belongs to nobody, so it does not get in this way.
+- Only connections through Tailscale count, so none while [`interface`](#remote) names another network.
+- A paired device keeps the rights of its pairing.
+- To end it, remove the section.
+
+[Security](security.md#without-pairing) says what you trust with this.
 
 ## `[telemetry]`
 
@@ -143,7 +180,7 @@ turned on again here. With `true`, nobody is asked, and it can still be turned o
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `check` | `true` | Ask GitHub once a day for the version of the newest release |
+| `check` | `true` | Ask GitHub once a day for the version of the newest release, or nightly build |
 
 When there is a newer one, `pocketop status` and the interface say so. The agent never installs
 anything: [`pocketop update`](install.md#upgrade) does that, when you run it.
@@ -215,26 +252,52 @@ the one of the system, so the interface would use the defaults.
 |---|---|---|
 | `face` | `"default"` | The program that `pocketop` opens: the built-in interface, or the name of [another one](faces.md). The settings below are only for the built-in one |
 | `theme` | `"dark"` | `dark`, `light`, `contrast`, `catppuccin`, `gruvbox`, `terminal` or one of your own |
+| `every` | `"3s"` | How often the lists of processes change, `1s` to `60s`. They show the average of that time |
 
 ### `[ui.overview]`
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `top` | `["cpu"]` | Panels over the full width |
-| `left` | `["memory", "battery", "network"]` | Panels on the left |
-| `right` | `["disks", "gpu", "temperatures"]` | Panels on the right |
+| `row` | `["memory", "disks", "network", "hardware"]` | Panels next to each other, with a few numbers each |
+| `left` | `[]` | Panels on the left |
+| `right` | `[]` | Panels on the right |
+| `bottom` | `["processes"]` | Panels over the full width, below all others |
 | `split` | `50` | Width of the left side in percent, 20 to 80 |
 | `heights` | `{}` | Fixed heights in lines, 3 to 100, such as `{ cpu = 12 }`. The other panels share the rest |
 
-Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures` and `processes`.
-Each can be there once.
+Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures`, `hardware` and
+`processes`. Each can be there once. With `top`, `left` or `right` in the file, but neither `row` nor
+`bottom`, the defaults are those of version 0.2: `row` and `bottom` are empty, `left` is
+`["memory", "battery", "network"]` and `right` is `["disks", "gpu", "temperatures"]`.
 
 ### `[ui.themes.<name>]`
 
 | Setting | Meaning |
 |---|---|
 | `base` | The theme to start from |
-| `background`, `text`, `dim`, `border`, `accent`, `selected`, `good`, `warn`, `bad`, `down`, `up` | A color: `"#rrggbb"`, a number of the 256-color palette, or `"none"` for what the terminal uses |
+| `background`, `text`, `dim`, `border`, `accent`, `selected`, `good`, `warn`, `bad`, `down`, `up`, `cpu`, `memory`, `disk`, `gpu` | A color: `"#rrggbb"`, a number of the 256-color palette, or `"none"` for what the terminal uses |
+
+## `[web]`
+
+The [page in the browser](web.md), `pocketop web`. As with `[ui]`, this section can be in a file of your
+own, which then replaces the one of the system: `~/.config/pocketop/config.toml`, or
+`%APPDATA%\pocketop\config.toml` on Windows. Use that file unless you are the administrator: on Linux and
+Windows, nobody else can read the one of the system, so the defaults would apply.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `port` | `7678` | The port of the page on this computer, not 0. `--port` wins over it |
+| `tailscale_port` | the one after `port` | The [second port that Tailscale needs](web.md#from-a-phone-or-another-computer), for the HTTPS address of the page in your tailnet. Not 0, and not the port of the page |
+| `open` | `true` | Open the page in the browser. `false` is the same as `--no-open` |
+| `sign_in_lasts` | `"never"` | How long a sign-in with a link lasts, counted from the sign-in, not from the last visit. `"never"`, or at least `"1m"`, such as `"12h"` or `"30d"`. `m` is minutes |
+
+- After you change `port`, run the command that you used again: `pocketop web --always on` or
+  `--tailscale on`. After you change `tailscale_port`, run `--tailscale on` again.
+- `sign_in_lasts` applies at once, also to who is signed in already. It does not apply to
+  [your own devices](web.md#who-needs-a-link), where Pocketop recognises you without a link.
+- While the file has a mistake, `pocketop web` says what is wrong and changes nothing. A page that already
+  runs goes on, but only who needs no link gets in.
 
 ## An example
 

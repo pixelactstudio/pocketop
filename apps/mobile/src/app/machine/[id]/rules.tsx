@@ -1,52 +1,27 @@
 // The alert rules of a machine, grouped by where they come from, each with its switch.
 import { useState } from 'react';
 import type { AlertRule } from '@pocketop/protocol';
+import { RULE_GROUPS, signOf } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { ruleLine } from '@pocketop/client/sentence.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { testsOf } from '@/lib/condition';
-import type { State } from '@/lib/connection';
-import { ruleLine } from '@/lib/sentence';
 import { useAlerts } from '@/machines';
 import { useSettings } from '@/settings';
+import Rule from '@/app/machine/[id]/rule';
 import { Result, RuleRow } from '@/ui/alerts';
 import { IconButton } from '@/ui/button';
-import type { IconName } from '@/ui/icon';
+import { useFirstChosen, useMarked } from '@/ui/choosing';
+import { ListAndPage } from '@/ui/list-page';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
 import { SectionTitle, WaitingRow } from '@/ui/rows';
 import { SheetList } from '@/ui/sheet-list';
 import { useFrame } from '@/ui/use-live';
 import { Says } from '@/ui/waiting';
-
-const GROUPS = [
-  { title: 'Your own', sources: ['own'] },
-  { title: 'Come with Pocketop', sources: ['preset', 'changed'] },
-  { title: 'In the config file', sources: ['file'] },
-];
-
-/** The sign of what a rule watches, by the first word of its condition. */
-const SIGNS: Record<string, IconName> = {
-  cpu: 'processor',
-  memory: 'memory',
-  swap: 'memory',
-  disk: 'disk',
-  network: 'network',
-  temperature: 'heat',
-  fan: 'heat',
-  gpu: 'graphics',
-  battery: 'battery',
-  process: 'running',
-  service: 'service',
-  container: 'container',
-};
-
-function signOf(when: string): IconName {
-  const condition = testsOf(when);
-  const word = (condition?.state ?? condition?.tests[0]?.what)?.split(/[. ]/)[0];
-  return (word && SIGNS[word]) || 'rules';
-}
 
 type Item = { title: string } | { rule: AlertRule } | { end: true };
 
@@ -60,7 +35,11 @@ export default function Rules() {
       </MachinePage>
     );
   }
-  return <List state={frame} />;
+  return (
+    <ListAndPage render={() => <Rule />}>
+      <List state={frame} />
+    </ListAndPage>
+  );
 }
 
 function List({ state }: { state: State }) {
@@ -78,11 +57,17 @@ function List({ state }: { state: State }) {
   const pending = asked.of === rules.data ? asked.on : {};
 
   const data = rules.data ?? [];
-  const groups: Item[] = GROUPS.flatMap(({ title, sources }) => {
+  const groups: Item[] = RULE_GROUPS.flatMap(({ title, sources }) => {
     const own = data.filter(({ source }) => sources.includes(source));
     return own.length > 0 ? [{ title }, ...own.map((rule) => ({ rule }))] : [];
   });
   const items: Item[] = rules.data ? [...groups, { end: true }] : groups;
+
+  const marked = useMarked();
+  const top = groups.find((item) => 'rule' in item)?.rule.settings.name;
+  useFirstChosen(top === undefined ? undefined : { page: 'rule', params: { name: top } }, (chosen) =>
+    data.some(({ settings }) => settings.name === chosen.params.name),
+  );
 
   const change = async (name: string, on: boolean) => {
     setAsked({ of: rules.data, on: { ...pending, [name]: on } });
@@ -95,10 +80,11 @@ function List({ state }: { state: State }) {
     return (
       <RuleRow
         icon={signOf(settings.when)}
-        name={clean(settings.name)}
+        name={capital(clean(settings.name))}
         when={cleanText(ruleLine(rule, alert, now, scale), 200)}
         on={pending[settings.name] ?? on}
         firing={alert && alert.severity !== 'info' ? alert.severity : undefined}
+        selected={marked((chosen) => chosen.params.name === settings.name)}
         onChange={may && online && source !== 'file' ? (next) => change(settings.name, next) : undefined}
         onPress={() => open('rule', { name: settings.name })}
       />
@@ -122,16 +108,15 @@ function List({ state }: { state: State }) {
       actions={may && online ? <IconButton icon="add" label="Add a rule" onPress={() => open('rule')} /> : undefined}
     >
       <SheetList
-        above={<LostLine state={state} />}
         data={items}
         keyExtractor={(item) => ('title' in item ? item.title : 'rule' in item ? `rule ${item.rule.settings.name}` : 'end')}
-        extraData={[asked, alerts, now, scale, may, problem]}
+        extraData={[asked, alerts, now, scale, may, problem, marked]}
         renderItem={({ item }) =>
           'title' in item ? <SectionTitle title={item.title} /> : 'rule' in item ? row(item.rule) : end
         }
         empty={
           rules.error ? (
-            <Says text={cleanText(rules.error, 300)} />
+            <Says text={cleanText(rules.error, 300)} onRetry={rules.reload} />
           ) : !online && state.status !== 'connecting' ? (
             <Says text={state.problem ?? 'The machine cannot be reached.'} />
           ) : (

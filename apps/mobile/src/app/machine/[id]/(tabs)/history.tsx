@@ -1,32 +1,44 @@
 // What the machine did and who did it: one line through all lanes, what ran at it, what used the
 // most and what happened. A year shows as days.
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Recording } from '@pocketop/protocol';
+import { cleanText } from '@pocketop/client/check.ts';
+import { gaps } from '@pocketop/client/events.ts';
+import { clock, day, period } from '@pocketop/client/format.ts';
+import {
+  curvesOf,
+  HISTORY_METRICS,
+  opensAt,
+  PAST_SPANS,
+  shifted,
+  SPAN_MS,
+  windowOf,
+  type PastSpan,
+} from '@pocketop/client/past.ts';
 
 import { copy } from '@/copy';
-import { gaps } from '@/lib/events';
-import { clock, day, period } from '@/lib/format';
 import { numberOf } from '@/lib/links';
-import { opensAt, PAST_SPANS, shifted, SPAN_MS, windowOf, type PastSpan } from '@/lib/past';
-import { AlertLine } from '@/ui/alerts';
 import { Button, Segments } from '@/ui/button';
 import { Stage } from '@/ui/fold';
-import { curvesOf, METRICS, POINTS, stepOf, type Past, type Recorded } from '@/ui/history-data';
+import { POINTS, stepOf, type Past, type Recorded } from '@/ui/history-data';
 import { Busiest, RanAt } from '@/ui/history-moment';
 import { EventsPart, UsedMost } from '@/ui/history-summary';
 import { Timeline } from '@/ui/history-timeline';
 import { Year } from '@/ui/history-year';
+import { useKept } from '@/ui/kept';
 import { LogText } from '@/ui/logs';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
 import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
-import { lostText, Page, useSay } from '@/ui/page';
+import { LostLine, Page, useSay } from '@/ui/page';
+import { useForm } from '@/ui/panes';
+import { usePull } from '@/ui/pull';
 import { ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
-import { Sheet } from '@/ui/sheet';
+import { Halves, Sheet } from '@/ui/sheet';
 import { Headline } from '@/ui/stage';
 import { Text } from '@/ui/text';
 import { space, useTheme } from '@/ui/theme';
@@ -42,9 +54,21 @@ const viewOf = (asked: number, now: number): Looking => ({
 });
 
 export default function History() {
+  const { connection } = useEntry();
+  const frame = useFrame(connection);
+  const pull = usePull(connection, frame, true);
   const { bottom } = useSafeAreaInsets();
   return (
-    <Page toastBottom={88 + bottom} top={<MachineBar />}>
+    <Page
+      toastBottom={88 + bottom}
+      pull={pull}
+      top={
+        <>
+          <MachineBar />
+          <LostLine state={frame} live={false} />
+        </>
+      }
+    >
       <Body />
     </Page>
   );
@@ -58,7 +82,7 @@ function Body() {
   // Not while the app has just come back and connects again.
   const lost = frame.status === 'offline' || frame.status === 'refused';
   const { time } = useLocalSearchParams<{ time?: string }>();
-  const [view, setView] = useState(() => viewOf(numberOf(time) ?? 0, now));
+  const [view, setView] = useKept('view', () => viewOf(numberOf(time) ?? 0, now));
   // A link to another moment moves the page that is already there.
   const [applied, setApplied] = useState(time);
   if (applied !== time) {
@@ -68,6 +92,7 @@ function Body() {
   }
   /** Goes up when this page turned the history on. */
   const [turned, setTurned] = useState(0);
+  const table = useForm().form === 'table';
   const { data: status } = useAnswer(`status ${turned}`, online, () => connection.status());
   const knows = !frame.tooOldFor.includes('recording');
   const { data: recording } = useAnswer(knows ? `recording ${turned} ${Math.floor(now / 300_000)}` : null, online, () =>
@@ -76,14 +101,14 @@ function Body() {
 
   const { span, end } = view;
   const turn = span !== 'Year' && end === null ? Math.floor(now / Math.max(60_000, SPAN_MS[span] / 480)) : 0;
-  const { data, error } = useAnswer(
+  const { data, error, reload } = useAnswer(
     span === 'Year' ? null : `history ${span} ${end} ${turn} ${turned}`,
     online,
     async (): Promise<Recorded> => {
       const past = span as Past;
       const range = windowOf(past, end, Date.now());
       const [series, events] = await Promise.all([
-        connection.history({ range, points: POINTS[past], metrics: METRICS }),
+        connection.history({ range, points: POINTS[past], metrics: HISTORY_METRICS }),
         connection.events(range, 2000),
       ]);
       return { span: past, live: end === null, range, series, events };
@@ -129,17 +154,18 @@ function Body() {
     if (lost) {
       return (
         <>
-          <AlertLine severity="connection" text="Connection lost" />
           {spans}
           <Says text="The history cannot be read without a connection." />
         </>
       );
     }
-    return (
+    return error ? (
       <>
         {spans}
-        {error ? <Says text={error} /> : <Reading />}
+        <Says text={cleanText(error, 300)} onRetry={reload} />
       </>
+    ) : (
+      <Reading above={spans} />
     );
   }
 
@@ -149,7 +175,6 @@ function Body() {
   const { range } = shown;
   const moment = view.moment !== null && view.moment >= range.from && view.moment <= range.to ? view.moment : null;
   const young = oldest !== null && now - oldest < 7_200_000;
-  const last = curves.cpu.at(-1)?.time;
   const foot = !recording
     ? null
     : span === 'Day'
@@ -158,68 +183,93 @@ function Body() {
         ? `Older than ${period(recording.values.keepRaw)}: averages of one minute`
         : null;
 
+  const ran =
+    curves.cpu.length === 0 ? (
+      <Says text={young ? 'Nothing recorded yet. Recording started a moment ago.' : 'Nothing was recorded in this time.'} />
+    ) : moment === null ? (
+      <Busiest data={shown} curves={curves} onPick={(picked) => setView({ ...view, moment: picked })} />
+    ) : (
+      <RanAt data={shown} curves={curves} gaps={breaks} moment={moment} />
+    );
+  const most = young ? null : <UsedMost id={`${span} ${end} ${turn}`} range={range} span={span} />;
+  const happened = <EventsPart events={shown.events} range={range} keptFor={recording?.values.keepEvents ?? '90d'} />;
+  const how = foot ? (
+    <Text kind="secondLine" color="textFaint" style={styles.foot}>
+      {foot}
+    </Text>
+  ) : null;
+
   return (
     <>
-      <Stage>
-        {lost && last !== undefined ? (
-          <AlertLine severity="connection" text={lostText(frame)} since={`Recorded until ${clock(last)}`} />
-        ) : null}
-        {spans}
-        <Timeline
-          data={shown}
-          lost={!online}
-          curves={curves}
-          gaps={breaks}
-          moment={moment}
-          since={oldest !== null && oldest > range.from + step ? oldest : null}
-          earlier={oldest === null || oldest < range.from}
-          onRest={(next) => setView({ ...view, moment: next })}
-          onShift={(by) => {
-            const moved = view.moment === null ? null : view.moment + by * SPAN_MS[span];
-            setView({
-              span,
-              end: shifted(span, end, by, Date.now()),
-              moment: moved !== null && moved <= Date.now() ? moved : null,
-            });
-          }}
-          onYear={() => setView({ span: 'Year', end: null, moment: null })}
-        />
-      </Stage>
+      <Timeline
+        above={spans}
+        data={shown}
+        lost={!online}
+        curves={curves}
+        gaps={breaks}
+        moment={moment}
+        since={oldest !== null && oldest > range.from + step ? oldest : null}
+        earlier={oldest === null || oldest < range.from}
+        onRest={(next) => setView({ ...view, moment: next })}
+        onShift={(by) => {
+          const moved = view.moment === null ? null : view.moment + by * SPAN_MS[span];
+          setView({
+            span,
+            end: shifted(span, end, by, Date.now()),
+            moment: moved !== null && moved <= Date.now() ? moved : null,
+          });
+        }}
+        onYear={() => setView({ span: 'Year', end: null, moment: null })}
+      />
       <Sheet tabs>
-        {curves.cpu.length === 0 ? (
-          <Says text={young ? 'Nothing recorded yet. Recording started a moment ago.' : 'Nothing was recorded in this time.'} />
-        ) : moment === null ? (
-          <Busiest data={shown} curves={curves} onPick={(picked) => setView({ ...view, moment: picked })} />
+        {table ? (
+          <Halves
+            left={
+              <>
+                {ran}
+                {happened}
+              </>
+            }
+            right={
+              <>
+                {most}
+                {how}
+              </>
+            }
+          />
         ) : (
-          <RanAt data={shown} curves={curves} gaps={breaks} moment={moment} />
+          <>
+            {ran}
+            {most}
+            {happened}
+            {how}
+          </>
         )}
-        {young ? null : <UsedMost id={`${span} ${end} ${turn}`} range={range} span={span} />}
-        <EventsPart events={shown.events} range={range} keptFor={recording?.values.keepEvents ?? '90d'} />
-        {foot ? (
-          <Text kind="secondLine" color="textFaint" style={styles.foot}>
-            {foot}
-          </Text>
-        ) : null}
       </Sheet>
     </>
   );
 }
 
 /** The places are there before the values. */
-function Reading() {
+function Reading({ above }: { above: ReactNode }) {
   const theme = useTheme();
   const now = useNow();
   return (
-    <View accessible accessibilityLabel="Reading the history">
-      <Headline name={day(now)} value={clock(now)} unit="now" />
-      {['CPU', 'Memory', 'Network', 'Disk'].map((name) => (
-        <View key={name} style={styles.lane}>
-          <Text color="textQuiet" style={styles.laneName}>
-            {name}
-          </Text>
-          <View style={[styles.block, { backgroundColor: theme.raised }]} />
+    <>
+      <Stage>
+        {above}
+        <View accessible accessibilityLabel="Reading the history">
+          <Headline name={day(now)} value={clock(now)} unit="now" />
+          {['CPU', 'Memory', 'Network', 'Disk'].map((name) => (
+            <View key={name} style={styles.lane}>
+              <Text color="textQuiet" style={styles.laneName}>
+                {name}
+              </Text>
+              <View style={[styles.block, { backgroundColor: theme.raised }]} />
+            </View>
+          ))}
         </View>
-      ))}
+      </Stage>
       <Sheet tabs>
         <View>
           <SectionTitle title="Busiest moments" />
@@ -228,7 +278,7 @@ function Reading() {
           <WaitingRow />
         </View>
       </Sheet>
-    </View>
+    </>
   );
 }
 

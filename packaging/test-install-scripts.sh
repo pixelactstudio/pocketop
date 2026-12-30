@@ -99,6 +99,7 @@ else
 	run --cli
 	~/.local/bin/pocketop update
 	~/.local/bin/pocketop --version
+	~/.local/bin/pkt --version
 	run
 	before=$(stat -c %i /usr/local/bin/pocketop)
 	/usr/local/bin/pocketop update

@@ -11,12 +11,29 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 use std::{mem, thread};
 
-use pocketop_core::protocol::{Call, HostName, Message, Reply, Request, Update};
+use pocketop_core::protocol::{Call, HostName, LEVEL, Message, Reply, Request, Update};
 use pocketop_core::{Needs, Snapshot, actions};
 
 use crate::app::Source;
 use crate::lookup::Ask;
 use crate::{Event, source};
+
+/// What `pocketop api --help` says after the usage. A test keeps the requests complete.
+pub const HELP: &str = r#"One JSON text per line. Every request gets one reply with the same `id`:
+  echo '{"id":1,"request":{"type":"status"}}' | pocketop api
+  echo '{"id":2,"request":{"type":"events","range":{"from":0,"to":9999999999999},"kinds":[],"limit":20}}' | pocketop api
+  echo '{"id":3,"request":{"type":"logs","query":{"after":0,"before":9999999999999,"severity":"critical","limit":20}}}' | pocketop api
+  echo '{"id":4,"request":{"type":"history","query":{"range":{"from":1798570800000,"to":1798574400000},"points":60,"metrics":["cpu.used_percent"]}}}' | pocketop api
+
+Requests:
+  watch status history processesAt usage usageOver runs events why whyAt alerts
+  processDetails logs logActivity names kill forceKill restartService
+  alertRules setRule switchRule removeRule
+  receivers setReceiver removeReceiver testReceiver
+  recording setRecording telemetry setTelemetry telemetryReport used crashed
+  pairingOptions pair devices setPermissions revoke
+
+Their fields and replies: https://pocketop.damnlabs.com/docs/api"#;
 
 /// As many names at once as the agent looks up, and it takes as long.
 const MOST_NAMES: usize = 50;
@@ -36,6 +53,7 @@ enum Input {
 }
 
 pub fn run() -> io::Result<()> {
+    pocketop_lean::keep_heap_small();
     let (input, inbox) = channel();
     let (ask, asked) = tokio::sync::mpsc::unbounded_channel();
     let (events, feed) = channel();
@@ -191,8 +209,8 @@ struct Bridge {
     readings: usize,
     /// Calls from before it was clear whether there is an agent.
     waiting: Vec<Call>,
-    /// Calls that the agent has not answered yet.
-    open: Vec<u32>,
+    /// Calls that the agent has not answered yet, and whether an older agent does not know them.
+    open: Vec<(u32, bool)>,
     /// Jobs that are not done.
     working: usize,
     /// Messages that have not left.
@@ -260,7 +278,8 @@ impl Bridge {
             request => match &self.source {
                 Source::Starting => self.waiting.push(Call { id, request }),
                 Source::Agent { .. } => {
-                    self.open.push(id);
+                    self.open
+                        .push((id, matches!(request, Request::WhyAt { .. })));
                     self.asks.push(Ask::Call(id, request));
                 }
                 Source::Here(problem) => {
@@ -292,7 +311,7 @@ impl Bridge {
             }
             Event::Source(source) => self.on_source(source),
             Event::Reply(id, reply) => {
-                if let Some(place) = self.open.iter().position(|open| *open == id) {
+                if let Some(place) = self.open.iter().position(|(open, _)| *open == id) {
                     self.open.swap_remove(place);
                     self.reply(id, reply);
                 }
@@ -305,8 +324,15 @@ impl Bridge {
     fn on_source(&mut self, source: Source) {
         let is_agent = matches!(source, Source::Agent { .. });
         if !is_agent {
-            for id in mem::take(&mut self.open) {
-                self.reply(id, Reply::Failed("The agent has gone.".into()));
+            for (id, is_new) in mem::take(&mut self.open) {
+                // An agent hangs up when it gets a request that it does not know.
+                let problem = if is_new {
+                    "The agent has gone, or it is older than this program and does not know this \
+                     request. `pocketop install` updates and restarts it."
+                } else {
+                    "The agent has gone."
+                };
+                self.reply(id, Reply::Failed(problem.into()));
             }
         }
         let problem = match &source {
@@ -320,6 +346,7 @@ impl Bridge {
             self.outbox.push(Message::Source {
                 agent: is_agent,
                 problem,
+                level: Some(LEVEL),
             });
             for call in mem::take(&mut self.waiting) {
                 self.on_call(call);
@@ -365,6 +392,34 @@ mod tests {
         fans: false,
         busiest: false,
     };
+
+    #[test]
+    fn the_help_has_every_request_and_examples_that_work() {
+        // serde names all of them when it does not know one.
+        let unknown = serde_json::from_str::<Request>(r#"{"type":"?"}"#).unwrap_err();
+        let unknown = unknown.to_string();
+        let mut requests: Vec<_> = unknown.split('`').skip(3).step_by(2).collect();
+        let list = HELP.split("Requests:\n").nth(1).unwrap();
+        let mut listed: Vec<_> = list
+            .split("\n\n")
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        requests.sort_unstable();
+        listed.sort_unstable();
+        assert!(requests.contains(&"status"), "{unknown}");
+        assert_eq!(listed, requests);
+
+        let examples: Vec<_> = HELP
+            .lines()
+            .filter_map(|line| line.split('\'').nth(1))
+            .collect();
+        assert_eq!(examples.len(), 4);
+        for example in examples {
+            serde_json::from_str::<Call>(example).expect(example);
+        }
+    }
 
     fn snapshot(pids: &[u32]) -> Event {
         let processes = pids.iter().map(|&pid| Process {

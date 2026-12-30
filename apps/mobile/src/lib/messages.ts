@@ -1,6 +1,8 @@
 // What stands in the messages of this phone, and which of them may still be there.
-import { cleanText } from './check.ts';
-import { since, span } from './format.ts';
+import { cleanText } from '@pocketop/client/check.ts';
+import { since, span } from '@pocketop/client/format.ts';
+import { saidOf } from '@pocketop/client/said.ts';
+
 import { alertLink } from './links.ts';
 import type { Tell } from './settings.ts';
 import { idOf, ignore, isIgnored, type Message, type Note, type Notifications } from './notifications.ts';
@@ -37,7 +39,7 @@ export function androidMessage({ id, kind, note }: Message, machine: string, now
     id,
     kind,
     channel: kind === 'ended' ? 'ended' : note.severity === 'critical' ? 'critical' : 'warning',
-    title: cleanText(note.message, 200),
+    title: saidOf(cleanText(note.message, 200)).line,
     text: `${cleanText(machine, 100)}, ${state}`,
     time: isOver ? note.ended! : note.since,
     link: alertLink(note),

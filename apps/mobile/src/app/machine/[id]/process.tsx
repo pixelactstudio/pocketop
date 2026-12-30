@@ -1,20 +1,22 @@
 // One process: what it uses now, what it is, what was recorded for its program, and the one thing
 // that can be done with it.
-import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Process } from '@pocketop/protocol';
+import { aboutProgram } from '@pocketop/client/alert-me.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { clock, coresParts, share, sizeParts, speedParts, when } from '@pocketop/client/format.ts';
+import { percent, type Live } from '@pocketop/client/live.ts';
+import { appName } from '@pocketop/client/measures.ts';
+import { familyOf, MEASURES, rowsOf, type Measure } from '@pocketop/client/programs.ts';
+import { shortService } from '@pocketop/client/running.ts';
+import { portsText, splitPath } from '@pocketop/client/used.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { clock, coresParts, share, sizeParts, speedParts, when } from '@/lib/format';
 import { LAST_PROCESS, numberOf } from '@/lib/links';
-import { percent, type Live } from '@/lib/live';
-import { appName } from '@/lib/measures';
-import { familyOf, MEASURES, rowsOf, type Measure } from '@/lib/programs';
-import { shortService } from '@/lib/running';
-import { portsText, splitPath } from '@/lib/used';
 import { useMachineState } from '@/machines';
+import { AlertMe } from '@/ui/alert-me';
 import { Button, Chips } from '@/ui/button';
+import { useParams } from '@/ui/choosing';
 import { useConfirmed } from '@/ui/confirmed';
 import { LABELS, LiveUse } from '@/ui/live-use';
 import { LogText } from '@/ui/logs';
@@ -43,7 +45,7 @@ const find = (live: Live, pid: number, started: number): Process | undefined =>
 type Which = { pid: number; started: number; name: string };
 
 export default function ProcessPage() {
-  const params = useLocalSearchParams<{ pid?: string; started?: string; name?: string }>();
+  const params = useParams<{ pid?: string; started?: string; name?: string }>();
   const [pid, started] = [numberOf(params.pid, LAST_PROCESS) ?? 0, numberOf(params.started) ?? 0];
   const { connection } = useEntry();
   const frame = useFrame(connection);
@@ -103,6 +105,16 @@ function Body({ pid, started, name }: Which) {
           </Stage>
           <Sheet>
             <About pid={pid} started={started} />
+            <AlertMe
+              about={clean(name)}
+              second="When it stops, or needs too much"
+              state={frame}
+              wishes={() => {
+                const { live } = connection.state;
+                const { cpu, memory } = find(live, pid, started) ?? {};
+                return aboutProgram(name, { cpu, memory }, { threads: live.cpu?.cores.length, memory: live.memory?.total });
+              }}
+            />
             {frame.permissions.kill ? (
               <View style={styles.action}>
                 <Button
@@ -192,7 +204,7 @@ function About({ pid, started }: { pid: number; started: number }) {
     const members = rowsOf(family.branches).length;
     const of =
       family.kind !== 'process'
-        ? ` in the ${family.kind} ${family.name}`
+        ? ` in the ${family.kind} ${shortService(family.name)}`
         : family.starter
           ? ` started by ${family.starter.name}`
           : '';

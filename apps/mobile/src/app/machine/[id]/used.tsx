@@ -3,13 +3,13 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { GroupBy, UsageTotal } from '@pocketop/protocol';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { cpuHours, dates, share, size } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@pocketop/client/past.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
-import { clean } from '@/lib/check';
-import { cpuHours, dates, share, size } from '@/lib/format';
 import { numberOf } from '@/lib/links';
-import { sum } from '@/lib/live';
-import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@/lib/past';
-import { shortService } from '@/lib/running';
 import { OptionRow } from '@/ui/alerts';
 import { Chip, Chips, IconButton, Segments } from '@/ui/button';
 import { Stage } from '@/ui/fold';
@@ -68,7 +68,7 @@ export default function Used() {
 
   const turn = end === null ? Math.floor(now / 300_000) : 0;
   const key = `${by} ${span} ${end}`;
-  const { data, error } = useAnswer(`used ${key} ${turn}`, frame.status === 'online', async () => {
+  const { data, error, reload } = useAnswer(`used ${key} ${turn}`, frame.status === 'online', async () => {
     const range = windowOf(span, end, Date.now());
     const totals = by === 'app' ? await connection.usage(range) : await connection.usageBy(range, by);
     let names = new Map<string, string>();
@@ -139,7 +139,7 @@ export default function Used() {
           />
           {!found ? (
             error ? (
-              <Says text={error} />
+              <Says text={cleanText(error, 300)} onRetry={reload} />
             ) : (
               [0, 1, 2, 3].map((row) => <WaitingRow key={row} />)
             )

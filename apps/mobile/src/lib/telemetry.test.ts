@@ -53,6 +53,14 @@ test('where one has to be asked, nothing is sent before', () => {
   assert.equal(phoneSends(asking), 'Not decided yet');
 });
 
+test('closing the question is no consent, but it does not come back', () => {
+  const closed = checkConsent(JSON.parse(JSON.stringify({ ...asking, asked: true })));
+  assert.equal(sheetFor(closed), null);
+  assert.deepEqual(allowed(closed, NOW), NONE);
+  assert.equal(phoneSends(closed), 'Not decided yet');
+  assert.equal(sheetFor({ ...closed, asks: false }), 'notice', 'elsewhere it is on, so the notice still comes');
+});
+
 test('a choice stays, and with both off nothing is asked anywhere', () => {
   const yes = choose(asking, BOTH);
   assert.deepEqual(allowed(yes, NOW + 10 * DAY), BOTH);

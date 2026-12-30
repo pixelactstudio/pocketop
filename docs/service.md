@@ -13,20 +13,21 @@ The agent is the program `pocketop` itself, started as `pocketop agent` by the s
 starts. On Linux it is the systemd service `pocketop.service`, on Windows the service `pocketop`. It needs no
 other service, no database server and no container, and it works without the internet.
 
-All day, it does seven things:
+All day, it does eight things:
 
 | It | How often |
 |---|---|
 | Reads processor, memory, disks, network and sensors | Every 10 seconds |
 | Reads processes, services and ports | Every 30 seconds |
+| Asks for the [health of the disks](calculations.md#disk-health) | Every 10 minutes |
 | Compares all of it with your [alert rules](alerts.md) | With each reading |
 | Writes the [history](history.md) to its database | Once a minute |
 | Asks GitHub whether there is a [newer version](configuration.md#updates) | Once a day, unless you turn it off |
 | Sends [usage data and crash reports](telemetry.md) | Once a day, as long as they are on |
-| Answers whoever connects: interface, face, scripts, paired phones | At once, and every second while somebody watches |
+| Answers whoever connects: interface, face, page in the browser, scripts, paired devices | At once, and every second while somebody watches |
 
 It only looks, and changes no file of yours. Processes and services are out of its reach too, unless you
-install the [helper](security.md#the-helper) and let a paired phone end or restart them. Windows does not let
+install the [helper](security.md#the-helper) and let a paired device end or restart them. Windows does not let
 the service look at a few of its services, so those are missing from what it shows and records.
 
 Without the agent, `pocketop` still shows everything live. What is missing is the past, alerts, network use
@@ -80,7 +81,8 @@ flowchart TB
   agent <-->|local socket| commands[pocketop status,<br/>alerts, devices]
   api <-->|JSON lines| faces[Faces]
   api <-->|JSON lines| scripts[Scripts]
-  agent <-->|TLS, only if you turn it on| app[Android app]
+  api <-->|JSON lines| web[pocketop web<br/>page in the browser]
+  agent <-->|TLS, only if you turn it on| app[Android app, or the page<br/>of another computer]
 ```
 
 | You are | Use |
@@ -88,10 +90,15 @@ flowchart TB
 | A person at the machine | `pocketop` |
 | A person with other taste | A [ready-made face](faces.md#ready-made-ones), or [your own](build-a-face.md) |
 | A script or program | [`pocketop api`](api.md). [Examples](examples.md) has some to copy |
-| Somewhere else | The [Android app](android.md) |
+| A person who likes a browser | [`pocketop web`](web.md) |
+| Somewhere else | The [Android app](android.md), or the page [through Tailscale](web.md#from-a-phone-or-another-computer) |
 
-**There is no web server.** The agent opens no port unless you turn on [paired
-devices](install.md#paired-devices), and then only on the network you choose.
+**The agent has no web server.** It opens no port until you [pair a
+device](install.md#paired-devices) or [let devices in without pairing](configuration.md#people), and then only
+in the networks that this takes. The page in the browser comes
+from [`pocketop web`](web.md), a program of its own that runs as you, only when you start it or have it start
+with your login, and listens on this computer only. Only [Tailscale can pass it
+on](web.md#from-a-phone-or-another-computer), if you say so.
 
 **Use `pocketop api`, not the socket.** The socket is between the parts of one version of Pocketop.
 `pocketop api` adds what the agent leaves to you, such as logs and ending processes, works without the
@@ -100,8 +107,9 @@ agent, and finds the right socket by itself.
 ## Who may connect
 
 On the machine, the user who installed it and administrators. Nobody else can open the socket. Over the
-network, nobody until you pair a device, and then that device may only look, until an administrator allows
-more. [Security](security.md) has the whole picture.
+network, nobody until you pair a device or name somebody in [`[people]`](configuration.md#people), and then
+their devices may only look, until an administrator allows more. [Security](security.md) has the whole
+picture.
 
 ## Where to read on
 

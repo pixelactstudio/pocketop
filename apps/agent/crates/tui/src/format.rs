@@ -136,6 +136,21 @@ pub fn utc_offset(seconds: i64) -> i64 {
     (shifted as i64 - ticks as i64) / 10_000_000
 }
 
+/// The part of the computer that a sensor of Linux belongs to. The names are those of its drivers.
+pub fn part(label: &str) -> Option<&'static str> {
+    // A second card of the same kind has a number behind it, such as `iwlwifi_1`.
+    let driver = label.split([' ', '_']).next()?;
+    Some(match driver {
+        "k10temp" | "coretemp" | "zenpower" | "cpu" => "CPU",
+        "amdgpu" | "nouveau" | "nvidia" | "radeon" | "i915" | "xe" => "GPU",
+        "nvme" | "drivetemp" => "Disk",
+        "iwlwifi" | "ath10k" | "ath11k" | "ath12k" | "mt7921" | "mt7925" => "Wi-Fi",
+        "r8169" | "igc" | "atlantic" | "ixgbe" => "Network",
+        "acpitz" => "Mainboard",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

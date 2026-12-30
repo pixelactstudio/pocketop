@@ -63,7 +63,7 @@ managers.
 | Read and write rate | yes; ZFS on Linux†[^p-disks] | yes[^bt-cfg] | yes, all disks together[^ht-disk] | yes[^bm-disk] | yes[^gl-disk] | yes[^nd-procp] | yes[^bz-sys] | yes[^at-man] |
 | Busy time of a disk | yes†, Linux[^p-disks] | yes[^bt-cfg] | yes, all disks together[^ht-disk] | no[^bm-src] | partly: latency, no busy share[^gl-disk] | yes[^nd-procp] | yes[^bz-sys] | yes[^at-man] |
 | Operations per second | no[^p-types] | no[^bt-src] | no[^ht-disk] | no[^bm-disk] | yes[^gl-disk] | yes[^nd-procp] | no[^bz-sys] | yes[^at-man] |
-| SMART disk health | no[^p-src] | no[^bt-src] | no[^ht-src] | no[^bm-src] | yes, off by default, needs root[^gl-smart] | yes[^nd-smart] | yes[^bz-readme] | no[^at-src] |
+| SMART disk health | yes†, with an alert; needs UDisks2 on Linux, and only NVMe on Windows[^p-calc] | no[^bt-src] | no[^ht-src] | no[^bm-src] | yes, off by default, needs root[^gl-smart] | yes[^nd-smart] | yes[^bz-readme] | no[^at-src] |
 | Inodes | yes†, Linux, with alerts; the terminal shows them above 80%[^p-disks][^p-tui] | no[^bt-src] | no[^ht-src] | no[^bm-disk] | no[^gl-src] | yes[^nd-space] | no[^bz-src] | no[^at-man] |
 | Health of RAID or ZFS pools | no[^p-src] | no[^bt-src] | no[^ht-src] | no[^bm-src] | partly: software RAID, off by default[^gl-raid] | yes[^nd-procp][^nd-zfspool] | yes[^bz-readme] | no[^at-man] |
 
@@ -73,7 +73,7 @@ managers.
 |---|---|---|---|---|---|---|---|---|
 | Live rate of each interface | yes†[^p-over][^p-mobile] | yes, one at a time[^bt-keys] | no, all together[^ht-net] | no, all together[^bm-net] | yes[^gl-net] | yes[^nd-procp] | yes[^bz-sys] | yes[^at-man] |
 | Packet and error counts | no[^p-types] | no[^bt-src] | partly: packets, no errors[^ht-net] | partly: packets as an option, no errors[^bm-opts] | partly: errors raise alerts[^gl-net] | yes[^nd-procp] | no[^bz-sys] | yes[^at-man] |
-| Network use of each process | yes: Linux 5.11 or newer, Windows[^p-readme] | no[^bt-src] | no[^ht-man] | no[^bm-proc] | no[^gl-ps] | partly: per service and container, with its eBPF plugin[^nd-ebpf][^nd-cg] | no, per container[^bz-sys] | partly: needs the netatop module or netatop-bpf[^at-man] |
+| Network use of each process | yes: Linux 5.11 or newer, Windows[^p-readme] | no[^bt-src] | no[^ht-man] | no[^bm-proc] | no, per container[^gl-cont] | partly: per service and container, with its eBPF plugin[^nd-ebpf][^nd-cg] | no, per container[^bz-sys] | partly: needs the netatop module or netatop-bpf[^at-man] |
 | Records which remote addresses a program exchanged data with, and how much | yes[^p-hist] | no[^bt-src] | no[^ht-src] | no[^bm-src] | no[^gl-src] | no, shows live connections[^nd-conn] | no[^bz-sys] | no[^at-man] |
 | List of open connections | partly: per process[^p-det] | no[^bt-src] | partly: per process, through lsof[^ht-man] | no[^bm-src] | partly: counts by state, off by default[^gl-conn] | yes, needs Netdata Cloud sign-in[^nd-conn][^nd-limits] | no[^bz-sys] | no[^at-man] |
 | Listening ports | yes[^p-tui] | no[^bt-src] | no[^ht-src] | no[^bm-src] | no[^gl-conn] | yes, needs Netdata Cloud sign-in[^nd-conn][^nd-limits] | no[^bz-sys] | no[^at-man] |
@@ -107,7 +107,7 @@ managers.
 | Disk use of each process | yes[^p-tui] | partly: of the selected process[^bt-draw] | yes[^ht-man] | yes[^bm-proc] | yes[^gl-ps] | yes[^nd-proc] | no[^bz-readme] | yes[^at-man] |
 | End a process | yes: ask or force[^p-tui] | yes[^bt-keys] | yes[^ht-man] | yes[^bm-proc] | yes, not in client mode or the web page[^gl-ps][^gl-routes] | no[^nd-proc] | no[^bz-act] | yes[^at-man] |
 | Send any signal | partly†: a choice of eight, in the terminal; not on Windows[^p-act][^p-tui] | yes[^bt-keys] | yes[^ht-man] | yes, not on Windows[^bm-proc] | no[^gl-cmds] | no[^nd-proc] | no[^bz-act] | yes[^at-kill] |
-| Change priority (nice) | no[^p-cmd] | yes[^bt-keys] | yes[^ht-man] | no[^bm-proc] | yes[^gl-cmds] | no[^nd-proc] | no[^bz-act] | no[^at-man] |
+| Change priority (nice) | yes†, in the terminal; not on Windows[^p-act][^p-tui] | yes[^bt-keys] | yes[^ht-man] | no[^bm-proc] | yes[^gl-cmds] | no[^nd-proc] | no[^bz-act] | no[^at-man] |
 | Change CPU affinity or I/O priority | no[^p-cmd] | no[^bt-keys] | yes[^ht-man] | no[^bm-proc] | no, shows them[^gl-ps] | no[^nd-proc] | no[^bz-act] | no[^at-man] |
 | View of single threads | no, count only[^p-det] | no, count only[^bt-keys] | yes[^ht-man] | yes, Linux, option[^bm-opts] | no, count only[^gl-ps] | no, count only[^nd-proc] | no[^bz-readme] | yes[^at-man] |
 | Environment variables of a process | no[^p-det] | no[^bt-src] | yes[^ht-man] | no[^bm-proc] | no[^gl-ps] | no[^nd-proc] | no[^bz-readme] | no[^at-man] |
@@ -211,9 +211,9 @@ managers.
 
 These were gaps when this comparison began, and are built since: the rate of each interface, fan
 speeds, the control group and GPU memory per program in the terminal; cache and free memory, with the
-cache of ZFS apart from used memory; busy time and inodes of disks; clock speed, disk wait and steal;
-IP addresses; a key that pauses the display; a choice of signals; and Prometheus text for a textfile
-collector.
+cache of ZFS apart from used memory; busy time, inodes and health of disks; clock speed, disk wait and steal;
+IP addresses; a key that pauses the display; a choice of signals; Prometheus text for a textfile
+collector; "or" and "not" in the filter; and the priority of a process.
 
 ## Gaps
 
@@ -227,24 +227,21 @@ line count leaves out. Paths are under `apps/agent/crates/`.
 
 | # | Missing | Who has it | Missed | Size | Where |
 |---|---|---|---|---|---|
-| 1 | Change the priority of a process | btop, htop, Glances | Low-medium | Small | `core/src/actions.rs`, `tui/src/commands.rs`, `tui/src/app.rs` |
-| 2 | "Or" and "not" in the filter | btop, htop, bottom, Glances, atop (most as regular expressions) | Low: all-words and fuzzy matching cover most | Small for `\|` and `!`; full regular expressions need a new dependency (medium) | `tui/src/table.rs` (`arrange`) |
-| 3 | Run your own command when an alert fires | Glances | Low-medium: the webhook covers many cases | Small; config file only, never set from a remote device | `alerts/src/receivers.rs`, `config/src/alerts.rs` |
-| 4 | Pressure stall information | htop, Netdata, atop | Low-medium | Small, Linux only | `core/src/collector.rs`, `tui/src/ui/overview.rs` |
-| 5 | Packet and error counts | htop, bottom, Glances, Netdata, atop | Low | Small | `core/src/collector.rs` (`networks`), `tui/src/ui/overview.rs` |
-| 6 | Wi-Fi signal | Glances, Netdata, Beszel | Low, laptops | Small on Linux | `core/src/collector.rs` |
-| 7 | zram and zswap | htop, bottom, Netdata, atop (zswap) | Low | Small, Linux only | `core/src/collector.rs` (`memory`) |
-| 8 | Environment variables of a process | htop | Low | Small, but they hold secrets: terminal only, never sent to a device | `core/src/details.rs`, `tui/src/ui/details.rs` |
-| 9 | CSV export of the history | Glances, Netdata, atop (text) | Low: `docs/examples.md` shows a way with `jq` | Small | `cli/src/client.rs` |
-| 10 | Start `strace` on a process | htop | Low | Small | `tui/src/app.rs` |
-| 11 | Voltages | Netdata | Low | Small, Linux only | sensor reading in `core/src/` |
+| 1 | Run your own command when an alert fires | Glances | Low-medium: the webhook covers many cases | Small; config file only, never set from a remote device | `alerts/src/receivers.rs`, `config/src/alerts.rs` |
+| 2 | Pressure stall information | htop, Netdata, atop | Low-medium | Small, Linux only | `core/src/collector.rs`, `tui/src/ui/overview.rs` |
+| 3 | Packet and error counts | htop, bottom, Glances, Netdata, atop | Low | Small | `core/src/collector.rs` (`networks`), `tui/src/ui/overview.rs` |
+| 4 | Wi-Fi signal | Glances, Netdata, Beszel | Low, laptops | Small on Linux | `core/src/collector.rs` |
+| 5 | zram and zswap | htop, bottom, Netdata, atop (zswap) | Low | Small, Linux only | `core/src/collector.rs` (`memory`) |
+| 6 | Environment variables of a process | htop | Low | Small, but they hold secrets: terminal only, never sent to a device | `core/src/details.rs`, `tui/src/ui/details.rs` |
+| 7 | CSV export of the history | Glances, Netdata, atop (text) | Low: `docs/examples.md` shows a way with `jq` | Small | `cli/src/client.rs` |
+| 8 | Start `strace` on a process | htop | Low | Small | `tui/src/app.rs` |
+| 9 | Voltages | Netdata | Low | Small, Linux only | sensor reading in `core/src/` |
 
 ### Medium
 
 | Missing | Who has it | Missed | Where |
 |---|---|---|---|
 | Intel GPU on Linux | btop, bottom, Glances, Netdata, Beszel | Medium-high: Intel graphics are very common in laptops | `core/src/gpu.rs` |
-| SMART disk health | Glances, Netdata, Beszel | Medium-high on servers: a dying disk is the alert people most want. Needs raw disk rights or `smartctl`, so a new permission or dependency | `core/`, the service's capabilities, `alerts/` |
 | Group processes by program in the live list | bottom, Glances, Netdata, atop | Medium: browsers with many processes | `tui/src/table.rs`, `tui/src/processes.rs` |
 | Container logs | Beszel | Medium for Docker users | `core/src/containers.rs`, `tui/src/logs.rs`, protocol, app |
 | Health of RAID and ZFS pools | Glances (RAID), Netdata, Beszel | Medium on a NAS | `core/`, `alerts/`; `/proc/mdstat` alone would be small |

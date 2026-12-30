@@ -7,6 +7,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Arrow, Icon } from '../icon.tsx';
+import { useForm } from '../panes.ts';
 import { Text } from '../text.tsx';
 import { space, useTheme } from '../theme.ts';
 import { Across, Fade, GapSign, TimeAxis, type Tick } from './frame.tsx';
@@ -14,10 +15,17 @@ import { nearest, paths, usualStep, type Point } from './path.ts';
 import { Moment, type Gap } from './recorded.tsx';
 
 const PLOT = 44;
+/** Where the lanes have less room, their graphs get lower, down to this. */
+export const LOW_PLOT = 16;
+/** Two columns above the fold of a table have room for higher ones. */
+const TALL_PLOT = 48;
 /** Above the first lane, and between two. */
 const TOP = 14;
 const BETWEEN = 4;
 const EVENTS = 24;
+/** Below the lanes: the time axis, with the grip on it or without. */
+const AXIS = 40;
+const AXIS_ALONE = 28;
 
 /** The height of the words above a graph. The line and its dots need to know it, so it is set and not measured. */
 const useWordsHeight = () => 24 * Math.max(1, useWindowDimensions().fontScale);
@@ -45,7 +53,7 @@ export type LaneData = {
   onOpen?: () => void;
 };
 
-const height = (value: number, top: number) => PLOT - Math.min(1, Math.max(0, value / (top || 1))) * PLOT;
+const height = (value: number, top: number, plot: number) => plot - Math.min(1, Math.max(0, value / (top || 1))) * plot;
 
 function Words({
   name,
@@ -63,6 +71,8 @@ function Words({
   const theme = useTheme();
   // With large system text a value in two parts needs the room of the scale and of the name column.
   const crowded = useWindowDimensions().fontScale > 1.15 && typeof value === 'object';
+  // A pane or a column can be narrower than a phone. There the value gives the scale its room.
+  const large = useForm().form !== 'phone';
   return (
     <View style={[styles.words, { height: useWordsHeight() }]}>
       <Pressable
@@ -81,7 +91,14 @@ function Words({
       {value ? (
         // Its ground hides the line of the moment behind the value.
         <View style={[styles.value, { backgroundColor: theme.stage }]} importantForAccessibility="no-hide-descendants">
-          <Text kind="textMedium" numberOfLines={1} adjustsFontSizeToFit={crowded}>
+          <Text
+            // Android does not let a shrunk text grow again.
+            key={large ? spoken(value)?.length : undefined}
+            kind="textMedium"
+            numberOfLines={1}
+            adjustsFontSizeToFit={crowded || large}
+            style={large && styles.shrinks}
+          >
             {typeof value === 'string'
               ? value
               : value.map((part, index) =>
@@ -98,7 +115,7 @@ function Words({
         </View>
       ) : null}
       {scale && !crowded ? (
-        <Text kind="small" color="textFaint" style={styles.scale}>
+        <Text kind="small" color="textFaint" style={large ? styles.after : styles.scale}>
           {scale}
         </Text>
       ) : null}
@@ -112,10 +129,12 @@ function Plot({
   width,
   upright,
   later,
+  plot = PLOT,
 }: {
   lane: LaneData;
   range: Range;
   width: number;
+  plot?: number;
   upright: readonly number[];
   /** Where what comes after the chosen moment begins. */
   later?: AnimatedStyle<ViewStyle>;
@@ -126,20 +145,20 @@ function Plot({
       [lane.points, lane.second ?? []].map((points) => {
         const times = points.map((point) => point.time);
         const xs = times.map((time) => ((time - range.from) / (range.to - range.from)) * width);
-        const ys = points.map((point) => height(point.value, lane.top));
-        return paths(times, xs, ys, PLOT, usualStep(times) * 2.5);
+        const ys = points.map((point) => height(point.value, lane.top, plot));
+        return paths(times, xs, ys, plot, usualStep(times) * 2.5);
       }),
-    [lane, range.from, range.to, width],
+    [lane, range.from, range.to, width, plot],
   );
   return (
-    <View style={{ height: PLOT }}>
+    <View style={{ height: plot }}>
       <Across y={0} />
       {width > 0 ? (
-        <Svg width={width} height={PLOT}>
+        <Svg width={width} height={plot}>
           <Fade />
           {upright.map((time) => {
             const x = ((time - range.from) / (range.to - range.from)) * width;
-            return <Line key={time} x1={x} x2={x} y1={0} y2={PLOT} stroke={theme.line} strokeWidth={1} />;
+            return <Line key={time} x1={x} x2={x} y1={0} y2={plot} stroke={theme.line} strokeWidth={1} />;
           })}
           <Path d={curves[0]!.area} fill="url(#area)" />
           {curves.map(({ line }, place) => (
@@ -265,6 +284,9 @@ export function Lanes({
   onHold,
   heldLabel,
   gaps = [],
+  plot: asked = PLOT,
+  rows,
+  grip: gripped = true,
 }: {
   range: Range;
   lanes: readonly LaneData[];
@@ -280,9 +302,23 @@ export function Lanes({
   /** Above the line while the finger is down, such as "20:41". */
   heldLabel?: (time: number) => string;
   gaps?: readonly Gap[];
+  /** How high a graph is. With `fit`, as high as the room of the parent allows. */
+  plot?: number | 'fit';
+  /** How many lanes `fit` counts with, so that two beside each other are as high. */
+  rows?: number;
+  /** Whether the line has its foot on the time axis. */
+  grip?: boolean;
 }) {
   const theme = useTheme();
-  const [width, setWidth] = useState(0);
+  const [{ width, height: room }, setSize] = useState({ width: 0, height: 0 });
+  const words = useWordsHeight();
+  const fits = asked === 'fit';
+  const axisHeight = gripped ? AXIS : AXIS_ALONE;
+  // What the height is, whatever the graphs are.
+  const around = TOP + axisHeight + (events ? words + EVENTS + BETWEEN : 0);
+  const counted = rows ?? lanes.length;
+  const plot =
+    asked === 'fit' ? Math.min(gripped ? PLOT : TALL_PLOT, Math.max(LOW_PLOT, Math.floor((room - around) / counted) - words - BETWEEN)) : asked;
   const x = (time: number) => ((time - range.from) / (range.to - range.from)) * width;
   // Every time that was recorded in one of the lanes: one step of the line each. The line can also
   // stand where nothing was recorded.
@@ -366,19 +402,22 @@ export function Lanes({
   }));
 
   const time = times[index];
-  const words = useWordsHeight();
-  const lane = words + PLOT + BETWEEN;
+  const lane = words + plot + BETWEEN;
   const lanesHeight = lanes.length * lane;
   const lineHeight = lanesHeight + (events ? words + EVENTS + BETWEEN : 0);
   const axisAt = TOP + lineHeight;
   const upright = ticks.map((tick) => tick.time);
   // The grip stands on the time axis. A label below it would show through at its sides.
-  const under = time === undefined ? -100 : Math.min(width - 68, Math.max(4, x(time) - 28)) + 28;
+  const under = !gripped || time === undefined ? -100 : Math.min(width - 68, Math.max(4, x(time) - 28)) + 28;
 
   return (
-    <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+    // Where the graphs fit the room, they lie in it, so that their height does not add to it.
+    <View
+      onLayout={({ nativeEvent }) => setSize(nativeEvent.layout)}
+      style={fits && { flexGrow: 1, minHeight: around + counted * (words + LOW_PLOT + BETWEEN) }}
+    >
       <GestureDetector gesture={gesture}>
-        <View style={{ height: axisAt + 40 }} collapsable={false}>
+        <View style={[{ height: axisAt + axisHeight }, fits && styles.lying]} collapsable={false}>
           <Animated.View pointerEvents="none" style={[styles.line, { height: lineHeight, backgroundColor: theme.chosen }, line]} />
           <View style={styles.stack}>
             {lanes.map((lane) => {
@@ -386,7 +425,7 @@ export function Lanes({
               return (
                 <View key={lane.name}>
                   <Words name={lane.name} value={value} of={of} scale={lane.scale} onOpen={lane.onOpen} />
-                  <Plot lane={lane} range={range} width={width} upright={upright} later={later} />
+                  <Plot lane={lane} range={range} width={width} upright={upright} later={later} plot={plot} />
                 </View>
               );
             })}
@@ -407,7 +446,7 @@ export function Lanes({
                         styles.point,
                         {
                           left: x(time) - 5,
-                          top: TOP + place * lane + words + height(point.value, top) - 5,
+                          top: TOP + place * lane + words + height(point.value, top, plot) - 5,
                           backgroundColor: theme.chosen,
                         },
                       ]}
@@ -430,12 +469,28 @@ export function Lanes({
               <Moment time={heldLabel(time)} />
             </Animated.View>
           ) : null}
-          <View style={[styles.axis, { top: axisAt }]}>
+          <View
+            style={[styles.axis, { top: axisAt }]}
+            // Without the grip and its two buttons, a screen reader steps on the axis.
+            {...(gripped
+              ? null
+              : {
+                  accessible: true,
+                  accessibilityRole: 'adjustable' as const,
+                  accessibilityLabel: 'Moment',
+                  accessibilityValue: { text: time === undefined ? '' : heldLabel?.(time) },
+                  accessibilityActions: [{ name: 'increment' }, { name: 'decrement' }],
+                  onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) =>
+                    move(nativeEvent.actionName === 'increment' ? 1 : -1),
+                })}
+          >
             <TimeAxis range={range} ticks={ticks.filter((tick) => Math.abs(x(tick.time) - under) >= 52)} width={width} />
           </View>
-          <Animated.View style={[styles.gripPlace, { top: axisAt - (held ? 4 : 0) }, grip]}>
-            <Grip held={held} now={index >= times.length - 1} onEarlier={() => move(-1)} onLater={() => move(1)} />
-          </Animated.View>
+          {gripped ? (
+            <Animated.View style={[styles.gripPlace, { top: axisAt - (held ? 4 : 0) }, grip]}>
+              <Grip held={held} now={index >= times.length - 1} onEarlier={() => move(-1)} onLater={() => move(1)} />
+            </Animated.View>
+          ) : null}
         </View>
       </GestureDetector>
     </View>
@@ -449,6 +504,8 @@ const styles = StyleSheet.create({
   value: { flexShrink: 1, minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 5, paddingRight: 6 },
   stack: { paddingTop: TOP, gap: BETWEEN },
   scale: { position: 'absolute', right: space.margin },
+  shrinks: { flexShrink: 1 },
+  after: { marginLeft: 'auto' },
   later: { position: 'absolute', left: 0, top: 1, bottom: 0, opacity: 0.6 },
   line: { position: 'absolute', left: 0, top: TOP, width: 1.5 },
   dots: { height: EVENTS },
@@ -457,6 +514,7 @@ const styles = StyleSheet.create({
   core: { width: 5, height: 5, borderRadius: 2.5 },
   gap: { position: 'absolute', width: 160, alignItems: 'center' },
   axis: { position: 'absolute', left: 0, right: 0 },
+  lying: { position: 'absolute', left: 0, right: 0, top: 0 },
   gripPlace: { position: 'absolute', left: 0 },
   held: { position: 'absolute', left: 0, top: -TOP, width: 80, alignItems: 'center' },
   grip: { width: 56, height: 32, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },

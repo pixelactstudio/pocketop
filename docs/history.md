@@ -9,14 +9,33 @@ administrators can read it.
 
 ## What is recorded
 
-- CPU, memory, disks, network, GPU, temperatures, fans, battery and the power of the processor, every
-  10 seconds
+- CPU, memory, disks, network, GPU, temperatures, fans, battery with its wear, and the power of the
+  processor, every 10 seconds. Of the [health of disks](calculations.md#disk-health), whether one is
+  failing and how worn it is
 - Every process, every 30 seconds: name, command line, user, service, container, and how much CPU,
   memory, disk and network it used
 - The remote addresses that programs exchange data with, and how much
-- Events: services, containers and ports that change, alerts, gaps, and what paired devices do
+- Events: services, containers and ports that change, programs that
+  [crash or run out of memory](how-it-works.md#how-programs-end), alerts, gaps,
+  [restarts](#after-a-restart) and what paired devices do
 
 [Configuration](configuration.md#collectors) can turn off each part.
+
+## After a restart
+
+When the agent starts, the events say what happened since it last ran:
+
+| Message of the event | Severity | What happened |
+|---|---|---|
+| The machine restarted after a clean shutdown | info | A restart, or switched off and on again |
+| The machine went down without a clean shutdown | warning | Such as a power cut, a freeze or a reset. Pocketop does not know which |
+| The agent ended without being stopped, while the machine kept running | warning | The agent crashed, or something killed it |
+| The machine restarted. It is not known whether it shut down cleanly | info | The agent was stopped before the machine was, so it did not see the end |
+
+Each one goes on with how long before the start the last record was made. Records are
+[written once a minute](#when-it-is-written), so the machine can have run for a minute longer. Sleep,
+hibernation and an update of the agent add none of these. On Windows with fast startup, "Shut down" puts the
+agent to sleep with the machine, so only a restart is recorded.
 
 ## Three levels of detail
 
@@ -35,7 +54,8 @@ service and container. So for a moment last week you see single processes, and f
 you see apps.
 
 The app shows single runs of a program, from start to end. What they used is known as far back as there
-are minutes. A run that began before that shows less than it really used.
+are minutes. A run that began before that shows less than it really used. On Linux, the end is mostly exact.
+Otherwise it is when the process was last seen, up to one interval before it ended.
 
 ## How it stays small
 
@@ -46,6 +66,9 @@ are minutes. A run that began before that shows less than it really used.
 - Command lines longer than 1000 characters lose their middle.
 - Of the processes that lived for less than one interval, the ten largest are listed. The others are
   added up by app.
+- One interval lists at most 2048 processes, 1024 apps and 409 remote addresses by name, those that
+  used the most. Further processes are added up by app, apps as "other", and addresses by program.
+  [`names`](configuration.md#history) changes how many.
 
 ## When it is written
 
@@ -57,7 +80,8 @@ can be missing, but the file is intact.
 
 **By age.** What is older than its level allows is removed a little at a time, with each write. If the
 clock is wrong for a moment, only little is lost. Of the events, the newest 100,000 stay at most. What
-paired devices did stays for at least 30 days within that number.
+paired devices did has 100,000 of its own, so that other events cannot push it out, and stays for at
+least 30 days.
 
 **By size.** The files never grow beyond `max_size`. When they get close to it, room is made in this
 order, the oldest first:
@@ -66,6 +90,8 @@ order, the oldest first:
 2. Minutes older than 2 days
 3. Quarter hours older than 30 days
 4. Then the rest of the samples, the minutes and the quarter hours
+5. Only then events, and those about paired devices last. The newest 10,000 of these stay whatever
+   the limit, which is about 1 MB
 
 So a busy machine with a small limit still has a long history, only with less detail.
 

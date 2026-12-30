@@ -97,7 +97,9 @@ impl<'a> View<'a> {
                 add("", look);
             }
             What::ServiceFailed => {
-                for service in self.services(label) {
+                // One that a rule names is still watched.
+                let counts = |one: &&Service| label.is_some() || !one.passes_on_a_crash();
+                for service in self.services(label).filter(counts) {
                     let look = match service.state {
                         ServiceState::Failed => Look::Holds,
                         ServiceState::Changing => Look::Unknown,

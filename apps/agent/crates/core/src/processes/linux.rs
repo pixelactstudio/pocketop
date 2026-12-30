@@ -1,4 +1,5 @@
-//! Reads /proc directly, and leaves processes alone that have not run since the last reading.
+//! Asks the kernel for all processes in one go, see [`Tasks`]. Without the rights for that, reads /proc
+//! directly, and leaves processes alone that have not run since the last reading.
 //!
 //! When a process ends and its parent waits for it, the kernel adds everything that it used, and
 //! what it got from its own children, to counters of the parent. CPU time of children has its own
@@ -9,13 +10,23 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use super::ends::{End, Ends};
+use super::kernel::{Task, Tasks};
 use super::{command, elapsed, rate};
 use crate::cgroup::ContainerGroup;
-use crate::{Process, procfs};
+use crate::procfs::Stat;
+use crate::{ByNumber, Ended, Process, ProcessEnd, ProgramCrash, Text, procfs};
+use pocketop_bpf::btf::Btf;
 
 pub(crate) struct Processes {
     /// By PID. Only processes that existed at the last reading.
-    known: HashMap<u32, Known>,
+    known: ByNumber<u32, Box<Known>>,
+    source: Source,
+    /// Nothing without the rights for it.
+    ends: Option<Ends>,
+    /// Processes that ended while the last reading still found them. The next one says so.
+    early: Vec<(u32, End)>,
+    ended: Ended,
     debts: Vec<Debt>,
     users: Users,
     /// Unix seconds of the start of the system.
@@ -24,7 +35,106 @@ pub(crate) struct Processes {
     cores: u64,
     buffer: Vec<u8>,
     readings: u32,
+    /// The last reading was `with_work`.
+    had_work: bool,
     read_at: Option<Instant>,
+}
+
+/// Where the counters come from.
+enum Source {
+    /// The files in /proc, with the PIDs that there are.
+    Files(procfs::Pids),
+    /// Everything at once, with what it said last.
+    Kernel(Tasks, Vec<Task>),
+}
+
+/// What the kernel does for this process: list all of them, and say how they end.
+fn ask_kernel() -> Option<(Tasks, Option<Ends>)> {
+    if !pocketop_bpf::is_allowed() {
+        return None;
+    }
+    let description = std::fs::read("/sys/kernel/btf/vmlinux").ok()?;
+    let btf = Btf::parse(&description)?;
+    // It has checked that the kernel and the files use the same numbers.
+    let tasks = Tasks::start(&btf)?;
+    Some((tasks, Ends::start(&btf)))
+}
+
+impl Source {
+    /// In ascending order. Everything else is about the processes that were there at this moment.
+    fn pids(&mut self) -> Vec<u32> {
+        if let Self::Kernel(tasks, last) = self {
+            match tasks.read() {
+                Ok(tasks) => {
+                    *last = tasks;
+                    return last.iter().map(|task| task.pid).collect();
+                }
+                Err(_) => *self = Self::Files(procfs::Pids::default()),
+            }
+        }
+        match self {
+            Self::Files(pids) => pids.read(),
+            Self::Kernel(..) => Vec::new(),
+        }
+    }
+
+    /// Nothing for a process that has ended.
+    fn cpu_time(&self, pid: u32) -> Option<u64> {
+        match self {
+            Self::Files(_) => procfs::cpu_time(pid),
+            Self::Kernel(_, tasks) => Some(find(tasks, pid)?.used.cpu),
+        }
+    }
+
+    /// The names of workers of the kernel say what they do right now, but only `with_work`.
+    fn stat(&self, pid: u32, with_work: bool, buffer: &mut [u8]) -> Option<Stat> {
+        let Self::Kernel(_, tasks) = self else {
+            return procfs::stat(pid, buffer);
+        };
+        let task = find(tasks, pid)?;
+        let end = task.comm.iter().position(|byte| *byte == 0);
+        let name = &task.comm[..end.unwrap_or(task.comm.len())];
+        // Threads of the kernel can have longer names than fit there.
+        let is_cut = task.kernel && name.len() == task.comm.len() - 1;
+        if (is_cut || with_work && name.starts_with(b"kworker/"))
+            && let Some(stat) = procfs::stat(pid, buffer)
+        {
+            return Some(stat);
+        }
+        Some(Stat {
+            name: String::from_utf8_lossy(name).into_owned(),
+            parent: task.parent,
+            kernel: task.kernel,
+            children_time: task.children_time,
+            started: task.started / 1_000_000_000,
+            pages: task.pages,
+            // Only for a close look at one process.
+            threads: 0,
+        })
+    }
+
+    fn io(&self, pid: u32, buffer: &mut [u8]) -> Option<(u64, u64)> {
+        match self {
+            Self::Files(_) => io(pid, buffer),
+            Self::Kernel(_, tasks) => {
+                let used = find(tasks, pid)?.used;
+                Some((used.read, used.written))
+            }
+        }
+    }
+
+    /// See [`Stat::pages`]. Nothing when only a file says it.
+    fn pages(&self, pid: u32) -> Option<u64> {
+        match self {
+            Self::Files(_) => None,
+            Self::Kernel(_, tasks) => Some(find(tasks, pid)?.pages),
+        }
+    }
+}
+
+fn find(tasks: &[Task], pid: u32) -> Option<&Task> {
+    let place = tasks.binary_search_by_key(&pid, |task| task.pid).ok()?;
+    tasks.get(place)
 }
 
 #[derive(Default)]
@@ -40,6 +150,8 @@ struct Known {
     settled: bool,
     /// Nanoseconds of its own.
     cpu_time: u64,
+    /// See [`Stat::pages`], from when its memory was read.
+    pages: Option<u64>,
     /// Nanoseconds of children that have ended, with everything they got from theirs.
     children_time: u64,
     /// Bytes read and written that are counted, including those of children that have ended.
@@ -88,8 +200,16 @@ impl Processes {
                 libc::sysconf(libc::_SC_NPROCESSORS_CONF),
             )
         };
+        let (source, ends) = match ask_kernel() {
+            Some((tasks, ends)) => (Source::Kernel(tasks, Vec::new()), ends),
+            None => (Source::Files(procfs::Pids::default()), None),
+        };
         Self {
-            known: HashMap::new(),
+            known: ByNumber::default(),
+            source,
+            ends,
+            early: Vec::new(),
+            ended: Ended::default(),
             debts: Vec::new(),
             users: Users::default(),
             boot_time: procfs::boot_time(),
@@ -97,12 +217,14 @@ impl Processes {
             cores: cores.try_into().unwrap_or(1),
             buffer: vec![0; 4096],
             readings: 0,
+            had_work: false,
             read_at: None,
         }
     }
 
-    /// `container` is the full ID here.
-    pub(crate) fn read(&mut self) -> Vec<Process> {
+    /// `container` is the full ID here. `with_work` is for a screen: workers of the kernel then have
+    /// the names of what they do.
+    pub(crate) fn read(&mut self, with_work: bool) -> Vec<Process> {
         let elapsed = elapsed(&mut self.read_at);
         self.readings = self.readings.wrapping_add(1);
         // Someone set the clock. Rounding alone can make a difference of one second.
@@ -110,22 +232,27 @@ impl Processes {
         if boot_time.abs_diff(self.boot_time) > 1 {
             self.boot_time = boot_time;
         }
-        let pids = procfs::pids();
-        let mut ended: HashMap<_, _> = self
+        let pids = self.source.pids();
+        let mut ended: ByNumber<_, _> = self
             .known
             .extract_if(|pid, _| pids.binary_search(pid).is_err())
             .collect();
         // The oldest first. Whoever waits for a process is older than it, so its counters are read
         // while the child is still there, or the child is found to have ended.
         let mut by_age = pids.clone();
-        by_age.sort_by_key(|pid| self.known.get(pid).map_or(u64::MAX, |known| known.started));
+        by_age.sort_by_cached_key(|pid| {
+            let known = self.known.get(pid);
+            known.map_or(u64::MAX, |known| known.started)
+        });
         for pid in by_age {
-            if let Some(mut gone) = self.read_one(pid) {
+            if let Some(mut gone) = self.read_one(pid, with_work) {
                 gone.just_ended = true;
                 ended.insert(pid, gone);
             }
         }
+        self.had_work = with_work;
         self.settle(&ended);
+        self.read_ends(&ended);
 
         // Children that nobody saw have run since the last reading, on the cores that there are.
         // More can only come from a process that is hidden from this user.
@@ -148,13 +275,14 @@ impl Processes {
     }
 
     /// Returns the process that had this PID before, when it has ended.
-    fn read_one(&mut self, pid: u32) -> Option<Known> {
-        let Some(cpu_time) = procfs::cpu_time(pid) else {
+    fn read_one(&mut self, pid: u32, with_work: bool) -> Option<Box<Known>> {
+        let Some(cpu_time) = self.source.cpu_time(pid) else {
             return self.known.remove(&pid);
         };
         if let Some(known) = self.known.get(&pid)
             && known.settled
             && known.cpu_time == cpu_time
+            && (self.had_work || !with_work || !known.comm.starts_with("kworker/"))
             && known.process.parent.is_none_or(|parent| {
                 // A younger one uses the PID of the parent again.
                 let parent = self.known.get(&parent);
@@ -164,22 +292,21 @@ impl Processes {
             let known = self.known.get_mut(&pid)?;
             known.used = Used::default();
             known.is_asleep = true;
-            // The system can still move its memory to swap, so look every fourth time.
-            if !known.kernel && pid.wrapping_add(self.readings).is_multiple_of(4) {
-                known.process.memory = memory(pid, self.page_size, &mut self.buffer);
+            if !known.kernel {
+                self.memory(pid, self.source.pages(pid), with_work);
             }
             return None;
         }
 
-        let Some(stat) = procfs::stat(pid, &mut self.buffer) else {
+        let Some(stat) = self.source.stat(pid, with_work, &mut self.buffer) else {
             return self.known.remove(&pid);
         };
         // The list of PIDs misses a process that starts while it is read, but can have its child.
         // `settle` needs both. The parent comes first, for the same reason as in `read`.
         if stat.parent != 0 && !self.known.contains_key(&stat.parent) {
-            self.read_one(stat.parent);
+            self.read_one(stat.parent, with_work);
             if self.known.contains_key(&stat.parent) {
-                return self.read_one(pid);
+                return self.read_one(pid, with_work);
             }
         }
         let before = self.known.remove(&pid);
@@ -203,8 +330,11 @@ impl Processes {
             // It ended a moment ago.
             return if is_new { gone } else { Some(known) };
         }
+        // The kernel program can miss a thread that ends while it looks at the others. The next reading
+        // has it again, and must not count it twice.
+        let cpu_time = cpu_time.max(known.cpu_time);
         known.used = Used {
-            cpu: cpu_time.saturating_sub(known.cpu_time),
+            cpu: cpu_time - known.cpu_time,
             children: children_time.saturating_sub(known.children_time),
             ..Used::default()
         };
@@ -212,23 +342,43 @@ impl Processes {
         known.children_time = children_time;
         // What another user reads and writes is private. Trying again each time costs too much.
         if !known.kernel && (known.sees_io || identify) {
-            let now = io(pid, &mut self.buffer);
-            if let Some(now) = now {
+            let now = self.source.io(pid, &mut self.buffer);
+            if let Some(mut now) = now {
                 if known.sees_io || is_new {
-                    known.used.read = now.0.saturating_sub(known.io.0);
-                    known.used.written = now.1.saturating_sub(known.io.1);
+                    now = (now.0.max(known.io.0), now.1.max(known.io.1));
+                    known.used.read = now.0 - known.io.0;
+                    known.used.written = now.1 - known.io.1;
                 }
                 known.io = now;
             }
             known.sees_io = now.is_some();
         }
-        if !known.kernel {
-            known.process.memory = memory(pid, self.page_size, &mut self.buffer);
-        }
         known.process.parent = parent;
         known.comm = comm;
+        let has_memory = !known.kernel;
         self.known.insert(pid, known);
+        if has_memory {
+            self.memory(pid, Some(stat.pages), with_work);
+        }
         gone
+    }
+
+    /// Reads how much memory a process uses, if that can have changed. For the history, half a percent
+    /// is no change.
+    fn memory(&mut self, pid: u32, pages: Option<u64>, exactly: bool) {
+        let Some(known) = self.known.get_mut(&pid) else {
+            return;
+        };
+        let can_differ = match (pages, known.pages) {
+            (Some(now), Some(before)) if !exactly => now.abs_diff(before) > before / 200,
+            _ => pages.is_some() && pages != known.pages,
+        };
+        // The system can move the memory of one that sleeps to swap, and what the kernel says can be
+        // a little behind, so look every fourth time without a reason.
+        if can_differ || pid.wrapping_add(self.readings).is_multiple_of(4) {
+            known.process.memory = memory(pid, self.page_size, &mut self.buffer);
+            known.pages = pages;
+        }
     }
 
     /// Reads what stays the same for as long as a process runs one program. False when it does not
@@ -242,8 +392,8 @@ impl Processes {
         process.pid = pid;
         if known.kernel {
             // Workers of the kernel are named after what they do right now.
-            process.name = comm.to_owned();
-            process.command = comm.to_owned();
+            process.name = comm.into();
+            process.command = process.name.clone();
             process.user = self.users.name(0);
             return true;
         }
@@ -254,22 +404,22 @@ impl Processes {
         // shortcut: cuts a command line after 4 KB, process details have all of it.
         let text = procfs::read(&format!("/proc/{pid}/cmdline"), &mut self.buffer);
         let arguments: Vec<_> = text.unwrap_or_default().split(|byte| *byte == 0).collect();
-        process.name = program_name(comm, &arguments);
-        process.command = command(&arguments);
+        process.name = program_name(comm, &arguments).into();
+        process.command = command(&arguments).into();
         if process.command.is_empty() {
             process.command.clone_from(&process.name);
         }
         if let Ok(text) = procfs::read(&format!("/proc/{pid}/cgroup"), &mut self.buffer) {
             let group = crate::cgroup::parse(&String::from_utf8_lossy(text));
-            process.service = group.service;
-            process.container = group.container.as_ref().map(|(id, _)| id.clone());
+            process.service = group.service.map(Text::from);
+            process.container = group.container.as_ref().map(|(id, _)| id.as_str().into());
             known.container = group.container;
         }
         true
     }
 
     /// Takes out of each parent what was already counted for its children that have ended.
-    fn settle(&mut self, ended: &HashMap<u32, Known>) {
+    fn settle(&mut self, ended: &ByNumber<u32, Box<Known>>) {
         let late = std::mem::take(&mut self.debts).into_iter();
         let new = ended.values().filter(|known| !known.kernel);
         let new = new.map(|known| Debt {
@@ -313,6 +463,56 @@ impl Processes {
                 next = parent.process.parent;
             }
         }
+    }
+
+    /// `gone` are the processes that the reading before had, and this one has not.
+    fn read_ends(&mut self, gone: &ByNumber<u32, Box<Known>>) {
+        let Some(ends) = &mut self.ends else { return };
+        let (new, crashes) = ends.read();
+        let (now, up) = (crate::now(), super::ends::time_since_boot());
+        let time = |end: &End| now - (up.saturating_sub(end.ended) / 1_000_000) as i64;
+        let is_one = |known: &Known, end: &End| known.started == end.started / 1_000_000_000;
+        let mut processes = Vec::new();
+        for (pid, end) in std::mem::take(&mut self.early).into_iter().chain(new) {
+            if let Some(known) = gone.get(&pid).filter(|known| is_one(known, &end)) {
+                processes.push(ProcessEnd {
+                    pid,
+                    started: known.process.started,
+                    time: time(&end),
+                });
+            } else if self
+                .known
+                .get(&pid)
+                .is_some_and(|known| is_one(known, &end))
+            {
+                self.early.push((pid, end));
+            }
+        }
+        let crashes = crashes.into_iter().map(|crash| {
+            let known = gone.get(&crash.pid).or_else(|| self.known.get(&crash.pid));
+            // It can have started another program since.
+            let known =
+                known.filter(|known| is_one(known, &crash.end) && crash.is_called(&known.comm));
+            let group = crate::cgroup::parse(&format!("0::{}", crash.group));
+            ProgramCrash {
+                name: known.map_or(crash.name.into(), |known| known.process.name.clone()),
+                service: group.service.map(Text::from),
+                container: group.container.map(|(id, _)| id.into()),
+                pid: crash.pid,
+                time: time(&crash.end),
+                count: crash.count,
+                reason: super::ends::reason(crash.signal),
+            }
+        });
+        self.ended = Ended {
+            crashes: crashes.collect(),
+            processes,
+        };
+    }
+
+    /// How processes ended before the last reading. `container` is the full ID here.
+    pub(crate) fn take_ended(&mut self) -> Ended {
+        std::mem::take(&mut self.ended)
     }
 
     /// Full ID and cgroup of every container with a process in it.
@@ -408,7 +608,7 @@ fn memory(pid: u32, page_size: u64, buffer: &mut [u8]) -> u64 {
         .map_or(0, |pages: u64| pages * page_size)
 }
 
-fn io(pid: u32, buffer: &mut [u8]) -> Option<(u64, u64)> {
+pub(super) fn io(pid: u32, buffer: &mut [u8]) -> Option<(u64, u64)> {
     parse_io(str::from_utf8(procfs::read(&format!("/proc/{pid}/io"), buffer).ok()?).ok()?)
 }
 
@@ -425,14 +625,14 @@ fn parse_io(text: &str) -> Option<(u64, u64)> {
 /// Names of users by their ID.
 #[derive(Default)]
 struct Users {
-    names: HashMap<u32, String>,
+    names: HashMap<u32, Text>,
     /// When the list last changed, so that users created later are found.
     changed: Option<std::time::SystemTime>,
 }
 
 impl Users {
     /// The number when it has no name. That is normal for users inside containers.
-    fn name(&mut self, id: u32) -> String {
+    fn name(&mut self, id: u32) -> Text {
         if !self.names.contains_key(&id) {
             let changed = std::fs::metadata("/etc/passwd").and_then(|file| file.modified());
             if self.changed != changed.as_ref().ok().copied() {
@@ -443,18 +643,18 @@ impl Users {
         self.names
             .get(&id)
             .cloned()
-            .unwrap_or_else(|| id.to_string())
+            .unwrap_or_else(|| id.to_string().into())
     }
 }
 
 /// Lines look like `dev:x:1000:1000:Dev:/home/dev:/bin/bash`.
-fn parse_users(text: &[u8]) -> HashMap<u32, String> {
+fn parse_users(text: &[u8]) -> HashMap<u32, Text> {
     let mut names = HashMap::new();
     for line in String::from_utf8_lossy(text).lines() {
         let mut fields = line.split(':');
         if let (Some(name), Some(Ok(id))) = (fields.next(), fields.nth(1).map(str::parse)) {
             // The system uses the first name when there are several, too.
-            names.entry(id).or_insert_with(|| name.to_owned());
+            names.entry(id).or_insert_with(|| name.into());
         }
     }
     names
@@ -564,7 +764,7 @@ mod tests {
         let find = |list: Vec<Process>| list.into_iter().find(|process| process.pid == pid);
         let deadline = Instant::now() + Duration::from_secs(10);
         let process = loop {
-            let found = find(processes.read());
+            let found = find(processes.read(true));
             if let Some(process) = found.filter(|process| process.command == "sleep 60") {
                 break process;
             }
@@ -574,14 +774,14 @@ mod tests {
         assert_eq!(process.parent, Some(std::process::id()));
         assert!(process.memory > 0);
         // It sleeps, so this one comes from memory instead of files.
-        let again = find(processes.read()).unwrap();
+        let again = find(processes.read(true)).unwrap();
         assert_eq!(again.command, process.command);
         assert_eq!(again.started, process.started);
         assert_eq!(again.user, process.user);
 
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(find(processes.read()).is_none());
+        assert!(find(processes.read(true)).is_none());
         assert!(!processes.known.contains_key(&pid));
     }
 
@@ -597,8 +797,8 @@ mod tests {
     }
 
     /// Parent, and what was counted for it until the last reading.
-    fn known(parent: u32, cpu: u64, io: (u64, u64)) -> Known {
-        Known {
+    fn known(parent: u32, cpu: u64, io: (u64, u64)) -> Box<Known> {
+        Box::new(Known {
             process: Process {
                 parent: Some(parent).filter(|parent| *parent != 0),
                 ..Process::default()
@@ -607,7 +807,7 @@ mod tests {
             io,
             sees_io: true,
             ..Known::default()
-        }
+        })
     }
 
     fn used(cpu: u64, children: u64, read: u64, written: u64) -> Used {
@@ -624,7 +824,7 @@ mod tests {
         let shell = used(5, 300, 40, 70);
         let mut processes = running(&[(1, 0, Used::default()), (10, 1, shell)]);
         // Of the 300, 100 were counted while the child ran, and 40 of what it wrote.
-        let ended = HashMap::from([(20, known(10, 100, (0, 40)))]);
+        let ended = ByNumber::from_iter([(20, known(10, 100, (0, 40)))]);
         processes.settle(&ended);
         assert_eq!(processes.known[&10].used, used(5, 200, 40, 30));
         assert_eq!(processes.debts, []);
@@ -634,7 +834,7 @@ mod tests {
     fn what_ended_together_is_taken_out_where_it_arrives() {
         // 20 is the child of 10, and 30 that of 20. Both have ended.
         let ended = || {
-            HashMap::from([
+            ByNumber::from_iter([
                 (20, known(10, 100, (50, 0))),
                 (30, known(20, 1000, (500, 0))),
             ])
@@ -665,22 +865,22 @@ mod tests {
         let mut processes = running(&[(1, 0, first), (10, 1, used(7, 0, 0, 0))]);
         let mut child = known(10, 100, (0, 8));
         child.just_ended = true;
-        processes.settle(&HashMap::from([(20, child)]));
+        processes.settle(&ByNumber::from_iter([(20, child)]));
         assert_eq!(processes.known[&1].used, used(0, 500, 0, 50));
         assert_eq!(processes.known[&10].used, used(7, 0, 0, 0));
         assert_eq!(processes.debts.len(), 1);
 
         processes.known.get_mut(&10).unwrap().used = used(7, 130, 0, 9);
-        processes.settle(&HashMap::new());
+        processes.settle(&ByNumber::default());
         assert_eq!(processes.known[&10].used, used(7, 30, 0, 1));
 
         // The same when the parent has run for so short that its clock does not show it yet.
         processes.known.get_mut(&10).unwrap().is_asleep = true;
-        processes.settle(&HashMap::from([(21, known(10, 100, (0, 0)))]));
+        processes.settle(&ByNumber::from_iter([(21, known(10, 100, (0, 0)))]));
         assert_eq!(processes.known[&1].used, used(0, 500, 0, 50));
         assert_eq!(processes.debts.len(), 1);
         // A parent that ignores its children never gets anything, and nothing piles up.
-        processes.settle(&HashMap::new());
+        processes.settle(&ByNumber::default());
         assert_eq!(processes.debts, []);
     }
 
@@ -689,13 +889,13 @@ mod tests {
         // Such as `sudo` in a shell, when it starts a program as this user again.
         let mut processes = running(&[(10, 0, Used::default()), (20, 10, Used::default())]);
         processes.known.get_mut(&20).unwrap().sees_io = false;
-        processes.settle(&HashMap::from([(30, known(20, 0, (0, 800)))]));
+        processes.settle(&ByNumber::from_iter([(30, known(20, 0, (0, 800)))]));
         assert_eq!(processes.debts, []);
 
         let sudo = processes.known.remove(&20).unwrap();
         // 5 of these are its own.
         processes.known.get_mut(&10).unwrap().used = used(0, 0, 0, 805);
-        processes.settle(&HashMap::from([(20, sudo)]));
+        processes.settle(&ByNumber::from_iter([(20, sudo)]));
         assert_eq!(processes.known[&10].used, used(0, 0, 0, 5));
     }
 
@@ -704,7 +904,8 @@ mod tests {
         // 20 ended, and an unrelated process has its PID now. Its old parent was 10.
         let other = used(3, 60, 0, 0);
         let mut processes = running(&[(10, 0, used(0, 150, 0, 0)), (20, 10, other)]);
-        let ended = HashMap::from([(20, known(10, 100, (0, 0))), (30, known(20, 40, (0, 0)))]);
+        let ended =
+            ByNumber::from_iter([(20, known(10, 100, (0, 0))), (30, known(20, 40, (0, 0)))]);
         processes.settle(&ended);
         assert_eq!(processes.known[&20].used, used(3, 60, 0, 0));
         assert_eq!(processes.known[&10].used, used(0, 10, 0, 0));
@@ -735,7 +936,7 @@ mod tests {
             .unwrap();
         let pid = parent.id();
         let mut processes = Processes::new();
-        processes.read();
+        processes.read(true);
         let mut family = vec![pid];
         let start = processes
             .known
@@ -749,7 +950,7 @@ mod tests {
         let (mut cpu, mut io) = (0, (0, 0));
         let mut last = false;
         loop {
-            processes.read();
+            processes.read(true);
             // Parents are older, so they come before their children.
             let mut list: Vec<_> = processes.known.iter().collect();
             list.sort_by_key(|(pid, known)| (known.started, **pid));
@@ -787,5 +988,68 @@ mod tests {
             "{cpu} of {real}"
         );
         assert_eq!(io, real_io);
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn threads_that_end_while_the_kernel_lists_them_count_once() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static STOP: AtomicBool = AtomicBool::new(false);
+
+        let me = std::process::id();
+        let mut processes = Processes::new();
+        assert!(matches!(processes.source, Source::Kernel(..)));
+        let busy = || {
+            while !STOP.load(Ordering::Relaxed) {
+                let thread = std::thread::spawn(|| {
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_millis(20) {}
+                });
+                thread.join().unwrap();
+            }
+        };
+        let threads = [(); 3].map(|()| std::thread::spawn(busy));
+        processes.read(false);
+        let start = processes.known[&me].cpu_time;
+        let mut counted = 0;
+        let until = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < until {
+            processes.read(false);
+            counted += processes.known[&me].used.cpu;
+        }
+        // Each time that the total goes back, the difference is counted again.
+        assert_eq!(counted, processes.known[&me].cpu_time - start);
+        STOP.store(true, Ordering::Relaxed);
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let real = procfs::cpu_time(me).unwrap() - start;
+        println!("counted {counted} of {real} ns");
+        assert!(counted <= real && real - counted < 100_000_000);
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn threads_of_the_kernel_have_their_whole_name() {
+        let mut processes = Processes::new();
+        assert!(matches!(processes.source, Source::Kernel(..)));
+        // For the history first, and then for a screen.
+        processes.read(false);
+        let mut all = processes.read(true);
+        all.retain(|process| processes.known[&process.pid].kernel);
+        assert!(!all.is_empty());
+        let mut buffer = [0; 4096];
+        // A worker can go on with something else in between.
+        let mut is_other = |process: &&Process| {
+            procfs::stat(process.pid, &mut buffer).is_some_and(|stat| process.name != stat.name)
+        };
+        let others: Vec<_> = all
+            .iter()
+            .filter(&mut is_other)
+            .map(|one| &one.name)
+            .collect();
+        println!("{} of {} differ: {others:?}", others.len(), all.len());
+        assert!(others.iter().all(|name| name.starts_with("kworker/")));
+        assert!(others.len() < all.len() / 10);
     }
 }

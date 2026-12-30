@@ -79,7 +79,7 @@ impl Entry for Process {
     }
 
     fn tree(items: &[Self], order: &[usize], matching: HashSet<usize>) -> Vec<(usize, String)> {
-        tree(items, order, matching)
+        tree(items, |process| process, order, matching)
     }
 }
 
@@ -115,7 +115,13 @@ pub fn past(at: ProcessesAt) -> Vec<Process> {
 }
 
 /// Lists children under their parents. Ancestors of a match stay visible.
-fn tree(processes: &[Process], order: &[usize], matching: HashSet<usize>) -> Vec<(usize, String)> {
+pub fn tree<T>(
+    items: &[T],
+    process: impl Fn(&T) -> &Process,
+    order: &[usize],
+    matching: HashSet<usize>,
+) -> Vec<(usize, String)> {
+    let processes: Vec<&Process> = items.iter().map(process).collect();
     let by_pid: HashMap<u32, usize> = processes
         .iter()
         .enumerate()

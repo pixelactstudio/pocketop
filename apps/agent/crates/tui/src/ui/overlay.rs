@@ -4,12 +4,12 @@ use pocketop_core::actions::Signal;
 use pocketop_core::protocol::Telemetry;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Text};
 use ratatui::widgets::Clear;
 
 use super::{Targets, draw_buttons, draw_panel, draw_split, form, panel, wrap};
-use crate::app::{Action, App, Confirm, Overlay, Screen, Source, telemetry_choices};
+use crate::app::{Action, App, Confirm, Overlay, Screen, Source, Target, telemetry_choices};
 use crate::commands::{COMMANDS, Command};
 use crate::palette::Palette;
 use crate::{format, theme};
@@ -22,7 +22,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, targets: &mut Targets, area: Rect)
     };
     // Everything behind it steps back, and a click there closes it.
     for cell in &mut frame.buffer_mut().content {
-        cell.set_fg(theme::BORDER).set_bg(Color::Reset);
+        theme::flatten(cell);
+        cell.set_fg(theme::BORDER);
     }
     targets.push((area, Action::Close));
     match overlay {
@@ -150,17 +151,13 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             gone,
             signal,
         } => {
-            let name = Line::from(vec![
-                target.name.clone().fg(theme::ACCENT).bold(),
-                format!("  PID {}", target.pid).fg(theme::TEXT).bold(),
-            ]);
-            let mut text = vec![name, Line::default()];
+            let mut text = vec![process(target), Line::default()];
             if *gone {
                 text.push(Line::from("It has already ended.").fg(theme::GOOD));
                 draw_dialog(frame, targets, area, "End this process?", text, &[cancel]);
                 return;
             }
-            let others = ("←→", "Signal", Some(Action::Signal(1)));
+            let others = ("←→", "Signal", Some(Action::Adjust(1)));
             if let Some(signal) = *signal {
                 let (send, about) = words(signal);
                 text.push(Line::from(format!("Signal {}", signal.name())).fg(theme::TEXT));
@@ -188,6 +185,38 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
                 .filter(|button| cfg!(unix) || button.2 != others.2)
                 .collect();
             draw_dialog(frame, targets, area, "End this process?", text, &buttons);
+        }
+        Confirm::Priority {
+            target,
+            gone,
+            now,
+            nice,
+        } => {
+            let title = "Change the priority?";
+            let mut text = vec![process(target), Line::default()];
+            if *gone {
+                text.push(Line::from("It has already ended.").fg(theme::GOOD));
+                draw_dialog(frame, targets, area, title, text, &[cancel]);
+                return;
+            }
+            text.push(Line::from(format!("Nice {nice}")).fg(theme::TEXT));
+            text.push(
+                Line::from("From -20 to 19. The higher, the more it lets others go first.")
+                    .fg(theme::DIM),
+            );
+            text.push(
+                Line::from(format!(
+                    "It is {now} now. A lower number needs more rights."
+                ))
+                .fg(theme::DIM),
+            );
+            let buttons = [
+                ("Enter", "Set", Some(Action::Confirm(false))),
+                ("←", "Lower", Some(Action::Adjust(-1))),
+                ("→", "Higher", Some(Action::Adjust(1))),
+                cancel,
+            ];
+            draw_dialog(frame, targets, area, title, text, &buttons);
         }
         Confirm::Restart(name) => {
             let text = vec![
@@ -239,6 +268,14 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             draw_dialog(frame, targets, area, title, text, &buttons);
         }
     }
+}
+
+/// The line that says which process a dialog is about.
+fn process(target: &Target) -> Line<'static> {
+    Line::from(vec![
+        target.name.clone().fg(theme::ACCENT).bold(),
+        format!("  PID {}", target.pid).fg(theme::TEXT).bold(),
+    ])
 }
 
 /// The button for a signal, and what it does for somebody who does not know it by name.
@@ -296,8 +333,7 @@ fn draw_telemetry(frame: &mut Frame, targets: &mut Targets, area: Rect, state: &
         .into_iter()
         .map(|(key, label, action)| (key, label, Some(action)))
         .collect();
-    let close = if state.chosen { "Close" } else { "Later" };
-    buttons.push(("Esc", close, Some(Action::Close)));
+    buttons.push(("Esc", "Close", Some(Action::Close)));
     draw_dialog(frame, targets, area, "Usage data", text, &buttons);
 }
 
@@ -377,7 +413,12 @@ fn draw_help(
         ("Click", "Tabs, rows, column titles, and these hints"),
         ("Click again", "Open the selected row"),
         ("Click a graph", "Go back to that moment"),
-        ("Wheel", "Scroll, or zoom the timeline"),
+        ("Wheel", "Scroll, or go through the time in the history"),
+        ("Right click", "Zoom in there, in the history"),
+        (
+            "Middle click",
+            "Zoom out, and so does the wheel on the ranges",
+        ),
         ("Drag", "Move the timeline"),
     ] {
         lines.push(Line::from(vec![
@@ -387,7 +428,8 @@ fn draw_help(
     }
 
     let height = (lines.len() as u16 + 2).min(area.height);
-    let inner = draw_box(frame, targets, area, (72, height), "Keys");
+    let width = lines.iter().map(Line::width).max().unwrap_or(0) as u16 + 4;
+    let inner = draw_box(frame, targets, area, (width, height), "Keys");
     *offset = (*offset).min(lines.len().saturating_sub(inner.height.into()));
     let total = lines.len();
     let visible: Vec<Line> = lines.into_iter().skip(*offset).collect();

@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
-
 import type { ReceiverSettings, RecordingValues, RuleSettings } from '@pocketop/protocol';
+import { Connection, Outdated, pair } from '@pocketop/client/connection.ts';
 
-import { Connection, Outdated, pair } from './connection.ts';
 import { createTransport, type NativeLink } from './transport.ts';
 
 /** Stands in for the native module, and for the machine behind it. */
@@ -80,6 +79,7 @@ test('connects, and asks for the alerts', async () => {
     alerts: true,
     logs: false,
     settings: false,
+    invite: false,
   });
   assert.equal(connection.state.host, 'a:1');
   assert.equal(connection.state.old, false);
@@ -99,6 +99,11 @@ test('tries all addresses, then pauses longer and longer', () => {
   assert.deepEqual(machine.opened.map(({ host }) => host), ['a', 'b']);
   assert.equal(connection.state.status, 'offline');
   assert.match(connection.state.problem!, /certificate/, 'the reason that says more');
+  assert.deepEqual(connection.state.tried, [
+    { host: 'a:1', reason: 'certificate' },
+    { host: 'b:2', reason: 'network' },
+  ]);
+  assert.equal(connection.state.next, Date.now() + 1000);
   mock.timers.tick(999);
   assert.equal(machine.opened.length, 2);
   mock.timers.tick(1);
@@ -136,6 +141,7 @@ test('a revoked device does not try again by itself', () => {
   machine.say({ type: 'denied', reason: 'unknown' });
   assert.equal(connection.state.status, 'refused');
   assert.match(connection.state.problem!, /pair again/);
+  assert.deepEqual(connection.state.tried, [{ host: 'a:1', reason: 'unknown' }]);
   mock.timers.tick(600_000);
   assert.equal(machine.opened.length, 1);
 });
@@ -212,6 +218,15 @@ test('watches what the visible screens need together', async () => {
   list();
   await settle();
   assert.deepEqual(watched().at(-1), '');
+
+  // Two pages with the same needs: the first one that goes leaves them to the other.
+  const same = { networks: true };
+  const first = connection.watch(same);
+  const second = connection.watch(same);
+  first();
+  await settle();
+  assert.deepEqual(watched().at(-1), 'networks');
+  second();
 
   // Again after the connection was lost.
   connection.watch({ disks: true });
@@ -488,7 +503,7 @@ test('an agent of level 2 gets everything from level 2', async () => {
   const connection = connect();
   connection.watch({ fans: true, busiest: true });
   connection.start();
-  machine.welcome({ kill: false, services: false, alerts: false, logs: true, settings: false }, 2);
+  machine.welcome({ kill: false, services: false, alerts: false, logs: true, settings: false, invite: false }, 2);
   assert.deepEqual(connection.state.tooOldFor, ['telemetry']);
   assert.equal(connection.state.permissions.logs, true);
   const needs = machine.requests('watch')[0]!.needs as { fans: boolean; busiest: boolean; processes: boolean };
@@ -525,7 +540,7 @@ test('an agent of level 2 gets everything from level 2', async () => {
 test('an old screen is told to load the recording again', async () => {
   const connection = connect();
   connection.start();
-  machine.welcome({ kill: false, services: false, alerts: false, logs: false, settings: true }, 2);
+  machine.welcome({ kill: false, services: false, alerts: false, logs: false, settings: true, invite: false }, 2);
   const from = { keepRaw: '2d', gpus: true } as RecordingValues;
   const first = connection.setRecording(from, { ...from, gpus: false });
   const [sent] = machine.requests('setRecording') as unknown as { from: unknown; values: unknown }[];
@@ -575,7 +590,7 @@ const numbersIn = (value: unknown): number[] =>
 test('sends whole numbers only, in every kind of request', async () => {
   const connection = connect();
   connection.start();
-  machine.welcome({ kill: true, services: true, alerts: true, logs: true, settings: true }, 2);
+  machine.welcome({ kill: true, services: true, alerts: true, logs: true, settings: true, invite: false }, 2);
   const range = { from: 1_798_020_000_198.25, to: 1_798_020_900_000.5 };
   const rule = { name: 'r', when: 'cpu.load > 1.5', severity: 'info', lasting: null, cooldown: null, except: [], notify: null, message: null } satisfies RuleSettings;
   const receiver = { type: 'email', host: 'h', port: 25.4, user: null, password: null, from: 'a', to: ['b'] } satisfies ReceiverSettings;
@@ -660,4 +675,25 @@ test('takes out of a log line what hides or turns text', async () => {
   const lines = connection.logs({ limit: 5 });
   machine.reply('logs', { type: 'logs', value: [{ time: 1, severity: 'info', source: 's', message: 'a\u202eb\n\u0000c' }] });
   assert.equal((await lines)[0]!.message, 'ab\nc');
+});
+
+test('counts what goes over the network, and how often it connected again', async () => {
+  const connection = connect();
+  connection.start();
+  assert.deepEqual(connection.used, { received: 0, sent: 0, again: 0, since: 0 });
+  machine.welcome();
+  await settle();
+  const { received, sent } = connection.used;
+  assert.equal(sent, machine.sent.reduce((total, call) => total + JSON.stringify(call).length, 0));
+  machine.say('x'.repeat(100));
+  assert.equal(connection.used.received, received + 100);
+  machine.drop();
+  mock.timers.tick(1000);
+  machine.welcome();
+  assert.deepEqual([connection.used.again, connection.used.since], [1, Date.now()]);
+  // Leaving the app and coming back is nothing that broke.
+  connection.stop();
+  connection.start();
+  machine.welcome();
+  assert.equal(connection.used.again, 1);
 });

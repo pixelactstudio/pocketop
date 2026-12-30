@@ -2,8 +2,8 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { G, Rect } from 'react-native-svg';
+import { clock } from '@pocketop/client/format.ts';
 
-import { clock } from '../lib/format.ts';
 import { Icon } from './icon.tsx';
 import { RowFrame, SIGNS } from './rows.tsx';
 import { Text } from './text.tsx';

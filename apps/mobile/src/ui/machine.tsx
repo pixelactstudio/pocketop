@@ -1,12 +1,15 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react';
 import { ToastAndroid, View } from 'react-native';
+import { Disconnected, type Action } from '@pocketop/client/connection.ts';
+import { readable } from '@pocketop/client/rules.ts';
 
-import { Disconnected, type Action } from '../lib/connection.ts';
-import { readable } from '../lib/rules.ts';
+import phone from '../../modules/pocketop-phone/index.ts';
 import { useMachines, type Entry } from '../machines.ts';
 import { TopBar } from './bars.tsx';
+import { counted, useRound } from './pull.tsx';
 import { useTheme } from './theme.ts';
+import { useWatch } from './use-live.ts';
 
 const MachineContext = createContext<Entry | null>(null);
 
@@ -19,7 +22,20 @@ export function MachineRoute({ children }: PropsWithChildren) {
   if (found && found !== last) setLast(found);
   const entry = found ?? last;
   if (!entry) return <NotPaired />;
-  return <MachineContext value={entry}>{children}</MachineContext>;
+  return (
+    <MachineContext value={entry}>
+      <Watches key={entry.machine.fingerprint} />
+      {children}
+    </MachineContext>
+  );
+}
+
+const MEASURES = { cpu: true, memory: true, disks: true, networks: true, busiest: true };
+
+/** What the graphs of the main pages show, on every page of a machine: they have no gap after coming back. */
+function Watches() {
+  useWatch(useEntry().connection, MEASURES);
+  return null;
 }
 
 /** For a link to a machine that was removed. */
@@ -33,10 +49,25 @@ function NotPaired() {
   );
 }
 
+/** For what stands outside of the pages of a machine, such as the menu of a row. */
+export function OfMachine({ entry, children }: PropsWithChildren<{ entry: Entry }>) {
+  return <MachineContext value={entry}>{children}</MachineContext>;
+}
+
 export function useEntry(): Entry {
   const entry = use(MachineContext);
   if (!entry) throw new Error('outside of MachineRoute');
   return entry;
+}
+
+/** What holding "Live" does on every page of a machine: the night watch. */
+export function useNightWatch(): () => void {
+  const { machine } = useEntry();
+  const router = useRouter();
+  return () => {
+    phone.tick().catch(console.warn);
+    router.push({ pathname: '/machine/[id]/night', params: { id: machine.fingerprint } });
+  };
 }
 
 /** Does things on the machine for a form, which stays as it is when that fails. */
@@ -50,6 +81,7 @@ export function useAct() {
     setProblem(null);
     try {
       await connection.act(request);
+      phone.tick().catch(console.warn);
       if (done) ToastAndroid.show(done, ToastAndroid.SHORT);
       if (leave) leave();
       else setBusy(false);
@@ -72,8 +104,9 @@ export type Answer<T> = { data: T | null; error: string | null; loading: boolean
 export function useAnswer<T>(key: string | null, online: boolean, ask: () => Promise<T>): Answer<T> {
   const focused = useIsFocused();
   const [round, setRound] = useState(0);
+  const pulls = useRound();
   const [result, setResult] = useState<{ of: string; data: T | null; error: string | null } | null>(null);
-  const wanted = key === null ? null : `${key} ${round}`;
+  const wanted = key === null ? null : `${key} ${round} ${pulls}`;
   const missing = wanted !== null && result?.of !== wanted;
 
   useEffect(() => {
@@ -82,7 +115,7 @@ export function useAnswer<T>(key: string | null, online: boolean, ask: () => Pro
     const finish = (data: T | null, error: string | null) => {
       if (current) setResult((before) => ({ of: wanted, data: data ?? before?.data ?? null, error }));
     };
-    ask().then(
+    counted(ask()).then(
       (data) => finish(data, null),
       (error: Error) => {
         // Stays missing then, so it is asked for again after the connection is back.

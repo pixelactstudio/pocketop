@@ -32,6 +32,23 @@ that is not in your search path, the script says how to start it.
 & ([scriptblock]::Create((irm https://pocketop.damnlabs.com/install.ps1))) -Cli
 ```
 
+## The first start
+
+However you installed it, `pocketop` asks a few questions when you open it for the first time while the agent
+runs. Enter skips one, and Esc skips the rest:
+
+1. **Docker:** may the agent have [access to it](#linux)? Only on Linux, and only when Docker is there.
+2. **Look:** the built-in interface, or one of the [ready-made faces](faces.md#ready-made-ones)?
+3. **Alerts:** should they go to ntfy, Discord or Slack as well?
+4. **Your other computers:** may your devices in Tailscale look at this one
+   [without pairing](configuration.md#people)? Only when Tailscale is connected.
+5. **Phone:** pair one now?
+
+Each question comes once, and only when it is not settled yet. After Ctrl-C, the next start goes on
+where you stopped. `pocketop setup` asks them again. After an
+update from version 0.2 or older, only the ones about Docker and your other computers come. Because nobody may ever open the interface on
+a server, `pocketop pair` asks that one too. With `--face`, or without a terminal, nothing is asked.
+
 ## With a package manager
 
 New versions then come together with those of your other programs. The [download
@@ -97,6 +114,15 @@ If you used the install script before, the agent moves to the package, with its 
 paired devices. The program of the script stays until version 0.2.0 and hides the new one, so delete it:
 `sudo rm /usr/local/bin/pocketop`.
 
+## The short name
+
+`pkt` does the same as `pocketop`, with all its commands: `pkt status`, `sudo pkt update`. `install` makes it,
+as a link to the program. If another program is called `pkt`, that one stays, `install` says so and only
+`pocketop` works. `uninstall` removes the link again.
+
+On Linux with a package, the link comes with the agent. Homebrew and Scoop make it themselves. On Windows
+there is none with `-Cli`, because links need an administrator there.
+
 ## Files
 
 All files are on the [download page](https://pocketop.damnlabs.com/download), with their checksums
@@ -114,6 +140,9 @@ newer ones have that.
 
 **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./pocketop-amd64.rpm`
 
+To hear when a disk is failing, the machine needs UDisks2, which most desktops have and many servers do
+not: see [disk health](calculations.md#disk-health).
+
 On ARM, the files are called `pocketop-arm64`. The packages start the agent. If `pocketop` says that
 you may not use it, the package was installed without sudo. Then run `sudo pocketop install` once.
 
@@ -124,28 +153,45 @@ This is what `install` does:
 | | |
 |---|---|
 | `/usr/local/bin/pocketop` | The program. Packages use `/usr/bin` |
+| `/usr/local/bin/pkt` | A link to the program, the [short name](#the-short-name) |
 | `/etc/pocketop/config.toml` | The config, readable for root and the agent. An existing file stays |
 | `/var/lib/pocketop` | History, certificate and paired devices, only for the agent |
 | `/etc/systemd/system/pocketop.service` | The agent |
 | `/etc/systemd/system/pocketop.socket` | `/run/pocketop/pocketop.sock`, only for the user who ran `sudo` |
 | User `pocketop` | The account of the agent. Nobody can log in with it |
 
+In a root shell, or with a tool such as Ansible, say who may use the agent, by name or number:
+
+```sh
+pocketop install --owner maya
+```
+
+A later `install` or update keeps that user. Only `root`, which can use it anyway, is not kept: the next
+`install` through `sudo` gives the agent to that user.
+
 To change a unit, use `sudo systemctl edit pocketop.service`. Changes in the files themselves are
 lost with the next upgrade.
 
 **Containers:** to see them while the agent runs, give it access to Docker. This amounts to full
-control of the machine:
+control of the machine, so nothing does it without asking you. The [first start](#the-first-start) asks, and
+this does the same:
 
 ```sh
-sudo usermod -aG docker pocketop
+sudo pocketop setup --docker
+```
+
+It adds the user `pocketop` to the group `docker` and restarts the agent. To take the access away again:
+
+```sh
+sudo gpasswd -d pocketop docker
 sudo systemctl restart pocketop
 ```
 
-An [alert rule about a container](alerts.md#conditions) needs this access too.
+An [alert rule about a container](alerts.md#conditions) needs this access too. With it, the agent also
+records when they start and stop, unless `containers` is `false` under
+[`[collectors]`](configuration.md#collectors).
 
-To also record when they start and stop, set `containers = true` under
-[`[collectors]`](configuration.md#collectors). Podman has no such group: its socket
-`/run/podman/podman.sock` belongs to root unless you change that.
+Podman has no such group: its socket `/run/podman/podman.sock` belongs to root unless you change that.
 
 **Without systemd:** let your service manager run `pocketop agent`. The variables
 `POCKETOP_CONFIG`, `POCKETOP_STATE` and `POCKETOP_SOCKET` say where its files are. Set
@@ -171,24 +217,34 @@ password of another account to become administrator, that account counts as the 
 ## macOS
 
 Best effort. Unpack the archive and run `sudo ./pocketop install` from your own account. The
-agent runs as you, so it only sees details of your own processes. Config and history are in
-`/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is no helper, so paired devices
-cannot end processes there.
+agent runs as you, or as the user that `--owner` names, so it only sees details of that user's
+processes. Config and history are in `/usr/local/etc/pocketop` and `/usr/local/var/pocketop`. There is
+no helper, so paired devices cannot end processes there.
+
+## The page in the browser
+
+There is nothing more to install: [`pocketop web`](web.md) shows this computer and your other machines
+on a page in the browser.
 
 ## Paired devices
 
-[Android app](android.md) explains the same from the side of the phone.
+[Android app](android.md) explains the same from the side of the phone, and
+[In the browser](web.md#add-a-machine) from the side of the page.
 
-Turn on access in the config, as administrator. `pocketop config path` prints where the file is:
-
-```toml
-[remote]
-enabled = true
-interface = "tailscale"  # or "lan" for the local network
+```sh
+pocketop pair
 ```
 
-The agent notices the change within seconds. Then run `pocketop pair` and scan the code with the
-app.
+It asks two things, and then shows the code to scan with the app:
+
+1. **How does the device connect?** Through [Tailscale](https://tailscale.com), from anywhere, in the
+   local network, or both, which is the first choice. Another private network, such as WireGuard, is in the
+   list too. It only asks when there is more than one.
+2. **What may the device do?** Look, and whatever you choose here.
+
+The agent opens its port only in the networks you chose. To let your own computers look without pairing,
+run `sudo pocketop devices trust`. To keep all devices out, set `enabled = false` under
+[`[remote]`](configuration.md#remote) in the config.
 
 If the device cannot connect, a firewall may block TCP port 7677. Open it only for the network you
 chose. Here that is Tailscale on Ubuntu, and the zone `home` on Fedora:
@@ -206,39 +262,48 @@ sudo firewall-cmd --reload
 New-NetFirewallRule -DisplayName Pocketop -Direction Inbound -Protocol TCP -LocalPort 7677 -Profile Private -Action Allow
 ```
 
-A device may only look. To let it end processes or restart services, install the helper and
-permit it. Both take an administrator, because otherwise any program you run could give itself
-these rights:
+To see your devices and change what one may do later:
+
+```sh
+pocketop devices
+```
+
+Pick a device with the arrow keys, then change what it may do or remove it. For scripts, there are commands that
+ask nothing:
+
+```sh
+pocketop devices list
+pocketop devices allow "Pixel 9" --alerts
+pocketop devices deny "Pixel 9" --alerts
+pocketop devices revoke "Pixel 9"             # it cannot connect any more
+```
+
+| Right | Lets the device |
+|---|---|
+| `--kill` | End processes. Needs the helper |
+| `--services` | Restart services. Needs the helper |
+| `--alerts` | Change [alert rules, receivers](alerts.md) and quiet hours |
+| `--logs` | Read the log of the system, which can hold passwords |
+| `--settings` | Change [what is recorded](configuration.md#from-the-app) |
+| `--invite` | [Let other devices in](security.md#letting-other-devices-in), and remove them |
+
+Giving rights takes an administrator, because otherwise any program you run could give itself these
+rights. On Linux and macOS, the commands start `sudo` for that. On Windows, use a PowerShell that runs as
+administrator. To let a device only look again, or to revoke it, needs none.
+
+Ending processes and restarting services also needs the helper. Install it once:
 
 ```sh
 sudo pocketop install --helper
-sudo pocketop devices allow <id> --kill --services
 ```
-
-```powershell
-# In PowerShell as administrator
-pocketop install --helper
-pocketop devices allow <id> --kill --services
-```
-
-`pocketop devices list` shows the IDs. `sudo pocketop pair --allow-kill --allow-services` gives
-the rights right away when pairing. Taking rights away and revoking a device need no
-administrator.
-
-To let a device change [alert rules, receivers](alerts.md) and quiet hours, add `--alerts`, or
-`--allow-alerts` when pairing. That takes an administrator too, but no helper. `devices allow` sets
-all rights at once, so name those that it should keep.
-
-Two more rights work without the helper: `--logs` lets a device read the log of the system, which can
-hold passwords, and `--settings` lets it change [what is recorded](configuration.md#from-the-app).
 
 The [helper](security.md#the-helper) is a second service with full rights that only listens to the
 agent. It refuses to touch what the system needs to run.
 
 ## Upgrade
 
-The agent looks once a day whether there is a newer release. Then `pocketop status` and the bottom
-line of the interface say so. You can [turn that off](configuration.md#updates).
+The agent looks once a day whether there is a newer release, or for a nightly build a newer nightly
+build. Then `pocketop status` and the bottom line of the interface say so. You can [turn that off](configuration.md#updates).
 
 ```sh
 pocketop update   # on Windows, in PowerShell as administrator
@@ -250,7 +315,8 @@ Version 0.1.0 does not have it yet. There, run the install script again.
 
 You can also run the install script again, install the new package, or run `install` of the new
 version. Config, history, paired devices and the helper always stay. So does the user who can use the
-agent. To change that user, run `uninstall` and then `install` as the other user.
+agent. To change that user, run `sudo pocketop install --owner <user>`. On Windows, run `uninstall` and
+then `install` as the other user.
 
 An older version does not read a history that a newer one has changed. It runs, but records nothing and says
 that the history was written by a newer version of Pocketop. The history stays as it is, and is there again
@@ -275,12 +341,20 @@ sudo pocketop uninstall           # keeps config and history
 sudo pocketop uninstall --purge   # deletes them too, after asking
 ```
 
-On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there.
+On openSUSE, `sudo` does not find it. Write `sudo /usr/local/bin/pocketop` there. The same goes for
+`/usr/local/bin/pkt`, also with the package.
+
+`uninstall` also turns off [`pocketop web --always on`](web.md#keep-it-on) of the user who runs it
+through `sudo`, and stops [Tailscale passing it on](web.md#from-a-phone-or-another-computer). If
+Tailscale needs an administrator for that, `uninstall` prints the commands and does not run them. Other
+users run `pocketop web --always off` themselves, and so does whoever removes only the program. The
+logins and machines of the page stay in [your own folder](security.md#what-is-kept-where), also with
+`--purge`.
 
 For packages, remove the package. `apt purge` also deletes config and history. With `dnf`,
 `zypper` and `pacman`, run `sudo pocketop uninstall --purge` before that to delete them.
 
-If you only installed the program, delete `~/.local/bin/pocketop`, or
+If you only installed the program, delete `~/.local/bin/pocketop` and `~/.local/bin/pkt`, or
 `%LOCALAPPDATA%\Programs\pocketop` on Windows.
 
 On Windows, one thing is left: the empty profile that Windows made for the account of the agent. It
@@ -316,7 +390,7 @@ there. On macOS, use files too.
 |---|---|
 | `CAP_DAC_READ_SEARCH`, `CAP_SYS_PTRACE` | Disk use and open sockets of processes that belong to others. The kernel asks for both |
 | `CAP_DAC_READ_SEARCH` | The journal, and the power that the processor draws |
-| `CAP_BPF`, `CAP_PERFMON` | Network use per process |
+| `CAP_BPF`, `CAP_PERFMON` | Network use per process, and how programs ended |
 
 With these, the agent can read every file and process, but it cannot change them: the system
 calls for that are blocked, and it sees the file system read-only, except for its own directory.

@@ -200,7 +200,13 @@ impl Engine {
                 steps[part as usize] = passed.filter(|passed| (0..=*longest).contains(passed));
             }
         }
-        let minute = (self.minute)(now);
+        // The system looks for its time zone each time.
+        let has_quiet_hours = self.rules.iter().any(|active| active.quiet_hours.is_some());
+        let minute = if has_quiet_hours {
+            (self.minute)(now)
+        } else {
+            0
+        };
         let mut changes = Changes {
             events: mem::take(&mut self.leftover),
             notifications: Vec::new(),

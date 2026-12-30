@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::path::{Path, PathBuf};
-use std::{env, fs, io};
 
 use serde::Deserialize;
 
-use crate::{Error, Face};
+use crate::values::set;
+use crate::{Error, Face, Period, section};
 
 /// The terminal interface.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -15,17 +16,23 @@ pub struct Ui {
     pub theme: String,
     /// Colors by role, on top of the theme that `base` names.
     pub themes: BTreeMap<String, BTreeMap<String, String>>,
+    /// How often the lists of processes change. They show the average of that time.
+    pub every: Period,
     pub overview: Overview,
 }
 
 /// Which panels the first screen shows, from top to bottom.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "WrittenOverview")]
 pub struct Overview {
     /// Over the full width.
     pub top: Vec<String>,
+    /// Next to each other, in boxes of the same size.
+    pub row: Vec<String>,
     pub left: Vec<String>,
     pub right: Vec<String>,
+    /// Over the full width, below all others.
+    pub bottom: Vec<String>,
     /// Width of the left side in percent.
     pub split: u16,
     /// Fixed heights in lines. The other panels share the rest.
@@ -38,6 +45,7 @@ impl Default for Ui {
             face: Face::DEFAULT.into(),
             theme: "dark".into(),
             themes: BTreeMap::new(),
+            every: Period::seconds(3),
             overview: Overview::default(),
         }
     }
@@ -48,10 +56,49 @@ impl Default for Overview {
         let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
         Self {
             top: names(&["cpu"]),
-            left: names(&["memory", "battery", "network"]),
-            right: names(&["disks", "gpu", "temperatures"]),
+            row: names(&["memory", "disks", "network", "hardware"]),
+            left: Vec::new(),
+            right: Vec::new(),
+            bottom: names(&["processes"]),
             split: 50,
             heights: BTreeMap::new(),
+        }
+    }
+}
+
+/// What the file says about the overview, where a part can be missing.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct WrittenOverview {
+    top: Option<Vec<String>>,
+    row: Option<Vec<String>>,
+    left: Option<Vec<String>>,
+    right: Option<Vec<String>>,
+    bottom: Option<Vec<String>>,
+    split: Option<u16>,
+    heights: BTreeMap<String, u16>,
+}
+
+impl From<WrittenOverview> for Overview {
+    fn from(written: WrittenOverview) -> Self {
+        let mut default = Self::default();
+        // Files from when there were only a top and two sides keep what they had then.
+        let is_old = written.top.is_some() || written.left.is_some() || written.right.is_some();
+        if is_old && written.row.is_none() && written.bottom.is_none() {
+            let names = |names: [&str; 3]| names.map(str::to_owned).into();
+            default.row.clear();
+            default.bottom.clear();
+            default.left = names(["memory", "battery", "network"]);
+            default.right = names(["disks", "gpu", "temperatures"]);
+        }
+        Self {
+            top: written.top.unwrap_or(default.top),
+            row: written.row.unwrap_or(default.row),
+            left: written.left.unwrap_or(default.left),
+            right: written.right.unwrap_or(default.right),
+            bottom: written.bottom.unwrap_or(default.bottom),
+            split: written.split.unwrap_or(default.split),
+            heights: written.heights,
         }
     }
 }
@@ -83,6 +130,10 @@ impl Ui {
         "bad",
         "down",
         "up",
+        "cpu",
+        "memory",
+        "disk",
+        "gpu",
     ];
     pub const PANELS: &[&str] = &[
         "cpu",
@@ -92,43 +143,18 @@ impl Ui {
         "disks",
         "gpu",
         "temperatures",
+        "hardware",
         "processes",
     ];
 
     /// The settings of the current user, or those of the system when the user has none.
     pub fn load() -> Result<Self, Error> {
-        if env::var_os("POCKETOP_CONFIG").is_none()
-            && let Some(path) = Self::user_file()
-        {
-            match fs::read_to_string(&path) {
-                Ok(text) => {
-                    if let Some(ui) = Self::parse(&text).map_err(|error| inside(&path, error))? {
-                        return Ok(ui);
-                    }
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(Error::Read(path, error)),
-            }
-        }
-        Self::load_from(&crate::path())
+        section::load(Self::parse)
     }
 
     /// The settings in the file of the system.
     pub fn load_from(path: &Path) -> Result<Self, Error> {
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                let ui = Self::parse(&text).map_err(|error| inside(path, error))?;
-                Ok(ui.unwrap_or_default())
-            }
-            // It can hold secrets of the agent, so it may be closed to other users.
-            Err(error)
-                if [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied]
-                    .contains(&error.kind()) =>
-            {
-                Ok(Self::default())
-            }
-            Err(error) => Err(Error::Read(path.to_owned(), error)),
-        }
+        section::load_from(path, Self::parse)
     }
 
     /// `config.toml` of the current user.
@@ -148,16 +174,7 @@ impl Ui {
 
     /// Reads only the `[ui]` section. The rest is for the agent.
     fn parse(text: &str) -> Result<Option<Self>, Error> {
-        let file: OnlyUi =
-            toml::from_str(text).map_err(|error| Error::Invalid(error.to_string()))?;
-        let Some(ui) = file.ui else { return Ok(None) };
-        let mut problems = Vec::new();
-        ui.check(&mut problems);
-        if problems.is_empty() {
-            Ok(Some(ui))
-        } else {
-            Err(Error::Invalid(problems.join("\n")))
-        }
+        section::parse(text, |file: OnlyUi| file.ui, Self::check)
     }
 
     /// Whether the text of a config file has a `[ui]` section.
@@ -167,40 +184,12 @@ impl Ui {
 
     /// The text of a config file, with this face as the one to open. The rest stays as it is.
     pub fn with_face(text: &str, name: &str) -> Result<String, Error> {
-        #[derive(Deserialize)]
-        struct File {
-            ui: Option<Section>,
-        }
-        #[derive(Deserialize)]
-        struct Section {
-            face: Option<toml::Spanned<String>>,
-        }
         let expected = Self {
             face: name.into(),
             ..Self::parse(text)?.unwrap_or_default()
         };
-        let file: File = toml::from_str(text).map_err(|error| Error::Invalid(error.to_string()))?;
-
-        let mut text = text.to_owned();
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        let mut end = 0;
-        let below_header = text.split_inclusive('\n').find_map(|line| {
-            end += line.len();
-            // Some editors of Windows begin a file with this mark.
-            let code = line.trim_start_matches('\u{feff}').split('#').next()?;
-            (code.trim() == "[ui]").then_some(end)
-        });
-        if let Some(face) = file.ui.and_then(|ui| ui.face) {
-            text.replace_range(face.span(), &format!("\"{name}\""));
-        } else if let Some(place) = below_header {
-            text.insert_str(place, &format!("face = \"{name}\"\n"));
-        } else {
-            let gap = if text.is_empty() { "" } else { "\n" };
-            text.push_str(&format!("{gap}[ui]\nface = \"{name}\"\n"));
-        }
-        // TOML has more ways to write a section than the ones above.
+        let text = set(text, "ui", "face", &format!("\"{name}\""))?;
+        // TOML has more ways to write a section than `set` knows.
         match Self::parse(&text) {
             Ok(Some(ui)) if ui == expected => Ok(text),
             _ => Err(Error::Invalid(format!(
@@ -254,6 +243,9 @@ impl Ui {
                 }
             }
         }
+        if !(1_000..=60_000).contains(&self.every.millis()) {
+            problems.push("ui.every must be between 1s and 60s".into());
+        }
         self.overview.check(problems);
     }
 }
@@ -263,8 +255,10 @@ impl Overview {
         let mut seen = Vec::new();
         for (side, panels) in [
             ("top", &self.top),
+            ("row", &self.row),
             ("left", &self.left),
             ("right", &self.right),
+            ("bottom", &self.bottom),
         ] {
             for panel in panels {
                 if !Ui::PANELS.contains(&&**panel) {
@@ -299,14 +293,6 @@ impl Overview {
     }
 }
 
-/// Several files can have this section, so say which one is wrong.
-fn inside(path: &Path, error: Error) -> Error {
-    match error {
-        Error::Invalid(text) => Error::Invalid(format!("{}:\n{text}", path.display())),
-        other => other,
-    }
-}
-
 /// `#rrggbb`, a number of the 256-color palette, or `none` for what the terminal uses.
 fn is_color(text: &str) -> bool {
     match text.strip_prefix('#') {
@@ -333,9 +319,12 @@ mod tests {
             ("overview.left = [\"cpus\"]", "no panel `cpus`. Panels: cpu"),
             ("overview.left = [\"cpu\"]", "`cpu` is there twice"),
             ("overview.split = 90", "ui.overview.split"),
+            ("every = \"0s\"", "ui.every must be between"),
+            ("every = \"2m\"", "ui.every must be between"),
             ("overview.heights.cpu = 1", "ui.overview.heights.cpu"),
             ("overview.heights.cpus = 9", "no panel `cpus`"),
-            ("overview = { top = [], left = [], right = [] }", "at least"),
+            ("overview = { top = [], row = [], bottom = [] }", "at least"),
+            ("overview.bottom = [\"cpu\"]", "`cpu` is there twice"),
             ("teme = \"dark\"", "teme"),
         ] {
             let text = format!("[ui]\n{text}");
@@ -360,6 +349,16 @@ mod tests {
         assert_eq!(ui.themes["my"]["accent"], "#ff8800");
         assert_eq!(ui.overview.right, ["processes"]);
         assert_eq!(ui.overview.top, ["cpu"], "the rest keeps its default");
+        assert_eq!(ui.overview.left, ["memory", "battery", "network"]);
+        assert!(
+            ui.overview.row.is_empty(),
+            "a file from before stays as it was"
+        );
+        let ui = Ui::parse("[ui.overview]\nrow = [\"memory\", \"gpu\"]")
+            .unwrap()
+            .unwrap();
+        assert_eq!(ui.overview.row, ["memory", "gpu"]);
+        assert_eq!(ui.overview.bottom, ["processes"]);
     }
 
     #[test]

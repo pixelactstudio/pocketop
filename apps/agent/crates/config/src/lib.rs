@@ -3,11 +3,14 @@
 mod alerts;
 mod face;
 mod history;
+mod people;
 mod remote;
 mod sampling;
+mod section;
 mod telemetry;
 mod ui;
 mod values;
+mod web;
 
 use std::path::{Path, PathBuf};
 use std::{env, fmt, fs, io};
@@ -17,11 +20,13 @@ use serde::Deserialize;
 pub use alerts::{Alerting, Heartbeat, Receiver, ReceiverKind, Recovery, Routes, Rule};
 pub use face::{Face, Manifest};
 pub use history::{Commands, History};
+pub use people::{People, Person, Right, let_in};
 pub use remote::Remote;
 pub use sampling::{Collectors, Sampling};
 pub use telemetry::Telemetry;
 pub use ui::Ui;
 pub use values::{Period, Secret, Size};
+pub use web::Web;
 
 /// The documented file that `pocketop install` writes. It spells out the defaults.
 pub const TEMPLATE: &str = include_str!("template.toml");
@@ -33,12 +38,14 @@ pub struct Config {
     pub collectors: Collectors,
     pub history: History,
     pub remote: Remote,
+    pub people: People,
     pub telemetry: Telemetry,
     pub updates: Updates,
     pub alerting: Alerting,
     pub receivers: std::collections::BTreeMap<String, Receiver>,
     pub alerts: Vec<Rule>,
     pub ui: Ui,
+    pub web: Web,
 }
 
 /// Looking for a newer release.
@@ -99,8 +106,10 @@ impl Config {
         self.sampling.check(&mut problems);
         self.history.check(&mut problems);
         self.remote.check(&mut problems);
+        people::check(&self.people, &mut problems);
         alerts::check(self, &mut problems);
         self.ui.check(&mut problems);
+        self.web.check(&mut problems);
         problems
     }
 }

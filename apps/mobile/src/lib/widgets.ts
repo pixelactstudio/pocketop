@@ -1,17 +1,19 @@
 // What the widgets show, written into one file that Android reads without this app. All words and
 // numbers are ready in it. Kotlin only chooses, looks at the age and draws: see WidgetData.kt.
-import { batteryEnd } from './battery.ts';
-import { clean, cleanText } from './check.ts';
-import { capacity, clock, coresParts, diskName, heat, heatParts, power, share, size, sizeParts, span, speedParts } from './format.ts';
-import type { Scale } from './format.ts';
+import { batteryEnd } from '@pocketop/client/battery.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { capacity, clock, coresParts, diskName, heat, heatParts, power, share, size, sizeParts, span, speedParts } from '@pocketop/client/format.ts';
+import type { Scale } from '@pocketop/client/format.ts';
+import { percent } from '@pocketop/client/live.ts';
+import { inUnit } from '@pocketop/client/measures.ts';
+import { inOrder } from '@pocketop/client/order.ts';
+import { shortService } from '@pocketop/client/running.ts';
+import { saidOf } from '@pocketop/client/said.ts';
+
 import { alertLink, machineLink, thingLink } from './links.ts';
-import { percent } from './live.ts';
 import { widgetMark, type WidgetMark } from './marks.ts';
-import { inUnit } from './measures.ts';
 import { idOf, isIgnored, markOf, type Note, type Notifications } from './notifications.ts';
-import { inOrder } from './order.ts';
 import { pickedOf, type Busy, type Curve, type Picked, type Reading, type Space } from './reading.ts';
-import { shortService } from './running.ts';
 import type { Settings } from './settings.ts';
 
 const DAY = 86_400_000;
@@ -130,6 +132,7 @@ export function widgetData(
   machines: WidgetSource[],
   notifications: Notifications,
   now: number,
+  arranged = false,
 ): WidgetData {
   const nobody = machines.every(({ away }) => away);
   const listed = machines.map((machine) => ({
@@ -152,12 +155,12 @@ export function widgetData(
         id: idOf(note),
         link: alertLink(note),
         severity: note.severity,
-        message: cleanText(note.message, 120),
+        message: saidOf(cleanText(note.message, 120)).line,
         disk: reading ? indexOf(disksOf(reading).map(({ mount }) => mount), note.subject) : null,
       }));
   return {
     theme,
-    machines: inOrder(listed).map(({ machine }) => ({
+    machines: inOrder(listed, arranged).map(({ machine }) => ({
       id: machine.id,
       name: clean(machine.name),
       link: machineLink(machine.id),

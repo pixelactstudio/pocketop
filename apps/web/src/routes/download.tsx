@@ -8,7 +8,7 @@ import { Command } from "#/components/Command";
 import { Copy } from "#/components/Copy";
 import { Footer } from "#/components/Footer";
 import { Icon } from "#/components/Icon";
-import { Moon, Night } from "#/components/Night";
+import { Night } from "#/components/Night";
 import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
 import { useShell } from "#/lib/platform";
@@ -31,7 +31,7 @@ export const Route = createFileRoute("/download")({
 const CHANNELS: Record<Channel, string> = {
   stable: "The latest release. The right one for most people.",
   nightly:
-    "Built from the main branch every night that something changed. Newer, and with bugs that no release has.",
+    "Built from the main branch after each change. Newer, and with bugs that no release has.",
 };
 
 const FIRST_STEPS = [
@@ -42,8 +42,8 @@ const FIRST_STEPS = [
 
 const PHONE_STEPS = [
   "Open the file on the phone. Android asks once whether your browser may install apps.",
-  "Turn on access from other devices in the config of the machine.",
-  "Run pocketop pair on it, and scan the code with the app.",
+  "Run pocketop pair on the machine. It asks how the phone connects and what it may do.",
+  "Scan the code that it shows with the app.",
 ];
 
 function Download() {
@@ -77,17 +77,11 @@ function Download() {
               label="Which build"
               options={[
                 ["stable", "Stable"],
-                [
-                  "nightly",
-                  <>
-                    <Moon className="size-4" />
-                    Nightly
-                  </>,
-                ],
+                ["nightly", "Nightly"],
               ]}
               value={channel}
               onChange={choose}
-              className="rounded-full bg-raised p-1 [&>button]:px-6"
+              className="channel rounded-full bg-raised p-1 [&>button]:w-28 [&>button]:justify-center"
             />
           </div>
           <p className="mt-6 min-h-12 max-w-[70ch] text-quiet" aria-live="polite">
@@ -314,7 +308,7 @@ function Status({ channel, release }: { channel: Channel; release?: Release | nu
   const date = new Date(release.published_at).toLocaleDateString("en", { dateStyle: "long" });
   return (
     <>
-      {release.name}, {date}.{" "}
+      <span className="whitespace-nowrap">{release.name}</span>, {date}.{" "}
       <a href={releaseNotes(channel)} className="link">
         What is new
       </a>

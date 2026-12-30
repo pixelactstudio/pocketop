@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
-use pocketop_core::protocol::{Device, Permissions};
+use pocketop_core::protocol::{Device, Permissions, Route};
 use pocketop_core::{log, now};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tokio::sync::oneshot;
 
-use crate::{base64url, private};
+use crate::{base64url, name_of, private};
 
 pub const FILE: &str = "devices.json";
 
@@ -31,6 +31,8 @@ pub const MAX_PER_DEVICE: usize = 4;
 /// Addresses with failed attempts to remember, so they cannot fill the memory.
 const MAX_ADDRESSES: usize = 1024;
 const MAX_NAME: usize = 64;
+/// Devices without pairing to remember for the list.
+const MAX_VISITORS: usize = 64;
 /// `last_seen` on disk may lag behind this much, so connecting does not write every time.
 const SEEN_LAG: i64 = 10 * 60 * 1000;
 
@@ -56,6 +58,21 @@ pub enum Answer {
         #[serde(with = "base64url")]
         signature: Vec<u8>,
     },
+    /// Without a code, because of whose device it is.
+    Join {
+        #[serde(with = "base64url")]
+        public_key: Vec<u8>,
+        name: String,
+        #[serde(with = "base64url")]
+        signature: Vec<u8>,
+    },
+}
+
+/// Somebody from the config file, whose device this is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Person {
+    pub name: String,
+    pub permissions: Permissions,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -66,6 +83,8 @@ pub enum Denied {
     Signature,
     Limit,
     Version,
+    /// Nobody whose devices may come in without pairing.
+    Stranger,
     /// The agent has a problem of its own. The device only sees that the connection ends.
     #[serde(skip)]
     Broken,
@@ -79,6 +98,17 @@ pub struct Known {
     #[serde(with = "base64url")]
     public_key: Vec<u8>,
     pub permissions: Permissions,
+    /// The network it was paired for.
+    #[serde(default = "before_routes")]
+    route: Route,
+    /// All of the networks it was paired for, by name. Empty from an older version, which only
+    /// kept `route`. That stays for going back to one.
+    #[serde(default)]
+    networks: Vec<String>,
+    /// Who let it in without pairing. Those are never written to the file: they are asked for
+    /// again each time.
+    #[serde(skip)]
+    pub person: Option<String>,
     paired: i64,
     last_seen: Option<i64>,
     /// What the file says about `last_seen`.
@@ -86,8 +116,23 @@ pub struct Known {
     written: Option<i64>,
 }
 
+/// Older versions did not keep it. Tailscale was the default.
+fn before_routes() -> Route {
+    Route::Tailscale
+}
+
+impl Known {
+    fn networks(&self) -> Vec<String> {
+        if self.networks.is_empty() {
+            return vec![name_of(self.route).into()];
+        }
+        self.networks.clone()
+    }
+}
+
 struct Pairing {
     code: [u8; 16],
+    networks: Vec<String>,
     permissions: Permissions,
     expires: i64,
     /// Setting the clock back must not make the code live longer.
@@ -111,6 +156,8 @@ pub struct Gate {
 #[derive(Default)]
 struct State {
     devices: Vec<Known>,
+    /// Devices that came in without pairing, the latest one last.
+    visitors: Vec<Known>,
     pairing: Option<Pairing>,
     /// The oldest one comes first.
     connections: Vec<Connection>,
@@ -212,10 +259,13 @@ impl Gate {
 
     /// Lets the connection in if the answer to the challenge is right. Nothing if the device sent
     /// something that is no answer at all.
+    ///
+    /// `person` is who a provider says that the device belongs to.
     pub fn admit(
         &self,
         place: &Place,
         answer: Option<Answer>,
+        person: Option<Person>,
         nonce: &[u8; 32],
         fingerprint: &[u8; 32],
     ) -> Result<Known, Denied> {
@@ -245,6 +295,21 @@ impl Gate {
                     Err(Denied::Signature)
                 } else {
                     self.pair(&mut state, &code, public_key, name)
+                }
+            }
+            Some(Answer::Join { .. }) if is_blocked => Err(Denied::Limit),
+            Some(Answer::Join {
+                public_key,
+                name,
+                signature,
+            }) => {
+                let signed = signed_bytes("join", nonce, fingerprint);
+                if !is_name(&name) {
+                    Err(Denied::Version)
+                } else if !is_signed(&public_key, &signed, &signature) {
+                    Err(Denied::Signature)
+                } else {
+                    state.join(public_key, name, person)
                 }
             }
             // A block does not keep out a device that can prove who it is. Otherwise anyone
@@ -294,11 +359,19 @@ impl Gate {
         public_key: Vec<u8>,
         name: String,
     ) -> Result<Known, Denied> {
-        let permissions = match &state.pairing {
+        let (networks, permissions) = match &state.pairing {
             Some(pairing) if pairing.is_open() && pairing.code.ct_eq(code).into() => {
-                pairing.permissions
+                (pairing.networks.clone(), pairing.permissions)
             }
             _ => return Err(Denied::Code),
+        };
+        let route = if networks
+            .iter()
+            .any(|name| name == name_of(Route::Tailscale))
+        {
+            Route::Tailscale
+        } else {
+            Route::Lan
         };
         let before = state.devices.clone();
         let device = match state
@@ -310,6 +383,8 @@ impl Gate {
             Some(known) => {
                 known.name = name;
                 known.permissions = permissions;
+                known.route = route;
+                known.networks = networks;
                 known.paired = now();
                 known.last_seen = Some(now());
                 known.clone()
@@ -320,6 +395,9 @@ impl Gate {
                     name,
                     public_key,
                     permissions,
+                    route,
+                    networks,
+                    person: None,
                     paired: now(),
                     last_seen: Some(now()),
                     written: None,
@@ -339,21 +417,42 @@ impl Gate {
         }
         state.pairing = None;
         state.cut(&device.id);
+        // It has rights of its own now.
+        let as_visitor = visitor_id(&device.public_key);
+        state.visitors.retain(|known| known.id != as_visitor);
+        state.cut(&as_visitor);
         log(&format!("Paired {} as {}", device.name, device.id));
         Ok(device)
     }
 
     /// Makes a new code, which replaces the one before.
-    pub fn open_pairing(&self, permissions: Permissions) -> ([u8; 16], i64) {
+    pub fn open_pairing(&self, networks: Vec<String>, permissions: Permissions) -> ([u8; 16], i64) {
         let code = random();
         let expires = now() + CODE_LIFETIME.as_millis() as i64;
         self.lock().pairing = Some(Pairing {
             code,
+            networks,
             permissions,
             expires,
             opened: Instant::now(),
         });
         (code, expires)
+    }
+
+    /// The networks that devices come from, and the one of a pairing that is still open.
+    pub fn networks(&self) -> Vec<String> {
+        let state = self.lock();
+        let pairing = state.pairing.iter().filter(|pairing| pairing.is_open());
+        let devices = state.devices.iter().flat_map(Known::networks);
+        devices
+            .chain(pairing.flat_map(|pairing| pairing.networks.clone()))
+            .collect()
+    }
+
+    /// The networks that this device uses. Nothing when it is not here.
+    pub fn networks_of(&self, id: &str) -> Vec<String> {
+        let state = self.lock();
+        state.known(id).map_or_else(Vec::new, Known::networks)
     }
 
     pub fn devices(&self) -> Vec<Device> {
@@ -362,28 +461,34 @@ impl Gate {
             let mut connections = state.connections.iter();
             connections.any(|connection| connection.device.as_deref() == Some(id))
         };
-        state
-            .devices
-            .iter()
-            .map(|known| Device {
-                id: known.id.clone(),
-                name: known.name.clone(),
-                permissions: known.permissions,
-                paired: known.paired,
-                last_seen: known.last_seen,
-                online: is_online(&known.id),
-            })
-            .collect()
+        let all = state.devices.iter().chain(&state.visitors);
+        all.map(|known| Device {
+            id: known.id.clone(),
+            name: known.name.clone(),
+            permissions: known.permissions,
+            paired: known.paired,
+            last_seen: known.last_seen,
+            online: is_online(&known.id),
+            person: known.person.clone(),
+        })
+        .collect()
     }
 
     pub fn permissions(&self, id: &str) -> Option<Permissions> {
         let state = self.lock();
-        let device = state.devices.iter().find(|known| known.id == id)?;
-        Some(device.permissions)
+        Some(state.known(id)?.permissions)
+    }
+
+    /// It may not be here any more, because it is no device of that person now.
+    pub fn send_away(&self, id: &str) {
+        let mut state = self.lock();
+        state.visitors.retain(|known| known.id != id);
+        state.cut(id);
     }
 
     pub fn set_permissions(&self, id: &str, permissions: Permissions) -> Result<(), String> {
         let mut state = self.lock();
+        state.is_paired(id)?;
         let known = state.devices.iter_mut().find(|known| known.id == id);
         let known = known.ok_or_else(|| unknown(id))?;
         if known.permissions != permissions {
@@ -397,14 +502,16 @@ impl Gate {
 
     pub fn revoke(&self, id: &str) -> Result<(), String> {
         let mut state = self.lock();
-        let count = state.devices.len();
+        state.is_paired(id)?;
         state.devices.retain(|known| known.id != id);
-        if state.devices.len() == count {
-            return Err(unknown(id));
-        }
         state.cut(id);
         self.save(&mut state)
             .map_err(|error| self.unsaved("The device is locked out", &error))
+    }
+
+    /// Whether this address has to wait. Then it is not worth asking whose device it is.
+    pub fn is_blocked(&self, address: IpAddr) -> bool {
+        self.lock().is_blocked(address)
     }
 
     fn unsaved(&self, what: &str, error: &io::Error) -> String {
@@ -416,6 +523,9 @@ impl Gate {
 
     fn seen(&self, state: &mut State, id: &str) {
         let now = now();
+        if let Some(visitor) = state.visitors.iter_mut().find(|known| known.id == id) {
+            visitor.last_seen = Some(now);
+        }
         let Some(known) = state.devices.iter_mut().find(|known| known.id == id) else {
             return;
         };
@@ -446,6 +556,62 @@ impl Gate {
 }
 
 impl State {
+    fn known(&self, id: &str) -> Option<&Known> {
+        let mut all = self.devices.iter().chain(&self.visitors);
+        all.find(|known| known.id == id)
+    }
+
+    /// Why nothing can be changed about it, when it is not paired.
+    fn is_paired(&self, id: &str) -> Result<(), String> {
+        match self.known(id) {
+            None => Err(unknown(id)),
+            Some(Known {
+                name,
+                person: Some(person),
+                ..
+            }) => Err(format!(
+                "{name} is not paired. It gets in as a device of {person}. Change [people.{person}] \
+                 in the config file, or remove the device from that account."
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+
+    /// Paired devices keep their own rights, also when they come this way.
+    fn join(
+        &mut self,
+        public_key: Vec<u8>,
+        name: String,
+        person: Option<Person>,
+    ) -> Result<Known, Denied> {
+        let mut paired = self.devices.iter();
+        if let Some(known) = paired.find(|known| known.public_key == public_key) {
+            return Ok(known.clone());
+        }
+        let person = person.ok_or(Denied::Stranger)?;
+        let id = visitor_id(&public_key);
+        let first = self.visitors.iter().find(|known| known.id == id);
+        let known = Known {
+            paired: first.map_or_else(now, |known| known.paired),
+            id,
+            name,
+            public_key,
+            permissions: person.permissions,
+            route: Route::Tailscale,
+            networks: Vec::new(),
+            person: Some(person.name),
+            last_seen: Some(now()),
+            written: None,
+        };
+        self.visitors.retain(|other| other.id != known.id);
+        if self.visitors.len() >= MAX_VISITORS {
+            let gone = self.visitors.remove(0);
+            self.cut(&gone.id);
+        }
+        self.visitors.push(known.clone());
+        Ok(known)
+    }
+
     /// Ends all connections of a device.
     fn cut(&mut self, id: &str) {
         self.connections
@@ -487,6 +653,12 @@ impl Pairing {
     fn is_open(&self) -> bool {
         now() < self.expires && self.opened.elapsed() < CODE_LIFETIME
     }
+}
+
+/// The same for each visit of a device.
+fn visitor_id(public_key: &[u8]) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, public_key);
+    data_encoding::HEXLOWER.encode(&digest.as_ref()[..6])
 }
 
 fn unknown(id: &str) -> String {

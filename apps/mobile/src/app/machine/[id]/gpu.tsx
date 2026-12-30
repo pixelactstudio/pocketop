@@ -1,17 +1,19 @@
 // The graphics card: its use, heat and power now, its memory by program, and what was recorded.
 import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { ToastAndroid, View } from 'react-native';
 import type { Gpu } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { heat, partOf, power, share, size } from '@pocketop/client/format.ts';
+import { percent } from '@pocketop/client/live.ts';
+import { holes, samplesOf, together } from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { heat, partOf, power, share, size } from '@/lib/format';
-import { percent } from '@/lib/live';
-import { holes, samplesOf, together } from '@/lib/measures';
-import { summary } from '@/lib/range';
-import { niceTop } from '@/lib/series';
-import { useMachineState } from '@/machines';
+import { gpuName, shownGpu } from '@/lib/gpus';
+import { pinGpu, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
-import { Chips } from '@/ui/button';
+import { Chips, IconButton } from '@/ui/button';
 import { Stage } from '@/ui/fold';
 import { Lane } from '@/ui/graphs/lanes';
 import { LastMinute } from '@/ui/last-minute';
@@ -33,17 +35,46 @@ const NEEDS = { gpus: true, temperatures: true };
 const SENSOR = /graphics|gpu|radeon|nvidia|nouveau|junction/i;
 
 export default function GraphicsCard() {
-  const { connection } = useEntry();
+  const { machine, connection } = useEntry();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);
-  const [chosen, setChosen] = useState(0);
+  const pick = ({ live }: State) => shownGpu(live.gpus, machine.gpu);
+  // The one of the overview at first. It stays when another card wakes up meanwhile.
+  const [picked, setChosen] = useState(() => (connection.state.live.gpus.length ? pick(connection.state) : null));
+  const onOverview = usePick(connection, pick);
+  const pinned = usePick(connection, ({ live }) => live.gpus.findIndex(({ name }) => name === machine.gpu));
+  const chosen = picked ?? onOverview;
   // As one text, so that the page only renders again when a card comes or goes.
-  const names = usePick(connection, ({ live }) => live.gpus.map((gpu) => clean(gpu.name)).join('\n'));
+  const names = usePick(connection, ({ live }) => live.gpus.map((gpu) => gpuName(clean(gpu.name))).join('\n'));
   const cards = names ? names.split('\n') : [];
   // Two cards of one kind need a number to be told apart.
   const labels = cards.map((name, i) => (cards.indexOf(name) === cards.lastIndexOf(name) ? name : `${name} ${i + 1}`));
+  const pin = () => {
+    const card = connection.state.live.gpus[chosen];
+    if (!card) return;
+    const on = chosen !== pinned;
+    pinGpu(machine.fingerprint, on ? card.name : null);
+    // This page stays on the card, also when the overview then shows another one.
+    setChosen(chosen);
+    const text = on ? `${labels[chosen]} stays on the overview` : 'The overview shows the first card that is awake';
+    ToastAndroid.show(text, ToastAndroid.SHORT);
+  };
   return (
-    <MachinePage title="Graphics card" state={frame} live>
+    <MachinePage
+      title="Graphics card"
+      state={frame}
+      live
+      actions={
+        cards.length > 1 ? (
+          <IconButton
+            icon="keep"
+            label={chosen === pinned ? 'Unpin from the overview' : 'Pin to the overview'}
+            chosen={chosen === pinned}
+            onPress={pin}
+          />
+        ) : undefined
+      }
+    >
       {frame.live.time === 0 ? (
         <Waiting state={frame} />
       ) : cards.length === 0 ? (
@@ -56,6 +87,7 @@ export default function GraphicsCard() {
               <Chips
                 label="Graphics card"
                 options={labels}
+                marks={{ [labels[onOverview]!]: { icon: pinned < 0 ? 'overview' : 'keep', label: 'on the overview' } }}
                 value={labels[chosen] ?? labels[0]!}
                 onChange={(label) => setChosen(labels.indexOf(label))}
                 top={8}

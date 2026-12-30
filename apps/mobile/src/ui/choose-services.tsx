@@ -2,13 +2,12 @@
 import { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { clean } from '@pocketop/client/check.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
-import { clean } from '@/lib/check';
 import { pickedOf } from '@/lib/reading';
-import { shortService } from '@/lib/running';
 import { MOST_PICKED, type Pickable } from '@/lib/widget-setup';
 import { askPickable } from '@/reading';
-
 import { CheckRow } from './alerts.tsx';
 import { TopBar } from './bars.tsx';
 import { Button, IconButton } from './button.tsx';

@@ -28,13 +28,16 @@ export function PageActions({ path }: { path: string }) {
     { text: "Open in GitHub", icon: "github", href: `${GITHUB}/blob/main/docs/${path}` },
   ];
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b pb-6">
+    <div className="flex shrink-0 items-center gap-2">
       <MarkdownCopyButton markdownUrl={`/docs/${path}`} />
       <Popover>
-        <PopoverTrigger className={buttonVariants({ variant: "secondary", size: "sm" })}>
-          Open in …
+        <PopoverTrigger className={`${buttonVariants({ variant: "secondary", size: "sm" })} gap-1.5`}>
+          Open in
+          <svg viewBox="0 0 12 8" className="w-2.5 text-fd-muted-foreground" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m1.5 1.75 4.5 4.5 4.5-4.5" />
+          </svg>
         </PopoverTrigger>
-        <PopoverContent align="start" className="flex flex-col">
+        <PopoverContent align="end" className="flex flex-col">
           {items.map(({ text, icon, href }) => (
             <a
               key={text}

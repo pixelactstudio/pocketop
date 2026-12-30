@@ -7,6 +7,7 @@ import type { HostName } from "./HostName";
 import type { LogLine } from "./LogLine";
 import type { LogMinute } from "./LogMinute";
 import type { Pairing } from "./Pairing";
+import type { PairingOptions } from "./PairingOptions";
 import type { ProcessDetails } from "./ProcessDetails";
 import type { ProcessesAt } from "./ProcessesAt";
 import type { ReceiverInfo } from "./ReceiverInfo";
@@ -17,5 +18,7 @@ import type { Status } from "./Status";
 import type { Telemetry } from "./Telemetry";
 import type { UsageSeries } from "./UsageSeries";
 import type { UsageTotal } from "./UsageTotal";
+import type { Why } from "./Why";
+import type { WhyAt } from "./WhyAt";
 
-export type Reply = { "type": "done" } | { "type": "status", "value": Status } | { "type": "history", "value": Array<Series> } | { "type": "processesAt", "value": ProcessesAt } | { "type": "usage", "value": Array<UsageTotal> } | { "type": "events", "value": Array<Event> } | { "type": "alerts", "value": Array<Alert> } | { "type": "alertRules", "value": Array<AlertRule> } | { "type": "receivers", "value": Array<ReceiverInfo> } | { "type": "usageOver", "value": Array<UsageSeries> } | { "type": "runs", "value": Array<Run> } | { "type": "logActivity", "value": Array<LogMinute> } | { "type": "names", "value": Array<HostName> } | { "type": "recording", "value": Recording } | { "type": "telemetry", "value": Telemetry } | { "type": "telemetryReport", "value": string } | { "type": "pairing", "value": Pairing } | { "type": "devices", "value": Array<Device> } | { "type": "processDetails", "value": ProcessDetails } | { "type": "logs", "value": Array<LogLine> } | { "type": "denied" } | { "type": "failed", "value": string };
+export type Reply = { "type": "done" } | { "type": "status", "value": Status } | { "type": "history", "value": Array<Series> } | { "type": "processesAt", "value": ProcessesAt } | { "type": "usage", "value": Array<UsageTotal> } | { "type": "events", "value": Array<Event> } | { "type": "alerts", "value": Array<Alert> } | { "type": "alertRules", "value": Array<AlertRule> } | { "type": "receivers", "value": Array<ReceiverInfo> } | { "type": "usageOver", "value": Array<UsageSeries> } | { "type": "runs", "value": Array<Run> } | { "type": "logActivity", "value": Array<LogMinute> } | { "type": "names", "value": Array<HostName> } | { "type": "recording", "value": Recording } | { "type": "why", "value": Why } | { "type": "whyAt", "value": WhyAt } | { "type": "telemetry", "value": Telemetry } | { "type": "telemetryReport", "value": string } | { "type": "pairingOptions", "value": PairingOptions } | { "type": "pairing", "value": Pairing } | { "type": "devices", "value": Array<Device> } | { "type": "processDetails", "value": ProcessDetails } | { "type": "logs", "value": Array<LogLine> } | { "type": "denied" } | { "type": "failed", "value": string };

@@ -47,6 +47,10 @@ metrics! {
     DiskBusy = "disk.busy_percent",
     /// Label: mount point. Percent used of the files that the file system can hold.
     DiskInodesUsed = "disk.inodes_used_percent",
+    /// Label: mount point. 1 while a drive below says that it fails, otherwise 0.
+    DiskFailing = "disk.failing",
+    /// Label: mount point. Percent of the life of an SSD that is used.
+    DiskWear = "disk.wear_percent",
     /// Label: interface. Only physical ones.
     NetworkDown = "network.down_rate",
     NetworkUp = "network.up_rate",
@@ -64,6 +68,9 @@ metrics! {
     BatteryPower = "battery.watts",
     /// 1 while it runs down, otherwise 0.
     BatteryDischarging = "battery.discharging",
+    /// Percent of its original capacity that a full battery still holds.
+    BatteryHealth = "battery.health_percent",
+    BatteryCycles = "battery.cycles",
 }
 
 impl fmt::Display for Metric {
@@ -146,6 +153,12 @@ impl Snapshot {
             if let Some(inodes) = disk.inodes_used_percent {
                 add(Metric::DiskInodesUsed, &disk.mount, inodes.into());
             }
+            if let Some(health) = &disk.health {
+                add(Metric::DiskFailing, &disk.mount, health.failing.into());
+                if let Some(wear) = health.wear_percent {
+                    add(Metric::DiskWear, &disk.mount, wear.into());
+                }
+            }
         }
         for network in self.networks.iter().filter(|network| network.physical) {
             add(Metric::NetworkDown, &network.name, network.down_rate);
@@ -179,6 +192,12 @@ impl Snapshot {
             if let Some(watts) = battery.watts {
                 add(Metric::BatteryPower, &label, watts.into());
             }
+            if let Some(health) = battery.health {
+                add(Metric::BatteryHealth, &label, health.into());
+            }
+            if let Some(cycles) = battery.cycles {
+                add(Metric::BatteryCycles, &label, cycles.into());
+            }
         }
         readings
     }
@@ -187,7 +206,7 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Disk, Memory, Network};
+    use crate::{Disk, DiskHealth, Memory, Network};
 
     #[test]
     fn names_parse_back() {
@@ -214,6 +233,10 @@ mod tests {
                 total: 100,
                 used: 90,
                 busy: Some(12.0),
+                health: Some(DiskHealth {
+                    failing: true,
+                    ..DiskHealth::default()
+                }),
                 ..Disk::default()
             }],
             networks: vec![Network {
@@ -229,6 +252,8 @@ mod tests {
         assert_eq!(find(Metric::DiskFree).unwrap().value, 10.0);
         assert_eq!(find(Metric::DiskBusy).unwrap().value, 12.0);
         assert_eq!(find(Metric::DiskInodesUsed), None, "no fixed number");
+        assert_eq!(find(Metric::DiskFailing).unwrap().value, 1.0);
+        assert_eq!(find(Metric::DiskWear), None, "not an SSD");
         assert_eq!(find(Metric::SwapUsed), None, "there is no swap");
         assert_eq!(find(Metric::NetworkDown), None, "not physical");
         assert_eq!(find(Metric::CpuUsed), None, "not collected");

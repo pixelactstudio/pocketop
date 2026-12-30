@@ -23,6 +23,7 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 | The agent has another version and answers in another form | The program was updated, but the service still runs the old one. `sudo pocketop install` updates it |
 | `status` says that the config has a mistake | The old settings are still in use. `sudo pocketop config check` shows the line |
 | `status` says that the machine was not read for some minutes | A disk or a driver hangs, often a network drive that has gone |
+| `status` says that the machine has the certificate of another one | It was cloned, or the system got another ID, as after restoring a backup. The message says which files to delete for each case |
 
 ## Numbers
 
@@ -32,9 +33,11 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 | Memory is lower than in another tool | The file cache does not count as used. See [Calculations](calculations.md#memory) |
 | Everything is zero for a moment | A rate needs two readings. The next one has it |
 | No network use per process | `status` says why. Without the agent it cannot be measured, and Linux needs 5.11 or newer |
+| A program crashed, and no event says so | Only Linux 5.11 or newer tells the agent. A program that notices its error and ends by itself did not [crash](how-it-works.md#how-programs-end) |
 | Most network use belongs to a proxy on this machine | It passes everything on for the others. Connections of the machine to itself are left out, so only the proxy is seen, which talks to the outside |
-| No containers, or no names | The agent may not ask Docker unless [you allow it](install.md#linux). The interface uses your own rights, so your user has to be in the group `docker` |
+| No containers, or no names | The agent may not ask Docker until you allow it with `sudo pocketop setup --docker`. The interface uses your own rights, so your user has to be in the group `docker` |
 | A graphics card without values | It sleeps, and reading it would wake it and drain the battery |
+| The health of a disk is not known | On Linux, UDisks2 has to run, and to be 2.10 or newer for NVMe drives. Some drives tell nothing. See [disk health](calculations.md#disk-health) |
 | A gap in the history | The machine was off or asleep, or the agent did not run |
 
 ## Alerts
@@ -54,11 +57,26 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 | There is no face with this name | The folder needs a `face.toml` directly inside, not one folder deeper. The archive of the ready-made ones belongs into `faces` itself |
 | Cannot start the program | It is not installed, not in the search path, or may not be run. On Linux and macOS, `chmod +x` allows it |
 | Someone else than root can change it | With `sudo`, only faces that nobody but root can change are opened. Use `sudo pocketop --face default` |
+| It opens in a window of its own on Windows | The terminal was opened as administrator, and a face does not get these rights. In any other terminal, it opens right there |
 | Made for another version of the data | Update Pocketop or the face, as the message says |
 | The terminal is broken afterwards | Type `reset` and Enter, also when you do not see it. It is a mistake in the face |
 | History and alerts are missing in it | They need the agent. See above |
 
 More for those who make one: [Find mistakes](build-a-face.md#find-mistakes).
+
+## Adding a machine
+
+| What you see | Why, and what to do |
+|---|---|
+| The machine lets only paired devices in | Run `sudo pocketop devices trust` on it, or pair with `pocketop pair`. A computer with tags in Tailscale belongs to nobody there, so from such a computer, pair. When the machine to add has tags, write [`[people]`](configuration.md#people) on it yourself. An old Pocketop there needs an update |
+| A machine of your Tailscale is not offered | It has to be on, and its agent has to listen on port 7677. It does that only when a device is paired or somebody is in [`[people]`](configuration.md#people): run `sudo pocketop devices trust` there |
+| SSH does not let you in | Try `ssh me@server` in a terminal on the computer of the page. To log in with a key, run `ssh-copy-id me@server`, with `-p 2222` for another port. A host key that has changed is refused: find out why, then `ssh-keygen -R server` |
+| `pocketop` is not found over SSH | `ssh` looks only where a command without a login looks. `ssh me@server pocketop --version` shows it. `~/.local/bin`, where the program goes without the agent, is often missing there, and so is `/usr/local/bin` on a Mac. Add the folder to `PATH` in `~/.zshenv` or `~/.bashrc` there, or [install](install.md) Pocketop for the whole machine |
+| A phone paired at home does not find the machine elsewhere | Both need Tailscale. The phone learns only the addresses of the networks that it was paired for: run `pocketop pair` again, and choose **Both** |
+
+## The page in the browser
+
+[When it does not work](web.md#when-it-does-not-work) has the messages of the page and of `pocketop web`.
 
 ## The phone
 

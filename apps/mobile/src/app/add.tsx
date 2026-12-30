@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
+import { UPDATE } from '@pocketop/client/admin.ts';
 
 import { copy } from '@/copy';
 import { TopBar } from '@/ui/bars';
 import { Button, Segments } from '@/ui/button';
 import { Command } from '@/ui/first-run';
-import { Page, UPDATE, useSay } from '@/ui/page';
+import { Page, useSay } from '@/ui/page';
 import { SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Text } from '@/ui/text';
@@ -36,7 +37,8 @@ function Ways() {
       <View style={styles.inset}>
         <Command command="pocketop pair" onCopy={() => copy('pocketop pair').then(() => say({ text: 'Copied' }))} />
         <Text kind="paragraph" color="textQuiet" style={styles.text}>
-          It shows a QR code and a link. Both work once, for five minutes.
+          It asks how this phone connects and what it may do. Then it shows a QR code and a link, which work once, for
+          five minutes.
         </Text>
         <Button icon="scan" label="Scan the QR code" onPress={() => router.push('/pair')} />
         <Button
@@ -50,7 +52,7 @@ function Ways() {
   );
 }
 
-function Install() {
+export function Install() {
   const say = useSay();
   const [system, setSystem] = useState<keyof typeof INSTALL>('Linux');
   const command = INSTALL[system];
@@ -62,8 +64,7 @@ function Install() {
         <Command command={command} onCopy={() => copy(command).then(() => say({ text: 'Copied' }))} />
         <Button kind="quiet" icon="share" label="Send it to the computer" onPress={() => Share.share({ message: command })} />
         <Text kind="paragraph" color="textQuiet">
-          It downloads the latest release, compares its checksum and installs it. Then run pocketop pair. If remote
-          access is off, it tells you what to put into the config.
+          It downloads the latest release, compares its checksum and installs it. Then run pocketop pair.
         </Text>
       </View>
     </View>

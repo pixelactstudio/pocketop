@@ -2,21 +2,26 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, chown, fchown};
+use std::os::unix::fs::{
+    DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, chown, fchown,
+};
 use std::path::Path;
 use std::process::Command;
 use std::{env, fmt};
 
-use super::{advice, confirm_purge};
+use super::{Docker, advice, confirm_purge, shortcut};
 use crate::{Result, client};
 
 const PROGRAM: &str = "/usr/local/bin/pocketop";
 /// Where packages put it. They also replace and remove it.
 const PACKAGED: &str = "/usr/bin/pocketop";
+/// Also for packages. In /usr/bin, `pacman` would refuse to install when there is another `pkt`.
+const SHORTCUT: &str = "/usr/local/bin/pkt";
 const CONFIG_DIR: &str = "/etc/pocketop";
 const STATE_DIR: &str = "/var/lib/pocketop";
 const UNIT_DIR: &str = "/etc/systemd/system";
 const USER: &str = "pocketop";
+const DOCKER: &str = "docker";
 
 const UNITS: [(&str, &str); 2] = [
     ("pocketop.socket", include_str!("systemd/pocketop.socket")),
@@ -51,6 +56,7 @@ enum Step {
     /// The system account that the agent runs as.
     CreateUser,
     DeleteUser,
+    AllowDocker,
     CopyProgram,
     /// For the config: root owns it, and the group of the agent may read it.
     CreateConfig,
@@ -65,6 +71,7 @@ impl fmt::Display for Step {
         match self {
             Self::CreateUser => write!(f, "create the system user {USER}"),
             Self::DeleteUser => write!(f, "delete the system user {USER}"),
+            Self::AllowDocker => write!(f, "add the user {USER} to the group {DOCKER}"),
             Self::CopyProgram => write!(f, "copy this program to {PROGRAM}"),
             Self::CreateConfig => write!(f, "create {CONFIG_DIR}/config.toml, if there is none"),
             Self::WriteUnit(name, _) => write!(f, "write {UNIT_DIR}/{name}"),
@@ -147,17 +154,16 @@ fn uninstall_steps(present: &[&'static str], packaged: bool, purge: bool) -> Vec
     steps
 }
 
-pub fn install(helper: bool) -> Result {
-    require(if helper {
-        "install --helper"
-    } else {
-        "install"
-    })?;
-    let owner = match current_owner() {
-        // Whoever upgrades must not take the access away from the owner.
-        Some(owner) if owner != 0 => owner,
-        _ => invoking_user()?,
-    };
+pub fn install(helper: bool, owner: Option<&str>) -> Result {
+    let mut command = String::from("install");
+    if helper {
+        command.push_str(" --helper");
+    }
+    if let Some(user) = owner {
+        command = format!("{command} --owner {user}");
+    }
+    require(&command)?;
+    let owner = owner_of(owner, current_owner())?;
     // Without --helper, an upgrade keeps the helper that is there.
     let helper = helper || has_helper();
     let packaged = is_packaged()?;
@@ -169,9 +175,12 @@ pub fn install(helper: bool) -> Result {
     client::run(client::wait_for_agent())?;
     println!(
         "\nThe agent is running. {} and root can use it.\n\
-         `pocketop` opens the interface, `pocketop status` shows what the agent does.",
+         `pocketop` opens the interface, and first asks what you want to set up.\n\
+         `pocketop status` shows what the agent does.",
         name_of(owner)
     );
+    let program = if packaged { PACKAGED } else { PROGRAM };
+    shortcut::add(Path::new(SHORTCUT), Path::new(program));
     Ok(())
 }
 
@@ -185,8 +194,10 @@ pub fn uninstall(purge: bool) -> Result {
     if purge {
         confirm_purge(&[CONFIG_DIR, STATE_DIR])?;
     }
+    super::turn_off_page(invoking_user()?);
     let present = present(&[UNITS, HELPER_UNITS, UPDATE_UNITS].concat());
     perform(&uninstall_steps(&present, packaged, purge))?;
+    shortcut::remove(Path::new(SHORTCUT))?;
     if packaged {
         println!("\nRemove the package to delete the program as well.");
     }
@@ -283,6 +294,49 @@ pub fn set_automatic_updates(on: bool) -> Result {
     perform(&steps)
 }
 
+pub fn docker() -> Docker {
+    // With this variable, another agent is meant than the one of the system.
+    if !installed() || env::var_os("POCKETOP_SOCKET").is_some() {
+        return Docker::Absent;
+    }
+    let group = fs::metadata("/run/docker.sock").map(|socket| socket.gid().to_string());
+    let name = group.map(|group| output("getent", &["group", &group]).unwrap_or_default());
+    // Any other group, such as that of root, can allow much more than Docker.
+    if !name.is_ok_and(|name| name.split(':').next() == Some(DOCKER)) {
+        return Docker::Absent;
+    }
+    let groups = output("id", &["-nG", USER]).unwrap_or_default();
+    if groups.split(' ').any(|group| group == DOCKER) {
+        Docker::Open
+    } else {
+        Docker::Closed
+    }
+}
+
+/// Asks for the password when this is not root.
+pub fn allow_docker() -> Result {
+    let command = "setup --docker";
+    // SAFETY: geteuid cannot fail and touches no memory.
+    if unsafe { libc::geteuid() } != 0 {
+        println!("This needs root, so sudo may ask for your password.");
+        let status = Command::new("sudo")
+            .arg(env::current_exe()?)
+            .args(command.split(' '))
+            .status();
+        return match status {
+            Ok(status) if status.success() => Ok(()),
+            _ => Err(format!("the agent got no access to Docker. {}", advice(command)).into()),
+        };
+    }
+    require(command)?;
+    perform(&[
+        Step::AllowDocker,
+        // A process keeps the groups that it started with.
+        Step::Systemctl(vec!["restart", "pocketop.service"]),
+    ])?;
+    client::run(client::wait_for_agent())
+}
+
 pub fn has_helper() -> bool {
     unit_exists("pocketop-helper.socket")
 }
@@ -328,6 +382,17 @@ fn owner_in(unit: &str) -> Option<u32> {
         .ok()
 }
 
+/// Who gets the socket. `--owner` wins.
+fn owner_of(named: Option<&str>, current: Option<u32>) -> Result<u32> {
+    match (named, current) {
+        // By name or number. `id` fails when there is no such user.
+        (Some(user), _) => Ok(output("id", &["-u", "--", user])?.parse()?),
+        // Whoever upgrades must not take the access away from the owner.
+        (None, Some(owner)) if owner != 0 => Ok(owner),
+        (None, _) => invoking_user(),
+    }
+}
+
 /// The user behind sudo, pkexec or doas, or root. A number, so nothing else can get into the
 /// unit through the environment.
 fn invoking_user() -> Result<u32> {
@@ -363,6 +428,7 @@ fn execute(step: &Step) -> Result {
             }
             Ok(())
         }
+        Step::AllowDocker => output("usermod", &["-aG", DOCKER, USER]).map(drop),
         Step::CopyProgram => {
             // Reads the program that is running, even if its path leads elsewhere by now.
             let program = fs::read("/proc/self/exe")?;
@@ -479,7 +545,7 @@ fn output(program: &str, arguments: &[&str]) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{MetadataExt, symlink};
+    use std::os::unix::fs::symlink;
 
     use super::*;
 
@@ -514,6 +580,17 @@ mod tests {
         let stop = Step::Systemctl(vec!["stop", "pocketop.socket", "pocketop.service"]);
         assert_eq!(place(&stop), steps.len() - 2);
         assert!(!format!("{steps:?}").contains("helper"));
+    }
+
+    #[test]
+    fn the_named_owner_wins_and_has_to_exist() {
+        let owner = |named| owner_of(named, Some(1000));
+        assert_eq!(owner(None).unwrap(), 1000);
+        assert_eq!(owner(Some("root")).unwrap(), 0);
+        assert_eq!(owner(Some("0")).unwrap(), 0);
+        for unknown in ["no-such-user-of-pocketop", "4000000000", "", "-u"] {
+            assert!(owner(Some(unknown)).is_err(), "{unknown}");
+        }
     }
 
     #[test]

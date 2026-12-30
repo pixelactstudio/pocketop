@@ -237,12 +237,16 @@ pub(crate) struct Gpus {
     amd: Files,
     /// Names of cards from NVIDIA by their address.
     names: HashMap<String, String>,
+    missing: crate::kept::Missing,
 }
 
 #[cfg(target_os = "linux")]
 impl Gpus {
     /// With what each program uses, or without. A card whose driver does not answer has no values.
     pub(crate) fn read(&mut self, with_programs: bool) -> Vec<Gpu> {
+        if self.missing.is_recent() {
+            return Vec::new();
+        }
         let drivers = std::path::Path::new("/sys/bus/pci/drivers");
         let mut gpus = Vec::new();
         for device in pci_devices(&drivers.join("nvidia")) {
@@ -280,6 +284,7 @@ impl Gpus {
                 read_amd(&device, &mut self.amd)
             });
         }
+        self.missing.set(gpus.is_empty());
         number(&mut gpus);
         gpus
     }
@@ -325,9 +330,15 @@ fn pci_devices(driver: &std::path::Path) -> Vec<std::path::PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn is_asleep(device: &std::path::Path) -> bool {
+fn is_asleep(device: &std::path::Path) -> bool {
     std::fs::read_to_string(device.join("power/runtime_status"))
-        .is_ok_and(|status| status.trim() == "suspended")
+        .is_ok_and(|status| is_suspended(&status))
+}
+
+/// From the file `power/runtime_status` of a device.
+#[cfg(target_os = "linux")]
+pub(crate) fn is_suspended(status: &str) -> bool {
+    status.trim() == "suspended"
 }
 
 #[cfg(target_os = "linux")]
@@ -355,7 +366,8 @@ fn read_amd(device: &std::path::Path, files: &mut Files) -> Gpu {
         sensor("power1_average"),
         sensor("power1_input"),
     ];
-    let texts = files.read(device, "gpu", names.to_vec());
+    let answer = files.read(vec![((device.to_owned(), "gpu"), names.to_vec())]);
+    let texts = answer.into_iter().flatten().next().unwrap_or_default();
     let number = |name: &str| texts.get(name)?.parse::<u64>().ok();
     Gpu {
         name: "AMD GPU".into(),

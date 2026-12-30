@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
 
-use pocketop_core::{Metric, Process, ProcessUsage, Reading, RemoteUsage};
+use pocketop_core::{ByNumber, Metric, Process, ProcessUsage, Reading, RemoteUsage};
 use pocketop_traffic::Traffic;
 
 /// The name for traffic of a process that came and went between two readings.
@@ -17,7 +17,7 @@ const UNKNOWN: &str = "unknown";
 #[derive(Default)]
 pub struct Totals {
     readings: BTreeMap<(Metric, String), Average>,
-    processes: HashMap<(u32, u64), Entry>,
+    processes: ByNumber<(u32, u64), Entry>,
     processes_read_at: Option<Instant>,
     /// Since the last recording.
     process_readings: u32,
@@ -103,7 +103,7 @@ impl Totals {
 
         let measured = traffic.is_some();
         let traffic = traffic.unwrap_or_default();
-        let mut by_pid: HashMap<u32, (u64, u64)> = HashMap::new();
+        let mut by_pid: ByNumber<u32, (u64, u64)> = ByNumber::default();
         for part in &traffic {
             add(by_pid.entry(part.pid).or_default(), part.down, part.up);
         }
@@ -111,7 +111,7 @@ impl Totals {
         for entry in self.processes.values_mut() {
             entry.running = false;
         }
-        let mut names: HashMap<u32, &str> = HashMap::new();
+        let mut names: ByNumber<u32, &str> = ByNumber::default();
         for process in processes {
             let bytes = by_pid.remove(&process.pid).unwrap_or_default();
             if measured {
@@ -291,7 +291,7 @@ mod tests {
         Process {
             pid,
             started: 7,
-            name: format!("app{pid}"),
+            name: format!("app{pid}").into(),
             cpu,
             read_rate,
             ..Process::default()

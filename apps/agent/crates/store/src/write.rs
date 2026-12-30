@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use pocketop_config::{Commands, History};
-use pocketop_core::{Event, ProcessUsage, Sample, Scan};
+use pocketop_core::{ByNumber, Event, ProcessUsage, Sample, Scan};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::blob::{self, Item, OTHER, REMOTES, Totals, Usage, Value};
+use crate::blob::{self, Item, OTHER, Totals, Usage, Value};
 use crate::{Error, KINDS, METRICS, SCANS, Tier};
 
 pub const MINUTE: i64 = 60_000;
@@ -34,15 +34,23 @@ const EXPIRE_EVENTS: usize = 20;
 /// change them could hide what it did.
 const TRAIL: i64 = 30 * DAY;
 
-/// Enough for any use of the program, and small compared to the size limit.
+/// Enough for any use of the program, and small compared to the size limit. What devices did is
+/// counted apart from all other events, so that nothing else pushes it out.
 const EVENTS: i64 = 100_000;
+/// The numbers of `Device` and `Action`.
+const TRAIL_KINDS: &str = "6, 7";
+/// Events that are removed in one go when only they are left to make room.
+const EVENT_STEP: usize = 1000;
+/// Of what devices did, this many stay whatever the size limit: about 1 MB. Otherwise one that may
+/// lower the limit could hide what it did.
+const TRAIL_KEPT: usize = 10_000;
 
 /// What is known about the file, to keep recording cheap.
 pub struct State {
     apps: Texts,
     series: Texts,
     /// By PID and start time.
-    running: HashMap<(u32, u64), Running>,
+    running: ByNumber<(u32, u64), Running>,
     next_session: u32,
     next_row: [i64; 2],
     /// End of the last scan.
@@ -123,7 +131,7 @@ impl State {
         &mut self,
         db: &Connection,
         sample: &Sample,
-        commands: Commands,
+        limits: &History,
     ) -> Result<(), Error> {
         if !sample.readings.is_empty() {
             let weight = (sample.end - sample.start) as u64;
@@ -137,12 +145,13 @@ impl State {
             self.insert_raw(db, METRICS, (sample.start, sample.end), &data)?;
         }
         if let Some(scan) = &sample.scan {
-            self.scan(db, scan, commands)?;
+            self.scan(db, scan, limits)?;
         }
         Ok(())
     }
 
-    fn scan(&mut self, db: &Connection, scan: &Scan, commands: Commands) -> Result<(), Error> {
+    fn scan(&mut self, db: &Connection, scan: &Scan, limits: &History) -> Result<(), Error> {
+        let commands = limits.commands;
         let mut totals = Totals {
             weight: (scan.end - scan.start) as u64,
             ..Totals::default()
@@ -194,7 +203,7 @@ impl State {
                 .or_insert_with(Usage::default)
                 .join(&Usage::traffic(remote.down_bytes, remote.up_bytes));
         }
-        for ((name, _), usage) in blob::cut(&mut remotes, REMOTES) {
+        for ((name, _), usage) in blob::cut(&mut remotes, blob::remotes(limits.names)) {
             remotes.entry((name, None)).or_default().join(&usage);
         }
         for ((name, address), usage) in remotes {
@@ -202,10 +211,17 @@ impl State {
             totals.insert(Item::Remote((program, address), usage));
         }
 
-        totals.trim(|session| Ok::<_, Error>(apps.get(&session).copied().unwrap_or(OTHER)))?;
+        totals.trim(limits.names, |session| {
+            Ok::<_, Error>(apps.get(&session).copied().unwrap_or(OTHER))
+        })?;
         let row = self.next_row[SCANS];
         self.insert_raw(db, SCANS, (scan.start, scan.end), &totals.encode())?;
 
+        for end in &scan.ended {
+            if let Some(running) = self.running.remove(&(end.pid, end.started)) {
+                end_session(db, running.session, end.time, true)?;
+            }
+        }
         let mut ended = Vec::new();
         self.running.retain(|_, running| {
             if running.row != row {
@@ -214,7 +230,7 @@ impl State {
             running.row == row
         });
         for session in ended {
-            end_session(db, session, self.scanned)?;
+            end_session(db, session, self.scanned, false)?;
         }
         self.scanned = scan.end;
         Ok(())
@@ -237,19 +253,19 @@ impl State {
                 running.row = row;
                 return Ok((running.session, app));
             }
-            end_session(db, running.session, self.scanned)?;
+            end_session(db, running.session, self.scanned, false)?;
         }
         let command = crate::command(process, commands);
         let session = self.next_session;
         self.next_session += 1;
-        db.prepare_cached("INSERT INTO session VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+        db.prepare_cached("INSERT INTO session VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)")?
             .execute(params![
                 session,
                 process.pid,
                 process.started as i64,
                 process.parent,
                 app,
-                (command != process.name).then_some(&command),
+                (command != process.name).then_some(command.as_str()),
                 scan.start,
                 RUNNING,
             ])?;
@@ -259,7 +275,7 @@ impl State {
 
     /// Removes what is too old, and what nothing refers to any more.
     pub fn expire(&mut self, db: &Connection, limits: &History, now: i64) -> Result<(), Error> {
-        let rolled = roll(db)?;
+        let rolled = roll(db, limits.names)?;
         if rolled == 0 && !self.behind {
             return Ok(());
         }
@@ -286,9 +302,9 @@ impl State {
         // Few per flush, so that a clock that is far ahead for a moment cannot take everything.
         let events = limits.events.millis();
         for (kinds, age) in [
-            ("0, 1, 2, 3", events),
+            ("0, 1, 2, 3, 8, 9", events),
             ("4, 5", limits.alerts.millis()),
-            ("6, 7", events.max(TRAIL)),
+            (TRAIL_KINDS, events.max(TRAIL)),
         ] {
             let removed = db
                 .prepare_cached(&format!(
@@ -298,8 +314,14 @@ impl State {
                 .execute([now.saturating_sub(age)])?;
             self.behind |= removed == EXPIRE_EVENTS;
         }
-        db.prepare_cached("DELETE FROM event WHERE id <= (SELECT max(id) FROM event) - ?1")?
-            .execute([EVENTS])?;
+        for not in ["NOT", ""] {
+            let kinds = format!("kind {not} IN ({TRAIL_KINDS})");
+            db.prepare_cached(&format!(
+                "DELETE FROM event WHERE {kinds} AND id <=
+                 (SELECT id FROM event WHERE {kinds} ORDER BY id DESC LIMIT 1 OFFSET {EVENTS})"
+            ))?
+            .execute([])?;
+        }
         remove_sessions(db)?;
         if self.cleaned != now.div_euclid(DAY) {
             self.remove_texts(db)?;
@@ -356,7 +378,24 @@ impl State {
                 }
             }
         }
-        // shortcut: 100,000 events can stay above a limit of a few MB, count their size if so.
+        // Events last, the oldest first, and what devices did after all others.
+        for (not, keep) in [("NOT", 0), ("", TRAIL_KEPT)] {
+            let kinds = format!("kind {not} IN ({TRAIL_KINDS})");
+            let oldest = format!(
+                "DELETE FROM event WHERE id IN
+                 (SELECT id FROM event WHERE {kinds} ORDER BY id LIMIT {EVENT_STEP})
+                 AND id <= (SELECT id FROM event WHERE {kinds} ORDER BY id DESC LIMIT 1 OFFSET {keep})"
+            );
+            loop {
+                let (pages, free) = pages(db)?;
+                if pages - free <= goal {
+                    return Ok(());
+                }
+                if db.prepare_cached(&oldest)?.execute([])? == 0 {
+                    break;
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -386,15 +425,25 @@ fn insert(
     Ok(())
 }
 
-fn end_session(db: &Connection, session: u32, time: i64) -> Result<(), Error> {
-    db.prepare_cached("UPDATE session SET ended = ?2 WHERE id = ?1")?
-        .execute(params![session, time])?;
+fn end_session(db: &Connection, session: u32, time: i64, exact: bool) -> Result<(), Error> {
+    db.prepare_cached("UPDATE session SET ended = ?2, exact = ?3 WHERE id = ?1")?
+        .execute(params![session, time, exact])?;
     Ok(())
 }
 
 /// Texts, separated by line breaks. The last ones are left out when they are empty.
 fn join<const N: usize>(parts: [&str; N]) -> String {
-    let mut key = parts.map(|part| part.replace('\n', " ")).join("\n");
+    let length = parts.iter().map(|part| part.len() + 1).sum();
+    let mut key = String::with_capacity(length);
+    for (index, part) in parts.into_iter().enumerate() {
+        if index > 0 {
+            key.push('\n');
+        }
+        match part.contains('\n') {
+            true => key.push_str(&part.replace('\n', " ")),
+            false => key.push_str(part),
+        }
+    }
     key.truncate(key.trim_end_matches('\n').len());
     key
 }
@@ -426,7 +475,7 @@ struct Row {
 
 /// Builds the averages of all quarter hours that are complete: when a row follows that starts in
 /// another one. Returns how many there were.
-fn roll(db: &Connection) -> Result<usize, Error> {
+fn roll(db: &Connection, names: usize) -> Result<usize, Error> {
     let mut rolled = 0;
     let mut apps = HashMap::new();
     let mut app_of = |session: u32| -> Result<u32, Error> {
@@ -447,7 +496,7 @@ fn roll(db: &Connection) -> Result<usize, Error> {
                 let data = if kind == METRICS {
                     merge_values(rows)
                 } else {
-                    merge_totals(rows, tier == Tier::Quarter, &mut app_of)?
+                    merge_totals(rows, tier == Tier::Quarter, names, &mut app_of)?
                 };
                 let start = rows.iter().map(|row| row.start).min().unwrap_or(0);
                 let stop = rows.iter().map(|row| row.stop).max().unwrap_or(0);
@@ -514,6 +563,7 @@ fn merge_values(rows: &[Row]) -> Vec<u8> {
 fn merge_totals(
     rows: &[Row],
     by_app: bool,
+    names: usize,
     app_of: &mut impl FnMut(u32) -> Result<u32, Error>,
 ) -> Result<Vec<u8>, Error> {
     let mut sum = Totals::default();
@@ -527,7 +577,7 @@ fn merge_totals(
         }
         sum.follow(scan);
     }
-    sum.trim(app_of)?;
+    sum.trim(names, app_of)?;
     Ok(sum.encode())
 }
 

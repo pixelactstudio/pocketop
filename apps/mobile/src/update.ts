@@ -1,11 +1,25 @@
 // Looks for a newer release while the app is open. It only asks GitHub where its latest release is,
-// and sends nothing about this phone or its machines. The person starts the update.
+// and sends nothing about this phone or its machines. The person starts the update, which goes on in
+// Kotlin whatever happens to the pages.
 import Constants from 'expo-constants';
+import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
-import phone from '../modules/pocketop-phone/index.ts';
+import phone, { type Updating } from '../modules/pocketop-phone/index.ts';
 import { Kept } from './lib/storage.ts';
-import { checkUpdate, isDue, isNewer, lookUp, RELEASES, type Update } from './lib/update.ts';
+import {
+  checkUpdate,
+  isDue,
+  isNightly,
+  isUpdated,
+  lineOf,
+  lookUp,
+  NIGHTLY_VERSION,
+  offered,
+  RELEASES,
+  versionFrom,
+  versionIn,
+} from './lib/update.ts';
 import { askWhenOpen } from './open.ts';
 import { getSettings, useSettings } from './settings.ts';
 import { storage, useKept } from './storage.ts';
@@ -15,28 +29,72 @@ export const INSTALLED = Constants.expoConfig?.version ?? '';
 const kept = new Kept(storage, 'update', checkUpdate);
 let asking: Promise<boolean> | null = null;
 
-const newerIn = ({ found }: Update): string | null => (found && isNewer(found, INSTALLED) ? found : null);
-
-/** The newer version, or null. Also null while the check is off. `line` is whether the first screen says it. */
-export function useNewer(): { version: string | null; line: boolean } {
+/** The newer version, or null. Also null while the check is off. */
+export function useNewer(): string | null {
   const { updates } = useSettings();
+  const { found } = useKept(kept);
+  return updates ? offered(found, INSTALLED) : null;
+}
+
+function followUpdating(listener: () => void): () => void {
+  const update = phone.addListener('onUpdate', listener);
+  const app = AppState.addEventListener('change', listener);
+  return () => {
+    update.remove();
+    app.remove();
+  };
+}
+
+/** How far the update is, or why the last one did not happen. */
+export function useUpdating(): Updating {
+  // As text, because Kotlin answers with another object each time.
+  return JSON.parse(useSyncExternalStore(followUpdating, () => JSON.stringify(phone.updating()))) as Updating;
+}
+
+/** What the first screen says about updates. */
+export function useUpdateLine(): { text: string; isUpdated: boolean; close: (() => void) | null } | null {
   const update = useKept(kept);
-  const version = updates ? newerIn(update) : null;
-  return { version, line: version !== null && version !== update.dismissed };
+  const newer = useNewer();
+  const line = lineOf(useUpdating(), newer, update, INSTALLED);
+  if (!line) return null;
+  const close = () =>
+    // A version that came after this one is another line.
+    kept.set(line.isUpdated ? { ...kept.get(), installed: INSTALLED } : { ...kept.get(), dismissed: newer });
+  return { text: line.text, isUpdated: line.isUpdated, close: line.closes ? close : null };
 }
 
-export function dismiss(version: string): void {
-  kept.set({ ...kept.get(), dismissed: version });
+/** An update waits until Android lets this app install apps. */
+export const useRefused = (): boolean => useKept(kept).wanted !== null;
+
+/** Without the permission for it, this opens the settings of Android first, and goes on after that. */
+export function startUpdate(version: string): void {
+  const allowed = phone.canInstall();
+  // Kept, because Android can end the app when the permission changes.
+  kept.set({ ...kept.get(), installed: INSTALLED, dismissed: null, wanted: allowed ? null : version });
+  if (allowed) phone.update(version);
+  else phone.openInstallSettings();
 }
 
-async function latest(): Promise<string> {
+function goOn(): void {
+  const { wanted } = kept.get();
+  if (wanted === null || !phone.canInstall()) return;
+  kept.set({ ...kept.get(), wanted: null });
+  if (offered(wanted, INSTALLED)) phone.update(wanted);
+}
+
+async function latest(): Promise<string | null> {
+  const nightly = isNightly(INSTALLED);
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), 15_000);
   try {
     // Without credentials, so that no cookie of GitHub goes back with the next time.
-    const response = await fetch(`${RELEASES}/latest`, { method: 'HEAD', credentials: 'omit', signal: limit.signal });
+    const response = await fetch(nightly ? NIGHTLY_VERSION : `${RELEASES}/latest`, {
+      method: nightly ? 'GET' : 'HEAD',
+      credentials: 'omit',
+      signal: limit.signal,
+    });
     if (!response.ok) throw new Error(`${response.status}`);
-    return response.url;
+    return nightly ? versionIn(await response.text()) : versionFrom(response.url);
   } finally {
     clearTimeout(timer);
   }
@@ -75,9 +133,12 @@ export function updateWhileOpen(): () => void {
   };
   const look = () => {
     if (AppState.currentState !== 'active') return;
+    goOn();
     check().catch(console.warn);
     confirm();
   };
+  // Before the first check, which makes it look like an app that was there before.
+  if (!isUpdated(kept.get(), INSTALLED)) kept.set({ ...kept.get(), installed: INSTALLED });
   look();
   const app = AppState.addEventListener('change', look);
   const update = phone.addListener('onUpdate', confirm);

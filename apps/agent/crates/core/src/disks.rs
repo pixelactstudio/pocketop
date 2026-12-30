@@ -4,15 +4,20 @@
 //! server is gone. So another thread asks it, and the collector goes on without the answer.
 
 use std::collections::HashMap;
+#[cfg(not(target_os = "linux"))]
 use std::sync::mpsc::{Receiver, channel};
-#[cfg(target_os = "linux")]
-use std::sync::mpsc::{Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use crate::Disk;
+#[cfg(target_os = "linux")]
+use crate::aside::{Answers, Many, PATIENCE};
+use crate::health::Health;
+#[cfg(target_os = "linux")]
+use crate::kept::Kept;
 use crate::processes::{elapsed, rate};
 
 /// How long one answer may take.
+#[cfg(not(target_os = "linux"))]
 const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
@@ -21,6 +26,7 @@ pub(crate) struct Disks {
     /// The counters of each disk at the last reading.
     totals: HashMap<String, Counters>,
     read_at: Option<Instant>,
+    health: Health,
 }
 
 #[derive(Clone)]
@@ -28,6 +34,8 @@ struct Found {
     mount: String,
     /// The same for everything that is on one disk.
     disk: String,
+    /// Where [`Health`] looks for its drives. Empty when that cannot be found out.
+    devices: Vec<String>,
     size: Size,
     counters: Counters,
 }
@@ -53,13 +61,16 @@ struct Size {
 }
 
 impl Disks {
-    pub(crate) fn read(&mut self) -> Vec<Disk> {
+    /// Without `every_size`, how full a disk is can be from up to half a minute before.
+    pub(crate) fn read(&mut self, every_size: bool, buffer: &mut Vec<u8>) -> Vec<Disk> {
         // Before, because the counters are read first and a slow disk can make the rest wait.
         let elapsed = elapsed(&mut self.read_at);
-        let mut found = self.source.read();
+        let mut found = self.source.read(every_size, buffer);
         // On Windows, drive letters go before folders, so that a disk with both shows its letter.
         let is_folder = |found: &Found| cfg!(windows) && found.mount.len() > r"C:\".len();
         found.sort_by(|a, b| (is_folder(a), &a.mount).cmp(&(is_folder(b), &b.mount)));
+        self.health
+            .refresh(found.iter().map(|found| &found.devices));
         let mut totals = HashMap::new();
         let mut disks = Vec::new();
         for found in found {
@@ -79,6 +90,7 @@ impl Disks {
                 write_rate: rate(now.written.saturating_sub(before.written), elapsed),
                 busy: last.and_then(|last| busiest(&last.busy, &now.busy, elapsed)),
                 inodes_used_percent: found.size.inodes,
+                health: self.health.of(&found.devices),
             });
             totals.insert(found.disk, now);
         }
@@ -109,42 +121,66 @@ fn busiest(before: &[u64], now: &[u64], seconds: Option<f64>) -> Option<f32> {
 /// sysinfo asks for the sizes of all mounts in one go, so on Linux this reads the list itself.
 #[cfg(target_os = "linux")]
 struct Source {
+    list: Kept,
+    mounts: Vec<Mount>,
+    /// When the devices of the mounts were found.
+    found_at: Option<Instant>,
+    traffic: Kept,
     sizes: Sizes,
+    sizes_read_at: Option<Instant>,
 }
 
 #[cfg(target_os = "linux")]
 impl Default for Source {
     fn default() -> Self {
         Self {
-            sizes: Sizes::new(size_of_mount),
+            list: Kept::new("/proc/self/mountinfo"),
+            mounts: Vec::new(),
+            found_at: None,
+            traffic: Kept::new("/proc/diskstats"),
+            sizes: Sizes::new(|| Box::new(|mount: String| size_of_mount(&mount))),
+            sizes_read_at: None,
         }
     }
 }
 
 #[cfg(target_os = "linux")]
 impl Source {
-    fn read(&mut self) -> Vec<Found> {
-        let text =
-            |path| String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()).into_owned();
-        let mounts = parse_mounts(&text("/proc/self/mountinfo"));
-        let stats = text("/proc/diskstats");
-        let traffic = parse_traffic(&stats);
-        self.sizes
-            .refresh(mounts.iter().map(|mount| &*mount.path).collect());
-        let datasets = match mounts.iter().any(|mount| mount.kind == "zfs") {
+    fn read(&mut self, every_size: bool, buffer: &mut Vec<u8>) -> Vec<Found> {
+        /// Btrfs can get another disk while it is mounted, and nothing tells that.
+        const LOOK_AGAIN: Duration = Duration::from_secs(60);
+        /// Disks fill slowly, and asking wakes another thread. A bit less than every third reading.
+        const SIZES: Duration = Duration::from_secs(25);
+
+        let is_older = |at: Option<Instant>, than| at.is_none_or(|at| at.elapsed() >= than);
+        let has_changed = self.list.has_changed();
+        if has_changed || is_older(self.found_at, LOOK_AGAIN) {
+            self.mounts = parse_mounts(self.list.read_parts(buffer).unwrap_or_default());
+            self.found_at = Some(Instant::now());
+            for mount in &mut self.mounts {
+                mount.devices = devices_of(mount);
+            }
+        }
+        let traffic = parse_traffic(self.traffic.read_parts(buffer).unwrap_or_default());
+        if every_size || has_changed || is_older(self.sizes_read_at, SIZES) {
+            let mounts = self.mounts.iter().map(|mount| &*mount.path).collect();
+            let is_whole = self.sizes.refresh(mounts);
+            self.sizes_read_at = is_whole.then(Instant::now);
+        }
+        let datasets = match self.mounts.iter().any(|mount| mount.kind == "zfs") {
             true => traffic_of_datasets("/proc/spl/kstat/zfs".as_ref()),
             false => HashMap::new(),
         };
-        let found = mounts.into_iter().filter_map(|mount| {
+        let found = self.mounts.iter().filter_map(|mount| {
             let size = *self.sizes.known.get(&mount.path)?;
             let is_device = mount.device.starts_with("/dev/");
             let is_zfs = mount.kind == "zfs";
-            let (devices, counters) = if is_device {
-                counters_of(&mount, &traffic)
+            let counters = if is_device {
+                counters_of(&mount.devices, &traffic)
             } else if is_zfs {
-                (0, datasets.get(&mount.device).cloned().unwrap_or_default())
+                datasets.get(&mount.device).cloned().unwrap_or_default()
             } else {
-                (0, Counters::default())
+                Counters::default()
             };
             Some(Found {
                 size,
@@ -153,108 +189,58 @@ impl Source {
                 disk: if is_device {
                     // With one more, the sum jumps. So it counts as another disk, and starts at
                     // zero.
-                    format!("{} {devices}", mount.device)
+                    format!("{} {}", mount.device, mount.devices.len())
                 } else if is_zfs {
-                    mount.device
+                    mount.device.clone()
                 } else {
                     mount.path.clone()
                 },
-                mount: mount.path,
+                devices: mount.devices.clone(),
+                mount: mount.path.clone(),
             })
         });
         found.collect()
     }
 }
 
-/// Asks for the size of one mount after the other, on a thread that is replaced when it is stuck.
+/// How much is free on each mount, as far as they answer.
 #[cfg(target_os = "linux")]
 struct Sizes {
-    ask: fn(&str) -> Option<Size>,
+    ask: Many<String, String, Option<Size>>,
+    /// By the mount.
     known: HashMap<String, Size>,
-    helper: Option<Helper>,
-    /// Mounts that have not answered yet. Each one keeps a thread, and is not asked again until
-    /// it has.
-    stuck: HashMap<String, Receiver<Option<Size>>>,
 }
-
-#[cfg(target_os = "linux")]
-type Helper = (Sender<String>, Receiver<Option<Size>>);
 
 #[cfg(target_os = "linux")]
 impl Sizes {
-    fn new(ask: fn(&str) -> Option<Size>) -> Self {
+    fn new(ask: fn() -> Answers<String, Option<Size>>) -> Self {
         Self {
-            ask,
+            ask: Many::new("disks", ask),
             known: HashMap::new(),
-            helper: None,
-            stuck: HashMap::new(),
         }
     }
 
-    fn refresh(&mut self, mounts: Vec<&str>) {
-        /// More than this many dead mounts are only possible when something goes very wrong.
-        const MOST_STUCK: usize = 16;
-
+    /// False when a mount was slow. Its answer comes with the next call, which must be soon then.
+    fn refresh(&mut self, mounts: Vec<&str>) -> bool {
         self.known.retain(|mount, _| mounts.contains(&&**mount));
-        for mount in mounts {
-            let answer = match self.stuck.get(mount).map(Receiver::try_recv) {
-                Some(Err(TryRecvError::Empty)) => continue,
-                // Slow, but it works. The next question can take as long, so use this answer.
-                Some(Ok(size)) => Some(size),
-                Some(Err(TryRecvError::Disconnected)) | None => None,
-            };
-            self.stuck.remove(mount);
-            let answer = match answer {
-                Some(size) => size,
-                None if self.stuck.len() < MOST_STUCK => match self.wait_for(mount) {
-                    Some(size) => size,
-                    // Keeps the last size that is known.
-                    None => continue,
-                },
-                None => continue,
-            };
-            match answer {
-                Some(size) => self.known.insert(mount.to_owned(), size),
-                None => self.known.remove(mount),
-            };
-        }
-    }
-
-    /// Nothing when there is no answer in time.
-    fn wait_for(&mut self, mount: &str) -> Option<Option<Size>> {
-        let (questions, answers) = match self.helper.take() {
-            Some(helper) => helper,
-            None => start_helper(self.ask)?,
+        let questions = mounts
+            .iter()
+            .map(|mount| ((*mount).to_owned(), (*mount).to_owned()));
+        let answers = self.ask.ask(&questions.collect::<Vec<_>>());
+        let is_fast = |answer: &Option<(_, Duration)>| {
+            answer.as_ref().is_some_and(|(_, took)| *took < PATIENCE)
         };
-        questions.send(mount.to_owned()).ok()?;
-        match answers.recv_timeout(PATIENCE) {
-            Ok(size) => {
-                self.helper = Some((questions, answers));
-                Some(size)
-            }
-            // `questions` ends here, so the thread stops after this answer.
-            Err(_) => {
-                self.stuck.insert(mount.to_owned(), answers);
-                None
-            }
+        let is_whole = answers.iter().all(is_fast);
+        for (mount, answer) in mounts.into_iter().zip(answers) {
+            match answer {
+                Some((Some(size), _)) => self.known.insert(mount.to_owned(), size),
+                Some((None, _)) => self.known.remove(mount),
+                // Keeps the last size that is known.
+                None => None,
+            };
         }
+        is_whole
     }
-}
-
-#[cfg(target_os = "linux")]
-fn start_helper(ask: fn(&str) -> Option<Size>) -> Option<Helper> {
-    let (questions, asked) = channel::<String>();
-    let (send, answers) = channel();
-    let work = move || {
-        for mount in asked {
-            if send.send(ask(&mount)).is_err() {
-                break;
-            }
-        }
-    };
-    let thread = std::thread::Builder::new().name("disks".into());
-    thread.spawn(work).ok()?;
-    Some((questions, answers))
 }
 
 #[cfg(target_os = "linux")]
@@ -291,6 +277,8 @@ struct Mount {
     number: String,
     path: String,
     kind: String,
+    /// See [`devices_of`].
+    devices: Vec<String>,
 }
 
 /// Lines of `<id> <parent> <number> <root> <path> <options> <tags> - <type> <device> <options>`,
@@ -307,6 +295,7 @@ fn parse_mounts(text: &str) -> Vec<Mount> {
             path: unescape(mount.nth(1)?),
             kind: disk.next()?.to_owned(),
             device: unescape(disk.next()?),
+            devices: Vec::new(),
         };
         is_disk(&mount.kind, &mount.path).then_some(mount)
     });
@@ -341,19 +330,23 @@ fn is_disk(kind: &str, path: &str) -> bool {
     is_disk && !of_the_system
 }
 
-/// How many devices the file system uses, and the counters of all of them.
+/// The names of the devices that a file system uses, such as `sda1`. Nothing for what is no device.
 #[cfg(target_os = "linux")]
-fn counters_of(mount: &Mount, traffic: &HashMap<&str, [u64; 3]>) -> (usize, Counters) {
+fn devices_of(mount: &Mount) -> Vec<String> {
+    if !mount.device.starts_with("/dev/") {
+        return Vec::new();
+    }
     let name = |path: &str| {
         let path = std::fs::canonicalize(path).ok()?;
         Some(path.file_name()?.to_str()?.to_owned())
     };
     // Links such as `/dev/mapper/root` lead to `/dev/dm-0`. `/dev/root`, which cloud servers
     // have, does not exist at all.
-    let device = name(&mount.device).filter(|name| traffic.contains_key(&**name));
+    let exists = |name: &String| std::path::Path::new("/sys/class/block").join(name).exists();
+    let device = name(&mount.device).filter(exists);
     let device = device.or_else(|| name(&format!("/sys/dev/block/{}", mount.number)));
     let Some(device) = device else {
-        return (0, Counters::default());
+        return Vec::new();
     };
     let mut devices = Vec::new();
     if mount.kind == "btrfs" {
@@ -371,6 +364,12 @@ fn counters_of(mount: &Mount, traffic: &HashMap<&str, [u64; 3]>) -> (usize, Coun
     }
     // The same order every time, so each device is compared with itself.
     devices.sort_unstable();
+    devices
+}
+
+/// The counters of all devices of a file system.
+#[cfg(target_os = "linux")]
+fn counters_of(devices: &[String], traffic: &HashMap<&str, [u64; 3]>) -> Counters {
     let mut counters = Counters::default();
     let found = devices.iter().filter_map(|device| traffic.get(&**device));
     for [read, written, busy] in found {
@@ -378,7 +377,7 @@ fn counters_of(mount: &Mount, traffic: &HashMap<&str, [u64; 3]>) -> (usize, Coun
         counters.written += written;
         counters.busy.push(*busy);
     }
-    (devices.len(), counters)
+    counters
 }
 
 /// Bytes that programs read and wrote by the name of the dataset. ZFS has a folder for each pool, with
@@ -438,7 +437,7 @@ struct Source {
 
 #[cfg(not(target_os = "linux"))]
 impl Source {
-    fn read(&mut self) -> Vec<Found> {
+    fn read(&mut self, _: bool, _: &mut Vec<u8>) -> Vec<Found> {
         use std::sync::mpsc::RecvTimeoutError;
 
         let (answer, patience) = match self.asked.take() {
@@ -479,9 +478,15 @@ impl Source {
 fn found(disk: &sysinfo::Disk) -> Found {
     let mount = disk.mount_point().to_string_lossy().into_owned();
     let usage = disk.usage();
+    #[cfg(windows)]
+    let volume = volume(&mount);
     Found {
         #[cfg(windows)]
-        disk: volume(&mount).unwrap_or_else(|| mount.clone()),
+        devices: volume.iter().cloned().collect(),
+        #[cfg(not(windows))]
+        devices: Vec::new(),
+        #[cfg(windows)]
+        disk: volume.unwrap_or_else(|| mount.clone()),
         #[cfg(not(windows))]
         disk: disk.name().to_string_lossy().into_owned(),
         size: Size {
@@ -556,12 +561,12 @@ mod tests {
         }
 
         let all = || vec!["/", "/dead", "/home", "/private"];
-        let mut sizes = Sizes::new(ask);
+        let mut sizes = Sizes::new(|| Box::new(|mount: String| ask(&mount)));
         // An answer from the time before it hung.
         sizes.known.insert("/dead".into(), size(5));
         for _ in 0..20 {
             sizes.known.remove("/home");
-            sizes.refresh(all());
+            assert!(!sizes.refresh(all()), "asks again soon");
             assert_eq!(sizes.known["/"], size(1));
             assert_eq!(sizes.known["/dead"], size(5));
             assert_eq!(sizes.known["/home"], size(5));
@@ -575,13 +580,16 @@ mod tests {
 
         HANGS.store(false, Ordering::SeqCst);
         let deadline = Instant::now() + Duration::from_secs(10);
-        while sizes.known["/dead"] != size(7) {
-            assert!(Instant::now() < deadline);
-            sizes.refresh(all());
+        // The late answer, and then one that comes in time again.
+        for _ in 0..2 {
+            sizes.known.insert("/dead".into(), size(5));
+            while sizes.known["/dead"] != size(7) {
+                assert!(Instant::now() < deadline);
+                sizes.refresh(all());
+            }
         }
-        assert!(sizes.stuck.is_empty());
         // Forgets what is gone.
-        sizes.refresh(vec!["/"]);
+        assert!(sizes.refresh(vec!["/"]));
         assert_eq!(sizes.known.len(), 1);
     }
 

@@ -2,16 +2,22 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Instant;
 
+use sysinfo::System;
 #[cfg(not(target_os = "linux"))]
-use sysinfo::Components;
-use sysinfo::{Networks, System};
+use sysinfo::{Components, Networks};
 
 use crate::containers::Containers;
 use crate::disks::Disks;
+#[cfg(target_os = "linux")]
+use crate::interfaces::Interfaces;
+#[cfg(target_os = "linux")]
+use crate::kept::Kept;
 use crate::ports::Ports;
 use crate::processes::{Processes, elapsed, rate};
 use crate::services::Services;
-use crate::{Cpu, Fan, Memory, Needs, Network, Snapshot, Temperature, battery, gpu};
+use crate::{
+    Battery, Cpu, Ended, Fan, Memory, Needs, Network, Snapshot, Temperature, battery, gpu,
+};
 
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
@@ -20,6 +26,18 @@ use crate::{Cpu, Fan, Memory, Needs, Network, Snapshot, Temperature, battery, gp
 pub struct Collector {
     system: System,
     disks: Disks,
+    #[cfg(target_os = "linux")]
+    interfaces: Interfaces,
+    #[cfg(target_os = "linux")]
+    memory: crate::memory::Source,
+    #[cfg(any(target_os = "linux", windows))]
+    batteries: battery::Batteries,
+    #[cfg(target_os = "linux")]
+    uptime: Kept,
+    #[cfg(target_os = "linux")]
+    load: Kept,
+    /// For the content of files, so that not every reading needs memory of its own.
+    buffer: Vec<u8>,
     /// Bytes received and sent by each interface at the last reading.
     network_totals: HashMap<String, (u64, u64)>,
     /// Missing when the system exposes no sensors.
@@ -33,16 +51,16 @@ pub struct Collector {
     #[cfg(target_os = "linux")]
     power: crate::power::Power,
     processes: Processes,
+    ended: Ended,
     services: Services,
     containers: Containers,
     ports: Ports,
     networks_read_at: Option<Instant>,
-    /// Also read which programs use the memory of graphics cards. Only for a screen that shows them,
-    /// because the history does not have it.
-    pub gpu_programs: bool,
-    /// Also read the clock speed of the processor, on Linux. Only for a screen that shows it,
-    /// because the history does not have it.
-    pub clock: bool,
+    /// What a screen shows right now. It gets a little more than the history has: which programs use the
+    /// memory of graphics cards, and on Linux the clock speed of the processor, the memory of each
+    /// service, what each worker of the kernel does, and who has a port that is only open to send
+    /// something.
+    pub screen: Needs,
 }
 
 impl Collector {
@@ -50,6 +68,17 @@ impl Collector {
         Ok(Self {
             system: System::new()?,
             disks: Disks::default(),
+            #[cfg(target_os = "linux")]
+            interfaces: Interfaces::default(),
+            #[cfg(target_os = "linux")]
+            memory: crate::memory::Source::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            batteries: battery::Batteries::default(),
+            #[cfg(target_os = "linux")]
+            uptime: Kept::new("/proc/uptime"),
+            #[cfg(target_os = "linux")]
+            load: Kept::new("/proc/loadavg"),
+            buffer: Vec::new(),
             network_totals: HashMap::new(),
             #[cfg(not(target_os = "linux"))]
             components: Components::new().ok(),
@@ -64,12 +93,12 @@ impl Collector {
             processes: Processes::new(),
             #[cfg(not(target_os = "linux"))]
             processes: Processes::new()?,
+            ended: Ended::default(),
             services: Services::default(),
             containers: Containers::default(),
             ports: Ports::default(),
             networks_read_at: None,
-            gpu_programs: false,
-            clock: false,
+            screen: Needs::default(),
         })
     }
 
@@ -77,13 +106,28 @@ impl Collector {
         let time = crate::now();
         // These take names, memory and groups from the processes.
         let need_processes = needs.containers || needs.ports || (cfg!(windows) && needs.services);
-        let mut processes = when(needs.processes || need_processes, || self.processes.read());
+        let mut processes = when(needs.processes || need_processes, || {
+            #[cfg(target_os = "linux")]
+            return self.processes.read(self.screen.processes);
+            #[cfg(not(target_os = "linux"))]
+            self.processes.read()
+        });
+        #[cfg(target_os = "linux")]
+        {
+            self.ended = self.processes.take_ended();
+            self.containers.name_crashes(&mut self.ended.crashes);
+        }
         #[cfg(target_os = "linux")]
         let groups = self.processes.containers();
         #[cfg(not(target_os = "linux"))]
         let groups = std::collections::HashMap::new();
-        let services = when(needs.services, || self.services.read(&processes));
-        let ports = when(needs.ports, || self.ports.read(&processes));
+        let services = when(needs.services, || {
+            self.services.read(&processes, self.screen.services)
+        });
+        let ports = when(needs.ports, || {
+            let every_owner = self.screen.ports;
+            self.ports.read(&processes, every_owner, &mut self.buffer)
+        });
         let containers = when(needs.containers, || {
             self.containers.read(&groups, &processes)
         });
@@ -95,14 +139,16 @@ impl Collector {
         let (temperatures, fans) = self.sensors(needs.temperatures, needs.fans);
         Snapshot {
             time,
-            uptime_secs: System::uptime().unwrap_or(0),
+            uptime_secs: self.uptime(),
             cpu: needs.cpu.then(|| self.cpu()),
             memory: needs.memory.then(|| self.memory()).flatten(),
-            disks: when(needs.disks, || self.disks.read()),
+            disks: when(needs.disks, || {
+                self.disks.read(self.screen.disks, &mut self.buffer)
+            }),
             networks: when(needs.networks, || self.networks()),
             temperatures,
-            batteries: when(needs.batteries, battery::read),
-            gpus: when(needs.gpus, || self.gpus.read(self.gpu_programs)),
+            batteries: when(needs.batteries, || self.batteries()),
+            gpus: when(needs.gpus, || self.gpus.read(self.screen.gpus)),
             processes,
             services,
             containers,
@@ -124,12 +170,18 @@ impl Collector {
     /// Looks at counters that start over sooner than the longest time between two readings.
     pub fn count(&mut self) {
         #[cfg(target_os = "linux")]
-        self.power.count();
+        self.power.count(&mut self.buffer);
     }
 
     /// Why the last reading does not have all containers.
     pub fn containers_missing(&self) -> Option<&str> {
         self.containers.missing()
+    }
+
+    /// How processes ended between the last two readings of them. Only on Linux, and only with the
+    /// rights for it.
+    pub fn take_ended(&mut self) -> Ended {
+        std::mem::take(&mut self.ended)
     }
 
     fn cpu(&mut self) -> Cpu {
@@ -140,7 +192,10 @@ impl Collector {
         let cores = self.system.cpus();
         let model = cores.first().map(|core| core.brand().trim().to_owned());
         #[cfg(any(target_os = "linux", windows))]
-        let measured = self.cpu_usage.read();
+        let measured = self.cpu_usage.read(
+            #[cfg(target_os = "linux")]
+            &mut self.buffer,
+        );
         #[cfg(not(any(target_os = "linux", windows)))]
         let measured = Cpu {
             usage: self.system.global_cpu_usage(),
@@ -149,21 +204,61 @@ impl Collector {
         };
         Cpu {
             model: model.unwrap_or_default(),
-            load: (!cfg!(windows))
-                .then(System::load_average)
-                .and_then(Result::ok)
-                .map(|load| [load.one, load.five, load.fifteen]),
+            load: self.load(),
             #[cfg(target_os = "linux")]
-            watts: self.power.read(),
+            watts: self.power.read(&mut self.buffer),
             #[cfg(target_os = "linux")]
-            clock_mhz: self.clock.then(|| self.cpu_usage.clock()).flatten(),
+            clock_mhz: match self.screen.cpu {
+                true => self.cpu_usage.clock(&mut self.buffer),
+                false => None,
+            },
             ..measured
         }
     }
 
     #[cfg(target_os = "linux")]
     fn memory(&mut self) -> Option<Memory> {
-        crate::memory::read()
+        self.memory.read(&mut self.buffer)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn batteries(&mut self) -> Vec<Battery> {
+        self.batteries.read(&mut self.buffer)
+    }
+
+    #[cfg(windows)]
+    fn batteries(&mut self) -> Vec<Battery> {
+        self.batteries.read()
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
+    fn batteries(&mut self) -> Vec<Battery> {
+        battery::read()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn uptime(&mut self) -> u64 {
+        let text = self.uptime.read(&mut self.buffer);
+        let seconds = text.and_then(|text| text.split('.').next()?.parse().ok());
+        seconds.unwrap_or(0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn uptime(&mut self) -> u64 {
+        System::uptime().unwrap_or(0)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn load(&mut self) -> Option<[f64; 3]> {
+        let text = self.load.read(&mut self.buffer)?;
+        let mut numbers = text.split(' ').map_while(|number| number.parse().ok());
+        Some([numbers.next()?, numbers.next()?, numbers.next()?])
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn load(&mut self) -> Option<[f64; 3]> {
+        let load = (!cfg!(windows)).then(System::load_average)?.ok()?;
+        Some([load.one, load.five, load.fifteen])
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -184,32 +279,46 @@ impl Collector {
         })
     }
 
-    fn networks(&mut self) -> Vec<Network> {
+    /// All interfaces, without rates. Nothing when the system does not say.
+    #[cfg(target_os = "linux")]
+    fn interfaces(&mut self) -> Option<Vec<Network>> {
+        self.interfaces.read(&mut self.buffer)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn interfaces(&mut self) -> Option<Vec<Network>> {
         // A new list every time: sysinfo keeps the addresses of an interface that lost them all.
-        let Ok(list) = Networks::new_with_refreshed_list() else {
+        let list = Networks::new_with_refreshed_list().ok()?;
+        let interfaces = list.iter().map(|(name, data)| {
+            let name = name.to_string_lossy().into_owned();
+            Network {
+                physical: is_physical(&name),
+                down_rate: 0.0,
+                up_rate: 0.0,
+                down_total: data.total_received(),
+                up_total: data.total_transmitted(),
+                addresses: addresses(data.ip_networks().iter().map(|ip| ip.addr)),
+                name,
+            }
+        });
+        Some(interfaces.collect())
+    }
+
+    fn networks(&mut self) -> Vec<Network> {
+        let Some(mut networks) = self.interfaces() else {
             return Vec::new();
         };
         let elapsed = elapsed(&mut self.networks_read_at);
         let mut totals = HashMap::new();
-        let mut networks: Vec<_> = list
-            .iter()
-            .map(|(name, data)| {
-                let name = name.to_string_lossy().into_owned();
-                let now = (data.total_received(), data.total_transmitted());
-                // A new interface has no rate yet.
-                let before = self.network_totals.get(&name).copied().unwrap_or(now);
-                totals.insert(name.clone(), now);
-                Network {
-                    physical: is_physical(&name),
-                    down_rate: rate(now.0.saturating_sub(before.0), elapsed),
-                    up_rate: rate(now.1.saturating_sub(before.1), elapsed),
-                    down_total: now.0,
-                    up_total: now.1,
-                    addresses: addresses(data.ip_networks().iter().map(|ip| ip.addr)),
-                    name,
-                }
-            })
-            .collect();
+        for network in &mut networks {
+            let now = (network.down_total, network.up_total);
+            // A new interface has no rate yet.
+            let before = self.network_totals.get(&network.name);
+            let before = before.copied().unwrap_or(now);
+            network.down_rate = rate(now.0.saturating_sub(before.0), elapsed);
+            network.up_rate = rate(now.1.saturating_sub(before.1), elapsed);
+            totals.insert(network.name.clone(), now);
+        }
         self.network_totals = totals;
         // Inside a container every interface is virtual, so count all but loopback.
         if !networks.iter().any(|network| network.physical) {
@@ -223,7 +332,7 @@ impl Collector {
 
     fn sensors(&mut self, temperatures: bool, fans: bool) -> (Vec<Temperature>, Vec<Fan>) {
         #[cfg(target_os = "linux")]
-        let (mut temperatures, fans) = self.sensors.read(temperatures, fans);
+        let (mut temperatures, fans) = self.sensors.read(temperatures, fans, &mut self.buffer);
         #[cfg(not(target_os = "linux"))]
         let (mut temperatures, fans) = {
             let _ = fans;
@@ -258,7 +367,7 @@ pub(crate) fn when<T>(needed: bool, read: impl FnOnce() -> Vec<T>) -> Vec<T> {
 
 /// The addresses worth showing, IPv4 first. Most interfaces also have a link-local IPv6 one, which
 /// only works on the cable that it is on.
-fn addresses(found: impl Iterator<Item = IpAddr>) -> Vec<String> {
+pub(crate) fn addresses(found: impl Iterator<Item = IpAddr>) -> Vec<String> {
     let mut found: Vec<IpAddr> = found
         .filter(|ip| !matches!(ip, IpAddr::V6(ip) if ip.is_unicast_link_local()))
         .collect();
@@ -267,7 +376,7 @@ fn addresses(found: impl Iterator<Item = IpAddr>) -> Vec<String> {
     found.iter().map(IpAddr::to_string).collect()
 }
 
-fn is_physical(name: &str) -> bool {
+pub(crate) fn is_physical(name: &str) -> bool {
     if cfg!(target_os = "linux") {
         std::path::Path::new("/sys/class/net")
             .join(name)

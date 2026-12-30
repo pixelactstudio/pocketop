@@ -52,6 +52,7 @@ jobs:
         run: |
           cargo test --locked -p pocketop-traffic --test linux -- --ignored --nocapture --test-threads=1
           cargo test --locked -p pocketop --bin pocketop -- --ignored --nocapture --test-threads=1
+          cargo test --locked -p pocketop-core --lib -- --ignored --nocapture --test-threads=1
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
       # The service of the agent has only these two rights for it.
@@ -72,9 +73,10 @@ jobs:
         if: runner.os != 'macOS'
         run: node ../../packaging/e2e.mjs target/debug/pocketop${{ runner.os == 'Windows' && '.exe' || '' }}
 
-  # Best effort, so `passed` does not wait for it: there are few machines, and the queue is long.
+  # On Intel, because GitHub cancels a job when it finds no free Mac with an Apple chip for 15 minutes.
+  # Best effort, so `passed` does not wait for it.
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     continue-on-error: true
     timeout-minutes: 30
     defaults:
@@ -82,7 +84,7 @@ jobs:
         working-directory: apps/agent
     steps: *agent
 
-  # The programs that count traffic in the kernel read registers, which differ on ARM.
+  # The programs that run in the kernel read registers and fields, which differ on ARM.
   arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -98,7 +100,9 @@ jobs:
         with:
           workspaces: apps/agent
           cache-on-failure: true
-      - run: cargo test --locked -p pocketop-traffic -- --include-ignored --nocapture --test-threads=1
+      - run: |
+          cargo test --locked -p pocketop-traffic -- --include-ignored --nocapture --test-threads=1
+          cargo test --locked -p pocketop-core --lib -- --include-ignored --nocapture --test-threads=1
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
 
@@ -121,6 +125,14 @@ jobs:
         with:
           workspaces: apps/agent
           cache-on-failure: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      # The page of `pocketop web`, which goes into the program.
+      - run: pnpm install --frozen-lockfile --filter "@pocketop/browser..."
+      - run: pnpm --filter @pocketop/browser build
       - run: cargo build --release --locked
         working-directory: apps/agent
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -128,6 +140,8 @@ jobs:
           name: pocketop-${{ runner.os }}
           path: ${{ env.BINARY }}
           if-no-files-found: error
+      - run: packaging/test-page.sh "$BINARY"
+        shell: bash
       # At most 0.5% of one core and 20 MB while nobody is connected.
       - run: node scripts/measure-idle.mjs "$BINARY" 0.5 20
         shell: bash

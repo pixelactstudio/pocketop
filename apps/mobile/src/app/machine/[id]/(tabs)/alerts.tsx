@@ -1,71 +1,78 @@
 // The tab Alerts: what fires now, or what is nearest to a limit, then the last 7 days and the ways
 // to the rules, the receivers and the quiet hours. What is ignored on this phone shows here as well.
-import { useState } from 'react';
+import { use, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AlertRule, Metric } from '@pocketop/protocol';
+import { lastAlertText, nearest, onOffText, quietText, RANK, together } from '@pocketop/client/alerting.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { same, testsOf } from '@pocketop/client/condition.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { pastAlerts } from '@pocketop/client/events.ts';
+import { since } from '@pocketop/client/format.ts';
+import { ticksOf } from '@pocketop/client/measures.ts';
+import { needsOf, valuesOf } from '@pocketop/client/readings.ts';
+import { repeated } from '@pocketop/client/said.ts';
+import { nowText, valueText } from '@pocketop/client/sentence.ts';
+import { lately, laneName } from '@pocketop/client/watching.ts';
 
-import { clean, cleanText } from '@/lib/check';
-import { same, testsOf } from '@/lib/condition';
-import type { State } from '@/lib/connection';
-import { pastAlerts, type PastAlert } from '@/lib/events';
-import { clock, dateAndYear, day, midnight, since } from '@/lib/format';
-import { health, type Nearness } from '@/lib/health';
-import { ticksOf } from '@/lib/measures';
+import AlertPage from '@/app/machine/[id]/alert';
+import Repeated from '@/app/machine/[id]/repeated';
 import { ALERT_EVENTS } from '@/lib/notifications';
-import { needsOf, valuesOf } from '@/lib/readings';
-import { nowText, valueText } from '@/lib/sentence';
-import { lately, laneName, metricOf } from '@/lib/watching';
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
-import { AlertStage } from '@/ui/alert-stage';
-import { AlertLine } from '@/ui/alerts';
-import { FiredList } from '@/ui/fired-list';
+import { AlertStage, Lasted } from '@/ui/alert-stage';
+import { Choosing, useFirstChosen } from '@/ui/choosing';
+import { AlertRows, isAlertOf, pageOfAlerts, useOpenAlerts, WhenFired } from '@/ui/fired-list';
 import { Stage } from '@/ui/fold';
 import { TimeAxis } from '@/ui/graphs/frame';
 import { Lane } from '@/ui/graphs/lanes';
+import { ListAndPage } from '@/ui/list-page';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { MachineBar } from '@/ui/machine-bar';
 import { StateWord } from '@/ui/notifications';
 import { useNow } from '@/ui/now';
 import { liveOf, LostLine, Page } from '@/ui/page';
 import { useOpenPage } from '@/ui/program-rows';
-import { quietText, QuietHours } from '@/ui/quiet-hours';
+import { QuietHours } from '@/ui/quiet-hours';
+import { usePull } from '@/ui/pull';
 import { ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
-import { useTheme } from '@/ui/theme';
 import { useFrame, usePresent, useWatch } from '@/ui/use-live';
 import { Says, Waiting } from '@/ui/waiting';
 
 const DAY = 86_400_000;
-/** Of the last days, and of the other alerts that fire above them. The page of events has all. */
+/** Of the last days. The page of events has all. */
 const MOST_ROWS = 20;
-const MOST_LINES = 4;
 const MOST_EVENTS = 1000;
-const RANK = { critical: 2, warning: 1, info: 0 };
 
 export default function Alerts() {
   const { connection } = useEntry();
   const frame = useFrame(connection);
+  const pull = usePull(connection, frame, true);
   const { bottom } = useSafeAreaInsets();
+  // With nothing firing there is nothing to choose, and the page has its stage and its sheet.
+  const firing = useAlerts(connection).length > 0;
   return (
-    <Page
-      toastBottom={88 + bottom}
-      top={
-        <>
-          <MachineBar live={liveOf(frame)} />
-          <LostLine state={frame} />
-        </>
-      }
-    >
-      {frame.live.time === 0 ? <Waiting state={frame} /> : <Contents frame={frame} />}
-    </Page>
+    <ListAndPage when={firing} render={({ page }) => (page === 'repeated' ? <Repeated /> : <AlertPage />)}>
+      <Page
+        pull={pull}
+        toastBottom={88 + bottom}
+        top={
+          <>
+            <MachineBar live={liveOf(frame)} />
+            <LostLine state={frame} />
+          </>
+        }
+      >
+        {frame.live.time === 0 ? <Waiting state={frame} /> : <Contents frame={frame} />}
+      </Page>
+    </ListAndPage>
   );
 }
 
 function Contents({ frame }: { frame: State }) {
   const { connection } = useEntry();
-  const theme = useTheme();
   const open = useOpenPage();
   const now = useNow();
   const alerts = useAlerts(connection);
@@ -87,69 +94,88 @@ function Contents({ frame }: { frame: State }) {
   const firing = past
     .filter(({ to }) => to === null)
     .sort((a, b) => RANK[b.severity] - RANK[a.severity] || b.from - a.from);
-  const [worst, ...others] = firing;
-  const listed = [...past.filter(({ to }) => to === null), ...past.filter(({ to }) => to !== null && to > week.from)];
-  const openAlert = ({ rule, subject, from }: PastAlert) => open('alert', { rule, subject, since: String(from) });
+  const [worst] = firing;
+  const firingNow = repeated(firing);
+  const before = past.filter(({ to }) => to !== null && to > week.from);
+  const ended = repeated(before);
+  const openAlerts = useOpenAlerts();
+  const several = worst ? together(firingNow, worst) : null;
 
-  const on = rules.data?.filter((rule) => rule.on).length ?? 0;
-  const off = (rules.data?.length ?? 0) - on;
   const names = receivers.data?.map(({ name }) => clean(name)) ?? null;
   const broken = receivers.data?.some(({ problem }) => problem !== null) ?? false;
 
+  // Beside the page of an alert, the list holds all of them and nothing stands above it.
+  const beside = use(Choosing) !== null;
+  useFirstChosen(firingNow[0] && pageOfAlerts(firingNow[0]), (chosen) => past.some((one) => isAlertOf(chosen, one)));
+
   return (
     <>
-      <Stage>
-        {worst ? (
-          // The rule says what to draw.
-          rules.data || rules.error || frame.old || !online ? (
-            <AlertStage
-              alert={worst}
-              rule={rules.data?.find(({ settings }) => settings.name === worst.rule) ?? null}
-              fired={past.filter((one) => one.rule === worst.rule && one.subject === worst.subject)}
-              old={!online}
-              onPress={() => openAlert(worst)}
-            />
+      {beside ? null : (
+        <Stage>
+          {worst && several ? (
+            <StateWord
+              state={worst.severity === 'critical' ? 'failed' : worst.severity}
+              word={several.word}
+              second={since(several.since, now)}
+            >
+              <Lasted alert={{ ...worst, from: several.since }} />
+            </StateWord>
+          ) : worst ? (
+            // The rule says what to draw.
+            rules.data || rules.error || frame.old || !online ? (
+              <AlertStage
+                alert={worst}
+                rule={rules.data?.find(({ settings }) => settings.name === worst.rule) ?? null}
+                fired={past.filter((one) => one.rule === worst.rule && one.subject === worst.subject)}
+                old={!online}
+                onPress={() => openAlerts(firingNow[0]!)}
+              />
+            ) : (
+              <View accessible accessibilityLabel="Reading" style={styles.wait} />
+            )
           ) : (
-            <View accessible accessibilityLabel="Reading" style={styles.wait} />
-          )
-        ) : (
-          <Calm online={online} rules={rules.data} />
-        )}
-        {others.slice(0, MOST_LINES).map((alert) => (
-          <AlertLine
-            key={`${alert.rule} ${alert.subject}`}
-            severity={alert.severity}
-            text={cleanText(alert.message, 200)}
-            since={since(alert.from, now)}
-            onPress={() => openAlert(alert)}
-          />
-        ))}
-      </Stage>
-      <Sheet tabs style={styles.sheet}>
+            <Calm online={online} rules={rules.data} />
+          )}
+        </Stage>
+      )}
+      <Sheet tabs style={beside ? undefined : styles.sheet}>
+        {/* One alone stands on the stage already. */}
+        {firingNow.length > 1 && !beside ? (
+          <View>
+            <SectionTitle title="Firing now" />
+            <AlertRows groups={firingNow} />
+          </View>
+        ) : null}
         <View>
           <SectionTitle
-            title="Last 7 days"
-            note={events.data && listed.length === 0 ? 'Nothing fired' : undefined}
-            link={listed.length > MOST_ROWS ? { label: `All ${listed.length}`, onPress: () => open('events') } : undefined}
+            title={worst && !beside ? 'Before, in 7 days' : 'Last 7 days'}
+            note={events.data && ended.length === 0 && !beside ? 'Nothing fired' : undefined}
+            link={ended.length > MOST_ROWS ? { label: `All ${before.length}`, onPress: () => open('events') } : undefined}
           />
           {events.data ? (
             <>
-              {listed.length === 0 ? <View style={[styles.track, { backgroundColor: theme.track }]} /> : null}
-              <FiredList alerts={listed.slice(0, MOST_ROWS)} range={week} axis="Week" onOpen={openAlert} />
+              <WhenFired alerts={beside ? [...firing, ...before] : before} range={week} axis="Week" />
+              <AlertRows groups={beside ? [...firingNow, ...ended.slice(0, MOST_ROWS)] : ended.slice(0, MOST_ROWS)} />
             </>
-          ) : events.error ? (
-            <Says text={cleanText(events.error, 300)} />
-          ) : !online && frame.status !== 'connecting' ? (
-            <Says text="Shown when the machine answers again." />
           ) : (
-            <WaitingRow />
+            <>
+              {/* Beside the page of an alert, what fires has its row here, also without the events. */}
+              {beside ? <AlertRows groups={firingNow} /> : null}
+              {events.error ? (
+                <Says text={cleanText(events.error, 300)} onRetry={events.reload} />
+              ) : !online && frame.status !== 'connecting' ? (
+                <Says text="Shown when the machine answers again." />
+              ) : (
+                <WaitingRow />
+              )}
+            </>
           )}
         </View>
         <View>
           <ListRow
             icon="rules"
             title="Rules"
-            second={rules.data ? [`${on} on`, off > 0 && `${off} off`].filter(Boolean).join(', ') : undefined}
+            second={rules.data ? onOffText(rules.data) : undefined}
             onPress={() => open('rules')}
           />
           <ListRow
@@ -190,15 +216,7 @@ function Calm({ online, rules }: { online: boolean; rules: AlertRule[] | null })
     const events = await connection.events({ from: 0, to: Date.now() }, 1, ['alertFiring']);
     return events.sort((a, b) => b.time - a.time)[0] ?? null;
   });
-  let second: string | undefined;
-  if (last) {
-    const sameYear = new Date(last.time).getFullYear() === new Date(now).getFullYear();
-    const at =
-      midnight(last.time) === midnight(now)
-        ? `at ${clock(last.time)}`
-        : `on ${sameYear ? day(last.time) : dateAndYear(last.time)}`;
-    second = `The last one was ${at}, ${clean(last.subject)}`;
-  }
+  const second = last ? lastAlertText(last, now) : undefined;
   return (
     <View>
       <StateWord state="fine" word="No alert" second={second} />
@@ -216,15 +234,7 @@ function Nearest({ rules }: { rules: AlertRule[] }) {
   useWatch(connection, needsOf(rules.filter(({ on }) => on).map(({ settings }) => testsOf(settings.when))));
   const state = useMachineState(connection);
 
-  // Two rules can watch the same thing: the nearer one counts.
-  const near: Nearness[] = [];
-  for (const one of health(rules, state.live, [])) {
-    const what = one.test?.what;
-    if (!what || one.value === null || !metricOf(what) || what === 'battery.discharging') continue;
-    if (near.some((other) => other.test!.what === what && same(other.name, one.name))) continue;
-    near.push(one);
-    if (near.length === 3) break;
-  }
+  const near = nearest(rules, state.live);
   const metrics = [...new Set(near.map((one) => one.test!.what as Metric))].sort();
   const { data } = useAnswer(
     metrics.length > 0 ? `nearest ${metrics.join()} ${Math.floor(now / 300_000)}` : null,
@@ -267,5 +277,4 @@ const styles = StyleSheet.create({
   wait: { height: 320 },
   // The sheet begins below the graph, or below the lines of the other alerts.
   sheet: { marginTop: 12 },
-  track: { height: 8 },
 });

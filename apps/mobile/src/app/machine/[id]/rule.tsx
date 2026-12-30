@@ -1,26 +1,30 @@
 // One alert rule: how often it would have fired, the rule as a sentence whose words can be tapped,
 // and what is seldom needed. Without a name, a new one.
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRouter } from 'expo-router';
+import { use, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
+import { filledIn } from '@pocketop/client/alert-me.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { parse, problemOf } from '@pocketop/client/condition.ts';
+import type { State } from '@pocketop/client/connection.ts';
+import { period } from '@pocketop/client/format.ts';
+import { formOf, isChanged, settingsOf, withSimple, type RuleForm } from '@pocketop/client/rules.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { moreLine, ruleSentence, sentenceOf, type Part } from '@pocketop/client/sentence.ts';
+import { typedNumber, withLimit } from '@pocketop/client/watching.ts';
 
 import { copy } from '@/copy';
-import { clean, cleanText } from '@/lib/check';
-import { parse, problemOf } from '@/lib/condition';
-import type { State } from '@/lib/connection';
-import { period } from '@/lib/format';
-import { formOf, isChanged, settingsOf, withSimple, type RuleForm } from '@/lib/rules';
-import { moreLine, ruleSentence, sentenceOf, type Part } from '@/lib/sentence';
-import { typedNumber, withLimit } from '@/lib/watching';
 import { useSettings } from '@/settings';
 import { Field, FoldRow, Result, Sentence } from '@/ui/alerts';
 import { Button } from '@/ui/button';
+import { Beside, useParams } from '@/ui/choosing';
 import { Switch } from '@/ui/controls';
 import { Stage } from '@/ui/fold';
+import { useKept } from '@/ui/kept';
 import { useAct, useAnswer, useEntry } from '@/ui/machine';
 import { NotAllowed } from '@/ui/notes';
-import { LostLine, MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
+import { MachinePage, MayNot, OLD_RULES, OldMachine, useSay } from '@/ui/page';
 import { RuleStage, useRecorded } from '@/ui/rule-graph';
 import { RuleSheet } from '@/ui/rule-sheets';
 import { FactRow, WaitingRow } from '@/ui/rows';
@@ -31,11 +35,13 @@ import { useFrame } from '@/ui/use-live';
 import { Says } from '@/ui/waiting';
 
 export default function Rule() {
-  const { name } = useLocalSearchParams<{ name?: string }>();
-  return <Found key={name} name={name ?? null} />;
+  const { name, what, which, number, unit } = useParams<Record<string, string>>();
+  // From "Alert me about this", else empty.
+  const [filled] = useState(() => filledIn({ what, which, number, unit }));
+  return <Found key={name} name={name ?? null} filled={filled} />;
 }
 
-function Found({ name }: { name: string | null }) {
+function Found({ name, filled }: { name: string | null; filled: RuleForm | null }) {
   const { connection } = useEntry();
   const state = useFrame(connection);
   const online = state.status === 'online';
@@ -59,11 +65,10 @@ function Found({ name }: { name: string | null }) {
   }
   if (name !== null && !rule) {
     return (
-      <MachinePage title={clean(name)} state={state}>
-        <LostLine state={state} />
+      <MachinePage title={capital(clean(name))} state={state}>
         <Sheet>
           {rules.error ? (
-            <Says text={cleanText(rules.error, 300)} />
+            <Says text={cleanText(rules.error, 300)} onRetry={rules.reload} />
           ) : rules.data && !rules.loading ? (
             <Says text="This rule no longer exists." />
           ) : !online && state.status !== 'connecting' ? (
@@ -78,7 +83,7 @@ function Found({ name }: { name: string | null }) {
   if (rule?.source === 'file' || !mayEver) {
     return rule ? <ReadOnly rule={rule} state={state} /> : <NoNewRule state={state} />;
   }
-  return <Editor rule={rule} state={state} />;
+  return <Editor rule={rule} filled={filled} state={state} />;
 }
 
 function NoNewRule({ state }: { state: State }) {
@@ -95,9 +100,8 @@ function NoNewRule({ state }: { state: State }) {
 function ReadOnly({ rule, state }: { rule: AlertRule; state: State }) {
   const recorded = useRecorded(formOf(rule.settings), state);
   return (
-    <MachinePage title={clean(rule.settings.name)} state={state}>
+    <MachinePage title={capital(clean(rule.settings.name))} state={state}>
       <Stage>
-        <LostLine state={state} />
         <RuleStage form={formOf(rule.settings)} rule={rule} recorded={recorded} />
       </Stage>
       <Sheet>
@@ -149,7 +153,7 @@ function Facts({ rule, state }: { rule: AlertRule; state: State }) {
         <>
           <FactRow name="Condition" value={cleanText(when, 500)} />
           <FactRow name="For" value={lasting ? period(lasting) : 'As usual'} />
-          <FactRow name="How bad" value={clean(severity)} />
+          <FactRow name="How bad" value={capital(clean(severity))} />
           <FactRow name="Message to" value={goesTo.join(', ') || 'Nobody'} />
         </>
       )}
@@ -170,12 +174,22 @@ function Facts({ rule, state }: { rule: AlertRule; state: State }) {
   );
 }
 
-function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
+function Editor({ rule, filled, state }: { rule: AlertRule | null; filled: RuleForm | null; state: State }) {
   const { machine } = useEntry();
   const router = useRouter();
   const { scale } = useSettings();
-  const [first] = useState(() => formOf(rule?.settings ?? null));
-  const [form, setForm] = useState(first);
+  const [first] = useState(() => (rule === null && filled) || formOf(rule?.settings ?? null));
+  // Beside the list, what was typed stays while another rule is looked at. A page of its own has it
+  // again after another density.
+  const beside = use(Beside);
+  const [own] = useKept('draft', () => new Map<string, unknown>());
+  const drafts = beside?.drafts ?? own;
+  const key = rule?.settings.name ?? '';
+  const [form, setForm] = useState(() => (drafts.get(key) as RuleForm | undefined) ?? first);
+  useEffect(() => {
+    if (isChanged(form, first)) drafts.set(key, form);
+    else drafts.delete(key);
+  }, [drafts, key, form, first]);
   const [part, setPart] = useState<Part | null>(null);
   const [more, setMore] = useState(false);
   const [missing, setMissing] = useState<string | null>(null);
@@ -194,7 +208,7 @@ function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
   };
 
   const name = rule?.settings.name ?? null;
-  const shown = name === null ? 'New rule' : clean(name);
+  const shown = name === null ? 'New rule' : capital(clean(name));
   const may = state.permissions.alerts;
   const { simple } = form;
   const changed = rule === null || isChanged(form, first);
@@ -202,16 +216,23 @@ function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
   const undoes = rule?.source === 'changed';
   const removes = rule?.source === 'own' || undoes;
 
+  /** Leaves a page that has nothing more to show. Beside the list it starts anew, or under the new name. */
+  const leave = (renamed?: string) => {
+    if (!beside) return router.back();
+    beside.drafts.delete(key);
+    beside.done(renamed === undefined ? undefined : { page: 'rule', params: { name: renamed } });
+  };
+
   const save = async () => {
     const settings = settingsOf(form, rule?.settings.when);
     if (typeof settings === 'string') return setMissing(settings);
     const done = `${clean(settings.name)} was saved`;
-    await saving.act({ type: 'setRule', before: name, rule: settings }, done, () => router.back());
+    await saving.act({ type: 'setRule', before: name, rule: settings }, done, () => leave(settings.name));
   };
   const remove = async () => {
     if (name === null) return;
     const done = undoes ? `${shown} is as before` : `${shown} was removed`;
-    await removal.act({ type: 'removeRule', name }, done, () => router.back());
+    await removal.act({ type: 'removeRule', name }, done, () => leave());
   };
   const switchIt = async (on: boolean) => {
     if (!rule || name === null) return;
@@ -234,14 +255,15 @@ function Editor({ rule, state }: { rule: AlertRule | null; state: State }) {
     <MachinePage
       title={shown}
       state={state}
+      form
       actions={
-        rule && may ? (
+        // Beside the list the switch of its row is there.
+        rule && may && !beside ? (
           <Switch on={switched?.of === rule ? switched.on : rule.on} label={`${shown}, rule`} onChange={switchIt} />
         ) : undefined
       }
     >
       <Stage>
-        <LostLine state={state} />
         <RuleStage
           form={form}
           rule={rule}

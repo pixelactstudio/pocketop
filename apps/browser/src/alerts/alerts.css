@@ -1,0 +1,73 @@
+/* Styles of alerts, rules and receivers. Shared ones and the colors are in `style.css`.
+   These all end up in one page, so the names of classes here begin with `alerts-`. */
+@layer components {
+  /* ---- The chips of the four pages, and the button of one beside them */
+  .alerts-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  @media (max-width: 599px) {
+    .alerts-bar .running-nav { flex: 1 1 100%; }
+  }
+
+  /* ---- The list of what fires, and one alert */
+  .alerts-calm { overflow-wrap: anywhere; }
+  .alerts-sign { display: inline-flex; vertical-align: -3px; color: var(--text-quiet); }
+  .alerts-sign.warning { color: var(--warning); }
+  .alerts-sign.critical { color: var(--critical); }
+  .alerts-link { color: var(--accent); font-weight: 500; border-radius: 6px; }
+  .alerts-link:hover, .alerts-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .alerts-title { border-radius: 6px; overflow-wrap: anywhere; }
+  .alerts-facts { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .alerts-facts .waiting { margin: 0 calc(-1 * var(--in-right)) 0 calc(-1 * var(--in-left)); }
+  .alerts-lines { display: flex; flex-direction: column; gap: 6px; }
+  .alerts-lines li { display: flex; gap: 12px; overflow-wrap: anywhere; }
+  .alerts-lines li > span { min-width: 0; }
+  .alerts-lines time { flex: none; color: var(--text-faint); }
+  .alerts-lines .warning > span { color: var(--warning); }
+  .alerts-lines .critical > span, .alerts-lines .error > span { color: var(--critical); }
+  /* The times that it fired are many and say little, so their rows are low. */
+  .alerts-times-of { display: flex; flex-direction: column; }
+  .alerts-times-of .item { min-height: 36px; border-radius: 10px; }
+
+  /* ---- Health */
+  /* The open one is marked in the list above, not here a second time. */
+  .alerts-health tbody tr:has([aria-current]):not(:hover) { --row: var(--ground); }
+  .alerts-health { container: health / inline-size; }
+  .alerts-health .program .words { overflow-wrap: anywhere; }
+  .alerts-c-now { width: 112px; }
+  .alerts-c-limit { width: 128px; }
+  .alerts-lasting { display: block; font-size: 12px; line-height: 16px; }
+  .alerts-health td .alerts-sign { margin-right: 6px; }
+  @container health (max-width: 479px) {
+    .alerts-c-now { width: 88px; }
+    .alerts-c-limit { width: 76px; }
+    .alerts-health .program { gap: 10px; }
+    .alerts-health .circle { width: 32px; height: 32px; }
+  }
+
+  /* ---- Quiet hours */
+  .alerts-quiet .form { padding: 8px 0; }
+  .alerts-times { display: flex; flex-wrap: wrap; gap: 16px; }
+  .alerts-problem { color: var(--critical); overflow-wrap: anywhere; }
+
+  /* ---- Rules and receivers: a list, and one of them beside it */
+  .alerts-row { display: flex; align-items: center; gap: 16px; }
+  .alerts-row > .item { flex: 1; min-width: 0; margin-right: 0; }
+  .alerts-fires.warning { color: var(--warning); }
+  .alerts-fires.critical { color: var(--critical); }
+  .alerts-on { display: flex; align-items: center; gap: 8px; }
+  .alerts-said { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .alerts-said h3 { color: var(--text-quiet); font-weight: 500; }
+  .alerts-sentence { font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
+  .alerts-text { height: auto; min-height: 40px; padding: 10px 12px; resize: vertical; }
+  .alerts-own { align-self: flex-start; }
+  .alerts-checks { display: flex; flex-direction: column; gap: 4px; border: 0; min-width: 0; }
+  .alerts-checks label { display: flex; align-items: center; gap: 10px; min-height: 32px; overflow-wrap: anywhere; }
+  .alerts-checks input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+  .alerts-checks span { min-width: 0; }
+  .alerts-more > summary { min-height: 32px; font-weight: 600; cursor: pointer; }
+  .alerts-more[open] { display: flex; flex-direction: column; gap: 16px; }
+  .form .chips { padding: 0; }
+  .alerts-label { font-size: 13px; line-height: 18px; color: var(--text-quiet); }
+  .alerts-on .toggle, .alerts-row .toggle { margin: 0; }
+  .alerts-broken { display: block; }
+  .alerts-test { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+}

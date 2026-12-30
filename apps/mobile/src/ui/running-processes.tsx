@@ -1,16 +1,20 @@
 // The processes that run now: one row for those of one name in one place, or whole families as a
 // tree. A row renders again only when one of its words changes, and the order stands still while a
 // finger is on the list.
-import { memo, useState, type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { count, plural } from '@pocketop/client/format.ts';
+import type { Fallback } from '@pocketop/client/kinds.ts';
+import { branchesOf, finds } from '@pocketop/client/programs.ts';
+import { inHeldRows, rowsOfFamilies, rowsOfProcesses, shownValues, SORTS, type Row, type Sort } from '@pocketop/client/running.ts';
+import { capital } from '@pocketop/client/said.ts';
+import { treeRows, type TreeEntry } from '@pocketop/client/used.ts';
 
-import { clean } from '../lib/check.ts';
-import type { Fallback } from '../lib/kinds.ts';
-import { count, plural } from '../lib/format.ts';
-import { finds } from '../lib/programs.ts';
-import { inHeldRows, rowsOfFamilies, rowsOfProcesses, shownValues, SORTS, type Row, type Sort } from '../lib/running.ts';
 import { useMachineState } from '../machines.ts';
 import { Chips } from './button.tsx';
+import { useFirstChosen, useMarked, type Chosen } from './choosing.ts';
+import { useKept } from './kept.ts';
 import { useEntry } from './machine.tsx';
 import { useOpenPage } from './program-rows.tsx';
 import { ProcessRow, TreeRow } from './rows.tsx';
@@ -23,7 +27,7 @@ const NEEDS = { processes: true };
 type Item =
   | { kind: 'row'; key: string; row: Row }
   | { kind: 'family'; key: string; row: Row; open: boolean }
-  | { kind: 'member'; key: string; row: Row; place: number };
+  | { kind: 'member'; key: string; entry: TreeEntry };
 
 export function ProcessList({
   above,
@@ -45,7 +49,7 @@ export function ProcessList({
 }) {
   const { connection } = useEntry();
   const state = useMachineState(connection, NEEDS);
-  const [opened, setOpened] = useState<ReadonlySet<string> | null>(null);
+  const [opened, setOpened] = useKept<ReadonlySet<string> | null>('opened', () => null);
   const old = state.status !== 'online';
   const { processes } = state.live;
   const searching = search !== null;
@@ -56,6 +60,21 @@ export function ProcessList({
     `${asTree} ${sort} ${search}`,
     inHeldRows,
   );
+
+  const marked = useMarked();
+  // Beside a list that opens a family by itself, the first member is what stands there.
+  const top = rows[0];
+  const first = top?.processes[0];
+  useFirstChosen(
+    first && {
+      page: !asTree && top.processes.length > 1 ? 'family' : 'process',
+      params: { pid: String(first.pid), started: String(first.started), name: first.name },
+    },
+    // A process that ended stays, as "Ended".
+    () => true,
+  );
+  const holds = (processes: Row['processes']) => (chosen: Chosen) =>
+    processes.some(({ pid, started }) => String(pid) === chosen.params.pid && String(started) === chosen.params.started);
 
   if (processes.length === 0) {
     return (
@@ -79,7 +98,9 @@ export function ProcessList({
     : rows.flatMap((row): Item[] => {
         const head: Item = { kind: 'family', key: row.key, row, open: open.has(row.key) };
         if (!head.open || isAlone(row)) return [head];
-        return [head, ...row.processes.map((process, place): Item => ({ kind: 'member', key: `${row.key} ${process.pid}`, row, place }))];
+        // Those of one parent in the order of the row, which is that of the sorting and stands still under a finger.
+        const members = treeRows(branchesOf(row.processes), row.processes);
+        return [head, ...members.map((entry): Item => ({ kind: 'member', key: `${row.key} ${entry.process.pid}`, entry }))];
       });
 
   return (
@@ -108,9 +129,8 @@ export function ProcessList({
       }
       empty={<Says text="No running process matches." />}
       renderItem={({ item }) => {
-        const { row } = item;
         if (item.kind === 'member') {
-          const process = row.processes[item.place]!;
+          const { process, level, more, through } = item.entry;
           const values = shownValues(process, sort);
           return (
             <Member
@@ -120,10 +140,14 @@ export function ProcessList({
               title={clean(process.name)}
               value={values.value}
               other={values.other}
-              more={item.place < row.processes.length - 1}
+              level={level}
+              more={more}
+              through={through}
+              selected={marked(holds([process]))}
             />
           );
         }
+        const { row } = item;
         const first = row.processes[0]!;
         const { value, other } = shownValues(row.use, sort);
         if (item.kind === 'family' && !isAlone(row)) {
@@ -135,7 +159,7 @@ export function ProcessList({
               // A container can have any name, what runs in it says more.
               inside={row.kind === 'container' ? first.name : (first.container ?? first.service)}
               title={clean(row.name)}
-              second={[row.kind === 'process' ? null : row.kind, plural(row.processes.length, 'process', 'processes')]
+              second={[row.kind === 'process' ? null : row.kind && capital(row.kind), plural(row.processes.length, 'process', 'processes')]
                 .filter(Boolean)
                 .join(', ')}
               value={value}
@@ -158,6 +182,7 @@ export function ProcessList({
             other={other}
             old={old}
             many={row.processes.length > 1}
+            selected={marked(holds(row.processes))}
           />
         );
       }}
@@ -179,6 +204,7 @@ const ProcessLine = memo(function ProcessLine({
   other,
   old,
   many,
+  selected,
 }: {
   pid: number;
   started: number;
@@ -191,6 +217,7 @@ const ProcessLine = memo(function ProcessLine({
   old: boolean;
   /** Several processes of this name: the row opens their family. */
   many: boolean;
+  selected?: boolean;
 }) {
   const open = useOpenPage();
   return (
@@ -202,6 +229,7 @@ const ProcessLine = memo(function ProcessLine({
       value={value}
       other={other}
       state={old ? 'old' : undefined}
+      selected={selected}
       onPress={() => open(many ? 'family' : 'process', { pid: String(pid), started: String(started), name: mark })}
     />
   );
@@ -255,7 +283,10 @@ const Member = memo(function Member({
   title,
   value,
   other,
+  level,
   more,
+  through,
+  selected,
 }: {
   pid: number;
   started: number;
@@ -263,17 +294,22 @@ const Member = memo(function Member({
   title: string;
   value: string;
   other: string;
+  level: number;
   more: boolean;
+  through: number;
+  selected?: boolean;
 }) {
   const open = useOpenPage();
   return (
     <TreeRow
-      level={1}
+      level={level}
       more={more}
+      through={through}
       title={title}
-      second={String(pid)}
+      second={`Process ${pid}`}
       value={value}
       other={other}
+      selected={selected}
       onPress={() => open('process', { pid: String(pid), started: String(started), name })}
     />
   );

@@ -1,4 +1,5 @@
-import { when, type Scale } from './format.ts';
+import { CURRENCIES, priceOf } from '@pocketop/client/energy.ts';
+import { when, type Scale } from '@pocketop/client/format.ts';
 
 export type Settings = {
   theme: 'system' | 'light' | 'dark';
@@ -19,6 +20,8 @@ export type Settings = {
   tell: Tell;
   /** How often to read the values of the widgets in the background, in minutes. Not the alerts. */
   every: Every;
+  /** Do not let the screen turn off while a page with live values is open. */
+  awake: boolean;
   /** Ask GitHub once a day whether there is a newer version. */
   updates: boolean;
   /** The first pages were seen. */
@@ -43,7 +46,7 @@ export type LockAfter = (typeof LOCK_AFTER)[number];
 export const EVERY = [15, 30, 60, 180, 0] as const;
 export type Every = (typeof EVERY)[number];
 
-export const CURRENCIES = ['€', '$', '£', 'CHF', 'kr'];
+export { CURRENCIES, priceOf };
 
 export const DEFAULTS: Settings = {
   theme: 'system',
@@ -54,6 +57,7 @@ export const DEFAULTS: Settings = {
   hide: true,
   every: 15,
   tell: { on: true, critical: true, warnings: false, services: false, ended: false },
+  awake: false,
   updates: true,
   welcomed: false,
 };
@@ -85,6 +89,7 @@ export function checkSettings(value: unknown): Settings {
       services: flag(tell.services, DEFAULTS.tell.services),
       ended: flag(tell.ended, DEFAULTS.tell.ended),
     },
+    awake: flag(saved.awake, DEFAULTS.awake),
     updates: flag(saved.updates, DEFAULTS.updates),
     welcomed: flag(saved.welcomed, DEFAULTS.welcomed),
   };
@@ -153,12 +158,6 @@ export function lockTitle(after: LockAfter): string {
 /** The line below "Lock" in the settings. */
 export function locksWhen({ lock, lockAfter }: Settings, canLock: boolean): string {
   return !canLock ? 'This phone has no screen lock' : lock ? lockTitle(lockAfter) : 'Off';
-}
-
-/** A price as typed, also with a comma. Null when it is none. */
-export function priceOf(text: string): number | null {
-  const value = text.trim().replace(',', '.');
-  return /^\d+(\.\d+)?$/.test(value) && Number(value) > 0 && Number(value) < 1e6 ? Number(value) : null;
 }
 
 /** What one kWh costs, or null while the cost is off. Then no money may be shown. */

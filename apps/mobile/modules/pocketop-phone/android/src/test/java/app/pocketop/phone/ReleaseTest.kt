@@ -26,9 +26,16 @@ class ReleaseTest {
   fun `takes only a version that can stand in an address`() {
     assertTrue(Release.isVersion("0.1.0"))
     assertTrue(Release.isVersion("1.2.3-nightly.20261225"))
-    for (other in listOf("", "1.2", "v1.2.3", "1.2.3/..", "1.2.3-rc.1", "01.2.3", "1.2.3\n")) {
+    assertTrue(Release.isVersion("1.2.3-nightly.20261225.11"))
+    for (other in listOf("", "1.2", "v1.2.3", "1.2.3/..", "1.2.3-rc.1", "1.2.3-nightly.20261225.", "01.2.3", "1.2.3\n")) {
       assertFalse(other, Release.isVersion(other))
     }
+  }
+
+  @Test
+  fun `has all nightly builds in one release`() {
+    assertEquals("v0.2.0", Release.tagOf("0.2.0"))
+    assertEquals("nightly", Release.tagOf("0.2.1-nightly.20261228.11"))
   }
 
   @Test
@@ -41,6 +48,7 @@ class ReleaseTest {
   fun `names what went wrong`() {
     assertNull(Release.problemOf(PackageInstaller.STATUS_SUCCESS))
     assertEquals("cancelled", Release.problemOf(PackageInstaller.STATUS_FAILURE_ABORTED))
+    assertEquals("blocked", Release.problemOf(PackageInstaller.STATUS_FAILURE_BLOCKED))
     assertEquals("signature", Release.problemOf(PackageInstaller.STATUS_FAILURE_CONFLICT))
     assertEquals("space", Release.problemOf(PackageInstaller.STATUS_FAILURE_STORAGE))
     assertEquals("failed", Release.problemOf(PackageInstaller.STATUS_FAILURE_INVALID))

@@ -1,0 +1,22 @@
+{
+  "name": "@pocketop/client",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./*.ts": "./src/*.ts"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit && eslint . --max-warnings 0",
+    "test": "node --test --test-timeout=20000 \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@pocketop/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "typescript": "~6.0.3"
+  }
+}

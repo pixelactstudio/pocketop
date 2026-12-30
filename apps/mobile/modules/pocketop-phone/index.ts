@@ -1,5 +1,6 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
+import type { Fold } from '../../src/lib/form.ts';
 import type { AndroidMessage, Channel, Tap } from '../../src/lib/messages.ts';
 import type { Problem } from '../../src/lib/update.ts';
 import type { WidgetKind, WidgetThere } from '../../src/lib/widget-setup.ts';
@@ -46,13 +47,21 @@ export type WidgetSetup = {
 export type Updating = {
   /** `confirm`: the download is there, and the dialog of Android has to be opened or answered. */
   step: 'idle' | 'downloading' | 'installing' | 'confirm';
-  /** Of the download. */
-  percent: number;
-  /** Why the last update did not happen, while `step` is `idle`. */
+  /** The one on its way, or the last one that did not happen. Null when there is neither. */
+  version: string | null;
+  /** Bytes of the download. Both are zero until it has begun. */
+  done: number;
+  total: number;
+  /**
+   * Why the last update did not happen, while `step` is `idle`. Also after a new start of the app,
+   * until the next try.
+   */
   problem: Problem | null;
 };
 
 type Events = {
+  /** `fold()` says something else. */
+  onFold: () => void;
   /** A message was answered with "Ignore for a day". It is in `ignored()`. */
   onIgnored: () => void;
   /** `isLocked()` is another one. */
@@ -92,6 +101,20 @@ declare class PocketopPhone extends NativeModule<Events> {
   ignored(): Tap[];
   forgetIgnored(ids: string[]): void;
 
+  /**
+   * The fold in the window of the app, or null without one. It is known a moment after the app is on
+   * the screen.
+   */
+  fold(): Fold | null;
+
+  /**
+   * True once after the activity was started anew, and not the app: for another density, as between
+   * the two screens of some foldables. JavaScript lived through it.
+   */
+  restarted(): boolean;
+  /** How many links were tapped while the app was there. */
+  links(): number;
+
   /** The phone has a screen lock. Without one, there is nothing to ask for. */
   canLock(): boolean;
   /** Where the person can set one up. */
@@ -124,9 +147,12 @@ declare class PocketopPhone extends NativeModule<Events> {
   /** Opens the dialog of Android. False when the app is not on the screen or nothing waits for it. */
   confirmUpdate(): Promise<boolean>;
 
-  copy(text: string): Promise<void>;
+  /** `hidden` keeps the text out of the preview that Android shows. */
+  copy(text: string, hidden: boolean): Promise<void>;
   /** A short vibration that says yes. Follows the settings of the phone. */
   tick(): Promise<void>;
+  /** While it is true, the screen does not turn off by itself. Ends with the page of the app. */
+  keepScreenOn(on: boolean): Promise<void>;
 
   /** A `WidgetData` as text. Draws the widgets that show something else then. */
   setWidgets(text: string): Promise<void>;

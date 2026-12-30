@@ -3,17 +3,19 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Run, UsageTotal } from '@pocketop/protocol';
+import { placeName } from '@pocketop/client/addresses.ts';
+import { aboutProgram } from '@pocketop/client/alert-me.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { gaps } from '@pocketop/client/events.ts';
+import { clock, cpuHours, date, dates, share, size, weekday } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
+import { appName, gapWords, momentText, ticksOf } from '@pocketop/client/measures.ts';
+import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@pocketop/client/past.ts';
+import type { Measure } from '@pocketop/client/programs.ts';
+import { shortService } from '@pocketop/client/running.ts';
 
-import { placeName } from '@/lib/addresses';
-import { clean } from '@/lib/check';
-import { gaps } from '@/lib/events';
-import { clock, cpuHours, date, dates, share, size, weekday } from '@/lib/format';
 import { numberOf } from '@/lib/links';
-import { sum } from '@/lib/live';
-import { appName, gapWords, momentText, ticksOf } from '@/lib/measures';
-import { PAST_SPANS, shifted, windowOf, type PastSpan } from '@/lib/past';
-import type { Measure } from '@/lib/programs';
-import { shortService } from '@/lib/running';
+import { AlertMe } from '@/ui/alert-me';
 import { Chips, IconButton, Segments } from '@/ui/button';
 import { Stage } from '@/ui/fold';
 import { RecordedGraph } from '@/ui/graphs/recorded';
@@ -60,7 +62,7 @@ export default function App() {
 
   const turn = end === null ? Math.floor(now / 300_000) : 0;
   const key = `${name} ${span} ${end}`;
-  const { data, error } = useAnswer(`app ${key} ${turn}`, frame.status === 'online', async () => {
+  const { data, error, reload } = useAnswer(`app ${key} ${turn}`, frame.status === 'online', async () => {
     const range = windowOf(span, end, Date.now());
     const older = connection.state.tooOldFor;
     const [totals, addresses, series, runs, events] = await Promise.all([
@@ -155,7 +157,7 @@ export default function App() {
         <Waiting state={frame} />
       ) : (
         <Sheet>
-          {error && !found ? <Says text={error} /> : null}
+          {error && !found ? <Says text={cleanText(error, 300)} onRetry={reload} /> : null}
           {found && !total ? <Says text="Nothing was recorded for it in this time." /> : null}
           {total ? (
             <View>
@@ -199,7 +201,7 @@ export default function App() {
                 <TwoValuesRow
                   key={`${run.pid} ${run.started}`}
                   title={ranFor(run, now)}
-                  second={String(run.pid)}
+                  second={`Process ${run.pid}`}
                   first={cpuHours(run.cpuMs)}
                   last={size(run.memoryPeak)}
                   columns={['CPU time', 'memory']}
@@ -228,6 +230,14 @@ export default function App() {
               {found.user ? <FactRow name="User" value={clean(found.user)} /> : null}
             </View>
           ) : null}
+          {total ? (
+            <AlertMe
+              about={clean(name)}
+              second="When it stops, or needs too much"
+              state={frame}
+              wishes={() => aboutProgram(name)}
+            />
+          ) : null}
         </Sheet>
       )}
     </MachinePage>
@@ -235,7 +245,7 @@ export default function App() {
 }
 
 /** `Wed 02:00 to 03:40`, `Wed 08:02 to now`. */
-function ranFor({ started, ended }: Run, now: number): string {
+function ranFor({ started, ended }: Pick<Run, 'started' | 'ended'>, now: number): string {
   const at = (time: number) => `${now - time < 6 * 86_400_000 ? weekday(time) : date(time)} ${clock(time)}`;
   if (ended === null) return `${at(started)} to now`;
   return `${at(started)} to ${ended - started < 86_400_000 ? clock(ended) : at(ended)}`;

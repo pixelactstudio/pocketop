@@ -4,12 +4,13 @@ import * as SecureStore from 'expo-secure-store';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { Needs } from '@pocketop/protocol';
+import { lastFirst } from '@pocketop/client/addresses.ts';
+import { clean } from '@pocketop/client/check.ts';
+import { Connection, pair, type Action, type State } from '@pocketop/client/connection.ts';
+import type { PairingLink } from '@pocketop/client/link.ts';
 
 import PocketopLink from '../modules/pocketop-link/index.ts';
-import { lastFirst } from './lib/addresses.ts';
-import { clean } from './lib/check.ts';
-import { Connection, pair, type Action, type State } from './lib/connection.ts';
-import type { PairingLink } from './lib/link.ts';
+import { followShown, shownOf } from './held.ts';
 import { createTransport } from './lib/transport.ts';
 
 export type Machine = {
@@ -24,17 +25,25 @@ export type Machine = {
   /** What the machine calls this phone. */
   device: string;
   lastSeen: number | null;
+  /** The name of the graphics card that the overview shows. Without one, the app chooses. */
+  gpu?: string | null;
 };
 
 export type Entry = { machine: Machine; connection: Connection };
 
 const INDEX = 'machines';
+/** Set once the user has put the machines in an order. The index keeps that order. */
+const ARRANGED = 'arranged';
 const entryName = (id: string) => `machine.${id}`;
 const keyName = (id: string) => `pocketop.${id}`;
+
+/** When the app was opened, for what is counted since then. */
+export const STARTED = Date.now();
 
 const transport = createTransport(PocketopLink);
 const listeners = new Set<() => void>();
 let entries: Entry[] = load();
+let arranged = read<boolean>(ARRANGED, false);
 let open = false;
 let done: (what: Action['type'] | 'pair' | 'remove') => void = () => {};
 
@@ -71,10 +80,20 @@ function entry(machine: Machine): Entry {
   connection.subscribe(() => {
     const now = connection.state.status === 'online';
     // Once on arrival and once on departure. In between, the screen says that it is online.
-    if (now !== online) change(machine.fingerprint, { lastSeen: Date.now(), lastHost: connection.state.host });
+    if (now !== online) {
+      change(machine.fingerprint, { lastSeen: Date.now(), lastHost: connection.state.host, ...saidHosts(connection.state) });
+    }
     online = now;
   });
   return { machine, connection };
+}
+
+/**
+ * All addresses that the machine says it has now, so that it is also found from elsewhere and after
+ * it got a new one. An older machine says none.
+ */
+function saidHosts({ hosts }: State): Partial<Machine> {
+  return hosts.length > 0 ? { hosts } : {};
 }
 
 function publish(next: Entry[]): void {
@@ -97,8 +116,28 @@ function change(id: string, parts: Partial<Machine>): void {
   );
 }
 
+/** The order of the user, instead of the one by alerts and name. */
+export function arrange(ids: string[]): void {
+  const next = [...entries].sort((a, b) => ids.indexOf(a.machine.fingerprint) - ids.indexOf(b.machine.fingerprint));
+  saveIndex(next);
+  SecureStore.setItem(ARRANGED, 'true');
+  arranged = true;
+  publish(next);
+}
+
+export function sortAutomatically(): void {
+  SecureStore.setItem(ARRANGED, 'false');
+  arranged = false;
+  publish([...entries]);
+}
+
 export function rename(id: string, name: string, tags: string[]): void {
   change(id, { name: clean(name), tags: [...new Set(tags.map(clean).filter(Boolean))].slice(0, 10) });
+}
+
+/** Null lets the app choose again. */
+export function pinGpu(id: string, gpu: string | null): void {
+  change(id, { gpu });
 }
 
 /**
@@ -116,10 +155,12 @@ export async function add(link: PairingLink): Promise<void> {
     hosts: link.hosts,
     device: welcome.device,
     lastSeen: Date.now(),
+    gpu: old?.machine.gpu,
   };
   SecureStore.setItem(entryName(id), JSON.stringify(machine));
   const added = entry(machine);
-  const next = [...entries.filter((entry) => entry !== old), added];
+  // Pairing again keeps the place.
+  const next = old ? entries.map((entry) => (entry === old ? added : entry)) : [...entries, added];
   saveIndex(next);
   publish(next);
   old?.connection.stop();
@@ -172,7 +213,12 @@ export function useMachines(): Entry[] {
   return useSyncExternalStore(subscribe, () => entries);
 }
 
+export function useArranged(): boolean {
+  return useSyncExternalStore(subscribe, () => arranged);
+}
+
 /** The same without a screen. */
+export const isArranged = (): boolean => arranged;
 export const getMachines = (): Entry[] => entries;
 export const subscribeToMachines = subscribe;
 
@@ -184,19 +230,32 @@ export function connectionFor(machine: Machine, patience: number): Connection {
   return new Connection(transport, addressOf(machine), Math.max(5000, patience / Math.max(1, machine.hosts.length)));
 }
 
-/** After a machine answered in the background, at `host`. */
-export function wasSeen(id: string, host: string | null): void {
-  change(id, { lastSeen: Date.now(), ...(host && { lastHost: host }) });
+/** After a machine answered in the background. */
+export function wasSeen(id: string, state: State): void {
+  change(id, { lastSeen: Date.now(), ...(state.host && { lastHost: state.host }), ...saidHosts(state) });
+}
+
+/** How long a page takes to give way to the next, and more. */
+const LINGER_MS = 3000;
+
+/**
+ * Watches a little longer than the screen is there. The next one mostly needs the same, and without
+ * this its graphs would begin with a gap.
+ */
+export function watchAWhile(connection: Connection, needs: Partial<Needs>): () => void {
+  const stop = connection.watch(needs);
+  // Services can be named, and the names of two screens at once would be watched anew afterwards.
+  return needs.services ? stop : () => void setTimeout(stop, LINGER_MS);
 }
 
 /** The state of a machine. Watches what the screen needs, and rests while the screen is hidden. */
 export function useMachineState(connection: Connection, needs?: Partial<Needs>): State {
   const focused = useIsFocused();
   useEffect(
-    () => (focused && needs ? connection.watch(needs) : undefined),
+    () => (focused && needs ? watchAWhile(connection, needs) : undefined),
     [focused, connection, needs],
   );
-  return useSyncExternalStore(focused ? connection.subscribe : subscribeToNothing, connection.getState);
+  return useSyncExternalStore(focused ? followShown(connection) : subscribeToNothing, () => shownOf(connection));
 }
 
 /** Only changes with the alerts, not with every update. */

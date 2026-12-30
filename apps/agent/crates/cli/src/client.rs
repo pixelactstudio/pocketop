@@ -1,20 +1,19 @@
 //! Commands that ask the running agent.
 
 use std::future::Future;
-use std::io::{self, IsTerminal, stdout};
+use std::io;
 use std::time::Duration;
 
-use pocketop_core::protocol::{Permissions, Reply, Request, Route, Status};
+use pocketop_core::protocol::{Reply, Request, Status};
 use pocketop_core::{Severity, now};
+pub use pocketop_daemon::why::size;
 use pocketop_ipc::Client;
-use qrcode::render::unicode::Dense1x2;
-use qrcode::{EcLevel, QrCode};
 use serde::Serialize;
 use tokio::time::{sleep, timeout};
 
 use crate::{Result, install};
 
-pub fn run(command: impl Future<Output = Result>) -> Result {
+pub fn run<T>(command: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -39,6 +38,16 @@ pub async fn connect() -> Result<Client> {
 }
 
 pub async fn call(agent: &mut Client, request: Request) -> Result<Reply> {
+    let command: Vec<_> = std::env::args().skip(1).collect();
+    call_or_elevate(agent, request, &command).await
+}
+
+/// `command` does the same as an administrator, if only one may do it.
+pub async fn call_or_elevate(
+    agent: &mut Client,
+    request: Request,
+    command: &[String],
+) -> Result<Reply> {
     // systemd accepts connections even while the agent cannot start.
     let reply = timeout(Duration::from_secs(60), agent.call(request))
         .await
@@ -46,14 +55,10 @@ pub async fn call(agent: &mut Client, request: Request) -> Result<Reply> {
     match reply? {
         Reply::Failed(reason) => Err(reason.into()),
         // To give rights is the only thing here that not everyone with access to the agent may do.
-        Reply::Denied => {
-            let command: Vec<_> = std::env::args().skip(1).collect();
-            Err(format!(
-                "only an administrator may give rights to a device. {}",
-                install::advice(&command.join(" "))
-            )
-            .into())
-        }
+        Reply::Denied => Err(install::elevate(
+            "only an administrator may give rights to a device",
+            command,
+        )),
         reply => Ok(reply),
     }
 }
@@ -93,7 +98,7 @@ pub fn unexpected<T>() -> Result<T> {
     Err("the agent has another version. Install both from the same release".into())
 }
 
-fn print_json(value: &impl Serialize) -> Result {
+pub fn print_json(value: &impl Serialize) -> Result {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
@@ -117,7 +122,9 @@ pub async fn status(json: bool) -> Result {
             duration(now() - oldest)
         )
     });
-    let remote = status.address.unwrap_or_else(|| "off".into());
+    let remote = status
+        .address
+        .unwrap_or_else(|| "not in use. `pocketop pair` connects a device".into());
     for (name, value) in [
         ("agent", format!("running, version {}", status.version)),
         (
@@ -148,34 +155,6 @@ pub async fn status(json: bool) -> Result {
     for problem in &status.problems {
         println!("{:<14} {}", "problem", clean(problem));
     }
-    Ok(())
-}
-
-pub async fn devices(json: bool) -> Result {
-    let Reply::Devices(devices) = call(&mut connect().await?, Request::Devices).await? else {
-        return unexpected();
-    };
-    if json {
-        return print_json(&devices);
-    }
-    if devices.is_empty() {
-        println!("No paired devices. Pair one with `pocketop pair`.");
-        return Ok(());
-    }
-    let mut rows = vec![["ID", "NAME", "MAY", "LAST SEEN"].map(String::from)];
-    rows.extend(devices.into_iter().map(|device| {
-        [
-            device.id,
-            device.name,
-            allowed(device.permissions),
-            match device.last_seen {
-                _ if device.online => "now".into(),
-                Some(time) => format!("{} ago", duration(now() - time)),
-                None => "never".into(),
-            },
-        ]
-    }));
-    print!("{}", table(&rows));
     Ok(())
 }
 
@@ -223,128 +202,6 @@ pub async fn alerts(json: bool) -> Result {
     Ok(())
 }
 
-pub async fn pair(route: Option<Route>, permissions: Permissions) -> Result {
-    let mut agent = connect().await?;
-    let Reply::Status(status) = call(&mut agent, Request::Status).await? else {
-        return unexpected();
-    };
-    if status.address.is_none() {
-        let interface = match route {
-            Some(Route::Lan) => "lan",
-            _ => "tailscale",
-        };
-        let mut text = format!(
-            "remote access is off. To turn it on, put this into {}:\n\n\
-             [remote]\nenabled = true\ninterface = \"{interface}\"\n\n\
-             The agent notices the change by itself. Then run `pocketop pair` again.",
-            pocketop_config::path().display()
-        );
-        for problem in &status.problems {
-            text.push_str("\nThe agent reports: ");
-            text.push_str(&clean(problem));
-        }
-        return Err(text.into());
-    }
-    let known = paired(&mut agent).await?;
-    let request = Request::Pair { route, permissions };
-    let Reply::Pairing(pairing) = call(&mut agent, request).await? else {
-        return unexpected();
-    };
-    if (permissions.kill || permissions.services) && !install::has_helper() {
-        println!(
-            "The device will not be able to end processes or restart services until the helper \
-             is installed. {}\n",
-            install::advice("install --helper")
-        );
-    }
-    println!("Scan this code with the Pocketop app, or open the link on the device.\n");
-    if stdout().is_terminal() {
-        enable_colors();
-        println!("{}\n", qr_code(&pairing.link)?);
-    }
-    println!("{}\n", pairing.link);
-    println!(
-        "It works once, and expires in {}. The device may: {}.",
-        duration(pairing.expires - now()),
-        allowed(permissions)
-    );
-    while now() < pairing.expires {
-        sleep(Duration::from_secs(1)).await;
-        if let Some((id, name)) = paired(&mut agent)
-            .await?
-            .into_iter()
-            .find(|(id, _)| known.iter().all(|(known, _)| known != id))
-        {
-            println!("Paired with {} ({}).", clean(&name), clean(&id));
-            return Ok(());
-        }
-    }
-    Err(
-        "no device has paired in time. If it could not connect, check that a firewall does not \
-         block the port. See docs/install.md"
-            .into(),
-    )
-}
-
-/// ID and name of each device.
-async fn paired(agent: &mut Client) -> Result<Vec<(String, String)>> {
-    match call(agent, Request::Devices).await? {
-        Reply::Devices(devices) => Ok(devices
-            .into_iter()
-            .map(|device| (device.id, device.name))
-            .collect()),
-        _ => unexpected(),
-    }
-}
-
-/// Always dark on light, whatever the colors of the terminal are: many readers cannot read it
-/// the other way round. The image includes the light margin that readers need.
-fn qr_code(link: &str) -> Result<String> {
-    let image = QrCode::with_error_correction_level(link, EcLevel::L)
-        .map_err(|error| error.to_string())?
-        .render::<Dense1x2>()
-        .module_dimensions(1, 1)
-        .build();
-    let lines: Vec<String> = image
-        .lines()
-        .map(|line| format!("\x1b[38;5;16;48;5;231m{line}\x1b[0m"))
-        .collect();
-    Ok(lines.join("\n"))
-}
-
-/// The classic Windows console prints color codes as text until it is told otherwise.
-fn enable_colors() {
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::Console::{
-            CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
-            STD_OUTPUT_HANDLE, SetConsoleMode,
-        };
-        let mut mode = CONSOLE_MODE::default();
-        // SAFETY: the mode outlives the call, and a wrong handle only makes the calls fail.
-        unsafe {
-            if let Ok(output) = GetStdHandle(STD_OUTPUT_HANDLE)
-                && GetConsoleMode(output, &mut mode).is_ok()
-            {
-                let _ = SetConsoleMode(output, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-            }
-        }
-    }
-}
-
-pub fn allowed(permissions: Permissions) -> String {
-    let rights = [
-        (true, "look"),
-        (permissions.kill, "end processes"),
-        (permissions.services, "restart services"),
-        (permissions.alerts, "change alerts"),
-        (permissions.logs, "read the log"),
-        (permissions.settings, "change what is recorded"),
-    ];
-    let rights = rights.iter().filter(|(may, _)| *may);
-    rights.map(|(_, what)| *what).collect::<Vec<_>>().join(", ")
-}
-
 /// Devices choose their names, so a name could hold codes that control the terminal.
 pub fn clean(text: &str) -> String {
     text.replace(char::is_control, "?")
@@ -371,10 +228,6 @@ pub fn table<const N: usize>(rows: &[[String; N]]) -> String {
         text.push('\n');
     }
     text
-}
-
-pub fn size(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
 }
 
 /// The two largest units, such as `3d 4h`.
@@ -412,18 +265,5 @@ mod tests {
         ] {
             assert_eq!(duration(millis), text);
         }
-    }
-
-    #[test]
-    fn qr_code_sets_both_colors_and_has_a_margin() {
-        let image = qr_code("pocketop://pair?v=1&h=100.64.0.7:7677&f=x&c=y&n=z").unwrap();
-        let lines: Vec<&str> = image.lines().collect();
-        for line in &lines {
-            assert!(
-                line.starts_with("\x1b[38;5;16;48;5;231m    ") && line.ends_with("    \x1b[0m")
-            );
-        }
-        let empty = |line: &str| !line.contains(['█', '▀', '▄']);
-        assert!(empty(lines[0]) && empty(lines[1]) && !empty(lines[2]));
     }
 }

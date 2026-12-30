@@ -4,11 +4,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { clean } from '@/lib/check';
-import { groupPorts } from '@/lib/addresses';
-import { ENERGY_STEP, kwhByPart, POWER } from '@/lib/energy';
-import { inSteps } from '@/lib/fired';
+import { groupPorts } from '@pocketop/client/addresses.ts';
+import { clean, cleanText } from '@pocketop/client/check.ts';
+import { ENERGY_STEP, kwhByPart, POWER } from '@pocketop/client/energy.ts';
+import { inSteps } from '@pocketop/client/fired.ts';
 import {
   capacity,
   clock,
@@ -26,10 +25,10 @@ import {
   speed,
   speedParts,
   uptime,
-} from '@/lib/format';
-import { fine, health, relevant } from '@/lib/health';
-import { isLongterm } from '@/lib/kernels';
-import { curve, NOTHING, percent, sum, watts } from '@/lib/live';
+} from '@pocketop/client/format.ts';
+import { byArea, fine, health, relevant } from '@pocketop/client/health.ts';
+import { isLongterm } from '@pocketop/client/kernels.ts';
+import { curve, NOTHING, percent, sum, watts } from '@pocketop/client/live.ts';
 import {
   batteryWords,
   inUnit,
@@ -38,11 +37,14 @@ import {
   memoryParts,
   processorName,
   samplesOf,
-} from '@/lib/measures';
+} from '@pocketop/client/measures.ts';
+import { busiestPrograms, byUse, containerOrName, MEASURES, slices } from '@pocketop/client/programs.ts';
+import { highestToday, nearestToLimit } from '@pocketop/client/range.ts';
+import { saidOf } from '@pocketop/client/said.ts';
+import { niceTop } from '@pocketop/client/series.ts';
+
+import { gpuName, shownGpu } from '@/lib/gpus';
 import { firingOn } from '@/lib/notifications';
-import { busiestPrograms, byUse, containerOrName, MEASURES, slices } from '@/lib/programs';
-import { highestToday, nearestToLimit } from '@/lib/range';
-import { niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
 import { useNotifications } from '@/notifications';
 import { useSettings } from '@/settings';
@@ -50,17 +52,22 @@ import { AlertLine } from '@/ui/alerts';
 import { TopBar } from '@/ui/bars';
 import { Chips, IconButton } from '@/ui/button';
 import { Stage } from '@/ui/fold';
+import { useKept } from '@/ui/kept';
 import { LastMinute } from '@/ui/last-minute';
-import { useAnswer, useEntry } from '@/ui/machine';
+import { useAnswer, useEntry, useNightWatch } from '@/ui/machine';
 import { MachineMenu } from '@/ui/machine-menu';
+import { Offline } from '@/ui/offline';
 import { useNow } from '@/ui/now';
 import { liveOf, LostLine, Page } from '@/ui/page';
+import { useForm } from '@/ui/panes';
 import { ProgramRows, useOpenPage, useOpenRunning } from '@/ui/program-rows';
+import { usePull } from '@/ui/pull';
 import { FootLine, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
-import { Sheet } from '@/ui/sheet';
+import { Halves, Sheet } from '@/ui/sheet';
 import { Figure, Headline, Legend, NamesAndValues } from '@/ui/stage';
 import { SwitchMachine } from '@/ui/switch-machine';
 import { useFrame, useOnce, usePick, usePresent, useWatch } from '@/ui/use-live';
+import { Unusual } from '@/ui/why';
 import { Waiting } from '@/ui/waiting';
 
 /** `busiest` and not all processes, which cost the most to read. */
@@ -81,6 +88,7 @@ type Chosen = (typeof CHIPS)[number];
 export default function Overview() {
   const { machine, connection } = useEntry();
   const router = useRouter();
+  const night = useNightWatch();
   const { bottom } = useSafeAreaInsets();
   const frame = useFrame(connection);
   useWatch(connection, NEEDS);
@@ -89,6 +97,7 @@ export default function Overview() {
   const close = () => setSheet(null);
   return (
     <Page
+      pull={usePull(connection, frame, false)}
       toastBottom={88 + bottom}
       top={
         <>
@@ -97,6 +106,7 @@ export default function Overview() {
             onBack={() => router.back()}
             onSwitch={() => setSheet('switch')}
             live={liveOf(frame)}
+            onHoldLive={night}
             actions={<IconButton icon="more" label="More" onPress={() => setSheet('menu')} />}
           />
           <LostLine state={frame} />
@@ -106,7 +116,7 @@ export default function Overview() {
       {frame.live.time === 0 ? (
         <>
           <Firing />
-          <Waiting state={frame} />
+          {frame.status === 'offline' || frame.status === 'refused' ? <Offline state={frame} tabs /> : <Waiting state={frame} />}
         </>
       ) : (
         <Values />
@@ -131,7 +141,7 @@ function Firing() {
   return (
     <AlertLine
       severity={alert.severity === 'critical' ? 'critical' : 'warning'}
-      text={clean(said!.message)}
+      text={saidOf(cleanText(said!.message, 200)).line}
       since={since(alert.since, now)}
       onPress={() => open('alert', { rule: alert.rule, subject: alert.subject, since: String(alert.since) })}
     />
@@ -140,29 +150,55 @@ function Firing() {
 
 function Values() {
   const { connection } = useEntry();
-  const [chosen, setChosen] = useState<Chosen>('CPU');
+  const [chosen, setChosen] = useKept<Chosen>('chip', () => 'CPU');
   const network = usePick(connection, ({ live }) => live.networks.some(({ physical }) => physical));
   const disks = usePick(connection, ({ live }) => live.disks.length > 0);
   const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);
   const has: Record<Chosen, boolean> = { CPU: true, Memory: true, Network: network, Disks: disks, 'Graphics card': gpu };
+  const table = useForm().form === 'table';
   // What the chosen one showed can be gone, such as a card that was taken out.
   const shown = has[chosen] ? chosen : 'CPU';
   return (
     <>
-      <Stage>
-        <Firing />
+      <Stage
+        before={
+          <>
+            <Firing />
+            <Unusual />
+          </>
+        }
+        after={<Chips label="What the graph shows" options={CHIPS.filter((chip) => has[chip])} value={shown} onChange={setChosen} />}
+      >
         {shown === 'CPU' ? <CpuStage /> : null}
         {shown === 'Memory' ? <MemoryStage /> : null}
         {shown === 'Network' ? <NetworkStage /> : null}
         {shown === 'Disks' ? <DisksStage /> : null}
         {shown === 'Graphics card' ? <GpuStage /> : null}
-        <Chips label="What the graph shows" options={CHIPS.filter((chip) => has[chip])} value={shown} onChange={setChosen} />
       </Stage>
       <Sheet tabs>
-        <Measures chosen={shown} />
-        <Busiest />
-        <More />
-        <Foot />
+        {table ? (
+          <Halves
+            left={
+              <>
+                <Measures chosen={shown} />
+                <More />
+              </>
+            }
+            right={
+              <>
+                <Busiest />
+                <Foot />
+              </>
+            }
+          />
+        ) : (
+          <>
+            <Measures chosen={shown} />
+            <Busiest />
+            <More />
+            <Foot />
+          </>
+        )}
       </Sheet>
     </>
   );
@@ -364,15 +400,22 @@ function DisksStage() {
 }
 
 function GpuStage() {
+  const { machine } = useEntry();
   const { state, old, open } = useStage('gpu');
   const { scale } = useSettings();
+  const { gpus } = state.live;
   // The chip is only there while there is a card.
-  const gpu = state.live.gpus.find((one) => !one.asleep) ?? state.live.gpus[0];
+  const gpu = gpus[shownGpu(gpus, machine.gpu)];
   if (!gpu) return null;
   const { memoryUsed, memoryTotal } = gpu;
-  const below = gpu.asleep
-    ? 'Asleep'
-    : [gpu.celsius !== null && heat(gpu.celsius, scale), gpu.watts !== null && power(gpu.watts)].filter(Boolean).join(', ');
+  const below = [
+    gpus.length > 1 && gpuName(clean(gpu.name)),
+    gpu.asleep && 'Asleep',
+    gpu.celsius !== null && heat(gpu.celsius, scale),
+    gpu.watts !== null && power(gpu.watts),
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <>
       <Headline
@@ -410,7 +453,7 @@ function GpuStage() {
 
 /** Every measurement but the chosen one, which stands above. */
 function Measures({ chosen }: { chosen: Chosen }) {
-  const { connection } = useEntry();
+  const { machine, connection } = useEntry();
   const state = useMachineState(connection);
   const alerts = useAlerts(connection);
   const { scale } = useSettings();
@@ -420,7 +463,7 @@ function Measures({ chosen }: { chosen: Chosen }) {
   const physical = networks.filter((one) => one.physical);
   const full = [...disks].sort((a, b) => percent(b.used, b.total) - percent(a.used, a.total))[0];
   const fullAlert = alerts.find((alert) => alert.subject === full?.mount);
-  const gpu = gpus.find((one) => !one.asleep) ?? gpus[0];
+  const gpu = gpus[shownGpu(gpus, machine.gpu)];
   const sensor = nearestToLimit(temperatures, [])[0];
   const battery = batteries[0];
   const drawn = watts(state.live);
@@ -480,7 +523,7 @@ function Measures({ chosen }: { chosen: Chosen }) {
       {chosen !== 'Graphics card' && gpu ? (
         <ListRow
           icon="graphics"
-          title="Graphics card"
+          title={gpus.length > 1 ? gpuName(clean(gpu.name)) : 'Graphics card'}
           second={
             gpu.asleep
               ? 'Asleep'
@@ -585,7 +628,7 @@ function More() {
   const gpu = usePick(connection, ({ live }) => live.gpus.length > 0);
   const temperature = usePick(connection, ({ live }) => live.temperatures.length > 0);
   // Only how many fire counts here, so the values themselves are not needed.
-  const all = rules ? health(relevant(rules, { battery, gpu, temperature }), NOTHING, alerts) : null;
+  const all = rules ? byArea(health(relevant(rules, { battery, gpu, temperature }), NOTHING, alerts)) : null;
   return (
     <View>
       {ruled ? (
@@ -603,10 +646,13 @@ function More() {
   );
 }
 
+const HUNDRED_DAYS = 100 * 86_400;
+
 function Foot() {
   const { connection } = useEntry();
   const frame = useFrame(connection);
   const up = usePick(connection, ({ live }) => uptime(live.uptimeSecs));
+  const long = usePick(connection, ({ live }) => live.uptimeSecs >= HUNDRED_DAYS);
   const { data: status } = useAnswer('status', frame.status === 'online', () => connection.status());
   if (!status) return null;
   const system = clean(status.system);
@@ -616,6 +662,7 @@ function Foot() {
       kernel={status.kernel ? kernelName(clean(status.kernel), system) : undefined}
       longterm={isLongterm(status.kernel, system)}
       up={`up ${up}`}
+      flag={long}
     />
   );
 }

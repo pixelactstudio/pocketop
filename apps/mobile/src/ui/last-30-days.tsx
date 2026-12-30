@@ -1,10 +1,10 @@
 // How long a service or a container ran in the last 30 days, and what happened to it.
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
+import { gaps, ran, type RunState } from '@pocketop/client/events.ts';
+import { date, midnight, plural, shareExactly, span, when } from '@pocketop/client/format.ts';
+import { eventWord } from '@pocketop/client/used.ts';
 
-import { gaps, ran, type RunState } from '../lib/events.ts';
-import { date, midnight, plural, shareExactly, span, when } from '../lib/format.ts';
-import { eventWord } from '../lib/used.ts';
 import { ThirtyDays } from './graphs/days.tsx';
 import { TwoFigures } from './graphs/frame.tsx';
 import { useAnswer, useEntry } from './machine.tsx';

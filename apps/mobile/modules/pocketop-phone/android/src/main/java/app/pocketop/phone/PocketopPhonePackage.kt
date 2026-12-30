@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
 import app.pocketop.phone.widgets.Widgets
 import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
@@ -16,7 +18,7 @@ class PocketopPhonePackage : Package {
     object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
         Lock.attach(application)
-        Updater.clear(application)
+        Updater.resume(application)
       }
 
       /** Such as the dark theme of the phone. Android does not redraw widgets for that. */
@@ -31,12 +33,20 @@ class PocketopPhonePackage : Package {
    */
   override fun createReactActivityLifecycleListeners(activityContext: Context): List<ReactActivityLifecycleListener> = listOf(
     object : ReactActivityLifecycleListener {
+      override fun onCreate(activity: Activity?, savedInstanceState: Bundle?) {
+        (activity as? ComponentActivity)?.let(Fold::follow)
+      }
+
       override fun onNewIntent(intent: Intent?): Boolean {
         if (intent != null) (activityContext as? Activity)?.intent = intent
+        if (intent?.data != null) Lock.links++
         return false
       }
 
-      override fun onResume(activity: Activity?) = Reading.opened(activityContext.applicationContext)
+      override fun onResume(activity: Activity?) {
+        Reading.opened(activityContext.applicationContext)
+        Updater.opened(activityContext.applicationContext)
+      }
     }
   )
 }

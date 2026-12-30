@@ -1,12 +1,11 @@
 // The group "Recorded" of a sheet: a span of time, two figures about it, its graph with a chosen
 // moment, and what ran then. For every page of something that is measured.
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Point, TimeRange } from '@pocketop/protocol';
-
-import { gapAt, gaps, type Gap } from '../lib/events.ts';
-import { clock, dates, day, month } from '../lib/format.ts';
+import { gapAt, gaps, type Gap } from '@pocketop/client/events.ts';
+import { clock, dates, day, month } from '@pocketop/client/format.ts';
 import {
   gapSentence,
   gapWords,
@@ -16,9 +15,10 @@ import {
   topTotals,
   type By,
   type SpanName,
-} from '../lib/measures.ts';
-import { summary } from '../lib/range.ts';
-import { RANGES } from '../lib/series.ts';
+} from '@pocketop/client/measures.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { RANGES } from '@pocketop/client/series.ts';
+
 import { Segments } from './button.tsx';
 import { KeyLine, TwoFigures, type FigureOfRange, type KeyColor } from './graphs/frame.tsx';
 import type { Sample } from './graphs/path.ts';
@@ -113,8 +113,8 @@ export function RecordedSection<T>({
   children?: ReactNode;
 }) {
   const router = useRouter();
-  const { id: machine } = useLocalSearchParams<{ id: string }>();
-  const { connection } = useEntry();
+  // From the machine and not from the route: beside a tab the page has no route of its own.
+  const { connection, machine } = useEntry();
   const online = usePick(connection, ({ status }) => status === 'online');
   const [name, setName] = useState<SpanName>(initial);
   const now = useNow();
@@ -228,7 +228,7 @@ export function RecordedSection<T>({
               title={title()}
               second={inGap ? gapSentence(inGap) : ran.data?.join(', ') || (ran.data ? 'Nothing used it' : undefined)}
               onPress={() =>
-                router.push({ pathname: '/machine/[id]/history', params: { id: machine, time: String(moment) } })
+                router.push({ pathname: '/machine/[id]/history', params: { id: machine.fingerprint, time: String(moment) } })
               }
             />
           )}

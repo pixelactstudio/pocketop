@@ -72,10 +72,12 @@ function stopAll() {
   for (const container of started) docker("rm", "-f", "-v", container);
   started = [];
 }
-process.on("SIGINT", () => {
-  stopAll();
-  process.exit(130);
-});
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    stopAll();
+    process.exit(130);
+  });
+}
 
 const HOST = ["--pid=host", "--network=host"];
 // The same rights for every tool that runs from the image here, so that each can read the same about
@@ -102,6 +104,9 @@ const AGENT = [
 ];
 const CONFIG =
   "printf '[telemetry]\\nusage = false\\ncrashes = false\\n[updates]\\ncheck = false\\n' > /tmp/config.toml";
+// The first screen of version 0.2 does not list the processes, and every other tool here does. So it is
+// also measured with them on it, which is the number to compare.
+const LIST = `${CONFIG} && printf '[ui.overview]\\nleft = ["memory", "battery", "network", "disks", "gpu", "temperatures"]\\nright = ["processes"]\\n' >> /tmp/config.toml`;
 const POCKETOP = [
   "-e",
   "POCKETOP_CONFIG=/tmp/config.toml",
@@ -164,20 +169,37 @@ function working(container) {
   }
 }
 
+/** Pocketop's screen without the service, so that it reads the machine itself. */
+function ownScreen(name, config) {
+  const ids = screen(name, "pocketop", [...ALL, ...PROGRAM, ...POCKETOP], config);
+  // With a mistake in its file it would show something else.
+  return { ids, check: () => docker("exec", `${PREFIX}-${name}`, "pocketop", "config", "check") };
+}
+
 // `every` is how often a tool reads the machine.
 const TOOLS = [
-  // In the background, keeping a history.
-  {
-    name: "pocketop-service",
+  // In the background, keeping a history. At its default, and at the intervals of atop and Beszel.
+  ...[
+    ["pocketop-service", "10 s, processes 30 s", ""],
+    ["pocketop-service-10s", "10 s", "[sampling]\\nprocesses = \"10s\"\\n"],
+    ["pocketop-service-60s", "60 s", "[sampling]\\nsystem = \"60s\"\\nprocesses = \"60s\"\\n"],
+    ["pocketop-service-600s", "600 s", "[sampling]\\nsystem = \"10m\"\\nprocesses = \"10m\"\\n"],
+  ].map(([name, every, sampling]) => ({
+    name,
     group: "service",
-    every: "10 s, processes 30 s",
+    every,
     start: () => {
-      const command = ["sh", "-c", `${CONFIG}; exec pocketop agent`];
-      const id = run("pocketop", [...AGENT, ...POCKETOP], IMAGE, command);
-      const check = () => working(`${PREFIX}-pocketop`);
+      const config = `${CONFIG} && printf '${sampling}' >> /tmp/config.toml`;
+      const command = ["sh", "-c", `${config}; exec pocketop agent`];
+      const id = run(name, [...AGENT, ...POCKETOP], IMAGE, command);
+      const container = `${PREFIX}-${name}`;
+      const check = () => {
+        docker("exec", container, "pocketop", "config", "check");
+        working(container);
+      };
       return { ids: [id], check };
     },
-  },
+  })),
   {
     name: "netdata",
     group: "service",
@@ -242,20 +264,25 @@ const TOOLS = [
     every,
     start: () => {
       if (name !== "pocketop") return { ids: screen(name, command) };
-      return { ids: screen(name, command, [...ALL, ...PROGRAM, ...POCKETOP], CONFIG) };
+      return ownScreen(name, CONFIG);
     },
   })),
+  { name: "pocketop-list", group: "screen", every: "1 s", start: () => ownScreen("pocketop-list", LIST) },
   // The service and its terminal interface together, as after installing.
-  {
-    name: "pocketop-with-service",
+  ...[
+    ["pocketop-with-service", CONFIG],
+    ["pocketop-list-with-service", LIST],
+  ].map(([name, config]) => ({
+    name,
     group: "screen",
     every: "1 s",
     start: () => {
-      const before = `${CONFIG}; (pocketop agent >/tmp/agent.log 2>&1 &); sleep 2`;
-      const ids = screen("pocketop-both", "pocketop", [...AGENT, ...POCKETOP], before);
-      return { ids, check: () => working(`${PREFIX}-pocketop-both`) };
+      // Named, so that it does not ask the questions of the first start.
+      const before = `${config}; (pocketop agent >/tmp/agent.log 2>&1 &); sleep 2`;
+      const ids = screen(name, "pocketop --face default", [...AGENT, ...POCKETOP], before);
+      return { ids, check: () => working(`${PREFIX}-${name}`) };
     },
-  },
+  })),
 ];
 
 /** The folder of the kernel's counters for a container, which depends on how Docker is set up. */
@@ -296,6 +323,7 @@ async function measure(tool) {
     const { ids, check } = await tool.start();
     const folders = ids.map(counters);
     await sleep(warmup * 1000);
+    const at = new Date().toISOString();
     const start = { time: performance.now(), ...sum(folders) };
     const samples = [start];
     while (performance.now() - start.time < window * 1000) {
@@ -311,6 +339,7 @@ async function measure(tool) {
     await check?.();
     const seconds = (end.time - start.time) / 1000;
     return {
+      at,
       cpu: ((end.cpu - start.cpu) / seconds) * 100,
       private: median(samples.map((sample) => sample.private)),
       privateMax: Math.max(...samples.map((sample) => sample.private)),
@@ -336,7 +365,7 @@ const machine = {
   processes: Number(execFileSync("sh", ["-c", "ps -e --no-headers | wc -l"], { encoding: "utf8" })),
   versions: version(
     "pocketop --version; btop --version | head -1; htop --version; btm --version; " +
-      "/opt/glances/bin/glances --version | head -1; atop -V | head -1",
+      "/opt/glances/bin/glances --version | head -1; atop -V | head -1 | cut -d' ' -f1-4",
   ).split("\n"),
 };
 console.log(machine);

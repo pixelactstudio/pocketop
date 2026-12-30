@@ -150,6 +150,11 @@ function Graph({
   const left = `${(at / LAST) * 100}%`;
   const y = (value: number) => 100 - (value / max) * 100;
   const paths = lines.map((line) => trace(line, max));
+  // The chosen time would cover part of a label close to it. On a small screen it is wider in comparison.
+  const hides = (time: number) => {
+    const apart = Math.abs(hour(time) - at) / LAST;
+    return apart < 0.08 ? "opacity-0" : apart < 0.18 ? "max-md:opacity-0" : "";
+  };
   const morph = { duration: 0.6, ease: EASE };
 
   return (
@@ -164,7 +169,9 @@ function Graph({
             className="absolute inset-y-0 border-l border-line"
             style={{ left: `${(hour(time) / LAST) * 100}%` }}
           >
-            <span className="absolute top-full mt-4 -translate-x-1/2 text-xs text-quiet tabular-nums">
+            <span
+              className={`absolute top-full mt-4 -translate-x-1/2 text-xs text-quiet tabular-nums duration-300 ${hides(time)}`}
+            >
               {String(time).padStart(2, "0")}:00
             </span>
           </span>

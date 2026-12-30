@@ -3,18 +3,32 @@
 import { useRouter, useSegments } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { matching, tagsOf, type Listed } from '@pocketop/client/order.ts';
 
-import { matching, tagsOf, type Listed } from '@/lib/order';
 import { useMachines, type Entry } from '@/machines';
 import { Chips } from './button.tsx';
 import { ROW_NEEDS, useGlance, useListed } from './glance.ts';
 import { Spark } from './graphs/spark.tsx';
 import { useEntry } from './machine.tsx';
-import { MachineRowSmall } from './machine-row.tsx';
+import { MachineRowSmall, type Beside, type Move } from './machine-row.tsx';
 import { SheetOverPage } from './sheet.tsx';
 
 /** A machine where many stand below each other. */
-export function SmallRow({ entry, chosen = false, onPress }: { entry: Entry; chosen?: boolean; onPress: () => void }) {
+export function SmallRow({
+  entry,
+  chosen = false,
+  beside,
+  onPress,
+  onLongPress,
+  onMove,
+}: {
+  entry: Entry;
+  chosen?: boolean;
+  beside?: Beside;
+  onPress: () => void;
+  onLongPress?: () => void;
+  onMove?: Move;
+}) {
   const at = useGlance(entry, ROW_NEEDS);
   const live = at.state !== 'offline' && at.state !== 'refused' && at.state !== 'connecting';
   const values = [at.memory && `Memory ${at.memory}`, at.disk && `disk ${at.disk.value}`].filter(Boolean).join(', ');
@@ -27,8 +41,11 @@ export function SmallRow({ entry, chosen = false, onPress }: { entry: Entry; cho
       alert={at.alert}
       chosen={chosen}
       summary={at.front?.message ?? at.words ?? (live ? values : 'Connecting')}
-      graph={<Spark points={at.points} range={at.range} width={72} height={36} />}
+      beside={beside}
+      graph={<Spark points={at.points} range={at.range} width={beside?.width ?? 72} height={36} />}
       onPress={onPress}
+      onLongPress={onLongPress}
+      onMove={onMove}
     />
   );
 }
@@ -65,7 +82,7 @@ export function TagChips({
 
 export function SwitchMachine({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   return (
-    <SheetOverPage visible={visible} title="Machines" onClose={onClose}>
+    <SheetOverPage first visible={visible} title="Machines" onClose={onClose}>
       <Choices onClose={onClose} />
     </SheetOverPage>
   );

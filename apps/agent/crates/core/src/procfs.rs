@@ -1,8 +1,10 @@
 //! Reads /proc directly. sysinfo opens four files per process on every reading, and most
 //! processes have not even run since the last one.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read};
+
+use crate::kept::{entries, names};
 
 /// Linux reports times to programs in hundredths of a second, whatever the kernel uses itself.
 const TICKS_PER_SECOND: u64 = 100;
@@ -18,6 +20,9 @@ pub(crate) struct Stat {
     pub threads: u32,
     /// Seconds after boot.
     pub started: u64,
+    /// Pages in memory, as far as every processor has reported them. It changes when the exact number
+    /// does, which costs more.
+    pub pages: u64,
 }
 
 /// Fills `buffer` with one read, which is all it takes for the small files in /proc.
@@ -26,16 +31,28 @@ pub(crate) fn read<'a>(path: &str, buffer: &'a mut [u8]) -> io::Result<&'a [u8]>
     Ok(&buffer[..length])
 }
 
-/// In ascending order.
-pub(crate) fn pids() -> Vec<u32> {
-    let mut pids: Vec<u32> = fs::read_dir("/proc")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
-        .collect();
-    pids.sort_unstable();
-    pids
+/// The list of processes, from a folder that stays open.
+#[derive(Default)]
+pub(crate) struct Pids {
+    folder: Option<File>,
+    buffer: Vec<u8>,
+}
+
+impl Pids {
+    /// In ascending order.
+    pub(crate) fn read(&mut self) -> Vec<u32> {
+        if self.folder.is_none() {
+            self.folder = File::open("/proc").ok();
+        }
+        let folder = self.folder.as_ref();
+        let length = folder.and_then(|folder| entries(folder, &mut self.buffer).ok());
+        let names = names(&self.buffer[..length.unwrap_or(0)]);
+        let mut pids: Vec<u32> = names
+            .filter_map(|name| str::from_utf8(name).ok()?.parse().ok())
+            .collect();
+        pids.sort_unstable();
+        pids
+    }
 }
 
 pub(crate) fn stat(pid: u32, buffer: &mut [u8]) -> Option<Stat> {
@@ -60,6 +77,7 @@ fn parse_stat(text: &[u8]) -> Option<Stat> {
     ];
     let threads = fields.nth(2)?.parse().ok()?;
     let started: u64 = fields.nth(1)?.parse().ok()?;
+    let pages = fields.nth(1)?.parse().ok()?;
     Some(Stat {
         name,
         parent,
@@ -67,6 +85,7 @@ fn parse_stat(text: &[u8]) -> Option<Stat> {
         children_time: children.iter().sum::<u64>() * (1_000_000_000 / TICKS_PER_SECOND),
         threads,
         started: started / TICKS_PER_SECOND,
+        pages,
     })
 }
 
@@ -76,6 +95,16 @@ pub(crate) fn cpu_time(pid: u32) -> Option<u64> {
     // This is what `clock_getcpuclockid` returns, which would ask the kernel a second time.
     const SCHEDULER_CLOCK: libc::clockid_t = 2;
     clock((!libc::pid_t::try_from(pid).ok()? << 3) | SCHEDULER_CLOCK)
+}
+
+/// Milliseconds of CPU time of this process, and its bytes in memory.
+pub(crate) fn own_usage() -> Option<(u64, u64)> {
+    let time = clock(libc::CLOCK_PROCESS_CPUTIME_ID)?;
+    let pages = std::fs::read_to_string("/proc/self/statm").ok()?;
+    let pages: u64 = pages.split(' ').nth(1)?.parse().ok()?;
+    // SAFETY: only asks for a number.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+    Some((time / 1_000_000, pages * page))
 }
 
 /// Unix seconds of the start of the system, by the clock as it is set now.
@@ -120,6 +149,16 @@ mod tests {
     }
 
     #[test]
+    fn lists_every_process() {
+        let mut pids = Pids::default();
+        for _ in 0..2 {
+            let found = pids.read();
+            assert!(found.is_sorted());
+            assert!(found.contains(&1) && found.contains(&std::process::id()));
+        }
+    }
+
+    #[test]
     fn cpu_time_matches_the_kernel_files() {
         let me = std::process::id();
         let until = std::time::Instant::now() + std::time::Duration::from_millis(100);
@@ -127,7 +166,7 @@ mod tests {
             std::hint::black_box(0);
         }
         let before = cpu_time(me).unwrap();
-        let text = fs::read_to_string("/proc/self/stat").unwrap();
+        let text = std::fs::read_to_string("/proc/self/stat").unwrap();
         let after = cpu_time(me).unwrap();
         let mut fields = text.rsplit(") ").next().unwrap().split(' ').skip(11);
         let ticks: u64 = (0..2)

@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use pocketop_alerts::Notifier;
 use pocketop_config::Commands;
 use pocketop_core::protocol::{
-    Access, Alert, AlertRule, Permissions, ReceiverInfo, Recording, Reply, Request, Status,
+    Access, Alert, AlertRule, PairingOptions, Permissions, ReceiverInfo, Recording, Reply, Request,
+    Status,
 };
 use pocketop_core::{EventKind, GroupBy, HistoryQuery, Severity, TimeRange, UsageQuery, log, now};
 use pocketop_remote::Remote;
@@ -23,6 +24,7 @@ use crate::outside::aside;
 use crate::own::{Own, process_name};
 use crate::problems::Problems;
 use crate::telemetry::{self, Telemetry};
+use crate::{around, why};
 
 /// More than any screen has, and what a phone gets.
 const MAX_POINTS: u32 = 2_000;
@@ -30,6 +32,7 @@ const MAX_DEVICE_POINTS: u32 = 500;
 const MAX_EVENTS: u32 = 1_000;
 const MAX_NAMES: usize = 10;
 const MAX_RUNS: u32 = 200;
+const WRITTEN_LATE: i64 = 70 * 60_000;
 
 pub struct Agent {
     pub history: History,
@@ -209,6 +212,22 @@ impl Agent {
                 Reply::Events(events.await?)
             }
             Request::Alerts => Reply::Alerts(self.alerts.borrow().clone()),
+            Request::Why => {
+                let why = self.history.ask(turn, |store| why::explain(store, now()));
+                Reply::Why(why.await?)
+            }
+            Request::WhyAt { time } => {
+                let now = now();
+                // Processes that have just started are still in memory, for as long as `write` in
+                // the config file says, which is an hour at most.
+                if time <= now && now.saturating_sub(time) < WRITTEN_LATE {
+                    self.history.flush();
+                }
+                let found = self
+                    .history
+                    .ask(turn, move |store| around::explain(store, time, now));
+                Reply::WhyAt(Box::new(found.await??))
+            }
             Request::AlertRules => Reply::AlertRules(self.rules.borrow().clone()),
             Request::Receivers => {
                 let mut problems = self.notifier.problems();
@@ -269,8 +288,23 @@ impl Agent {
                 result.await.map_err(|_| "The agent is about to stop")??;
                 Reply::Done
             }
-            Request::Pair { route, permissions } => {
-                Reply::Pairing(self.needed_remote()?.pair(route, permissions)?)
+            Request::PairingOptions => Reply::PairingOptions(self.pairing_options()?),
+            Request::Pair {
+                route,
+                networks,
+                permissions,
+            } => {
+                let asker = match access {
+                    Access::Local { .. } => None,
+                    Access::Device { id, .. } => Some(id.as_str()),
+                };
+                let remote = self.needed_remote()?;
+                let pairing = remote.pair(route, networks, asker, permissions)?;
+                if asker.is_some() {
+                    let text = "asked for a code to pair another device".to_owned();
+                    self.record_action(access, Severity::Info, text);
+                }
+                Reply::Pairing(pairing)
             }
             Request::Devices => Reply::Devices(self.needed_remote()?.devices()),
             Request::SetPermissions {
@@ -286,10 +320,41 @@ impl Agent {
             Request::Revoke { device } => {
                 let remote = self.needed_remote()?;
                 let name = device_name(&remote, &device);
+                let text = match access {
+                    Access::Local { .. } => "was removed and can no longer connect".into(),
+                    Access::Device {
+                        name: by,
+                        permissions,
+                        ..
+                    } => {
+                        // Otherwise a phone that may only look could lock out all others.
+                        let its = remote.permissions(&device);
+                        if its.is_some_and(|its| !its.is_within(*permissions)) {
+                            return Err(format!(
+                                "{name} may do more here than this device, so only the machine \
+                                 itself can remove it"
+                            ));
+                        }
+                        format!("was removed by {by} and can no longer connect")
+                    }
+                };
                 remote.revoke(&device)?;
-                self.record_device(&name, "was removed and can no longer connect");
+                self.record_device(&name, &text);
                 Reply::Done
             }
+        })
+    }
+
+    fn pairing_options(&self) -> Result<PairingOptions, String> {
+        // Why it could not start is in there.
+        let is_off = self.remote().is_none() && self.problems.get("remote").is_none();
+        Ok(PairingOptions {
+            enabled: !is_off,
+            networks: if is_off {
+                Vec::new()
+            } else {
+                self.needed_remote()?.networks()?
+            },
         })
     }
 
@@ -406,7 +471,10 @@ impl Agent {
         }));
         let receivers = self.notifier.problems().into_iter();
         problems.extend(receivers.map(|(name, problem)| format!("receiver `{name}`: {problem}")));
-        problems.extend(self.remote().and_then(|remote| remote.problem()));
+        let remote = self.remote();
+        let from_remote = remote.iter().flat_map(|remote| remote.problems());
+        problems.extend(from_remote.map(|problem| format!("Devices cannot connect: {problem}")));
+        problems.extend(remote.iter().filter_map(|remote| remote.copy()));
         Status {
             version: env!("CARGO_PKG_VERSION").into(),
             host_name: self.host_name.clone(),
@@ -418,7 +486,8 @@ impl Agent {
             database_bytes,
             oldest,
             clients: self.watched.count() as u32,
-            address: self.remote().map(|remote| remote.address()),
+            fingerprint: remote.as_ref().map(|remote| remote.fingerprint()),
+            address: remote.and_then(|remote| remote.address()),
             addresses: pocketop_remote::addresses(),
             problems,
             utc_offset: pocketop_alerts::utc_offset(now()),
@@ -446,7 +515,7 @@ fn describe(request: &Request) -> String {
         Request::SetReceiver { name, .. } => format!("set the receiver {}", shown(name)),
         Request::RemoveReceiver { name } => format!("remove the receiver {}", shown(name)),
         Request::TestReceiver { .. } => "send a test message".into(),
-        Request::Pair { .. } => "pair a device".into(),
+        Request::PairingOptions | Request::Pair { .. } => "pair a device".into(),
         Request::Devices => "list the devices".into(),
         Request::SetPermissions { .. } => "change permissions".into(),
         Request::Revoke { .. } => "remove a device".into(),
@@ -473,6 +542,8 @@ fn describe(request: &Request) -> String {
         | Request::UsageOver { .. }
         | Request::Runs { .. }
         | Request::Recording
+        | Request::Why
+        | Request::WhyAt { .. }
         | Request::Events { .. }
         | Request::Alerts
         | Request::AlertRules
@@ -508,6 +579,7 @@ fn may(permissions: Permissions) -> String {
         (permissions.alerts, "change alerts"),
         (permissions.logs, "read the log"),
         (permissions.settings, "change what is recorded"),
+        (permissions.invite, "let other devices in"),
     ];
     let rights = rights.iter().filter(|(may, _)| *may);
     let rights: Vec<_> = rights.map(|(_, what)| *what).collect();

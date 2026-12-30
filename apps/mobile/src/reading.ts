@@ -1,9 +1,11 @@
 // The last values of every machine, read in the background for the widgets and the notifications.
+import type { Connection } from '@pocketop/client/connection.ts';
+
 import phone from '../modules/pocketop-phone/index.ts';
 import { connectionFor, getMachines, wasSeen, type Entry } from './machines.ts';
-import { isMiss, isReading } from './lib/check.ts';
-import type { Connection } from './lib/connection.ts';
 import {
+  isMiss,
+  isReading,
   missed,
   NOTHING_MORE,
   readAll,
@@ -57,9 +59,9 @@ const ASK_AGAIN_MS = 15 * 60_000;
 const asked = new WeakMap<Connection, number>();
 
 /** For a row of the list of machines, while the machine is connected. Once, then every 15 minutes. */
-export function askForRow(id: string, connection: Connection): void {
+export function askForRow(id: string, connection: Connection, maxAge = ASK_AGAIN_MS): void {
   const now = Date.now();
-  if (now - (asked.get(connection) ?? 0) < ASK_AGAIN_MS) return;
+  if (now - (asked.get(connection) ?? 0) < maxAge) return;
   asked.set(connection, now);
   const range = { from: now - 86_400_000, to: now };
   Promise.all([connection.status(), connection.history({ range, points: 97, metrics: ['cpu.used_percent'] })]).then(
@@ -167,7 +169,7 @@ async function read(show: (messages: Message[]) => void, about: About): Promise<
   for (const id of resting) after[id] = before[id]!;
   const away = [...resting];
   result.machines.forEach(({ machine, isReached, reading }, index) => {
-    if (isReached) wasSeen(machine, readers[index]!.connection.state.host);
+    if (isReached) wasSeen(machine, readers[index]!.connection.state);
     if (about.values ? reading !== null && reading.time >= start : isReached) return;
     away.push(machine);
     if (!isReached) after[machine] = missed(before[machine], about.networks, Date.now());

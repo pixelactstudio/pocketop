@@ -22,11 +22,14 @@ pnpm test     # builds, then checks pages and links
 - **Install scripts** are `public/install.sh` and `public/install.ps1`. CI runs both.
 - **Pictures** are placeholders until the look of the app is final. To change one, replace the file
   and keep its name: the phones are `src/images/phone-*.png`, 412 by 917 or a multiple of it. The
-  terminal is in `docs/images`, which the README and the docs use too.
+  terminal is in `docs/images`, which the README and the docs use too, 1584 by 988 or a multiple of it.
 - **The day** in the first graph is invented, and so is the use of the network. Their numbers are in
   `src/lib/day.json` and `src/lib/usage.ts`.
-- **What Pocketop costs** is measured. The numbers in `src/routes/index.tsx` are those that
-  `scripts/measure-idle.mjs` prints in CI on Linux. Change them when they change.
+- **What Pocketop costs** is measured. The processor and memory numbers in `src/routes/index.tsx` are
+  limits that held on a Linux desktop in use. Those for Windows in the text below them are what
+  `scripts/measure-idle.mjs` prints in CI. Change them when they change.
+- **The comparison** has its numbers in `src/lib/compare.ts`. A test compares them, and the picture in
+  `docs/performance.md`, with the raw results in `scripts/compare`.
 - **Faces** come from `apps/faces`: each folder with a `face.toml` is on `/faces` and on
   the home page, with its `description` and two pictures, `docs/images/faces/<name>.png` and
   `<name>-history.png`. When there are more or less than ten, a test says so, because the texts do too.

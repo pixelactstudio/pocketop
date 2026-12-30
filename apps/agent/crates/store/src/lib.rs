@@ -11,6 +11,7 @@ mod redact;
 mod tests;
 mod write;
 
+pub use query::{Gap, Lived};
 pub use write::app_name;
 
 use std::collections::VecDeque;
@@ -19,13 +20,17 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use pocketop_config::{Commands, History};
-use pocketop_core::{Event, EventKind, ProcessUsage, Sample, Severity};
+use pocketop_core::{Event, EventKind, ProcessUsage, Sample, Severity, Text};
 use rusqlite::{Connection, ErrorCode, ffi};
 
 pub type Error = rusqlite::Error;
 
 /// Each entry brings the file to the next version. Never change one that was released.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("event-about.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    include_str!("event-about.sql"),
+    include_str!("session-exact.sql"),
+];
 
 /// Metrics and processes are recorded at different intervals, so each has its own tables.
 const KINDS: [&str; 2] = ["metrics", "scan"];
@@ -163,12 +168,18 @@ impl Store {
         if !self.limits.enabled {
             return;
         }
-        event.subject = shorten(&event.subject);
-        event.message = shorten(&event.message);
-        event.about = event.about.as_deref().map(shorten);
+        event.subject = shorten(event.subject.into()).into();
+        event.message = shorten(event.message.into()).into();
+        event.about = event.about.map(|about| shorten(about.into()).into());
         self.now = event.time;
         if self.waiting_events.len() == MAX_WAITING_EVENTS {
-            self.waiting_events.pop_front();
+            // What devices did is the last to go.
+            let trail = |kind| matches!(kind, EventKind::Device | EventKind::Action);
+            match self.waiting_events.iter().position(|old| !trail(old.kind)) {
+                Some(other) => self.waiting_events.remove(other),
+                None if trail(event.kind) => self.waiting_events.pop_front(),
+                None => return,
+            };
         }
         self.waiting_events.push_back(event);
     }
@@ -212,7 +223,7 @@ impl Store {
         };
         let changes = self.db.transaction()?;
         for sample in &self.waiting {
-            state.sample(&changes, sample, self.limits.commands)?;
+            state.sample(&changes, sample, &self.limits)?;
         }
         for event in &self.waiting_events {
             write::insert_event(&changes, event)?;
@@ -398,21 +409,21 @@ fn fix_start(last: &mut i64, start: &mut i64, end: i64) {
 }
 
 /// How a command line may leave the memory of the agent.
-fn command(process: &ProcessUsage, commands: Commands) -> String {
+fn command(process: &ProcessUsage, commands: Commands) -> Text {
     match commands {
-        Commands::Full => shorten(&process.command),
-        Commands::Redacted => shorten(&redact::redact(&process.command)),
+        Commands::Full => shorten(process.command.clone()),
+        Commands::Redacted => shorten(redact::redact(&process.command).into()),
         Commands::Name => process.name.clone(),
     }
 }
 
-fn shorten(text: &str) -> String {
+fn shorten(text: Text) -> Text {
     if text.len() <= MAX_COMMAND {
-        return text.to_owned();
+        return text;
     }
     let start = text.floor_char_boundary(MAX_COMMAND * 2 / 3);
     let end = text.ceil_char_boundary(text.len() - MAX_COMMAND / 3 + 5);
-    format!("{} … {}", &text[..start], &text[end..])
+    format!("{} … {}", &text[..start], &text[end..]).into()
 }
 
 /// Roughly, in memory.
@@ -437,10 +448,12 @@ fn kind_code(kind: EventKind) -> u8 {
         EventKind::AlertResolved => 5,
         EventKind::Device => 6,
         EventKind::Action => 7,
+        EventKind::Crash => 8,
+        EventKind::OutOfMemory => 9,
     }
 }
 
-const EVENT_KINDS: [EventKind; 8] = [
+const EVENT_KINDS: [EventKind; 10] = [
     EventKind::Agent,
     EventKind::Service,
     EventKind::Container,
@@ -449,6 +462,8 @@ const EVENT_KINDS: [EventKind; 8] = [
     EventKind::AlertResolved,
     EventKind::Device,
     EventKind::Action,
+    EventKind::Crash,
+    EventKind::OutOfMemory,
 ];
 
 fn severity_code(severity: Severity) -> u8 {

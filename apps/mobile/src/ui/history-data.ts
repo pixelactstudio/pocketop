@@ -1,55 +1,22 @@
 // What the tab History reads for a day, a week or a month, and the lanes made of it.
-import type { Event, Metric, Point, Series, TimeRange } from '@pocketop/protocol';
+import type { Event, Point, Series, TimeRange } from '@pocketop/protocol';
+import { gapAt, type Gap } from '@pocketop/client/events.ts';
+import { heat, share, speed, speeds, type Scale } from '@pocketop/client/format.ts';
+import { inColors, type Curves, type PastSpan } from '@pocketop/client/past.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
-import { gapAt, type Gap } from '../lib/events.ts';
-import { heat, share, speed, speeds, type Scale } from '../lib/format.ts';
 import { nearest, usualStep } from './graphs/path.ts';
 import type { LaneData, Said } from './graphs/lanes.tsx';
-import { inColors, type PastSpan } from '../lib/past.ts';
-import { combine, niceTop } from '../lib/series.ts';
 
 export type Past = Exclude<PastSpan, 'Year'>;
 
 /** About one value for each point of the screen, and no more than a phone gets at once. */
 export const POINTS: Record<Past, number> = { Day: 480, Week: 112, Month: 480 };
 
-export const METRICS: Metric[] = [
-  'cpu.used_percent',
-  'memory.used_percent',
-  'network.down_rate',
-  'network.up_rate',
-  'disk.read_rate',
-  'disk.write_rate',
-  'gpu.used_percent',
-  'temperature.celsius',
-  'battery.percent',
-];
-
 /** From this step on a value says from when to when it is, and what ran is added up over it. */
 export const LONG_STEP = 10 * 60_000;
 
 export type Recorded = { span: Past; live: boolean; range: TimeRange; series: Series[]; events: Event[] };
-
-export type Curves = Record<'cpu' | 'memory' | 'received' | 'sent' | 'read' | 'written' | 'graphics' | 'heat' | 'battery', Point[]>;
-
-export function curvesOf(series: Series[]): Curves {
-  const of = (metric: Metric, how: 'sum' | 'max') =>
-    combine(
-      series.filter((one) => one.metric === metric),
-      how,
-    );
-  return {
-    cpu: of('cpu.used_percent', 'max'),
-    memory: of('memory.used_percent', 'max'),
-    received: of('network.down_rate', 'sum'),
-    sent: of('network.up_rate', 'sum'),
-    read: of('disk.read_rate', 'sum'),
-    written: of('disk.write_rate', 'sum'),
-    graphics: of('gpu.used_percent', 'max'),
-    heat: of('temperature.celsius', 'max'),
-    battery: of('battery.percent', 'max'),
-  };
-}
 
 export const stepOf = (curves: Curves): number => usualStep(curves.cpu.map(({ time }) => time));
 

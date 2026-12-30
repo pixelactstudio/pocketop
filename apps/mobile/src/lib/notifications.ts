@@ -1,10 +1,14 @@
 // What all machines told, which of it was seen, and what this phone still has to tell. Only this
 // phone knows about it: rules fire and receivers get their messages all the same.
 import type { Alert, Event, EventKind, Severity } from '@pocketop/protocol';
+import { isAlert } from '@pocketop/client/check.ts';
+import { pastAlerts, thingOf } from '@pocketop/client/events.ts';
+import { broughtBack, ignoring, isIgnored, isWorse, stillIgnored, type How, type Ignored } from '@pocketop/client/ignored.ts';
+import type { Mark } from '@pocketop/client/order.ts';
 
-import { isAlert } from './check.ts';
-import { pastAlerts, thingOf } from './events.ts';
 import type { Tell } from './settings.ts';
+
+export { isIgnored, type Ignored };
 
 const DAY = 86_400_000;
 /** How long an alert that has ended stays in the list. */
@@ -28,12 +32,6 @@ export type Note = Alert & {
   decided: Severity | null;
   /** The phone did tell it, and not its end yet. */
   told: boolean;
-};
-
-export type Ignored = Alert & {
-  machine: string;
-  /** Until this moment, until it ends or gets worse, or always. */
-  until: number | 'change' | 'always';
 };
 
 export type Notifications = {
@@ -67,8 +65,6 @@ const isOne = (a: Key, b: Key) =>
   a.machine === b.machine && a.rule === b.rule && a.subject === b.subject;
 
 const RANK: Record<string, number> = { info: 0, warning: 1, critical: 2 };
-const isWorse = (now: Severity, before: Severity | null) =>
-  (RANK[now] ?? 0) > (before === null ? -1 : (RANK[before] ?? 0));
 
 /** The kinds that a report needs. */
 export const ALERT_EVENTS: EventKind[] = ['alertFiring', 'alertResolved'];
@@ -197,15 +193,6 @@ function tidy(notes: Note[], now: number): Note[] {
   return [...notes.filter((note) => note.ended === null), ...ended];
 }
 
-export function isIgnored(ignored: Ignored[], note: Note, now: number): boolean {
-  return ignored.some((one) => {
-    if (!isOne(one, note)) return false;
-    if (one.until === 'always') return true;
-    if (one.until === 'change') return one.since === note.since && !isWorse(note.severity, one.severity);
-    return now < one.until;
-  });
-}
-
 const shown = ({ notes, ignored }: Notifications, now: number): Note[] =>
   notes.filter((note) => !isIgnored(ignored, note, now));
 
@@ -241,9 +228,6 @@ export function see(state: Notifications, shown: Notifications = state): Notific
   return { ...state, notes: state.notes.map((note) => (note.seen || !stood(note) ? note : { ...note, seen: true })) };
 }
 
-/** The dot of a machine. Full while the worst alert was not seen. An info has none. */
-export type Mark = { severity: 'critical' | 'warning'; isNew: boolean };
-
 export function markOf(state: Notifications, machine: string, now: number): Mark | null {
   const firing = firingOn(state, machine, now);
   for (const severity of ['critical', 'warning'] as const) {
@@ -271,27 +255,18 @@ export function setInFront(state: Notifications, note: Note, inFront: boolean): 
   return { ...state, notes: state.notes.map(change) };
 }
 
-/** `day` is 24 hours from now. What has ended can only be ignored always. */
-export function ignore(
-  state: Notifications,
-  note: Note,
-  how: 'change' | 'day' | 'always',
-  now: number,
-): Notifications {
-  const { machine, rule, subject, severity, message, since } = note;
-  const until = how === 'day' ? now + DAY : note.ended === null ? how : 'always';
-  const one = { machine, rule, subject, severity, message, since, until };
-  return { ...state, ignored: [one, ...state.ignored.filter((other) => !isOne(other, note))] };
+export function ignore(state: Notifications, note: Note, how: How, now: number): Notifications {
+  return { ...state, ignored: ignoring(state.ignored, note, how, now) };
 }
 
 /** For "Bring back", and to undo `ignore`. */
 export function bringBack(state: Notifications, note: Key): Notifications {
-  return { ...state, ignored: state.ignored.filter((one) => !isOne(one, note)) };
+  return { ...state, ignored: broughtBack(state.ignored, note) };
 }
 
 /** For the page Ignored and its number. */
 export function ignoredNow({ ignored }: Notifications, now: number): Ignored[] {
-  return ignored.filter(({ until }) => typeof until !== 'number' || until > now);
+  return stillIgnored(ignored, now);
 }
 
 /** When a machine is removed. */

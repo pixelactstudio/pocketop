@@ -3,6 +3,7 @@
 
 #[cfg(any(windows, test))]
 mod search_path;
+mod shortcut;
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -15,6 +16,63 @@ use std::path::PathBuf;
 pub use system::*;
 
 use crate::Result;
+
+/// Turns off `pocketop web --always on` of the user who runs `uninstall`. Its files are in
+/// folders of that user, so root does not touch them: a link there could lead root anywhere. A
+/// program that runs as that user does it.
+#[cfg(unix)]
+fn turn_off_page(user: u32) {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    let by_hand = if cfg!(target_os = "macos") {
+        "launchctl bootout gui/$(id -u)/dev.pocketop.web; rm \
+         ~/Library/LaunchAgents/dev.pocketop.web.plist"
+    } else {
+        "systemctl --user disable --now pocketop-web"
+    };
+    // Root itself has no such page, and who else uses one is not known.
+    if user == 0 {
+        println!(
+            "A page that a user started with `pocketop web --always on` stays. That user removes \
+             it with `{by_hand}`."
+        );
+        return;
+    }
+    let turned_off = (|| {
+        let id = Command::new("/usr/bin/id")
+            .args(["-g", "--", &user.to_string()])
+            .output()?;
+        let group = String::from_utf8_lossy(&id.stdout).trim().parse();
+        let group = group.map_err(io::Error::other)?;
+        // As root, `uid` also drops the other groups.
+        Command::new(env::current_exe()?)
+            .args(["web", "--always", "off", "--quiet"])
+            .uid(user)
+            .gid(group)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            // Where `systemctl --user` finds the systemd of the user.
+            .env("XDG_RUNTIME_DIR", format!("/run/user/{user}"))
+            .status()
+    })();
+    if !turned_off.is_ok_and(|status| status.success()) {
+        println!(
+            "Could not turn off the page that starts with your login. If you use it, run as your \
+             user: {by_hand}"
+        );
+    }
+}
+
+/// Whether the agent can read the containers of Docker.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum Docker {
+    /// Or nothing here can give the agent access.
+    Absent,
+    Closed,
+    Open,
+}
 
 /// How to run a command of this program with the rights it needs.
 pub fn advice(command: &str) -> String {
@@ -33,6 +91,26 @@ pub fn advice(command: &str) -> String {
             program.as_deref().unwrap_or("pocketop")
         )
     }
+}
+
+/// Runs a command of this program again through sudo, which asks for the password, and does not
+/// return then. Otherwise, such as in a script, it returns `reason` and how to do it.
+pub fn elevate(reason: &str, command: &[String]) -> Box<dyn std::error::Error> {
+    #[cfg(unix)]
+    // SAFETY: geteuid cannot fail and touches no memory.
+    if pocketop_tui::prompt::can_ask() && unsafe { libc::geteuid() } != 0 {
+        use std::os::unix::process::CommandExt;
+
+        if let Ok(program) = env::current_exe() {
+            println!("This needs sudo, because {reason}.");
+            // Only returns when there is no sudo.
+            let _ = std::process::Command::new("sudo")
+                .arg(program)
+                .args(command)
+                .exec();
+        }
+    }
+    format!("{reason}. {}", advice(&command.join(" "))).into()
 }
 
 /// The command that updates this program, when it came from a package manager, and the one for the

@@ -1,13 +1,13 @@
 // Disks: what is read and written now and by whom, how full each one is, and what was recorded.
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { share, speed, speedParts } from '@pocketop/client/format.ts';
+import { percent, sum } from '@pocketop/client/live.ts';
+import { diskWords, samplesOf, together } from '@pocketop/client/measures.ts';
+import { busiestPrograms, slices } from '@pocketop/client/programs.ts';
+import { summary } from '@pocketop/client/range.ts';
+import { combine, niceTop } from '@pocketop/client/series.ts';
 
-import { clean } from '@/lib/check';
-import { diskUse, free, share, speed, speedParts } from '@/lib/format';
-import { percent, sum } from '@/lib/live';
-import { samplesOf, together } from '@/lib/measures';
-import { busiestPrograms, slices } from '@/lib/programs';
-import { summary } from '@/lib/range';
-import { combine, niceTop } from '@/lib/series';
 import { useAlerts, useMachineState } from '@/machines';
 import { LastMinute } from '@/ui/last-minute';
 import { useEntry } from '@/ui/machine';
@@ -19,7 +19,7 @@ import { Sheet } from '@/ui/sheet';
 import { Groups, Headline } from '@/ui/stage';
 import { useFrame, useWatch } from '@/ui/use-live';
 import { BarRow, TitleOfTwoColumns, TwoValuesRow } from '@/ui/values';
-import { Waiting } from '@/ui/waiting';
+import { Says, Waiting } from '@/ui/waiting';
 
 const NEEDS = { disks: true, busiest: true };
 /** With more disks, each one gets one line less. */
@@ -77,10 +77,11 @@ function Now() {
             title={disks.length === 1 ? '1 disk' : `${disks.length} disks`}
             note={roomy ? undefined : 'fullest first'}
           />
+          {disks.length === 0 ? <Says text="This machine tells of no disks." /> : null}
           {fullest.map((disk) => {
             const alert = alerts.find((one) => one.subject === disk.mount);
             const used = percent(disk.used, disk.total);
-            const does = diskUse(disk.readRate, disk.writeRate);
+            const words = diskWords(disk);
             return (
               <BarRow
                 key={disk.mount}
@@ -88,9 +89,9 @@ function Now() {
                 value={share(used)}
                 share={used / 100}
                 sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
-                beside={roomy ? undefined : [free(disk.used, disk.total), does !== 'Idle' && does].filter(Boolean).join(', ')}
-                note={roomy ? free(disk.used, disk.total) : undefined}
-                note2={roomy ? does : undefined}
+                beside={roomy ? undefined : words.brief}
+                note={roomy ? words.fill : undefined}
+                note2={roomy ? words.activity : undefined}
                 onPress={() => openPage('disk', { mount: disk.mount })}
               />
             );

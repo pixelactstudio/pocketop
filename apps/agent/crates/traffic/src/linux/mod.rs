@@ -1,18 +1,16 @@
 //! Counts in the kernel with eBPF programs. The meter only collects the sums.
 
-mod asm;
-mod btf;
 mod programs;
-mod sys;
 
 use crate::{ADDRESSES, Totals};
-use btf::Btf;
+use pocketop_bpf::asm;
+use pocketop_bpf::btf::Btf;
+use pocketop_bpf::sys::{self, HASH, LRU_HASH, Place};
 use programs::{Bytes, Call, Key, Layout, Maps, TABLES};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::{AsFd, OwnedFd};
 use std::time::Duration;
-use sys::{HASH, LRU_HASH, Place};
 
 /// TCP sockets that are remembered.
 /// shortcut: when more than these are in use at the same time, what new connections receive is
@@ -163,6 +161,11 @@ impl Meter {
     /// from the exchange when no program uses the old map any more, so no count gets lost.
     fn collect(&mut self, mut found: impl FnMut(Key, Bytes)) {
         for (table, maps) in (0..).zip(&mut self.maps) {
+            // Then there is nothing to wait for. The second table is only for what did not fit. The
+            // full map can have kept something when the kernel had no memory to empty it.
+            if maps.iter().all(|map| sys::is_empty::<Key>(map.as_fd())) {
+                continue;
+            }
             // Otherwise the counts stay where they are until the next reading.
             if sys::use_map(self.tables.as_fd(), table, maps[1].as_fd()).is_ok() {
                 maps.swap(0, 1);

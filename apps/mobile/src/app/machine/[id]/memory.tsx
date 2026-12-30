@@ -1,18 +1,18 @@
 // Memory: how much, which programs have it, swap, and the same over time.
 import { View } from 'react-native';
+import { clean } from '@pocketop/client/check.ts';
+import { capacity, count, partOf, share, size, sizeParts } from '@pocketop/client/format.ts';
+import { percent } from '@pocketop/client/live.ts';
+import { appName, memoryParts, samplesOf, together } from '@pocketop/client/measures.ts';
+import { busiestPrograms, slices } from '@pocketop/client/programs.ts';
 
-import { clean } from '@/lib/check';
-import { capacity, count, partOf, share, size, sizeParts } from '@/lib/format';
-import { percent } from '@/lib/live';
-import { appName, memoryParts, samplesOf, together } from '@/lib/measures';
-import { busiestPrograms, slices } from '@/lib/programs';
 import { useMachineState } from '@/machines';
 import { LastMinute } from '@/ui/last-minute';
 import { useEntry } from '@/ui/machine';
 import { MachinePage } from '@/ui/page';
 import { useOpenProgram, useOpenRunning } from '@/ui/program-rows';
 import { figuresOf, RecordedSection } from '@/ui/recorded-section';
-import { SectionTitle } from '@/ui/rows';
+import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
 import { LAYERS } from '@/ui/theme';
@@ -116,13 +116,21 @@ function Now() {
             />
           </View>
         ) : null}
-        {memory.swapTotal > 0 ? (
-          <BarRow
-            title="Swap"
-            value={share(percent(memory.swapUsed, memory.swapTotal))}
-            beside={partOf(memory.swapUsed, memory.swapTotal)}
-            share={memory.swapUsed / memory.swapTotal}
-          />
+        {memory.cache != null || memory.free != null || memory.swapTotal > 0 ? (
+          <View>
+            {memory.cache != null ? (
+              <FactRow name="Cache" second="Given back when a program needs it" value={size(memory.cache)} />
+            ) : null}
+            {memory.free != null ? <FactRow name="Free" value={size(memory.free)} /> : null}
+            {memory.swapTotal > 0 ? (
+              <BarRow
+                title="Swap"
+                value={share(percent(memory.swapUsed, memory.swapTotal))}
+                beside={partOf(memory.swapUsed, memory.swapTotal)}
+                share={memory.swapUsed / memory.swapTotal}
+              />
+            ) : null}
+          </View>
         ) : null}
         <Recorded />
       </Sheet>

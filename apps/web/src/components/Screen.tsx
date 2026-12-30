@@ -4,7 +4,7 @@ import { EASE } from "#/components/motion";
 
 export const SIZE = { width: 1584, height: 988 };
 
-/** A picture of a face. Another one fades in as soon as it is loaded, and a click shows it large. */
+/** A picture of an interface. Another one fades in as soon as it is loaded, and a click shows it large. */
 export function Screen({ src, alt }: { src: string; alt: string }) {
   const [shown, setShown] = useState({ src, alt });
   const [isLarge, setLarge] = useState(false);

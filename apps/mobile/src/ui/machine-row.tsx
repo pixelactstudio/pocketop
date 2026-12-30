@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle as SvgCircle } from 'react-native-svg';
 
+import type { Form } from '../lib/form.ts';
 import { AlertDot } from './alert-dot.tsx';
 import { Button } from './button.tsx';
 import { Icon, Spinner } from './icon.tsx';
@@ -83,6 +84,44 @@ const spoken = (...parts: (string | false | null | undefined)[]) => parts.filter
 const dotWords = (alert?: { severity: 'warning' | 'critical'; seen?: boolean }) =>
   alert && `${alert.severity} alert${alert.seen ? '' : ', new'}`;
 
+/** Where the graph of a row begins, after the fold. */
+const PAST_FOLD = 2 * space.margin;
+
+/** On two pages, a row has its words before the fold and the last 24 hours past it. */
+export type Beside = {
+  /** The two sides of the fold, from the left of the window. */
+  from: number;
+  to: number;
+  /** Of the graph. */
+  width: number;
+  /** Where the window is low, the rows stand closer. */
+  low: boolean;
+};
+
+/** Nothing on one page. */
+export function besideOf({ form, from, to, width }: { form: Form; from: number; to: number; width: number }): Beside | undefined {
+  if (form === 'phone') return undefined;
+  // On a table the fold runs across the rows, so they divide in the middle.
+  const [end, start] = form === 'table' ? [width / 2, width / 2] : [from, to];
+  return { from: end, to: start, width: width - start - PAST_FOLD - space.margin, low: form === 'wide' };
+}
+
+/** One place up or down. */
+export type Move = (by: -1 | 1) => void;
+
+/** For a screen reader, which cannot drag. */
+const moveActions = (onMove?: Move) =>
+  onMove && {
+    accessibilityActions: [
+      { name: 'up', label: 'Move up' },
+      { name: 'down', label: 'Move down' },
+    ],
+    onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) => {
+      if (nativeEvent.actionName === 'up') onMove(-1);
+      if (nativeEvent.actionName === 'down') onMove(1);
+    },
+  };
+
 /** A machine on the start page, up to ten of them. */
 export function MachineRow({
   name,
@@ -98,7 +137,10 @@ export function MachineRow({
   todo,
   alert,
   graph,
+  beside,
   onPress,
+  onLongPress,
+  onMove,
 }: {
   name: string;
   state?: MachineState;
@@ -119,9 +161,12 @@ export function MachineRow({
   todo?: { text: string; action?: { label: string; onPress: () => void } };
   /** A rule fires. The words only stand here when the user keeps the alert in front. */
   alert?: { severity: 'warning' | 'critical'; seen?: boolean; text?: string; /** Such as "since 06:52". */ since?: string };
-  /** The CPU of the last 24 hours, 92 by 48. */
+  /** The CPU of the last 24 hours, 92 by 48. With `beside`, as wide as that says and as high as `graphHeight`. */
   graph?: ReactNode;
+  beside?: Beside;
   onPress?: () => void;
+  onLongPress?: () => void;
+  onMove?: Move;
 }) {
   const theme = useTheme();
   const away = state === 'offline' || state === 'refused';
@@ -142,7 +187,14 @@ export function MachineRow({
         live && heat,
       )}
       onPress={onPress}
-      style={({ pressed }) => [styles.machine, todo && styles.aboveTodo, pressed && { backgroundColor: theme.pressed }]}
+      onLongPress={onLongPress}
+      {...moveActions(onMove)}
+      style={({ pressed }) => [
+        styles.machine,
+        beside && (beside.low ? styles.lowRow : styles.besideRow),
+        todo && styles.aboveTodo,
+        pressed && { backgroundColor: theme.pressed },
+      ]}
     >
       <View style={styles.circle}>
         <CpuCircle value={live ? cpu : null} />
@@ -152,10 +204,10 @@ export function MachineRow({
           </View>
         ) : null}
       </View>
-      <View style={styles.content}>
-        <View style={[styles.head, live && graph ? styles.withGraph : null]}>
+      <View style={[styles.content, beside?.low && styles.lowContent]}>
+        <View style={[styles.head, live && graph && !beside ? styles.withGraph : null, beside?.low && styles.lowHead]}>
           <View style={styles.who}>
-            <Text kind="section" color={away ? 'textQuiet' : 'text'} numberOfLines={1}>
+            <Text kind="section" color={away ? 'textQuiet' : 'text'} numberOfLines={1} ellipsizeMode="middle">
               {name}
             </Text>
             {connecting ? (
@@ -166,7 +218,7 @@ export function MachineRow({
             ) : system ? (
               <View style={styles.system}>
                 <SystemMark system={system} />
-                <Text color="textQuiet" numberOfLines={1} style={styles.shrink}>
+                <Text color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
                   {system}
                 </Text>
                 {kernel ? <Text color="textFaint">{kernel}</Text> : null}
@@ -174,8 +226,8 @@ export function MachineRow({
               </View>
             ) : null}
           </View>
-          {live ? graph : null}
-          {words ? (
+          {live && !beside ? graph : null}
+          {words && !beside ? (
             <Text color="textQuiet" style={styles.why}>
               {words}
             </Text>
@@ -191,13 +243,13 @@ export function MachineRow({
             ) : null}
             {disk ? (
               <View style={[styles.measure, styles.disk]}>
-                <Text color="textQuiet" numberOfLines={1} style={styles.shrink}>
+                <Text color="textQuiet" numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
                   {disk.name}
                 </Text>
                 <Text kind="textMedium">{disk.value}</Text>
               </View>
             ) : null}
-            {heat ? (
+            {heat && !beside ? (
               <Text kind="textMedium" style={styles.heat}>
                 {heat}
               </Text>
@@ -218,6 +270,27 @@ export function MachineRow({
           </View>
         ) : null}
       </View>
+      {beside ? (
+        <View
+          style={[
+            styles.past,
+            beside.low && styles.lowContent,
+            { width: beside.width, marginLeft: beside.to - beside.from + PAST_FOLD },
+            words ? styles.middle : null,
+          ]}
+        >
+          {words ? (
+            <Text color="textQuiet" style={styles.why}>
+              {words}
+            </Text>
+          ) : live ? (
+            <>
+              <View style={{ height: graphHeight(beside) }}>{graph}</View>
+              {heat ? <Text kind="textMedium">{heat}</Text> : null}
+            </>
+          ) : null}
+        </View>
+      ) : null}
     </Pressable>
   );
   if (!todo) return row;
@@ -225,7 +298,7 @@ export function MachineRow({
   return (
     <View>
       {row}
-      <View style={styles.todo}>
+      <View style={[styles.todo, beside && { marginRight: beside.width + PAST_FOLD + beside.to - beside.from }]}>
         <Text color="textQuiet">{todo.text}</Text>
         {todo.action ? (
           <View style={styles.start}>
@@ -236,6 +309,9 @@ export function MachineRow({
     </View>
   );
 }
+
+/** Of the graph of a row on two pages. */
+export const graphHeight = ({ low }: Beside) => (low ? 44 : 56);
 
 /** Before the first machine is there: the form of a row. */
 export function MachineRowEmpty() {
@@ -274,7 +350,7 @@ export function AddMachineRow({ small = false, onPress }: { small?: boolean; onP
           <Icon name="add" size={24} />
         </View>
       )}
-      <Text kind={small ? 'rowName' : 'headlineName'} numberOfLines={1} style={styles.grow}>
+      <Text kind={small ? 'rowName' : 'headlineName'} numberOfLines={1} ellipsizeMode="middle" style={styles.grow}>
         Add a machine
       </Text>
     </Pressable>
@@ -291,7 +367,10 @@ export function MachineRowSmall({
   alert,
   chosen = false,
   graph,
+  beside,
   onPress,
+  onLongPress,
+  onMove,
 }: {
   name: string;
   state?: MachineState;
@@ -302,9 +381,12 @@ export function MachineRowSmall({
   alert?: { severity: 'warning' | 'critical'; seen?: boolean };
   /** The machine that is open. */
   chosen?: boolean;
-  /** The CPU of the last 24 hours, 72 by 36. */
+  /** The CPU of the last 24 hours, 72 by 36. With `beside`, as wide as that says. */
   graph?: ReactNode;
+  beside?: Beside;
   onPress?: () => void;
+  onLongPress?: () => void;
+  onMove?: Move;
 }) {
   const theme = useTheme();
   const live = state === 'fine' || state === 'warning' || state === 'critical';
@@ -321,6 +403,8 @@ export function MachineRowSmall({
           summary,
         )}
         onPress={onPress}
+        onLongPress={onLongPress}
+        {...moveActions(onMove)}
         style={({ pressed }) => [
           styles.small,
           chosen && { backgroundColor: theme.raised },
@@ -337,27 +421,38 @@ export function MachineRowSmall({
         </View>
         <View style={styles.smallWords}>
           <View style={styles.system}>
-            <Text kind="rowName" color={live ? 'text' : 'textQuiet'} numberOfLines={1} style={styles.shrink}>
+            <Text kind="rowName" color={live ? 'text' : 'textQuiet'} numberOfLines={1} ellipsizeMode="middle" style={styles.shrink}>
               {name}
             </Text>
             {system ? <SystemMark system={system} /> : null}
             {chosen ? <Icon name="done" size={18} /> : null}
           </View>
-          <Text kind="secondLine" color="textQuiet" numberOfLines={1}>
+          <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle">
             {summary}
           </Text>
         </View>
-        {live ? graph : null}
+        {beside ? (
+          // The gap of a small row is 12, and not 16.
+          <View style={{ width: beside.width, marginLeft: beside.to - beside.from + PAST_FOLD + space.sign }}>{live ? graph : null}</View>
+        ) : live ? (
+          graph
+        ) : null}
       </Pressable>
     </View>
   );
 }
 
 /** Above a list of machines: how many there are, and what the small lines show. */
-export function LineAboveList({ text, note }: { text: string; note?: string }) {
+export function LineAboveList({ text, note, beside }: { text: string; note?: string; /** `note` then stands above the graphs. */ beside?: Beside }) {
   return (
     <View style={styles.above}>
-      <Text color="textQuiet" numberOfLines={1} style={styles.grow}>
+      <Text
+        color="textQuiet"
+        numberOfLines={1}
+        ellipsizeMode="middle"
+        // The margin of the screen stands before it, and the gap of the line after it.
+        style={beside ? { width: beside.to + PAST_FOLD - space.margin - space.inner } : styles.grow}
+      >
         {text}
       </Text>
       {note ? <Text color="textQuiet">{note}</Text> : null}
@@ -392,6 +487,12 @@ const styles = StyleSheet.create({
   // The name and the words at its right give way to each other.
   who: { flexGrow: 1, flexShrink: 1 },
   why: { flexShrink: 1, textAlign: 'right' },
+  besideRow: { paddingVertical: 16 },
+  lowRow: { paddingVertical: 12 },
+  lowContent: { gap: 6 },
+  lowHead: { minHeight: 44 },
+  past: { alignItems: 'flex-end', gap: 10 },
+  middle: { justifyContent: 'center' },
   emptyContent: { justifyContent: 'center' },
   emptyWords: { gap: 10 },
   add: { minHeight: 84, flexDirection: 'row', alignItems: 'center', gap: space.margin, paddingHorizontal: space.margin },

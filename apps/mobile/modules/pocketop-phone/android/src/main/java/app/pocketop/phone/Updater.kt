@@ -8,10 +8,17 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -19,17 +26,21 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 import kotlin.concurrent.thread
+import kotlinx.coroutines.delay
 
 /**
  * Updates the app from its releases on GitHub, and only after the person asked for it. Lives outside
- * of any screen, so it goes on when the page is left. The types are in index.ts of this module.
+ * of any screen, so it goes on when the page is left, and a notification says how far it is. The
+ * types are in index.ts of this module.
  */
 internal object Updater {
   private const val RELEASES = "https://github.com/pixelactstudio/pocketop/releases/download"
   private const val APK = "pocketop-android.apk"
 
   private var step = "idle"
-  private var percent = 0
+  private var version: String? = null
+  private var done = 0L
+  private var total = 0L
   private var problem: String? = null
 
   /** The dialog of Android, until it is answered. */
@@ -42,20 +53,75 @@ internal object Updater {
   fun isOurs(id: Int): Boolean = session.let { it == null || it == id }
 
   @Synchronized
-  fun state(): Map<String, Any?> = mapOf("step" to step, "percent" to percent, "problem" to problem)
+  fun state(): Map<String, Any?> = mapOf(
+    "step" to step,
+    "version" to version,
+    "done" to done.toDouble(),
+    "total" to total.toDouble(),
+    "problem" to problem,
+  )
 
   @Synchronized
-  private fun to(step: String, percent: Int = 0, problem: String? = null, question: Intent? = null) {
+  fun isBusy(): Boolean = step == "downloading" || step == "installing"
+
+  @Synchronized
+  private fun to(context: Context, step: String, done: Long = 0, total: Long = 0, problem: String? = null, question: Intent? = null) {
     this.step = step
-    this.percent = percent
+    this.done = done
+    this.total = total
     this.problem = problem
     this.question = question
+    when (step) {
+      "downloading" ->
+        Messages.showUpdate(context, "Downloading Pocketop $version", null, if (total > 0) (done * 100 / total).toInt() else -1)
+      "installing" -> Messages.showUpdate(context, "Preparing Pocketop $version", null, -1)
+      "confirm" -> Messages.showUpdate(context, "Pocketop $version is ready", "Tap to install it.")
+      // Whoever has cancelled it knows that.
+      else -> if (problem == null || problem == "cancelled") {
+        Messages.hideUpdate(context)
+      } else {
+        Messages.showUpdate(context, "Pocketop was not updated", "Tap to see why.")
+      }
+    }
     PocketopPhoneModule.say("onUpdate")
   }
 
-  fun ended(problem: String?) = to("idle", problem = problem)
+  @Synchronized
+  fun ended(context: Context, problem: String?) {
+    val prefs = Prefs(context)
+    prefs.update = if (problem == null) null else prefs.update?.copy(problem = problem)
+    to(context, "idle", problem = problem)
+  }
 
-  fun asks(question: Intent) = to("confirm", question = question)
+  fun asks(context: Context, question: Intent) = to(context, "confirm", question = question)
+
+  /**
+   * At the start of the process. Android ends the app to install its update, and can also end it
+   * before that, so this finds out what has become of the last one.
+   */
+  @Synchronized
+  fun resume(context: Context) {
+    clear(context)
+    val prefs = Prefs(context)
+    val last = prefs.update ?: return
+    val installed = installed(context)
+    if (last.from != installed) {
+      prefs.update = null
+      Messages.showUpdate(context, "Pocketop was updated", "Version $installed is installed.")
+      return
+    }
+    version = last.to
+    // Said before, unless it was cut off just now.
+    if (last.problem == null) ended(context, "stopped") else problem = last.problem
+  }
+
+  /** The app is on the screen, which says the same. */
+  fun opened(context: Context) {
+    if (!isBusy()) Messages.hideUpdate(context)
+  }
+
+  private fun installed(context: Context): String =
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
   @Suppress("DEPRECATION") // Before Android 8, one setting counts for all apps.
   fun canInstall(context: Context): Boolean =
@@ -76,8 +142,8 @@ internal object Updater {
 
   private fun folder(context: Context) = File(context.cacheDir, "update")
 
-  /** At the start of the process: what a download that was cut off has left. */
-  fun clear(context: Context) {
+  /** Also what a download that was cut off has left. */
+  private fun clear(context: Context) {
     folder(context).deleteRecursively()
   }
 
@@ -85,7 +151,12 @@ internal object Updater {
   fun start(context: Context, version: String) {
     if (step != "idle" || !Release.isVersion(version)) return
     session = 0
-    to("downloading")
+    this.version = version
+    Prefs(context).update = Update(installed(context), version)
+    to(context, "downloading")
+    // The download does not wait for this work, which can come late.
+    val work = OneTimeWorkRequestBuilder<UpdateWorker>().setConstraints(Reading.anyNetwork()).build()
+    WorkManager.getInstance(context).enqueueUniqueWork("update", ExistingWorkPolicy.REPLACE, work)
     thread {
       val problem = try {
         download(context, version)
@@ -93,30 +164,33 @@ internal object Updater {
       } catch (failed: Release.Failed) {
         failed.problem
       } catch (failed: IOException) {
+        Log.w("Pocketop", "update", failed)
         if (failed.message?.contains("ENOSPC") == true) "space" else "network"
       } catch (failed: Exception) {
+        Log.w("Pocketop", "update", failed)
         "failed"
       }
       // Android has its own copy by now. Before the next try can begin.
       clear(context)
-      if (problem != null) ended(problem)
+      if (problem != null) ended(context, problem)
     }
   }
 
   private fun download(context: Context, version: String) {
     val folder = folder(context).apply { mkdirs() }
-    val sums = get("$RELEASES/v$version/SHA256SUMS") { input, _ -> Release.read(input, 64 * 1024) }
+    val sums = get("$RELEASES/${Release.tagOf(version)}/SHA256SUMS") { input, _ -> Release.read(input, 64 * 1024) }
     val sum = Release.sumOf(sums, APK) ?: throw Release.Failed("missing")
 
     val apk = File(folder, APK)
     val digest = MessageDigest.getInstance("SHA-256")
-    get("$RELEASES/v$version/$APK") { input, length ->
+    get("$RELEASES/${Release.tagOf(version)}/$APK") { input, length ->
       if (length > Release.MOST_BYTES) throw Release.Failed("failed")
       // The file, and the copy of it that Android makes to install it.
       if (folder.usableSpace < 2 * length) throw Release.Failed("space")
       apk.outputStream().use { output ->
         val buffer = ByteArray(64 * 1024)
         var done = 0L
+        var told = 0L
         while (true) {
           val some = input.read(buffer)
           if (some < 0) break
@@ -124,13 +198,18 @@ internal object Updater {
           if (done > Release.MOST_BYTES) throw Release.Failed("failed")
           output.write(buffer, 0, some)
           digest.update(buffer, 0, some)
-          val now = if (length > 0) (done * 100 / length).toInt() else 0
-          if (now != percent) to("downloading", now)
+          // By time and not by percent, so that a slow download moves too. Android drops notifications
+          // that change more than five times a second.
+          val now = SystemClock.elapsedRealtime()
+          if (now - told >= 500) {
+            told = now
+            to(context, "downloading", done, length)
+          }
         }
       }
     }
     if (digest.digest().joinToString("") { "%02x".format(it) } != sum) throw Release.Failed("checksum")
-    to("installing")
+    to(context, "installing")
     install(context, apk)
   }
 
@@ -196,17 +275,30 @@ internal object Updater {
   }
 }
 
+/**
+ * Lasts as long as the download and does nothing else. Without any work, Android freezes the app soon
+ * after it has left the screen, and the download with it.
+ */
+class UpdateWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+  override suspend fun doWork(): Result {
+    while (Updater.isBusy()) delay(500)
+    return Result.success()
+  }
+}
+
 /** The answers of Android to an installation. */
 class UpdateReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
+    // The new version is there. The start of the process, which this was for, has said so.
+    if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) return
     // One that was abandoned for a new update answers as well.
     if (!Updater.isOurs(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))) return
     val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
     if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
       val question = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-      if (question != null) Updater.asks(question) else Updater.ended("failed")
+      if (question != null) Updater.asks(context, question) else Updater.ended(context, "failed")
     } else {
-      Updater.ended(Release.problemOf(status))
+      Updater.ended(context, Release.problemOf(status))
     }
   }
 }
@@ -218,9 +310,12 @@ internal object Release {
 
   class Failed(val problem: String) : Exception(problem)
 
-  private val VERSION = Regex("""(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(-nightly\.\d{8})?""")
+  private val VERSION = Regex("""(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(-nightly\.\d{8}(\.[1-9]\d{0,4})?)?""")
 
   fun isVersion(text: String): Boolean = VERSION.matches(text)
+
+  /** The release that has the files of that version. All nightly builds are in one. */
+  fun tagOf(version: String): String = if ("-nightly." in version) "nightly" else "v$version"
 
   /** The SHA-256 of that file in a SHA256SUMS, in small letters. Null when it is not in there. */
   fun sumOf(sums: String, file: String): String? = sums.lineSequence().firstNotNullOfOrNull { line ->
@@ -244,6 +339,7 @@ internal object Release {
   fun problemOf(status: Int): String? = when (status) {
     PackageInstaller.STATUS_SUCCESS -> null
     PackageInstaller.STATUS_FAILURE_ABORTED -> "cancelled"
+    PackageInstaller.STATUS_FAILURE_BLOCKED -> "blocked"
     PackageInstaller.STATUS_FAILURE_STORAGE -> "space"
     PackageInstaller.STATUS_FAILURE_CONFLICT -> "signature"
     else -> "failed"

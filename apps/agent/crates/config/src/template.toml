@@ -18,8 +18,8 @@ processes = true
 traffic = true      # network use per process and remote address
 services = true
 ports = true
-# Needs access to the Docker or Podman socket, which amounts to full control of the machine.
-containers = false
+# Only works with access to the Docker or Podman socket, which amounts to full control of the machine.
+containers = true
 
 [history]
 enabled = true
@@ -30,12 +30,20 @@ max_size = "500MB"    # hard limit, the most detailed records go first
 events = "90d"        # service, container and port changes, and what paired devices did (30d or more)
 alerts = "1y"
 commands = "redacted" # full, redacted or name: command lines can hold passwords
+names = 2048          # processes listed by name per interval, half as many apps, a fifth as many addresses
 
 [remote]
-# Access from paired devices.
-enabled = false
-interface = "tailscale" # tailscale, lan or the name of an interface
+# Access from paired devices. No port is open until you pair one with `pocketop pair`, and then only
+# in the network you choose there. `false` keeps all devices out.
+enabled = true
+interface = "auto" # or only one, whatever is chosen: tailscale, lan or the name of an interface
 port = 7677
+
+# Whose devices get in without pairing, because Tailscale says whose they are. They may only look,
+# unless `may` lists more: kill, services, alerts, logs, settings, invite.
+# [people.maya]
+# is = ["tailscale:maya@example.com"]
+# may = []
 
 [telemetry]
 # Usage data and crash reports, which show the makers of Pocketop what to improve. They are not linked
@@ -50,9 +58,9 @@ port = 7677
 check = true
 
 [alerting]
-# Ready-made rules: disk almost full, disk full, memory almost full, processor busy for hours,
-# overheating, graphics card overheating, service failed, process keeps cores busy, process fills
-# the memory, battery almost empty. A rule below with the same name replaces one.
+# Ready-made rules: disk almost full, disk full, disk failing, memory almost full, processor busy for
+# hours, overheating, graphics card overheating, service failed, process keeps cores busy, process
+# fills the memory, battery almost empty. A rule below with the same name replaces one.
 presets = true
 skip = [] # names of ready-made rules to leave out
 # In local time. Critical alerts are sent anyway, the others at the end if they are still firing.
@@ -100,16 +108,28 @@ skip = [] # names of ready-made rules to leave out
 # one: ~/.config/pocketop/config.toml, or %APPDATA%\pocketop\config.toml on Windows.
 face = "default" # or the name of another one: see docs/faces.md
 theme = "dark" # dark, light, contrast, catppuccin, gruvbox, terminal or one of your own
+every = "3s" # how often the lists of processes change, 1s to 60s. They show the average of that time
 
 [ui.overview]
-# Panels: cpu, memory, battery, network, disks, gpu, temperatures, processes.
+# Panels: cpu, memory, battery, network, disks, gpu, temperatures, hardware, processes.
 top = ["cpu"] # over the full width
-left = ["memory", "battery", "network"]
-right = ["disks", "gpu", "temperatures"]
+row = ["memory", "disks", "network", "hardware"] # next to each other
+left = []
+right = []
+bottom = ["processes"] # over the full width
 split = 50 # width of the left side in percent
 # heights = { cpu = 12 } # in lines. The other panels share the rest
 
 # [ui.themes.mine]
 # base = "dark"
 # accent = "#ff8800"  # or a number of the 256-color palette, or "none"
-# Colors: background, text, dim, border, accent, selected, good, warn, bad, down, up.
+# Colors: background, text, dim, border, accent, selected, good, warn, bad, down, up,
+# cpu, memory, disk, gpu.
+
+[web]
+# The page of `pocketop web`. As with [ui], each user can have their own [web] section, which then
+# replaces this one.
+# port = 7678
+# tailscale_port = 7679 # the second port, which Tailscale needs. Without it, the one after `port`
+open = true             # open the browser
+sign_in_lasts = "never" # or how long a sign-in with a link lasts, such as "30d"

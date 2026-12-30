@@ -1,11 +1,11 @@
 // The processes of a service or a container, and what they say together.
 import { View } from 'react-native';
 import type { Port, Process } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { cores, size } from '@pocketop/client/format.ts';
+import { byUse, type Measure } from '@pocketop/client/programs.ts';
+import { portsText } from '@pocketop/client/used.ts';
 
-import { clean } from '../lib/check.ts';
-import { cores, size } from '../lib/format.ts';
-import { byUse, type Measure } from '../lib/programs.ts';
-import { portsText } from '../lib/used.ts';
 import { useMachineState } from '../machines.ts';
 import { useEntry } from './machine.tsx';
 import { useOpenPage } from './program-rows.tsx';
@@ -34,7 +34,7 @@ export function Members({ of, measure }: { of: (process: Process) => boolean; me
           name={process.name}
           inside={process.container ?? process.service}
           title={clean(process.name)}
-          second={String(process.pid)}
+          second={`Process ${process.pid}`}
           value={cores(process.cpu)}
           other={size(process.memory)}
           state={state.status === 'online' ? undefined : 'old'}

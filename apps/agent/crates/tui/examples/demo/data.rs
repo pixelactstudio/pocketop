@@ -1,6 +1,8 @@
 //! An invented machine, for the demo and for tests. Everything is a function of the time, so its
 //! past always tells the same story.
 
+use std::sync::LazyLock;
+
 use pocketop_core::protocol::{
     Alert, AlertRule, ReceiverInfo, Reply, Request, RuleSettings, RuleSource, Status,
 };
@@ -36,7 +38,17 @@ struct Load {
     backup: f64,
 }
 
+/// `DEMO_AT`, in seconds since 1970, makes the machine as busy as it was at that moment, so that every
+/// recording shows the same load.
+static SHIFT: LazyLock<i64> = LazyLock::new(|| {
+    let at = std::env::var("DEMO_AT")
+        .ok()
+        .and_then(|at| at.parse::<i64>().ok());
+    at.map_or(0, |at| at * 1000 - now())
+});
+
 fn load(time: i64) -> Load {
+    let time = time + *SHIFT;
     let hour = time.rem_euclid(DAY) as f64 / HOUR as f64;
     let day = time.div_euclid(DAY);
     let between = |from: f64, to: f64| f64::from(u8::from((from..to).contains(&hour)));
@@ -54,12 +66,14 @@ fn load(time: i64) -> Load {
 fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
     let load = load(time);
     let jitter = wave(time, 45_000, 5);
+    // No work is even, so the live graphs move.
+    let pulse = wave(time, 6_000, 9);
     let one = |value: f64| vec![("", value)];
     match metric {
         Metric::CpuUsed => one((5.0
             + 14.0 * load.people
-            + 62.0 * load.build
-            + 71.0 * load.video
+            + 70.0 * load.build * (0.35 + 0.75 * pulse)
+            + 75.0 * load.video * (0.7 + 0.35 * pulse)
             + 22.0 * load.backup
             + 9.0 * jitter)
             .min(99.0)),
@@ -67,14 +81,16 @@ fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
             + 12.0 * load.people
             + 14.0 * load.build
             + 6.0 * load.video
+            + 4.0 * load.build * wave(time, 20_000, 10)
             + 3.0 * wave(time, 3 * HOUR, 6)),
         Metric::NetworkDown => vec![(
             "enp5s0",
-            (0.2 + 9.0 * load.people * jitter + 42.0 * load.video * jitter) * MB as f64,
+            (0.2 + (9.0 * load.people + 42.0 * load.video) * jitter * (0.4 + 0.9 * pulse))
+                * MB as f64,
         )],
         Metric::NetworkUp => vec![(
             "enp5s0",
-            (0.05 + 1.4 * load.people * jitter + 28.0 * load.backup) * MB as f64,
+            (0.05 + 1.4 * load.people * wave(time, 11_000, 12) + 28.0 * load.backup) * MB as f64,
         )],
         Metric::DiskRead => vec![(
             "/",
@@ -84,7 +100,15 @@ fn metric(metric: Metric, time: i64) -> Vec<(&'static str, f64)> {
             ("/", (0.4 + 60.0 * load.build * jitter) * MB as f64),
             ("/media", 38.0 * load.video * MB as f64),
         ],
-        Metric::GpuUsed => vec![("Radeon RX 7800 XT", 4.0 + 74.0 * load.video + 5.0 * jitter)],
+        // The backups fill up, past the limit of the rule about three days ago.
+        Metric::DiskUsed => vec![(
+            "/backup",
+            (94.5 - 1.45 * (now() - time) as f64 / DAY as f64).clamp(81.0, 94.5),
+        )],
+        Metric::GpuUsed => vec![(
+            "Radeon RX 7800 XT",
+            4.0 + 74.0 * load.video + 30.0 * load.people * pulse,
+        )],
         Metric::Temperature => vec![
             (
                 "k10temp Tctl",
@@ -106,7 +130,7 @@ type Program = (
     u64,
 );
 
-const PROGRAMS: [Program; 30] = [
+const PROGRAMS: [Program; 43] = [
     (
         "systemd",
         "/usr/lib/systemd/systemd --switched-root --system",
@@ -305,11 +329,87 @@ const PROGRAMS: [Program; 30] = [
         None,
         16,
     ),
+    (
+        "grafana",
+        "/usr/share/grafana/bin/grafana server",
+        "grafana",
+        Some("grafana.service"),
+        None,
+        212,
+    ),
+    (
+        "prometheus",
+        "/usr/bin/prometheus --storage.tsdb.path=/var/lib/prometheus",
+        "prometheus",
+        Some("prometheus.service"),
+        None,
+        318,
+    ),
+    (
+        "caddy",
+        "caddy run --config /etc/caddy/Caddyfile",
+        "root",
+        None,
+        Some("proxy"),
+        44,
+    ),
+    (
+        "mosquitto",
+        "/usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf",
+        "root",
+        None,
+        Some("mqtt"),
+        8,
+    ),
+    (
+        "vaultwarden",
+        "/vaultwarden",
+        "root",
+        None,
+        Some("passwords"),
+        62,
+    ),
+    (
+        "gitea",
+        "/usr/bin/gitea web --config /etc/gitea/app.ini",
+        "gitea",
+        Some("gitea.service"),
+        None,
+        186,
+    ),
+    ("pipewire", "/usr/bin/pipewire", "ana", None, None, 24),
+    ("wireplumber", "/usr/bin/wireplumber", "ana", None, None, 28),
+    ("waybar", "waybar", "ana", None, None, 71),
+    (
+        "signal-desktop",
+        "/usr/lib/signal-desktop/signal-desktop",
+        "ana",
+        None,
+        None,
+        388,
+    ),
+    ("tmux", "tmux new-session -s work", "ana", None, None, 7),
+    (
+        "polkitd",
+        "/usr/lib/polkit-1/polkitd --no-debug",
+        "polkitd",
+        Some("polkit.service"),
+        None,
+        11,
+    ),
+    (
+        "bluetoothd",
+        "/usr/lib/bluetooth/bluetoothd",
+        "root",
+        Some("bluetooth.service"),
+        None,
+        6,
+    ),
 ];
 
-const PARENTS: [usize; 30] = [
+const PARENTS: [usize; 43] = [
     0, 0, 0, 0, 0, 0, 5, 0, 7, 7, 0, 10, 2, 2, 2, 0, 0, 0, 17, 18, 19, 20, 19, 22, 22, 17, 25, 0,
-    0, 0,
+    0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 17, 17, 18, 0, 0,
 ];
 
 fn pid(index: usize) -> u32 {
@@ -330,13 +430,18 @@ fn processes(time: i64) -> Vec<Process> {
     let load = load(time);
     // Everything about a process stays the same while it runs.
     let started = |index: usize| match index {
-        11 | 15 | 22..=24 => (time.div_euclid(40 * MINUTE) * 40 * 60) as u64,
+        11 | 15 | 22..=24 => {
+            let step = (time + *SHIFT).div_euclid(40 * MINUTE);
+            ((step * 40 * MINUTE - *SHIFT) / 1000) as u64
+        }
         _ => (boot(time) / 1000) as u64 + index as u64 * 40,
     };
     let mut processes = Vec::new();
     for (index, program) in PROGRAMS.iter().enumerate() {
         let &(name, command, user, service, container, megabytes) = program;
         let jitter = wave(time, 9_000, 100 + index as i64);
+        // As in `metric`, so that the programs add up to about the whole.
+        let pulse = wave(time, 6_000, 9);
         // Percent of a core, then megabytes per second: read, written, down and up.
         let (cpu, read, written, down, up) = match index {
             11 if load.video == 0.0 => continue,
@@ -345,8 +450,8 @@ fn processes(time: i64) -> Vec<Process> {
             11 => (920.0 + 90.0 * jitter, 11.0, 38.0, 39.0 * jitter, 0.1),
             15 => (240.0 + 60.0 * jitter, 140.0, 0.6, 0.1, 28.0),
             22 => (22.0 * jitter, 2.0, 1.0, 0.0, 0.0),
-            23 => (560.0 + 40.0 * jitter, 41.0, 32.0 * jitter, 0.0, 0.0),
-            24 => (380.0 + 40.0 * jitter, 30.0, 21.0 * jitter, 0.0, 0.0),
+            23 => (660.0 * (0.35 + 0.75 * pulse), 41.0, 32.0 * jitter, 0.0, 0.0),
+            24 => (450.0 * (0.35 + 0.75 * pulse), 30.0, 21.0 * jitter, 0.0, 0.0),
             25 => (
                 34.0 * load.people * jitter,
                 0.0,
@@ -403,7 +508,7 @@ pub fn snapshot(time: i64) -> Snapshot {
             down_total: down,
             up_total: up,
         };
-    let disk = |mount: &str, total, used, read, write| Disk {
+    let disk = |mount: &str, total, used, read, write, health| Disk {
         mount: mount.into(),
         total: total * GB,
         used: used * GB,
@@ -411,6 +516,20 @@ pub fn snapshot(time: i64) -> Snapshot {
         write_rate: write,
         busy: Some(((read + write) / 5.0e6).min(100.0) as f32),
         inodes_used_percent: None,
+        health: Some(health),
+    };
+    let nvme = DiskHealth {
+        drives: vec!["nvme0n1".into()],
+        wear_percent: Some(14),
+        hours: Some(9_140),
+        media_errors: Some(0),
+        ..Default::default()
+    };
+    let hard_disk = |name: &str, hours| DiskHealth {
+        drives: vec![name.into()],
+        hours: Some(hours),
+        bad_sectors: Some(0),
+        ..Default::default()
     };
     let sensor = |label: &str, celsius: f64, critical| Temperature {
         label: label.into(),
@@ -450,9 +569,10 @@ pub fn snapshot(time: i64) -> Snapshot {
                 412,
                 value(Metric::DiskRead, time),
                 value(Metric::DiskWrite, time),
+                nvme,
             ),
-            disk("/backup", 3_726, 3_521, 0.0, 0.0),
-            disk("/media", 7_452, 4_980, 0.0, 0.0),
+            disk("/backup", 3_726, 3_521, 0.0, 0.0, hard_disk("sda", 38_400)),
+            disk("/media", 7_452, 4_980, 0.0, 0.0, hard_disk("sdb", 21_050)),
         ],
         networks: vec![
             network(
@@ -759,7 +879,7 @@ pub fn alerts(time: i64) -> Vec<Alert> {
 }
 
 /// The same week again and again, newest first.
-fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
+fn events(range: TimeRange, kinds: &[EventKind], limit: usize, now: i64) -> Vec<Event> {
     use EventKind::*;
     use Severity::*;
     let story: [(i64, EventKind, Severity, &str, &str); 16] = [
@@ -788,6 +908,13 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
             "backup-check.service has failed",
         ),
         (
+            DAY + 4 * HOUR,
+            AlertResolved,
+            Info,
+            "service failed",
+            "backup-check.service runs again",
+        ),
+        (
             DAY + 11 * HOUR + 22 * MINUTE,
             AlertFiring,
             Warning,
@@ -810,13 +937,6 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
         ),
         (DAY + 13 * HOUR, Port, Info, "TCP 9925", "opened by recipes"),
         (2 * DAY + 7 * HOUR, Device, Info, "Pixel 9", "connected"),
-        (
-            3 * DAY + 12 * HOUR,
-            AlertFiring,
-            Critical,
-            "disk almost full",
-            "/backup is 94% full, 205G left",
-        ),
         (
             4 * DAY + 18 * HOUR,
             Action,
@@ -852,9 +972,28 @@ fn events(range: TimeRange, kinds: &[EventKind], limit: usize) -> Vec<Event> {
                     severity: *severity,
                     subject: (*subject).into(),
                     message: (*message).into(),
-                    about: None,
+                    // By this, an alert finds its end.
+                    about: match *subject {
+                        "service failed" => Some("backup-check.service".into()),
+                        "CPU busy for long" => Some("cpu".into()),
+                        _ => None,
+                    },
                 });
             }
+        }
+    }
+    // What fires now is not part of the week: it started when `alerts` says, and has not ended.
+    for alert in alerts(now) {
+        let wanted = kinds.is_empty() || kinds.contains(&AlertFiring);
+        if wanted && (range.from..range.to).contains(&alert.since) {
+            events.push(Event {
+                time: alert.since,
+                kind: AlertFiring,
+                severity: alert.severity,
+                subject: alert.rule,
+                message: alert.message,
+                about: Some(alert.subject),
+            });
         }
     }
     events.sort_by_key(|event| std::cmp::Reverse(event.time));
@@ -882,6 +1021,7 @@ fn rules() -> Vec<AlertRule> {
             Preset,
             BOTH,
         ),
+        ("disk failing", "disk.failing > 0", Critical, Preset, BOTH),
         (
             "memory almost full",
             "memory.used_percent > 95",
@@ -1028,17 +1168,17 @@ fn usage(range: TimeRange, by: GroupBy) -> Vec<UsageTotal> {
         for process in processes(range.from + sample * part) {
             let amount = |rate: Option<f64>| (rate.unwrap_or(0.0) * seconds) as u64;
             let names: Vec<(String, f64, f64)> = match by {
-                GroupBy::App => vec![(process.name.clone(), 1.0, 1.0)],
-                GroupBy::User => vec![(process.user.clone(), 1.0, 1.0)],
+                GroupBy::App => vec![(process.name.to_string(), 1.0, 1.0)],
+                GroupBy::User => vec![(process.user.to_string(), 1.0, 1.0)],
                 GroupBy::Service => process
                     .service
                     .iter()
-                    .map(|name| (name.clone(), 1.0, 1.0))
+                    .map(|name| (name.to_string(), 1.0, 1.0))
                     .collect(),
                 GroupBy::Container => process
                     .container
                     .iter()
-                    .map(|name| (name.clone(), 1.0, 1.0))
+                    .map(|name| (name.to_string(), 1.0, 1.0))
                     .collect(),
                 GroupBy::Remote => REMOTES
                     .map(|(name, down, up)| (name.into(), down, up))
@@ -1088,6 +1228,7 @@ pub fn answer(request: &Request, now: i64) -> Reply {
             address: Some("100.64.0.7:7677".into()),
             addresses: vec!["192.168.1.20".into(), "100.64.0.7".into()],
             problems: Vec::new(),
+            fingerprint: None,
             utc_offset: Some(60),
             update: None,
         })),
@@ -1116,7 +1257,7 @@ pub fn answer(request: &Request, now: i64) -> Reply {
                 from: range.from.max(now - 30 * DAY),
                 to: range.to.min(now),
             };
-            Reply::Events(events(range, kinds, *limit as usize))
+            Reply::Events(events(range, kinds, *limit as usize, now))
         }
         Request::Alerts => Reply::Alerts(alerts(now)),
         Request::AlertRules => Reply::AlertRules(rules()),

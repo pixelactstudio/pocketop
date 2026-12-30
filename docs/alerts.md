@@ -8,7 +8,8 @@ what to watch for. A **receiver** is where the message goes: your phone, a chat 
 
 There are two places to set them up, and both apply while the agent runs:
 
-- The [**Alerts** tab](tui.md#alerts) of the terminal interface, and the app. This is the easy way.
+- The [**Alerts** tab](tui.md#alerts) of the terminal interface, the [page in the browser](web.md) and the
+  app. This is the easy way.
 - The config file (`pocketop config path`). It is good for setting up several machines the same way.
   Some things only work there: routes, quiet hours, `recovery`, the heartbeat, headers of a webhook,
   and secrets from a file or the environment.
@@ -23,13 +24,13 @@ To let a paired device change alerts:
 sudo pocketop devices allow <id> --alerts
 ```
 
-This sets all rights of the device at once, so also name those that it should keep, such as `--kill`.
+This gives that one right, and keeps the others.
 
 The device can then make this machine send messages to any address, also inside your network, and
 sees parts of the answer when that fails. So give it only to your own devices. Changes are recorded
 in the history.
 
-Alerts are shown in the terminal interface and the app right away. To get a message as well, there are
+Alerts are shown in the terminal interface, the page in the browser and the app right away. To get a message as well, there are
 two ways.
 
 A **receiver** gets it at once, because the machine sends it. This is the one to rely on. In the
@@ -58,6 +59,7 @@ plays games or uses all of its swap.
 |---|---|---|---|---|
 | disk almost full | `disk.used_percent > 90 and disk.free_bytes < 10GB` | 10m | 1d | warning |
 | disk full | `disk.used_percent > 97 and disk.free_bytes < 2GB` | 1m | 6h | critical |
+| disk failing | `disk.failing > 0` | 1m | 1d | critical |
 | memory almost full | `memory.used_percent > 95` | 10m | 6h | warning |
 | processor busy for hours | `cpu.used_percent > 95` | 2h | 1d | warning |
 | overheating | `temperature.celsius > 97 and temperature.celsius < 120` | 15m | 6h | warning |
@@ -67,9 +69,15 @@ plays games or uses all of its swap.
 | process fills the memory | `process.memory_percent > 50 and memory.used_percent > 90` | 15m | 1d | warning |
 | battery almost empty | `battery.percent < 10 and battery.discharging > 0` | 2m | 2h | warning |
 
-The disk rules leave out `/boot`, `/boot/efi` and `/efi`. Sensors above 120 °C are ignored, because
+The first two disk rules leave out `/boot`, `/boot/efi` and `/efi`. Sensors above 120 °C are ignored, because
 that is what many report when nothing is connected. A preset about something that is turned off
 under `[collectors]` is off too.
+
+`disk failing` only repeats what the drive says about itself: a SATA drive that expects to fail, or an
+NVMe drive that has few spare blocks left, is degraded or can only be read. An old or worn drive, or one
+with a few bad sectors, is no reason, because many work for years like that. When a drive fails, each
+disk on it has an alert of its own. Where the [health is not known](calculations.md#disk-health), this
+rule stays silent, so its silence does not mean that a drive is well.
 
 To change a preset, write a rule with the same name. It replaces the preset as a whole, so also
 repeat what should stay, such as `for`, `cooldown` and `except`. To leave some out, or all:
@@ -127,9 +135,11 @@ the condition in single quotes when it has a name in it.
 What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `cpu.watts`,
 `memory.used_percent`, `memory.used_bytes`, `swap.used_percent`, `disk.used_percent`,
 `disk.free_bytes`, `disk.read_rate`, `disk.write_rate`, `disk.busy_percent`,
-`disk.inodes_used_percent`, `network.down_rate`, `network.up_rate`, `temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`, `gpu.celsius`,
-`gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`, `process.cpu_percent`,
-`process.memory_bytes` and `process.memory_percent`.
+`disk.inodes_used_percent`, `disk.failing`, `disk.wear_percent`, `network.down_rate`,
+`network.up_rate`, `temperature.celsius`, `fan.rpm`, `gpu.used_percent`, `gpu.memory_used_percent`,
+`gpu.celsius`, `gpu.watts`, `battery.percent`, `battery.watts`, `battery.discharging`,
+`battery.health_percent`, `battery.cycles`, `process.cpu_percent`, `process.memory_bytes` and
+`process.memory_percent`.
 
 - A process is found by its name or by the program it runs. When several have the same name, each is
   looked at alone and not their sum. Both sides of `and` must hold for the same one.
@@ -139,13 +149,23 @@ What can be compared: `cpu.used_percent`, `cpu.core_used_percent`, `cpu.load`, `
   the process, service or container was not running when the agent started, it gets at least five
   minutes to start. After that the alert fires, because you asked for it by name.
 - A service that failed also counts as stopped.
+- `service failed` leaves out `systemd-coredump@…`, `drkonqi-coredump-processor@…`,
+  `apport-coredump-hook@…` and `apport-forward@…`, and so do the events. The system starts one of these
+  for each crash of another program, with a name that never comes back, so when one fails, no service of
+  yours did. They are still in the list of services, and a rule that names one watches it. The crash
+  itself is [recorded as an event](how-it-works.md#how-programs-end).
 - A container that does not exist counts as stopped, and so do all of them when Docker or Podman stops
   while the agent runs. The agent needs [access to it](install.md#linux). Without that, such a rule
   waits, and `pocketop status` says so. The rule works whatever is set under `[collectors]`.
 - `cpu.watts` and `fan.rpm` are only there on Linux, and only when the hardware tells them.
 - `disk.busy_percent` and `disk.inodes_used_percent` are only there on Linux.
+- `disk.failing` is 1 when a drive below the disk says that it is failing, otherwise 0. `disk.wear_percent`
+  is how much of the life of an SSD is used, and can pass 100. Both are only there where the
+  [health is known](calculations.md#disk-health).
 - `battery.discharging` is 1 while the battery runs down, otherwise 0. Without it, a rule about
   `battery.percent` also fires while the battery is being charged.
+- `battery.health_percent` is how much of its original capacity a full battery still holds. It and
+  `battery.cycles` are only there when the battery tells them.
 - When two sensors have the same name, the second one is `name #2`. A rule for `name` covers both.
 
 ### When messages are sent
@@ -172,7 +192,8 @@ In local time. Critical alerts are sent anyway. All others wait: at the end of t
 get a message for those that are still firing, with the value of that moment. Alerts that ended by
 themselves in the meantime are only in the history.
 
-The app can change them too, with the right `--alerts`, as long as the config file has none.
+The page in the browser and the app can change them too, as long as the config file has none. A paired
+device needs the right `--alerts` for it.
 
 ### Who gets what
 

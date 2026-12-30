@@ -2,15 +2,15 @@
 // end. An answer for a moment that the line has left is not shown.
 import { View } from 'react-native';
 import type { Process, TimeRange } from '@pocketop/protocol';
+import { clean } from '@pocketop/client/check.ts';
+import { gapAt, type Gap } from '@pocketop/client/events.ts';
+import { clock, cores, count, share, size, speed } from '@pocketop/client/format.ts';
+import { appName, momentText, topApps, type By } from '@pocketop/client/measures.ts';
+import { asProcesses, type Curves } from '@pocketop/client/past.ts';
+import { busiestMoments, type What } from '@pocketop/client/range.ts';
+import { rowsOfProcesses } from '@pocketop/client/running.ts';
 
-import { clean } from '../lib/check.ts';
-import { gapAt, type Gap } from '../lib/events.ts';
-import { clock, cores, count, share, size, speed } from '../lib/format.ts';
-import { appName, momentText, topApps, type By } from '../lib/measures.ts';
-import { asProcesses } from '../lib/past.ts';
-import { busiestMoments, type What } from '../lib/range.ts';
-import { rowsOfProcesses } from '../lib/running.ts';
-import { LONG_STEP, stepOf, type Curves, type Recorded } from './history-data.ts';
+import { LONG_STEP, stepOf, type Recorded } from './history-data.ts';
 import type { IconName } from './icon.tsx';
 import { useAnswer, useEntry } from './machine.tsx';
 import { useOpenPage } from './program-rows.tsx';

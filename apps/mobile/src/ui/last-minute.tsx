@@ -1,10 +1,15 @@
 // The live graph of a page: the last minute, grey with clock times after a lost connection.
-import type { ComponentProps } from 'react';
+import { use, useRef, type ComponentProps } from 'react';
 import { Pressable } from 'react-native';
+import type { State } from '@pocketop/client/connection.ts';
+import { clockExactly } from '@pocketop/client/format.ts';
+import { sum } from '@pocketop/client/live.ts';
 
-import type { State } from '../lib/connection.ts';
-import { clockExactly } from '../lib/format.ts';
+import phone from '../../modules/pocketop-phone/index.ts';
+import { hold } from '../held.ts';
 import { LiveGraph } from './graphs/live.tsx';
+import { useEntry } from './machine.tsx';
+import { Grows } from './panes.ts';
 
 export function LastMinute({
   state,
@@ -21,6 +26,9 @@ export function LastMinute({
   /** A second way to what the headline opens. */
   onPress?: () => void;
 }) {
+  const { connection } = useEntry();
+  const grows = use(Grows) !== null;
+  const letGo = useRef<(() => void) | null>(null);
   const old = state.status !== 'online';
   const last = state.live.time;
   const values = graph.samples.flatMap(({ values }) => (values[0] === null || graph.layers ? [] : [values[0]!]));
@@ -33,11 +41,21 @@ export function LastMinute({
       old={old}
       times={old ? [clockExactly(last - 60_000), clockExactly(last - 30_000), clockExactly(last)] : undefined}
       label={label}
+      read={({ time, values }) => {
+        const known = values.filter((value) => value !== null);
+        // Of parts, their sum, and of two lines both.
+        return [clockExactly(time), graph.layers ? format(sum(known, (value) => value)) : known.map(format).join(', ')];
+      }}
+      onHold={(holds) => {
+        letGo.current?.();
+        letGo.current = holds ? hold(connection) : null;
+        if (holds) phone.tick().catch(console.warn);
+      }}
     />
   );
   if (!onPress) return drawn;
   return (
-    <Pressable accessible={false} onPress={onPress}>
+    <Pressable accessible={false} onPress={onPress} style={grows && { flexGrow: 1 }}>
       {drawn}
     </Pressable>
   );

@@ -5,7 +5,8 @@ description: The parts of Pocketop, and what happens between them
 
 ## The parts
 
-There is one program. Depending on how it is started, it is the interface, the agent or the helper.
+There is one program. Depending on how it is started, it is the interface, the agent, the helper or the
+server of the [page in the browser](web.md).
 
 ```mermaid
 flowchart TB
@@ -18,7 +19,8 @@ flowchart TB
   end
   server <-->|local socket| tui[Interface]
   tui <-->|JSON lines| face[Your own face]
-  server <-->|TLS| app[Android app]
+  tui <-->|JSON lines| web[pocketop web]
+  server <-->|TLS| app[Android app, or pocketop web<br/>of another computer]
   notifier --> receivers[ntfy, email<br/>and others]
 ```
 
@@ -29,6 +31,9 @@ flowchart TB
   agent comes or goes.
 - A **[face](faces.md)** can take the place of the interface. It is any program, and gets the
   same data and actions from `pocketop api`, which is the interface without its screen.
+- **`pocketop web`** serves the page to the browser. For its own computer it runs `pocketop api`, so it
+  knows what a face knows, and acts as you. To another machine it connects as the Android app does, or it runs
+  `pocketop api` there [over SSH](web.md#over-ssh).
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 
@@ -51,7 +56,7 @@ flowchart LR
 - Ending a process, restarting a service, the log, a close look at a process and names of addresses are done
   by the interface or `pocketop api` itself, with your rights. The agent is not involved, and refuses all of
   them but names, because it may see more than you.
-- A paired phone has no other way than the agent. It gets these from there, as far as its
+- A paired device has no other way than the agent. It gets these from there, as far as its
   [rights](security.md) go, and the helper does what needs full rights.
 
 [The service](service.md) describes the agent from the outside, and [Build a face](build-a-face.md)
@@ -104,7 +109,7 @@ sequenceDiagram
 ```
 
 - A client says what its current screen shows, and only that is read more often. The process list is
-  the expensive part. The overview only shows the busiest programs, so the processes are read every 3
+  the expensive part. The overview of the app only shows the busiest programs, so the processes are read every 3
   seconds for it, and not with each reading.
 - Several clients share one reading.
 - The counter for the power of the processor starts over after a few minutes of heavy work. When
@@ -140,16 +145,19 @@ message is sent.
 | | Linux | Windows |
 |---|---|---|
 | CPU, memory | `/proc/stat`, `/proc/meminfo` | System counters |
-| Processes | `/proc/<pid>` | Process list |
+| Processes | A list that a small program writes in the kernel, and `/proc/<pid>` | Process list |
 | Disks | `/proc/mounts`, `/proc/diskstats`, `statvfs` | Volumes and their counters |
-| Network | Counters of each interface | Counters of each interface |
+| Health of disks | What UDisks2 has, over the system bus. Without UDisks2 it is not known | The health log of NVMe drives |
+| Network | Counters of all interfaces, over netlink | Counters of each interface |
 | Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
+| How programs end | An eBPF program in the kernel | |
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
-| Services | systemd, over the system bus and with `systemctl` | Service control manager |
+| Services | systemd, over the system bus. Without a bus, `systemctl` | Service control manager |
 | Containers | Docker or Podman socket, and control groups | Docker |
-| Open ports | `/proc/net` and the open files of each process | System tables |
+| Open ports | The kernel's list of sockets, over netlink, and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
+| Wear of the battery, every 10 minutes | `/sys/class/power_supply` | `IOCTL_BATTERY_QUERY_INFORMATION` |
 | Fans | `/sys/class/hwmon` | |
 | Power of the processor | Energy counters in `/sys/class/powercap` | |
 | Graphics memory per program | NVML, only for cards from NVIDIA | NVML, if the driver tells it |
@@ -157,12 +165,66 @@ message is sent.
 
 Some work is left out on purpose:
 
-- On Linux, one cheap system call asks for the CPU time of each process. When it has not changed,
-  the process has not run, and none of its files are read.
+- On Linux, the files that are read again and again stay open, because the way to a file costs more than
+  what is in it. Lists such as those of mounts and sensors are only read again when they have changed.
+- systemd says which service has changed, and only that one is read again. All of them are read every ten
+  minutes, because it does not say everything.
+- On Linux, all processes come [in one go](#all-processes-in-one-go). When one has not run since the last
+  time, none of its files are read.
+- Who opened a UDP port only to send something is only looked up while a screen shows it. Those ports come
+  and go, and are not recorded.
+- The health of disks is asked for every ten minutes, by a thread of its own that ends after the answer. A
+  drive that fails can make it wait for long, and nothing else waits for it.
 - A sleeping GPU is not asked, because that would wake it and drain the battery.
-- Details of a service are only read again when its state has changed.
+- While no screen shows disks, how full they are is read every third time, and the owner of a port that was
+  known before is checked every fourth time.
+- News about network cards that change nothing are ignored, such as a router that confirms an address.
 - Which program uses the memory of a graphics card is only read while a screen shows it. For AMD, that
   is only in a file for every open file of every process, which would cost more than all the rest.
+
+## All processes in one go
+
+Linux shows each process as a folder with files. A tool that wants to know what all of them do has to open,
+read and close several files for each, and the kernel writes numbers as text only for the tool to turn them
+back into numbers.
+
+The agent has the right to run small eBPF programs in the kernel, so it asks differently. One of them goes
+through all threads, adds nothing and changes nothing, and writes for each process: CPU time, bytes from and
+to disks, parent, start and name. The agent gets everything with one read, as numbers. It works that out for
+the running kernel from the kernel's own description of its data types.
+
+Without that right, such as in the interface without an agent, or on a kernel that does not allow it, the
+same numbers come from the files in `/proc`. Then a cheap system call asks for the CPU time of each process,
+and only the files of those that have run are read.
+
+## How programs end
+
+Between two looks at the processes, one can end without anybody seeing how. So on Linux 5.11 or newer, a third small
+eBPF program runs in the kernel whenever a process ends. It keeps two things:
+
+- **When a process ended that the agent knew**, so that the history has the exact time. Those that came and went
+  between two looks are not kept. That is why a large build with thousands of short processes costs almost
+  nothing: about half a microsecond for each.
+- **Which program crashed**, also when it ran only for a moment, with the signal, the time, the service and the
+  container.
+
+A crash is an end by one of the signals that mean an error in the program: `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`,
+`SIGFPE`, `SIGSYS` or `SIGTRAP`. When the kernel ends a program with `SIGKILL` because memory ran out, on the whole
+machine or in its container, that is an event of its own. A program that ends by itself, even with an error, or that
+somebody stops or kills, is none.
+
+A program that crashes all the time does not fill the list. Crashes between two looks at the processes are one event
+with their number. After five such events, there is only one about every hour, which says how often it was. Other
+programs still get theirs.
+
+Good to know:
+
+- When the system writes a core dump, the process ends only after that. The time is then up to some seconds after the
+  error.
+- The kernel keeps 15 bytes of a name. The agent knows the rest if it has seen the process before, and since
+  Linux 6.16 for all but scripts.
+- The service and the container are only known with cgroup v2, which all current distributions use.
+- Without the rights for eBPF, all else works as before, only without these events and exact times.
 
 ## Network use per process
 
@@ -202,11 +264,12 @@ Windows reports each transfer as an event, and the agent adds them up.
 |---|---|
 | `core` | Reads the machine, and has the types that all parts share |
 | `traffic` | Network use per process |
+| `bpf` | What it takes to run a program in the Linux kernel |
 | `telemetry` | What is collected, and crash reports without private things |
 | `daemon` | The agent: when to read, what to add up, who gets it |
 | `store` | The history |
 | `alerts` | Conditions, rules and receivers |
-| `remote` | Paired devices and the helper |
+| `remote` | Devices that connect, and the helper |
 | `ipc` | The local socket |
 | `config` | The config file |
 | `tui` | The interface |

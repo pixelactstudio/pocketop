@@ -11,6 +11,9 @@
     "signedBytes": "cG9ja2V0b3AtdjEAaGVsbG8AAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh_4q-_N9gnWuld8N3LZTYQA47ZmcS80klwlb6Zk-QDuBg",
     "signature": "MEUCIQCt3NS2SEaPMmZ5Q-ZYvzwug5Eq88mn2eMxWCV4m8RHFwIgXjK-A8YLJ2AEyHBSeOBflz-HBebeZoS67HqaPgO81l0"
   },
+  "join": {
+    "signedBytes": "cG9ja2V0b3AtdjEAam9pbgAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eH_ir7832Cda6V3w3ctlNhADjtmZxLzSSXCVvpmT5AO4G"
+  },
   "link": {
     "hosts": [
       "100.64.0.7:7677",

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isAlert } from '@pocketop/client/check.ts';
 
-import { isAlert } from './check.ts';
 import { androidMessage, ignoreTapped, messagesToKeep, messagesUnseen, tellsNow } from './messages.ts';
 import { EMPTY_NOTIFICATIONS, follow, idOf, isIgnored, see, type Note, type Notifications } from './notifications.ts';
 
@@ -25,7 +25,7 @@ test('writes a message as in the design', () => {
   assert.deepEqual(shown, {
     kind: 'firing',
     channel: 'critical',
-    title: 'Service nginx: failed',
+    title: 'nginx failed',
     text: 'forge, since 06:52',
     time: SINCE,
   });

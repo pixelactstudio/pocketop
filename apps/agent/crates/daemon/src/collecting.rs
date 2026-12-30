@@ -93,7 +93,9 @@ impl Live {
                     {
                         shown.command.clone()
                     }
-                    _ => pocketop_store::shown(self.commands, &process.name, &process.command),
+                    _ => {
+                        pocketop_store::shown(self.commands, &process.name, &process.command).into()
+                    }
                 };
             }
             ForDevices {
@@ -117,7 +119,7 @@ pub struct Outputs {
     pub alerts: watch::Sender<Vec<Alert>>,
     pub rules: watch::Sender<Vec<AlertRule>>,
     pub receivers: watch::Sender<Vec<ReceiverInfo>>,
-    pub remote: watch::Sender<pocketop_config::Remote>,
+    pub remote: watch::Sender<(pocketop_config::Remote, pocketop_config::People)>,
     /// Whether to look for a newer release.
     pub updates: watch::Sender<bool>,
     pub recording: watch::Sender<Recording>,
@@ -155,6 +157,9 @@ pub struct Worker {
     meter_tried: Instant,
     /// What the last screen with it got, and when it was read.
     busiest: Option<(Instant, Busiest)>,
+    /// Whether the last reading of the processes was one to record. What ended before that is of no
+    /// interest.
+    records_ends: bool,
     outputs: Outputs,
 }
 
@@ -177,6 +182,7 @@ impl Worker {
             meter: None,
             meter_tried: Instant::now(),
             busiest: None,
+            records_ends: false,
             in_file,
             changes,
             config,
@@ -317,9 +323,19 @@ impl Worker {
         // The collector takes names from the processes. What they used since the last reading is
         // only told once, so it has to be added up here.
         needs.processes |= needs.ports || needs.containers || (cfg!(windows) && needs.services);
-        collector.gpu_programs = due.live && self.schedule.watched().gpus;
-        collector.clock = due.live && self.schedule.watched().cpu;
+        collector.screen = match due.live {
+            true => self.schedule.watched(),
+            false => Needs::default(),
+        };
         let mut snapshot = collector.collect(needs);
+        let ended = collector.take_ended();
+        if !self.config.collectors.processes {
+            self.records_ends = false;
+        } else if needs.processes && std::mem::replace(&mut self.records_ends, true) {
+            for event in self.recorder.add_ended(snapshot.time, ended) {
+                self.outputs.history.event(event);
+            }
+        }
         let traffic = match &mut self.meter {
             Some(meter) if needs.processes => Some(meter.read()),
             _ => None,
@@ -494,8 +510,9 @@ impl Worker {
         let config = &self.config;
         self.outputs.history.set_config(config);
         self.outputs.remote.send_if_modified(|remote| {
-            let changed = *remote != config.remote;
-            remote.clone_from(&config.remote);
+            let wanted = (config.remote.clone(), config.people.clone());
+            let changed = *remote != wanted;
+            *remote = wanted;
             changed
         });
         let check = config.updates.check && !has_mistake;
@@ -533,6 +550,9 @@ impl Worker {
             live: false,
         };
         self.read(all, collector);
+        for event in self.recorder.changes.rest_of_crashes() {
+            self.outputs.history.event(event);
+        }
         self.outputs.history.event(event(
             now(),
             EventKind::Agent,
@@ -601,7 +621,9 @@ mod tests {
         };
         let shown = |seen: &ForDevices| -> Vec<String> {
             let processes = seen.shown.processes.iter();
-            processes.map(|process| process.command.clone()).collect()
+            processes
+                .map(|process| process.command.to_string())
+                .collect()
         };
 
         let first = live(

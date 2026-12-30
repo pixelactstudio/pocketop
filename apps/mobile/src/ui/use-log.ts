@@ -1,9 +1,9 @@
 // The lines of one question to the log: the newest first, new ones every two seconds, and older
 // ones on request.
 import { useEffect, useRef, useState } from 'react';
+import { Disconnected, type Connection } from '@pocketop/client/connection.ts';
 
-import { Disconnected, type Connection } from '../lib/connection.ts';
-import { asked, MOST_LINES, numbered, type LogFilter, type Numbered } from '../lib/log.ts';
+import { asked, MOST_LINES, numbered, type LogFilter, type Numbered } from '@pocketop/client/log.ts';
 
 /** Of one page, and of what may have been written since the last question. */
 const PAGE = 200;
@@ -41,6 +41,7 @@ export function useLog(
   /** The time after which the next new lines are asked for. */
   const last = useRef<{ key: string; after: number } | null>(null);
   const busy = useRef(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     // A new question starts with its newest page. Lines of a time in the past are asked for once.
@@ -87,7 +88,7 @@ export function useLog(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [connection, key, source, severity, search, until, reads]);
+  }, [connection, key, source, severity, search, until, reads, tries]);
 
   const older = () => {
     if (!reads || busy.current || log.start || log.from === null || log.lines.length >= MOST_LINES) return;
@@ -121,6 +122,11 @@ export function useLog(
     loaded: log.loaded,
     error: log.error,
     older,
+    /** After an error on the first page. */
+    retry: () => {
+      last.current = null;
+      setTries(tries + 1);
+    },
     stop: () => change((now) => (now.mark === null ? { ...now, mark: now.lines.at(-1)?.id ?? 0 } : now)),
     follow: () => change((now) => ({ ...now, mark: null })),
   };

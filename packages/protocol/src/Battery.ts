@@ -13,4 +13,13 @@ watts: number | null,
 /**
  * Until empty when discharging, until full when charging.
  */
-secondsLeft: number | null, };
+secondsLeft: number | null, 
+/**
+ * How much of its original capacity a full battery still holds, as a whole number from 0 to
+ * 100. Nothing when the system does not tell.
+ */
+health: number | null, 
+/**
+ * How many charge cycles it has been through. Nothing when the battery does not count them.
+ */
+cycles: number | null, };
