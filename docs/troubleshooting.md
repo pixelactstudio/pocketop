@@ -64,6 +64,16 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 
 More for those who make one: [Find mistakes](build-a-face.md#find-mistakes).
 
+## Adding a machine
+
+| What you see | Why, and what to do |
+|---|---|
+| The machine lets only paired devices in | Run `sudo pocketop devices trust` on it, or pair with `pocketop pair`. A computer with tags in Tailscale belongs to nobody there, so from such a computer, pair. When the machine to add has tags, write [`[people]`](configuration.md#people) on it yourself. An old Pocketop there needs an update |
+| A machine of your Tailscale is not offered | It has to be on, and its agent has to listen on port 7677. It does that only when a device is paired or somebody is in [`[people]`](configuration.md#people): run `sudo pocketop devices trust` there |
+| SSH does not let you in | Try `ssh me@server` in a terminal on the computer of the page. To log in with a key, run `ssh-copy-id me@server`, with `-p 2222` for another port. A host key that has changed is refused: find out why, then `ssh-keygen -R server` |
+| `pocketop` is not found over SSH | `ssh` looks only where a command without a login looks. `ssh me@server pocketop --version` shows it. `~/.local/bin`, where the program goes without the agent, is often missing there, and so is `/usr/local/bin` on a Mac. Add the folder to `PATH` in `~/.zshenv` or `~/.bashrc` there, or [install](install.md) Pocketop for the whole machine |
+| A phone paired at home does not find the machine elsewhere | Both need Tailscale. The phone learns only the addresses of the networks that it was paired for: run `pocketop pair` again, and choose **Both** |
+
 ## The page in the browser
 
 [When it does not work](web.md#when-it-does-not-work) has the messages of the page and of `pocketop web`.

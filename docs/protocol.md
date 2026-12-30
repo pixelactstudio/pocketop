@@ -4,7 +4,8 @@ description: How a paired device connects to the agent and proves who it is
 ---
 
 The Android app talks to the agent over a WebSocket inside TLS, and so does `pocketop web` for the
-machines that are paired with it. After a device has proven who it is, both sides exchange the
+machines that it reaches this way. For a machine [over SSH](web.md#over-ssh), it runs
+[`pocketop api`](api.md) there instead. After a device has proven who it is, both sides exchange the
 messages from `apps/agent/crates/core/src/protocol.rs`. Their TypeScript types are generated into
 `packages/protocol`.
 
