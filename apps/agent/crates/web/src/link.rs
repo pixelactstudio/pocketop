@@ -120,11 +120,16 @@ fn decode(text: &str) -> String {
 /// A name from another machine, or from the page: without what controls a terminal or the
 /// direction of text, or cannot be seen, and at most 64 characters. Like `clean` of the app.
 pub fn clean(text: &str) -> String {
+    clean_to(text, 64)
+}
+
+/// [`clean`] for text that may be longer than a name.
+pub fn clean_to(text: &str, most: usize) -> String {
     let is_hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
             || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}')
     };
     let seen: String = text.chars().filter(|&c| !is_hidden(c)).collect();
-    seen.trim().chars().take(64).collect()
+    seen.trim().chars().take(most).collect()
 }

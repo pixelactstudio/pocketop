@@ -74,6 +74,14 @@ pub enum Reason {
     Link,
     /// The machine lets only paired devices in.
     Stranger,
+    /// SSH did not let this computer in, or the user gave up.
+    SshLogin,
+    /// `pocketop` is not installed on the other side of SSH.
+    SshMissing,
+    /// Any other problem of SSH.
+    Ssh,
+    /// It is the same machine as another one of the page, which has the way over SSH now.
+    Moved,
 }
 
 pub type Socket = WebSocketStream<Budget<TlsStream<TcpStream>>>;

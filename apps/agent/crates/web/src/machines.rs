@@ -1,5 +1,5 @@
 //! The machines of the page: how one is added, and `web-machines.json` with the key of this
-//! computer for each of them and the address that worked last.
+//! computer for each of them, the address that worked last, and the way over SSH.
 
 use std::iter;
 use std::time::Duration;
@@ -23,7 +23,8 @@ pub struct Machine {
     /// 16 letters or digits, the name in the addresses of the page.
     pub id: String,
     pub name: String,
-    /// SHA-256 of its certificate, base64url.
+    /// SHA-256 of its certificate, base64url. Empty while it is only known over SSH and has not
+    /// said it.
     pub fingerprint: String,
     /// `host:port`, in the order to try them.
     pub hosts: Vec<String>,
@@ -33,10 +34,16 @@ pub struct Machine {
     pub key: String,
     /// The address that worked last.
     pub last: Option<String>,
+    /// Where SSH reaches it, such as `me@box:2222`.
+    #[serde(default)]
+    pub ssh: Option<String>,
     /// It let this computer in without pairing. It keeps nothing about that, so it is asked the
     /// same way each time.
     #[serde(default)]
     pub joined: bool,
+    /// The user has said that it is not the machine of the list that it says to be over SSH.
+    #[serde(default)]
+    pub apart: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -51,11 +58,22 @@ struct Data {
 impl Machine {
     /// What the page gets to know. Never the key.
     pub fn public(&self) -> Value {
-        let mut known = json!({ "id": self.id, "name": self.name, "hosts": self.hosts });
+        let mut known = json!({ "id": self.id, "name": self.name });
+        if !self.hosts.is_empty() {
+            known["hosts"] = json!(self.hosts);
+        }
+        if let Some(ssh) = &self.ssh {
+            known["ssh"] = json!(ssh);
+        }
         if self.joined {
             known["joined"] = json!(true);
         }
         known
+    }
+
+    /// Whether it has proved that it has this certificate: only then there is a key for it.
+    fn has_shown(&self, fingerprint: &str) -> bool {
+        !self.key.is_empty() && self.fingerprint == fingerprint
     }
 
     /// The address that worked last first, then the others.
@@ -117,7 +135,9 @@ pub async fn pair(server: &Server, link: &str) -> Result<Machine, NotPaired> {
         device: connected.welcome.device,
         key,
         last: Some(connected.host),
+        ssh: None,
         joined: false,
+        apart: false,
     };
     server.store.keep_machine(machine).map_err(NotPaired::State)
 }
@@ -171,13 +191,15 @@ pub async fn join(server: &Server, host: &str) -> Result<Machine, NotPaired> {
         device: welcome.device,
         key,
         last: Some(connected.host),
+        ssh: None,
+        apart: false,
     };
     server.store.keep_machine(machine).map_err(NotPaired::State)
 }
 
 /// The key that the entry has, or a new one.
 fn key_for(known: Option<&Machine>) -> Result<String, NotPaired> {
-    match known {
+    match known.filter(|known| !known.key.is_empty()) {
         Some(known) => Ok(known.key.clone()),
         None => dial::new_key().map_err(NotPaired::Refused),
     }
@@ -252,23 +274,37 @@ impl Store {
         self.machines_file(|machines| machines.iter().find(|one| one.id == id).cloned())
     }
 
+    /// The one with this certificate that has shown it, so not one that only said so over SSH.
     pub fn machine_with(&self, fingerprint: &str) -> Result<Option<Machine>, String> {
         self.machines_file(|machines| {
             let mut all = machines.iter();
-            all.find(|one| one.fingerprint == fingerprint).cloned()
+            all.find(|one| one.has_shown(fingerprint)).cloned()
         })
     }
 
-    /// Adds a machine, which gets an ID. One that is added again keeps its entry, with its ID
-    /// and its name.
+    /// Another one than `id` with this certificate, also when it only said so.
+    pub fn other_with(&self, id: &str, fingerprint: &str) -> Result<Option<Machine>, String> {
+        self.machines_file(|machines| {
+            let mut all = machines.iter();
+            // Two that have not said theirs are not the same one.
+            all.find(|one| {
+                !fingerprint.is_empty() && one.fingerprint == fingerprint && one.id != id
+            })
+            .cloned()
+        })
+    }
+
+    /// Adds a machine, which gets an ID. One that is added again keeps its entry, with its ID,
+    /// its name and its way over SSH.
     pub fn keep_machine(&self, machine: Machine) -> Result<Machine, String> {
         self.machines_file(|machines| {
             let mut all = machines.iter_mut();
-            match all.find(|one| one.fingerprint == machine.fingerprint) {
+            match all.find(|one| one.has_shown(&machine.fingerprint)) {
                 Some(known) => {
                     *known = Machine {
                         id: known.id.clone(),
                         name: known.name.clone(),
+                        ssh: machine.ssh.or_else(|| known.ssh.clone()),
                         ..machine
                     };
                     known.clone()
@@ -281,6 +317,64 @@ impl Store {
                     machines.push(machine.clone());
                     machine
                 }
+            }
+        })
+    }
+
+    /// Adds a machine that SSH reaches at `destination`, unless there is one.
+    pub fn add_ssh(&self, destination: &str, name: &str) -> Result<Machine, String> {
+        self.machines_file(|machines| {
+            let mut all = machines.iter();
+            if let Some(known) = all.find(|one| one.ssh.as_deref() == Some(destination)) {
+                return known.clone();
+            }
+            let machine = Machine {
+                id: new_id(),
+                name: name.to_owned(),
+                fingerprint: String::new(),
+                hosts: Vec::new(),
+                device: String::new(),
+                key: String::new(),
+                last: None,
+                ssh: Some(destination.to_owned()),
+                joined: false,
+                apart: false,
+            };
+            machines.push(machine.clone());
+            machine
+        })
+    }
+
+    /// Notes the certificate that a machine named over SSH. When another entry has it, that one
+    /// gets the way over SSH, this one is gone, and the ID of the other one is returned. The user has
+    /// to agree to that before, see [`crate::ssh::is_same`].
+    pub fn seen_over_ssh(&self, id: &str, fingerprint: &str) -> Result<Option<String>, String> {
+        self.machines_file(|machines| {
+            let index = machines.iter().position(|one| one.id == id)?;
+            // With a key, the certificate is pinned, and a program over SSH cannot change that.
+            let one = &machines[index];
+            if fingerprint.is_empty() || !one.key.is_empty() || one.apart {
+                return None;
+            }
+            let mut others = machines.iter();
+            let other = others.position(|one| one.id != id && one.fingerprint == fingerprint);
+            let Some(other) = other else {
+                fingerprint.clone_into(&mut machines[index].fingerprint);
+                return None;
+            };
+            machines[other].ssh = machines[index].ssh.clone();
+            let to = machines[other].id.clone();
+            machines.remove(index);
+            Some(to)
+        })
+    }
+
+    /// The user does not take it for the machine that it says to be.
+    pub fn keep_apart(&self, id: &str) -> Result<(), String> {
+        self.machines_file(|machines| {
+            if let Some(one) = machines.iter_mut().find(|one| one.id == id) {
+                one.apart = true;
+                one.fingerprint.clear();
             }
         })
     }

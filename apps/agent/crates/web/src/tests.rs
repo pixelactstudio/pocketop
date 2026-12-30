@@ -77,10 +77,13 @@ pub const PATIENT: Times = Times {
     code: LONG,
     recheck: LONG,
     dial: LONG,
+    ssh: LONG,
+    ask: LONG,
 };
 
-/// Without the Tailscale of who runs the tests.
+/// Without the SSH and the Tailscale of who runs the tests.
 fn keep_inside(server: &mut Server) {
+    server.ssh = ("false".into(), Vec::new());
     server.tailnet = Arc::new(Vec::new);
 }
 /// Says who it is, then returns every line, and ends at a request for `why`.
