@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { AlertRule } from '@pocketop/protocol';
 import { healthNow, stateText } from '@pocketop/client/alerting.ts';
 import { clean, cleanText } from '@pocketop/client/check.ts';
-import { testsOf } from '@pocketop/client/condition.ts';
+import { asksFailing, testsOf } from '@pocketop/client/condition.ts';
 import { since } from '@pocketop/client/format.ts';
 import { fine, type Nearness } from '@pocketop/client/health.ts';
 import { watchedWords } from '@pocketop/client/measures.ts';
@@ -109,7 +109,7 @@ function Rule({ nearness }: { nearness: Nearness }) {
   const { name, when } = rule.settings;
   const { title, which } = watchedWords(nearness);
   // That a disk is failing is true or not, which has no limit.
-  const limit = test && test.what !== 'disk.failing' && limitText(test, null, scale);
+  const limit = test && !asksFailing(test) && limitText(test, null, scale);
   const state = testsOf(when)?.state ?? null;
   return (
     <BarRow

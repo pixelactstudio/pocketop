@@ -40,7 +40,15 @@ export function RuleHistory(props: Props) {
   const watched = targetOf(props.form);
   if (!watched) return null;
   if (startsOf(watched.what)) return <Starts {...props} watched={watched} />;
-  if (watched.what.startsWith('process')) return <Processes rule={props.rule} />;
+  if (watched.what.startsWith('process')) {
+    return (
+      <HasFired rule={props.rule}>
+        <Note>The history has no numbers for processes, so it cannot say how often this rule would have fired. The rule works all the same.</Note>
+      </HasFired>
+    );
+  }
+  // A graph of what is only true or not shows nothing.
+  if (watched.what === 'disk.failing') return <HasFired rule={props.rule} />;
   return <Numbers {...props} watched={watched} />;
 }
 
@@ -208,12 +216,9 @@ function Starts({ form, watched }: Props & { watched: Target }) {
   );
 }
 
-/** The history has no numbers for processes, so this says when the rule did fire. */
-function Processes({ rule }: { rule: AlertRule | null }) {
+/** For what the history has no graph of: when the rule did fire. */
+function HasFired({ rule, children }: { rule: AlertRule | null; children?: ReactNode }) {
   const { connection, state } = useScreen();
-  const note = (
-    <Note>The history has no numbers for processes, so it cannot say how often this rule would have fired. The rule works all the same.</Note>
-  );
   const asked = useAsk(
     `fired ${rule?.settings.name ?? ''}`,
     async () => {
@@ -222,14 +227,14 @@ function Processes({ rule }: { rule: AlertRule | null }) {
     },
     { every: AGAIN },
   );
-  if (!rule || !asked.data) return note;
+  if (!rule || !asked.data) return children;
   const { range, events } = asked.data;
   const fired = pastAlerts(events, state.alerts).filter((one) => one.rule === rule.settings.name && (one.to ?? range.to) > range.from);
   return (
     <>
       <Said name="Fired" number={String(fired.length)} unit={times(fired.length, DAYS)} />
       <Fired range={range} fired={fired} severity={rule.settings.severity} label={`It fired ${fired.length} times`} />
-      {note}
+      {children}
     </>
   );
 }

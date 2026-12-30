@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { AlertRule, RuleSettings } from '@pocketop/protocol';
 
-import { EMPTY } from './condition.ts';
+import { EMPTY, watch } from './condition.ts';
 import { formOf, withSimple } from './rules.ts';
 import { limitText, moreLine, nameOf, nowText, ruleLine, ruleSentence, ruleShort, sentenceOf } from './sentence.ts';
 
@@ -88,6 +88,15 @@ test('the words of a form', () => {
   assert.equal(
     words(formOf(rule('service failed', { lasting: '5m' }).settings)),
     'When any service has failed for 5 min send a warning to the usual receivers',
+  );
+  const failing = 'When a disk says that it is failing for 1 min send a critical to the usual receivers';
+  assert.equal(words(formOf(rule('disk.failing > 0', { lasting: '1m', severity: 'critical' }).settings)), failing);
+  const chosen = withSimple(watch({ ...EMPTY, compare: '<', number: '5' }, 'disk.failing'));
+  assert.equal(chosen.when, 'disk.failing > 0');
+  assert.equal(words({ ...formOf(null), ...chosen, lasting: '1m', severity: 'critical' }), failing);
+  assert.equal(
+    words(formOf(rule('disk.failing < 1', { lasting: '1m' }).settings)),
+    'When the failing, 1 or 0, of a disk is below 1 for 1 min send a warning to the usual receivers',
   );
   const text = formOf(rule('temperature.celsius > 97 and temperature.celsius < 120', { lasting: '15m' }).settings);
   assert.equal(words(text), 'for 15 min send a warning to the usual receivers');
