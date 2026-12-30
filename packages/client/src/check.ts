@@ -485,6 +485,7 @@ export const isStatus = object<Omit<Status, 'addresses'> & { addresses: string[]
   address: optional(string),
   addresses: optional(array(string, 1000)),
   problems: array(string, 100),
+  fingerprint: optional(string),
   utcOffset: optional(number),
   update: optional(string),
 });

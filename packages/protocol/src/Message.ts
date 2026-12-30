@@ -15,4 +15,8 @@ agent: boolean,
 /**
  * Why the agent cannot be used, when it is there but does not work.
  */
-problem: string | null, };
+problem: string | null, 
+/**
+ * See [`LEVEL`]. Missing from an older version.
+ */
+level: number | null, };

@@ -155,6 +155,11 @@ impl Remote {
         self.shared.copy.clone()
     }
 
+    /// SHA-256 of the certificate, base64url.
+    pub fn fingerprint(&self) -> String {
+        encode(&self.shared.identity.fingerprint)
+    }
+
     /// The networks that a device could be paired for right now, the best one first.
     pub fn networks(&self) -> Result<Vec<PairingNetwork>, String> {
         let network = |name: &str, interface: &Interface| PairingNetwork {

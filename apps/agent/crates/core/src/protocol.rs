@@ -84,6 +84,9 @@ wire! {
         pub addresses: Vec<String>,
         /// What is missing and why, such as network use per process without permission.
         pub problems: Vec<String>,
+        /// SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+        /// when access for devices is off, and from an older agent.
+        pub fingerprint: Option<String>,
         /// Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
         /// follow it. Missing when the machine does not know, and from an older agent.
         pub utc_offset: Option<i32>,
@@ -582,6 +585,8 @@ pub enum Message {
         agent: bool,
         /// Why the agent cannot be used, when it is there but does not work.
         problem: Option<String>,
+        /// See [`LEVEL`]. Missing from an older version.
+        level: Option<u32>,
     },
 }
 

@@ -145,7 +145,7 @@ that is missing in `permissions` is one that this agent does not know, and count
 | 6 | The request `whyAt` |
 | 7 | The metrics `battery.health_percent` and `battery.cycles` |
 | 8 | The metrics `disk.failing` and `disk.wear_percent` |
-| 9 | The message `join`, and `hosts` in `welcome`. The right `invite`, with the requests `devices`, `revoke` and `pair`. `networks` of `pair` |
+| 9 | The message `join`, and `hosts` in `welcome`. The right `invite`, with the requests `devices`, `revoke` and `pair`. `networks` of `pair`. `fingerprint` in `status` |
 
 A field that is missing in an answer is one that this agent does not know. So an agent without
 `utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when
