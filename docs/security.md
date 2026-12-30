@@ -320,7 +320,8 @@ itself. Besides your machines, it talks only to two others, and each has its swi
 ## The helper
 
 The agent talks to the network, so it cannot end processes or restart services itself. A second, very
-small service does that. It is only there after `pocketop install --helper`.
+small service does that. It is only there after `pocketop install --helper`, or after you say yes when
+`pocketop pair` or `pocketop devices` asks for it.
 
 The helper only listens to the agent, and checks each request again. It refuses:
 

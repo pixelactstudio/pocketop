@@ -291,7 +291,9 @@ Giving rights takes an administrator, because otherwise any program you run coul
 rights. On Linux and macOS, the commands start `sudo` for that. On Windows, use a PowerShell that runs as
 administrator. To let a device only look again, or to revoke it, needs none.
 
-Ending processes and restarting services also needs the helper. Install it once:
+Ending processes and restarting services also needs the helper. When you give one of these rights in a
+terminal and the helper is missing, Pocketop asks whether to install it. A script is not asked, so
+install it there once:
 
 ```sh
 sudo pocketop install --helper

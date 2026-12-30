@@ -187,6 +187,7 @@ pub async fn pair(networks: Vec<String>, permissions: Permissions, enable: bool)
         permissions
     };
 
+    offer_helper(&mut agent, permissions).await?;
     let known = devices(&mut agent).await?;
     let request = Request::Pair {
         route: None,
@@ -294,6 +295,7 @@ async fn set_rights(agent: &mut Client, device: &Device, permissions: Permission
         device: device.id.clone(),
         permissions,
     };
+    offer_helper(agent, permissions).await?;
     call_or_elevate(agent, request, &again).await?;
     println!("{} may now: {}.", clean(&device.name), allowed(permissions));
     mention_helper(permissions);
@@ -500,8 +502,38 @@ fn pair_command(networks: &[String], permissions: Permissions) -> Vec<String> {
     command
 }
 
+fn lacks_helper(permissions: Permissions) -> bool {
+    (permissions.kill || permissions.services) && !install::has_helper()
+}
+
+/// Before the rights are given, because the agent restarts and forgets a code to pair with. Who is
+/// no administrator yet gets the question after `sudo`.
+async fn offer_helper(agent: &mut Client, permissions: Permissions) -> Result {
+    if !lacks_helper(permissions) || !prompt::can_ask() || !install::can_add_helper() {
+        return Ok(());
+    }
+    let mut answers = [
+        simple(
+            "Yes",
+            "a small service with full rights, only for these two",
+        ),
+        simple("No", "these rights do nothing until it is there"),
+    ];
+    let question = "Ending processes and restarting services needs the helper. Install it now?";
+    if prompt::one(question, &mut answers)?.ok_or(STOPPED)? == 0 {
+        install::add_helper()?;
+        *agent = connect().await?;
+    }
+    Ok(())
+}
+
 fn mention_helper(permissions: Permissions) {
-    if (permissions.kill || permissions.services) && !install::has_helper() {
+    if !lacks_helper(permissions) {
+        return;
+    }
+    if cfg!(target_os = "macos") {
+        println!("It cannot end processes or restart services: there is no helper for macOS.");
+    } else {
         println!(
             "It cannot end processes or restart services until the helper is installed. {}",
             install::advice("install --helper")

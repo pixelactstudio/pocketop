@@ -12,6 +12,7 @@ mod system;
 use std::env;
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 pub use system::*;
 
@@ -23,7 +24,6 @@ use crate::Result;
 #[cfg(unix)]
 fn turn_off_page(user: u32) {
     use std::os::unix::process::CommandExt;
-    use std::process::Command;
 
     let by_hand = if cfg!(target_os = "macos") {
         "launchctl bootout gui/$(id -u)/dev.pocketop.web; rm \
@@ -104,13 +104,39 @@ pub fn elevate(reason: &str, command: &[String]) -> Box<dyn std::error::Error> {
         if let Ok(program) = env::current_exe() {
             println!("This needs sudo, because {reason}.");
             // Only returns when there is no sudo.
-            let _ = std::process::Command::new("sudo")
-                .arg(program)
-                .args(command)
-                .exec();
+            let _ = Command::new("sudo").arg(program).args(command).exec();
         }
     }
     format!("{reason}. {}", advice(&command.join(" "))).into()
+}
+
+/// Whether [`add_helper`] can work: as an administrator, and for the agent of the system.
+pub fn can_add_helper() -> bool {
+    !cfg!(target_os = "macos")
+        && installed()
+        && env::var_os("POCKETOP_SOCKET").is_none()
+        && pocketop_ipc::am_admin()
+}
+
+/// Installs the helper next to the agent, which restarts the agent.
+pub fn add_helper() -> Result {
+    println!("Installing the helper.");
+    // The program of the agent, so that its version stays. Its steps would only distract here, and
+    // errors still show.
+    let status = Command::new(program_of_agent()?)
+        .args(["install", "--helper"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status();
+    if !status.is_ok_and(|status| status.success()) {
+        return Err(format!(
+            "the helper could not be installed, so no rights were given. {}",
+            advice("install --helper")
+        )
+        .into());
+    }
+    println!("The helper is installed.");
+    Ok(())
 }
 
 /// The command that updates this program, when it came from a package manager, and the one for the

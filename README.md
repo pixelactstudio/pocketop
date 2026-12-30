@@ -185,7 +185,8 @@ pocketop telemetry off
 - A paired device proves who it is with its own key every time, before the agent sends anything.
   It may only look, until an administrator permits more. Every action is recorded.
 - Ending processes and restarting services from a device takes a second, very small service with
-  full rights. It only exists if you install it with `pocketop install --helper`.
+  full rights. It only exists if you say yes to it when you give such a right, or run
+  `pocketop install --helper`.
 
 [docs/protocol.md](docs/protocol.md) describes how devices connect, and
 [docs/how-it-works.md](docs/how-it-works.md) how everything else does. If you find a hole,
