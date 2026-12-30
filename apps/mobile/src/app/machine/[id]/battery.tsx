@@ -111,12 +111,6 @@ function Now() {
         )}
       </Groups>
       <Sheet>
-        {programs.length > 0 ? (
-          <View>
-            <SectionTitle title="Using it now" link={{ label: `All ${count(processes)}`, onPress: all }} />
-            <ProgramRows programs={byUse(programs, 'cpu').slice(0, 4)} old={old} />
-          </View>
-        ) : null}
         {battery.health === null && battery.cycles === null ? null : (
           <View>
             <SectionTitle title="Capacity" />
@@ -124,6 +118,12 @@ function Now() {
             {battery.cycles === null ? null : <FactRow name="Charge cycles" value={count(battery.cycles)} />}
           </View>
         )}
+        {programs.length > 0 ? (
+          <View>
+            <SectionTitle title="Using it now" link={{ label: `All ${count(processes)}`, onPress: all }} />
+            <ProgramRows programs={byUse(programs, 'cpu').slice(0, 4)} old={old} />
+          </View>
+        ) : null}
         <Recorded />
       </Sheet>
     </>
