@@ -17,7 +17,7 @@ const STATE_DIR: &str = "/usr/local/var/pocketop";
 const SERVICE: &str = "system/dev.pocketop.agent";
 const PLIST: &str = "/Library/LaunchDaemons/dev.pocketop.agent.plist";
 
-pub fn install(helper: bool) -> Result {
+pub fn install(helper: bool, owner: Option<&str>) -> Result {
     if helper {
         return Err("there is no helper for macOS".into());
     }
@@ -26,12 +26,24 @@ pub fn install(helper: bool) -> Result {
     } else {
         "install"
     })?;
-    let user: u32 = std::env::var("SUDO_UID")
-        .ok()
-        .and_then(|id| id.parse().ok())
-        .filter(|id| *id != 0)
-        .ok_or("run this with sudo from your own account. The agent will run as you")?;
-    let name = output("/usr/bin/id", &["-un", &user.to_string()])?;
+    // `--owner` wins. Without it, whoever upgrades must not take the agent over.
+    let current = fs::read_to_string(PLIST).ok();
+    let user: u32 = match owner.or_else(|| owner_in(current.as_deref()?)) {
+        // By name or number. `id` fails when there is no such user.
+        Some(user) => output("/usr/bin/id", &["-u", "--", user])?.parse()?,
+        None => std::env::var("SUDO_UID")
+            .ok()
+            .and_then(|id| id.parse().ok())
+            .unwrap_or(0),
+    };
+    if user == 0 {
+        return Err(
+            "the agent runs as a user, not as root. Run this with sudo from your own \
+             account, or name a user with --owner"
+                .into(),
+        );
+    }
+    let name = output("/usr/bin/id", &["-un", "--", &user.to_string()])?;
 
     let running = std::env::current_exe()?.canonicalize()?;
     let running = running
@@ -60,6 +72,11 @@ pub fn install(helper: bool) -> Result {
     }
     if create_directory(STATE_DIR)? {
         lchown(STATE_DIR, Some(user), None)?;
+    }
+    if owner.is_some() {
+        // What a former owner left behind. `-P` follows no links.
+        let id = user.to_string();
+        output("/usr/sbin/chown", &["-R", "-P", &id, CONFIG_DIR, STATE_DIR])?;
     }
     fs::write(PLIST, plist(&name, &program))?;
     let _ = output("/bin/launchctl", &["bootout", SERVICE]);
@@ -172,6 +189,12 @@ pub fn has_helper() -> bool {
 
 pub fn log() -> &'static str {
     "/usr/local/var/pocketop/agent.log"
+}
+
+/// Whom the agent runs as.
+fn owner_in(plist: &str) -> Option<&str> {
+    let (_, rest) = plist.split_once("<key>UserName</key><string>")?;
+    Some(rest.split_once("</string>")?.0)
 }
 
 fn plist(user: &str, program: &str) -> String {

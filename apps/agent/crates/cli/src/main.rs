@@ -42,6 +42,11 @@ enum Command {
         /// Also install the helper that lets paired devices end processes and restart services
         #[arg(long)]
         helper: bool,
+        /// Who may use the agent, by name or number, instead of whoever runs this. For scripts and
+        /// root shells
+        #[arg(long, value_name = "USER")]
+        #[cfg_attr(windows, arg(hide = true))]
+        owner: Option<String>,
     },
     /// Ask the questions of the first start again: containers, look, alerts and phone
     Setup {
@@ -340,8 +345,8 @@ fn run(cli: Cli) -> Result {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     }
     match command {
-        Command::Install { helper } => {
-            install::install(helper)?;
+        Command::Install { helper, owner } => {
+            install::install(helper, owner.as_deref())?;
             client::run(telemetry::mention())
         }
         Command::Setup { docker } => setup::run(docker),
