@@ -12,6 +12,12 @@ const REASONS: Record<string, string> = {
   revoked: 'The machine does not know this browser any more. Add it again.',
   version:
     'This app and Pocketop on the machine do not speak the same version. Update both, then try again.',
+  stranger:
+    'The machine lets only paired devices in. Run “pocketop devices trust” on it to let your own devices look, or pair with “pocketop pair”.',
+  ssh: 'SSH to the machine did not work.',
+  sshLogin: 'SSH did not let you in: the password was wrong, no key was accepted, or the question was closed.',
+  sshMissing: 'Pocketop is not installed on the machine that SSH reached. Install it there, then try again.',
+  moved: 'This is the same machine as another one in the list, which now has this way too.',
   // The connection failed.
   certificate:
     'Something else answers at this address: its certificate is not the one from the pairing. If Pocketop was installed again on the machine, remove it here and pair again.',
@@ -29,5 +35,6 @@ export function explain(reason: string): string {
 
 /** Trying again does not help until the user does something. */
 export function isFinal(reason: string): boolean {
-  return ['unknown', 'signature', 'version', 'key', 'revoked'].includes(reason) || !Object.hasOwn(REASONS, reason);
+  const final = ['unknown', 'signature', 'version', 'key', 'revoked', 'stranger', 'sshLogin', 'sshMissing', 'moved'];
+  return final.includes(reason) || !Object.hasOwn(REASONS, reason);
 }

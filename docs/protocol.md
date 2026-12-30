@@ -37,6 +37,19 @@ pocketop://pair?v=1&h=100.64.0.7:7677&f=<fingerprint>&c=<code>&n=<machine name>
 Only letters, digits, `-`, `.`, `_`, `~` and the `:` in `h` are not percent-encoded, so an IPv6
 address looks like this: `h=%5Bfd7a:115c:a1e0::7%5D:7677`. The QR code shows the same text.
 
+One link can have several machines, with one `m` for each:
+
+```text
+pocketop://pair?v=2&m=<fingerprint>,<code>,<host>;<host>,<name>&m=…
+```
+
+Each `m` is percent-encoded as a whole, as by `encodeURIComponent`, except that `:`, `,` and `;` stay
+as they are. So a name with a space looks like this: `m=<fingerprint>,<code>,100.64.0.7:7677,my%20box`.
+The first three commas end the fingerprint, the code and the addresses, so only the name can have more.
+A link has at most 64 machines, each with at most 8 addresses. The app and the page of `pocketop web`
+make such a link for several machines, and both read both versions.
+A link for one machine is always `v=1`.
+
 ## Proving who you are
 
 Each device has its own ECDSA P-256 key. On Android it lives in the Keystore and cannot be
