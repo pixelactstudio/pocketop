@@ -85,7 +85,7 @@ test('curves become samples', () => {
 });
 
 test('battery and sizes beside another size', () => {
-  const battery = { percent: 64, state: 'discharging' as const, watts: null, secondsLeft: 12_000 };
+  const battery = { percent: 64, state: 'discharging' as const, watts: null, secondsLeft: 12_000, health: null, cycles: null };
   assert.equal(batteryWords(battery), '3 h 20 min left');
   assert.equal(batteryWords({ ...battery, state: 'full' }), 'Full');
   assert.equal(inUnit(1.5 * 1024 ** 3, 'GB'), '1.5');

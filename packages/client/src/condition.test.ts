@@ -9,7 +9,7 @@ const agent = new URL('../../../apps/agent/crates/', import.meta.url);
 test('knows everything that the agent can watch', () => {
   const metrics = readFileSync(new URL('core/src/metric.rs', agent), 'utf8').split('metrics! {\n')[1]!;
   const names = [...metrics.split('\n}')[0]!.matchAll(/ = "([\w.]+)"/g)].map(([, name]) => name!);
-  assert.equal(names.length, 24);
+  assert.equal(names.length, 26);
   const processes = ['process.cpu_percent', 'process.memory_bytes', 'process.memory_percent'];
   const states = ['process stopped', 'service failed', 'service stopped', 'container stopped'];
   assert.deepEqual(WATCHED.map(({ name }) => name).sort(), [...names, ...processes, ...states].sort());
@@ -127,5 +127,6 @@ test('an older agent cannot watch everything', () => {
   const names = watchable(1).map(({ name }) => name);
   assert.ok(!names.includes('fan.rpm') && names.includes('cpu.load'));
   assert.ok(!watchable(3).some(({ name }) => name === 'disk.busy_percent'));
-  assert.equal(watchable(4).length, WATCHED.length);
+  assert.ok(!watchable(6).some(({ name }) => name === 'battery.cycles'));
+  assert.equal(watchable(7).length, WATCHED.length);
 });

@@ -3,4 +3,4 @@
 /**
  * A number the machine reports. One metric can have several readings, one per label.
  */
-export type Metric = "cpu.used_percent" | "cpu.core_used_percent" | "cpu.load" | "cpu.watts" | "memory.used_percent" | "memory.used_bytes" | "swap.used_percent" | "disk.used_percent" | "disk.free_bytes" | "disk.read_rate" | "disk.write_rate" | "disk.busy_percent" | "disk.inodes_used_percent" | "network.down_rate" | "network.up_rate" | "temperature.celsius" | "gpu.used_percent" | "gpu.memory_used_percent" | "gpu.celsius" | "gpu.watts" | "fan.rpm" | "battery.percent" | "battery.watts" | "battery.discharging";
+export type Metric = "cpu.used_percent" | "cpu.core_used_percent" | "cpu.load" | "cpu.watts" | "memory.used_percent" | "memory.used_bytes" | "swap.used_percent" | "disk.used_percent" | "disk.free_bytes" | "disk.read_rate" | "disk.write_rate" | "disk.busy_percent" | "disk.inodes_used_percent" | "network.down_rate" | "network.up_rate" | "temperature.celsius" | "gpu.used_percent" | "gpu.memory_used_percent" | "gpu.celsius" | "gpu.watts" | "fan.rpm" | "battery.percent" | "battery.watts" | "battery.discharging" | "battery.health_percent" | "battery.cycles";

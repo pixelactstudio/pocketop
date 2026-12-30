@@ -1,7 +1,7 @@
 // Battery: how full it is and until when it lasts, what goes in or out, and what was recorded.
 import { batteryEnd, batterySince, batteryTimes } from '@pocketop/client/battery.ts';
 import { gaps } from '@pocketop/client/events.ts';
-import { clock, cores, power, share, span } from '@pocketop/client/format.ts';
+import { clock, cores, count, power, share, span } from '@pocketop/client/format.ts';
 import { samplesOf } from '@pocketop/client/measures.ts';
 import { byUse } from '@pocketop/client/programs.ts';
 import { niceTop } from '@pocketop/client/series.ts';
@@ -15,6 +15,7 @@ import { Icon } from '../parts.tsx';
 import { RecordedGraph } from '../parts/graph.tsx';
 import { programsOf } from '../parts/live-data.ts';
 import { Section } from '../parts/page.tsx';
+import { Facts } from '../parts/rows.tsx';
 import { Beside, Figure, Head } from '../parts/stage.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { useAsk, useWatch } from '../use.ts';
@@ -139,6 +140,16 @@ export default function Battery() {
             </ul>
           </Section>
         ) : null}
+        {battery.health === null && battery.cycles === null ? null : (
+          <Section title="Capacity">
+            <Facts
+              rows={[
+                battery.health !== null && ['Holds', `${share(battery.health)} of its original capacity`],
+                battery.cycles !== null && ['Charge cycles', count(battery.cycles)],
+              ]}
+            />
+          </Section>
+        )}
         <Using programs={busy} value={(program) => <b>{cores(program.cpu)}</b>} processes={live.processes.length} />
       </div>
       <Recorded

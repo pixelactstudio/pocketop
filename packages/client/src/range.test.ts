@@ -82,7 +82,7 @@ test('kWh from watts', () => {
 });
 
 test('where the battery ends', () => {
-  const battery = { percent: 64, state: 'discharging' as const, watts: 11.4, secondsLeft: 12_000 };
+  const battery = { percent: 64, state: 'discharging' as const, watts: 11.4, secondsLeft: 12_000, health: null, cycles: null };
   assert.deepEqual(batteryLine(battery, 1000), [
     { time: 1000, value: 64 },
     { time: 12_001_000, value: 0 },

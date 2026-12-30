@@ -98,6 +98,7 @@ pub fn amount(quantity: Quantity, value: f64) -> String {
         Unit::Celsius => format!("{value:.0} °C"),
         Unit::Watts => format!("{value:.0} W"),
         Unit::Rpm => format!("{value:.0} rpm"),
+        Unit::None if quantity == Quantity::Metric(Metric::BatteryCycles) => format!("{value:.0}"),
         Unit::None => format!("{value:.1}"),
     };
     let meaning = match quantity {
@@ -112,6 +113,8 @@ pub fn amount(quantity: Quantity, value: f64) -> String {
             Metric::NetworkUp => " up",
             Metric::GpuMemoryUsed => " of its memory used",
             Metric::BatteryCharge => " left",
+            Metric::BatteryHealth => " of its original capacity",
+            Metric::BatteryCycles => " charge cycles",
             Metric::Temperature
             | Metric::GpuTemperature
             | Metric::GpuPower
@@ -193,6 +196,11 @@ mod tests {
             "52 MB/s down"
         );
         assert_eq!(amount(Metric::DiskFree, 0.0), "0 B free");
+        assert_eq!(
+            amount(Metric::BatteryHealth, 58.0),
+            "58% of its original capacity"
+        );
+        assert_eq!(amount(Metric::BatteryCycles, 812.0), "812 charge cycles");
         assert_eq!(thing(Some("disk"), "disk", "/home"), "Disk /home");
         assert_eq!(thing(Some("CPU core"), "cpu", "3"), "CPU core 3");
     }

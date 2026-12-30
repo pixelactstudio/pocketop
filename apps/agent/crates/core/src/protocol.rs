@@ -25,7 +25,8 @@ pub const VERSION: u32 = 1;
 /// 4: the metrics for how busy a disk is and how many of its inodes are used.
 /// 5: the request `why`.
 /// 6: the request `whyAt`.
-pub const LEVEL: u32 = 6;
+/// 7: the metrics for how worn a battery is.
+pub const LEVEL: u32 = 7;
 
 wire! {
     /// Client to agent. Every call gets exactly one [`Message::Reply`] with the same ID.

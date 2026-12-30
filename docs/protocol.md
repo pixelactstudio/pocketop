@@ -123,6 +123,8 @@ that is missing in `permissions` is one that this agent does not know, and count
 | 3 | The requests `telemetry`, `setTelemetry` and `telemetryReport` |
 | 4 | The metrics `disk.busy_percent` and `disk.inodes_used_percent` |
 | 5 | The request `why` |
+| 6 | The request `whyAt` |
+| 7 | The metrics `battery.health_percent` and `battery.cycles` |
 
 A field that is missing in an answer is one that this agent does not know. So an agent without
 `utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when

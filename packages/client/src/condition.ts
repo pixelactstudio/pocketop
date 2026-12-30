@@ -54,6 +54,8 @@ export const WATCHED: readonly Watched[] = [
   { area: 'Battery', label: 'Charge', name: 'battery.percent', thing: 'battery' },
   { area: 'Battery', label: 'Power', name: 'battery.watts', thing: 'battery' },
   { area: 'Battery', label: 'Runs down, 1 or 0', name: 'battery.discharging', thing: 'battery' },
+  { area: 'Battery', label: 'Original capacity it holds', name: 'battery.health_percent', thing: 'battery', level: 7 },
+  { area: 'Battery', label: 'Charge cycles', name: 'battery.cycles', thing: 'battery', level: 7 },
   { area: 'Process', label: 'Stopped', name: 'process stopped', thing: 'process' },
   { area: 'Process', label: 'CPU use', name: 'process.cpu_percent', thing: 'process' },
   { area: 'Process', label: 'Memory, as a size', name: 'process.memory_bytes', thing: 'process' },

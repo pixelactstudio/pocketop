@@ -141,7 +141,7 @@ Starts the live numbers. Name what is on the screen now, and nothing else:
 | `disks` | List of `Disk` | Size, use, and what is read and written |
 | `networks` | List of `Network` | Add up only those with `physical`, or VPNs and containers count twice |
 | `temperatures` | List of `Temperature` | Every sensor. `critical` when the hardware names a limit |
-| `batteries` | List of `Battery` | Charge, state, watts and seconds left |
+| `batteries` | List of `Battery` | Charge, state, watts, seconds left, and how worn it is |
 | `gpus` | List of `Gpu` | A card that is `asleep` has no values. `programs` has the memory of the card that each program uses, when the driver tells it |
 | `processes` | `ProcessChanges` | The expensive one. Only changes arrive, see below |
 | `services` | List of `Service` | systemd units or Windows services |
@@ -297,6 +297,8 @@ Values of one or more metrics over a time, ready for a graph:
 | `gpu.celsius`, `gpu.watts` | °C, watts | Name of the card |
 | `battery.percent`, `battery.watts` | 0 to 100, watts | Number of the battery |
 | `battery.discharging` | 1 while it runs down, otherwise 0 | Number of the battery |
+| `battery.health_percent` | 0 to 100. What a full battery holds of its original capacity, where the system tells it | Number of the battery |
+| `battery.cycles` | How many charge cycles it has been through, where the battery counts them | Number of the battery |
 
 ### processesAt
 
@@ -900,6 +902,13 @@ export type Battery = {
   watts: number | null;
   /** Until empty when discharging, until full when charging. */
   secondsLeft: number | null;
+  /**
+   * How much of its original capacity a full battery still holds, as a whole number from 0 to
+   * 100. Nothing when the system does not tell.
+   */
+  health: number | null;
+  /** How many charge cycles it has been through. Nothing when the battery does not count them. */
+  cycles: number | null;
 };
 
 export type BatteryState = "charging" | "discharging" | "full" | "idle";
@@ -1198,7 +1207,9 @@ export type Metric =
   | "fan.rpm"
   | "battery.percent"
   | "battery.watts"
-  | "battery.discharging";
+  | "battery.discharging"
+  | "battery.health_percent"
+  | "battery.cycles";
 
 /**
  * Which metrics to collect. Everything is off by default, so a caller pays only for what it

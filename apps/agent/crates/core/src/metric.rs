@@ -64,6 +64,9 @@ metrics! {
     BatteryPower = "battery.watts",
     /// 1 while it runs down, otherwise 0.
     BatteryDischarging = "battery.discharging",
+    /// Percent of its original capacity that a full battery still holds.
+    BatteryHealth = "battery.health_percent",
+    BatteryCycles = "battery.cycles",
 }
 
 impl fmt::Display for Metric {
@@ -178,6 +181,12 @@ impl Snapshot {
             add(Metric::BatteryDischarging, &label, discharging.into());
             if let Some(watts) = battery.watts {
                 add(Metric::BatteryPower, &label, watts.into());
+            }
+            if let Some(health) = battery.health {
+                add(Metric::BatteryHealth, &label, health.into());
+            }
+            if let Some(cycles) = battery.cycles {
+                add(Metric::BatteryCycles, &label, cycles.into());
             }
         }
         readings

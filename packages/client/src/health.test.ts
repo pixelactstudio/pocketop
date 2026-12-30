@@ -22,7 +22,7 @@ const live = {
   memory: { total: 100, used: 61, swapTotal: 0, swapUsed: 0 },
   disks: [disk('/', 1300, 1800), disk('/srv/media', 14_900, 16_300), disk('/boot', 99, 100)],
   temperatures: [{ label: 'Processor', celsius: 61, critical: null }, { label: 'Nothing', celsius: 127, critical: null }],
-  batteries: [{ percent: 5, state: 'charging' as const, watts: null, secondsLeft: null }],
+  batteries: [{ percent: 5, state: 'charging' as const, watts: null, secondsLeft: null, health: null, cycles: null }],
   processes: [process('ffmpeg', 610, 6), process('ollama', 90, 22)],
   services: [
     { name: 'ssh.service', state: 'running' } as Service,
