@@ -1,5 +1,5 @@
-// The three dots of a machine, and what holding its row opens: rename, connect again, about, and
-// remove, which asks first.
+// The three dots of a machine, and what holding its row opens: rename, connect again, about, show it
+// on another device, and remove, which asks first.
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert } from 'react-native';
@@ -33,7 +33,7 @@ export function MachineMenu({ visible, onClose }: { visible: boolean; onClose: (
     onClose();
     setAsking(false);
   };
-  const open = (pathname: '/machine/[id]/edit' | '/machine/[id]/about') => {
+  const open = (pathname: '/machine/[id]/edit' | '/machine/[id]/about' | '/settings/share') => {
     close();
     router.push({ pathname, params: { id: machine.fingerprint } });
   };
@@ -74,6 +74,7 @@ export function MachineMenu({ visible, onClose }: { visible: boolean; onClose: (
             }}
           />
           <ListRow icon="info" title="About this machine" onPress={() => open('/machine/[id]/about')} />
+          <ListRow icon="share" title="Show on another device" onPress={() => open('/settings/share')} />
           {arranged ? (
             <ListRow
               icon="drag"
