@@ -84,10 +84,18 @@ There is one kind of login. Whoever has it may look, read logs, end processes, r
 alert rules, receivers, quiet hours, what is recorded and usage data, and add, rename and remove machines.
 So give a link only to people whom you would let use your computer.
 
-A login does not end by time, also not when `pocketop web` starts again. It ends with **Sign out** in the
-page, which also closes its open connections, or when its file is deleted. The file keeps 50 logins, and
-a new one pushes out the one that was not used for the longest time. In a browser that is not yours, sign
-out when you are done.
+A login does not end by time, unless you set [`sign_in_lasts`](configuration.md#web) in your config file,
+such as `"30d"`. It does not end when `pocketop web` starts again. It ends with **Sign out** in the page,
+which also closes its open connections, or when its file is deleted. The file keeps 50 logins, and a new
+one pushes out the one that was not used for the longest time. In a browser that is not yours, sign out
+when you are done.
+
+With `sign_in_lasts`, the login from a link ends that long after the sign-in, however much it is used, and
+its open connections end within a minute. A change applies at once, also to who is signed in already. A
+login from before Pocketop noted the time of a sign-in counts as ended. While the config file has a
+mistake, no such login works, and the page keeps it for later. The logins of
+[your own devices without a link](#without-a-link) do not end this way, and neither does that of a link
+that you open in a browser that the server knows as yours.
 
 Your own rights stay the limit: on this computer the page can change nothing that you cannot change with
 `pocketop` yourself. Of what is recorded, it can only change the quiet hours there, because the rest takes
@@ -166,10 +174,10 @@ again by themselves. Do this when somebody else used one of your links.
 
 | Where | What |
 |---|---|
-| `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, and a random key by which a second `pocketop web` knows the first one |
+| `web.json` | Links that are not used yet and logins, only as their SHA-256 hashes, when each login signed in, and a random key by which a second `pocketop web` knows the first one |
 | `web-machines.json` | For each paired machine: its name, its addresses, the fingerprint of its certificate, and the key of this computer for it |
 | `web-always` | The port and process of the page that starts with your login |
-| `web-tailscale` | The HTTPS address at which Tailscale passes the page on, your account in Tailscale, and the addresses of this computer there |
+| `web-tailscale` | The HTTPS address at which Tailscale passes the page on, your account in Tailscale, the addresses of this computer there, and the port of the page |
 | The browser | Its login, the alerts that you ignore, and your price of electricity |
 
 The files are in `~/.local/state/pocketop` on Linux, or in `$XDG_STATE_HOME/pocketop`, in

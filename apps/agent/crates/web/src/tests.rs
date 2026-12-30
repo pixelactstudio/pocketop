@@ -11,6 +11,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use futures_util::{SinkExt, StreamExt};
+use pocketop_config::Web;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -25,6 +26,7 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 
 #[cfg(unix)]
 use crate::MAX_LIVE;
+use crate::always::lasting_port;
 use crate::store::{self, MAX_LOGINS, Store, Tailnet};
 use crate::{
     Files, MAX_CONNECTIONS, PORT, Server, Times, WHOEVER, chosen_port, hand_over, serve, way_in,
@@ -51,6 +53,8 @@ impl Drop for Directory {
     }
 }
 
+/// The config file of a [`Machine`], in its directory.
+const CONFIG: &str = "config.toml";
 const PAGE: Files = &[
     (
         "/assets/app-1.js",
@@ -70,6 +74,7 @@ pub const PATIENT: Times = Times {
     silence: LONG,
     send: LONG,
     code: LONG,
+    recheck: LONG,
     dial: LONG,
 };
 /// Says who it is, then returns every line, and ends at a request for `why`.
@@ -143,6 +148,9 @@ impl Machine {
         let address = listener.local_addr().unwrap();
         let mut server = Server::new(PAGE, dir.store(), api, address.port(), times);
         server.always = always;
+        // Not the one of who runs the tests. Without the file, all is as without a config.
+        let config = dir.0.join(CONFIG);
+        server.web = Box::new(move || Web::load_from(&config));
         let server = Arc::new(server);
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(serve(server.clone(), listener, async {
@@ -244,7 +252,9 @@ impl Machine {
         let address = listener.local_addr().unwrap();
         let api = old.server.api.clone();
         let store = old.dir.store();
-        let server = Arc::new(Server::new(PAGE, store, api, address.port(), PATIENT));
+        let mut server = Server::new(PAGE, store, api, address.port(), PATIENT);
+        server.web = Box::new(|| Ok(Web::default()));
+        let server = Arc::new(server);
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(serve(server.clone(), listener, async {
             let _ = stopped.await;
@@ -539,7 +549,7 @@ fn only_one_wins_a_race_for_a_code_and_nothing_gets_lost() {
     let tokens: Vec<_> = tokens.into_iter().flatten().collect();
     assert_eq!(tokens.len(), 1);
     let store = dir.store();
-    assert!(store.knows(&tokens[0]).unwrap());
+    assert!(store.knows(&tokens[0], None).unwrap());
     for code in codes {
         assert!(store.login(&code, LONG, false).unwrap().is_some());
     }
@@ -599,10 +609,13 @@ fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
     let content = fs::read_to_string(&file).unwrap();
     assert!(!content.contains(&code) && !content.contains(&first));
 
-    assert!(store.knows(&first).unwrap());
+    assert!(store.knows(&first, None).unwrap());
     login();
-    assert!(store.knows(&first).unwrap());
-    assert!(!store.knows(&second).unwrap(), "was used least recently");
+    assert!(store.knows(&first, None).unwrap());
+    assert!(
+        !store.knows(&second, None).unwrap(),
+        "was used least recently"
+    );
 
     #[cfg(unix)]
     for file in [store::FILE, "web.lock"] {
@@ -613,7 +626,7 @@ fn keeps_only_hashes_of_the_logins_used_last_in_a_private_file() {
     }
 
     fs::write(&file, r#"{"logins":"secret"}"#).unwrap();
-    let error = store.knows(&first).unwrap_err();
+    let error = store.knows(&first, None).unwrap_err();
     assert!(
         error.contains("is damaged") && !error.contains("secret"),
         "{error}"
@@ -668,11 +681,26 @@ async fn without_a_port_finds_the_server_that_starts_with_the_login() {
     let machine = Machine::always().await;
     let store = machine.dir.store();
     let port = machine.address.port();
-    assert_eq!(chosen_port(&store, None).await, PORT);
+    assert_eq!(chosen_port(&store, None, None).await, PORT);
+    assert_eq!(chosen_port(&store, None, Some(8)).await, 8);
     store.note_always(port);
     assert_eq!(store.noted_always(), Some((port, std::process::id())));
-    assert_eq!(chosen_port(&store, None).await, port);
-    assert_eq!(chosen_port(&store, Some(9)).await, 9);
+    // What runs goes before the config file, for `pocketop web` alone.
+    assert_eq!(chosen_port(&store, None, Some(8)).await, port);
+    assert_eq!(chosen_port(&store, Some(9), Some(8)).await, 9);
+    // For a page that starts with the login, the config file goes first.
+    for (asked, written, chosen) in [
+        (None, None, port),
+        (None, Some(8), 8),
+        (Some(9), Some(8), 9),
+    ] {
+        let found = lasting_port(&store, asked, written, "--always").await;
+        assert_eq!(found, Ok(chosen), "{asked:?} {written:?}");
+    }
+    let error = lasting_port(&store, Some(0), Some(8), "--always")
+        .await
+        .unwrap_err();
+    assert!(error.contains("--port 0"), "{error}");
 
     // What is noted can be old: nobody has the port, or the `pocketop web` of another user, or
     // one that was started in a terminal.
@@ -682,12 +710,13 @@ async fn without_a_port_finds_the_server_that_starts_with_the_login() {
     let other = Machine::always().await;
     for port in [gone, other.address.port()] {
         store.note_always(port);
-        assert_eq!(chosen_port(&store, None).await, PORT, "{port}");
+        assert_eq!(chosen_port(&store, None, None).await, PORT, "{port}");
+        assert_eq!(chosen_port(&store, None, Some(8)).await, 8, "{port}");
     }
     let terminal = Machine::new().await;
     let store = terminal.dir.store();
     store.note_always(terminal.address.port());
-    assert_eq!(chosen_port(&store, None).await, PORT);
+    assert_eq!(chosen_port(&store, None, None).await, PORT);
 }
 
 #[tokio::test]
@@ -910,6 +939,7 @@ fn note(machine: &Machine, owner: Option<&str>) {
         address: HTTPS.to_owned(),
         owner: owner.map(str::to_owned),
         own: OWN.map(|one| one.parse().unwrap()).to_vec(),
+        page: 7678,
     };
     machine.server.store.note_tailnet(&tailnet).unwrap();
 }
@@ -936,6 +966,168 @@ impl Machine {
         self.get("/api/machines", &[("Authorization", &bearer)])
             .await
     }
+}
+
+const DAY: i64 = 86_400_000;
+
+impl Machine {
+    fn config(&self, web: &str) {
+        fs::write(self.dir.0.join(CONFIG), format!("[web]\n{web}")).unwrap();
+    }
+
+    /// Changes when the token signed in, to this long before now. None takes the time away, as in
+    /// a file from before.
+    fn signed_in(&self, token: &str, ago: Option<i64>) {
+        let file = self.dir.0.join(store::FILE);
+        let mut data: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let since = data["since"].as_object_mut().unwrap();
+        match ago {
+            Some(ago) => {
+                let at = json!(pocketop_core::now() - ago);
+                since.insert(store::hash(token), at);
+            }
+            None => drop(since.remove(&store::hash(token))),
+        }
+        fs::write(file, data.to_string()).unwrap();
+    }
+
+    /// The hashes of the logins that are in the file.
+    fn logins(&self) -> Value {
+        let file = fs::read(self.dir.0.join(store::FILE)).unwrap();
+        serde_json::from_slice::<Value>(&file).unwrap()["logins"].take()
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_lasts_as_long_as_the_config_file_says() {
+    let mut machine = Machine::new().await;
+    // Not the owner, also on this computer.
+    machine.headers = vec![PASSED_ON];
+    let (token, old) = (machine.login().await, machine.login().await);
+    machine.signed_in(&token, Some(29 * DAY));
+    machine.signed_in(&old, Some(31 * DAY));
+    // Without a limit, and with `never`, the time does not matter.
+    assert_eq!(machine.list(&old).await.status, 200);
+    machine.config("sign_in_lasts = \"never\"");
+    assert_eq!(machine.list(&old).await.status, 200);
+
+    // A change applies at once. Use does not make it last longer.
+    machine.config("sign_in_lasts = \"30d\"");
+    for _ in 0..2 {
+        assert_eq!(machine.list(&token).await.status, 200);
+    }
+    let answer = machine.list(&old).await;
+    assert_eq!(
+        (answer.status, answer.json()),
+        (401, json!({ "error": "login" }))
+    );
+    // It is gone from the file, so it does not come back.
+    assert_eq!(machine.logins(), json!([store::hash(&token)]));
+    machine.config("");
+    assert_eq!(machine.list(&old).await.status, 401);
+    let (_socket, answer) = machine.welcome(&old, "this").await;
+    assert_eq!(Some(answer), denied("login"));
+
+    // A clock that was set back does not make one last longer. A little is only its correction.
+    machine.config("sign_in_lasts = \"30d\"");
+    machine.signed_in(&token, Some(-1_000));
+    assert_eq!(machine.list(&token).await.status, 200);
+    machine.signed_in(&token, Some(-DAY));
+    assert_eq!(machine.list(&token).await.status, 401);
+    assert_eq!(machine.logins(), json!([]));
+}
+
+#[tokio::test]
+async fn a_login_from_before_has_no_time() {
+    let mut machine = Machine::new().await;
+    machine.headers = vec![PASSED_ON];
+    let token = machine.login().await;
+    // As the version before wrote the file.
+    let old = json!({ "logins": [store::hash(&token)] });
+    fs::write(machine.dir.0.join(store::FILE), old.to_string()).unwrap();
+    assert_eq!(machine.list(&token).await.status, 200);
+    machine.config("sign_in_lasts = \"1y\"");
+    assert_eq!(machine.list(&token).await.status, 401);
+    assert_eq!(machine.logins(), json!([]));
+}
+
+#[tokio::test]
+async fn the_sign_in_of_the_owner_does_not_run_out() {
+    let mut machine = Machine::new().await;
+    note(&machine, Some(OWNER));
+    machine.headers = from_owner_but(&[]);
+    let token = machine.sign_in().await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    machine.config("sign_in_lasts = \"1m\"");
+    for ago in [Some(365 * DAY), None, Some(-DAY)] {
+        machine.signed_in(&token, ago);
+        assert_eq!(machine.list(&token).await.status, 200, "{ago:?}");
+    }
+}
+
+/// Closed to who signed in with a link, and as before for the owner. The page keeps its token.
+#[tokio::test]
+async fn a_broken_config_file_only_lets_the_owner_in() {
+    let mut machine = Machine::new().await;
+    note(&machine, Some(OWNER));
+    machine.headers = vec![PASSED_ON];
+    let token = machine.login().await;
+    machine.headers = from_owner_but(&[]);
+    let owner = machine.sign_in().await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for wrong in ["sign_in_lasts = \"soon\"", "port = "] {
+        machine.config(wrong);
+        assert_eq!(machine.list(&owner).await.status, 200, "{wrong}");
+        machine.headers = vec![PASSED_ON];
+        let answer = machine.list(&token).await;
+        assert_eq!(
+            (answer.status, answer.json()),
+            (500, json!({ "error": "state" })),
+            "{wrong}"
+        );
+        let (_socket, answer) = machine.welcome(&token, "this").await;
+        assert_eq!(Some(answer), denied("failed"), "{wrong}");
+        machine.headers = from_owner_but(&[]);
+    }
+    machine.config("");
+    machine.headers = vec![PASSED_ON];
+    assert_eq!(machine.list(&token).await.status, 200);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_open_connection_ends_when_its_sign_in_runs_out() {
+    let times = Times {
+        recheck: Duration::from_millis(50),
+        ..PATIENT
+    };
+    let mut machine = Machine::with(times, ECHO).await;
+    note(&machine, Some(OWNER));
+    machine.headers = vec![PASSED_ON];
+    let token = machine.login().await;
+    let (mut socket, pid) = machine.live(&token).await;
+    machine.headers = from_owner_but(&[]);
+    let owner = machine.sign_in().await.json()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut staying = machine.socket("this").await;
+    say(&mut staying, &hello(&owner)).await;
+    assert_eq!(read(&mut staying).await.unwrap()["type"], "welcome");
+    read(&mut staying).await.unwrap();
+
+    // The file changes while both are open, and nothing else happens.
+    machine.signed_in(&owner, Some(DAY));
+    machine.signed_in(&token, Some(DAY));
+    machine.config("sign_in_lasts = \"1h\"");
+    assert_eq!(read(&mut socket).await, None);
+    is_gone(pid).await;
+    say(&mut staying, r#"{"id":1,"request":{"type":"status"}}"#).await;
+    assert_eq!(read(&mut staying).await.unwrap()["id"], 1);
 }
 
 #[tokio::test]

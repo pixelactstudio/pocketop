@@ -16,14 +16,14 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Semaphore, mpsc};
-use tokio::time::{Instant, interval_at, timeout};
+use tokio::time::{Instant, interval_at, sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use crate::dial::{self, Answer, Reason};
 use crate::machines::Machine;
-use crate::{MAX_PER_MACHINE, Server, Times, http};
+use crate::{MAX_PER_MACHINE, Server, Times, http, store};
 
 /// The ID of this computer.
 pub const THIS: &str = "this";
@@ -127,14 +127,18 @@ pub async fn talk(
     let Ok(_place) = server.live.try_acquire() else {
         return deny(socket, Reason::Limit).await;
     };
-    // Until the server stops, the login is gone or the machine is removed.
+    // Until the server stops, the login is gone or has run out, or the machine is removed.
     let gone = async {
         while !*changed.borrow_and_update()
-            && matches!(server.store.knows(&token), Ok(true))
+            && matches!(server.knows(&token), Ok(true))
             && (machine == THIS || matches!(server.store.machine(machine), Ok(Some(_))))
         {
-            if changed.changed().await.is_err() {
-                break;
+            tokio::select! {
+                seen = changed.changed() => if seen.is_err() {
+                    break;
+                },
+                // Nothing says when a sign-in runs out.
+                () = sleep(times.recheck), if !token.starts_with(store::OWNER) => {}
             }
         }
     };

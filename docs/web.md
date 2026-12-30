@@ -24,6 +24,17 @@ yourself, not with `sudo`.
 | `pocketop web --link` | Also gives [a link](#who-needs-a-link), for a browser that Pocketop cannot recognise as yours |
 | `pocketop web --port <port>` | Uses another port than 7678 |
 
+To keep another port, to open no browser or to end sign-ins after a time, use the
+[`[web]` section](configuration.md#web) of your own config file, `~/.config/pocketop/config.toml`, or
+`%APPDATA%\pocketop\config.toml` on Windows:
+
+```toml
+[web]
+port = 9000             # --port wins over it
+open = false            # the same as --no-open
+sign_in_lasts = "30d"   # or "never", the default
+```
+
 No browser opens where there is no screen for it, such as over SSH. Copy the address or the link then.
 
 Without the agent, the page shows this computer live, but no history, no alerts and no network use per
@@ -50,9 +61,9 @@ the Tailscale address, also as a QR code. On macOS and Windows, `pocketop web` g
 `--link`. So does `--tailscale on` on a computer with a tag.
 
 A link signs one browser in. It works once, for five minutes, and the browser stays signed in until
-**Sign out**. Whoever opens it can do [everything the page can](#what-the-page-may-do), so give it only to
-people whom you would let use your computer. While `pocketop web` already runs, the command only gives a
-link for it.
+**Sign out**, or for as long as [`sign_in_lasts`](configuration.md#web) says. Whoever opens it can do
+[everything the page can](#what-the-page-may-do), so give it only to people whom you would let use your
+computer. While `pocketop web` already runs, the command only gives a link for it.
 
 [Security](security.md#without-a-link) says how Pocketop knows that a device is yours, and what that
 does not protect.
@@ -209,11 +220,12 @@ pocketop web --always off    # stops it and removes that
 ```
 
 It runs as you, never as root or as part of the agent. `on` also prints the address or a link, as
-`pocketop web` does. For a link later, run `pocketop web --link`. To change the port, run `--always on`
-again with `--port`.
+`pocketop web` does. For a link later, run `pocketop web --link`. To change the port, change `port` in
+[your config file](configuration.md#web) and run `--always on` again, or run it with `--port`. `--port`
+wins over the file for that run: the next `on` without it goes back to the port in the file.
 
-If Tailscale [passes the page on](#from-a-phone-or-another-computer), `off` ends that too. A new `--port`
-ends it for the old port.
+If Tailscale [passes the page on](#from-a-phone-or-another-computer), `off` ends that too. A new port ends
+it for the old one.
 
 | | What it makes | Where `Signed in: …` and errors go |
 |---|---|---|
@@ -266,8 +278,12 @@ there, with HTTPS, and [never over plain HTTP](security.md#a-proxy-in-front).
   its operator, so `sudo` runs `tailscale serve`.
 - The first time, Tailscale may show an address where you allow HTTPS for your tailnet. With HTTPS, the
   names of your computers and of your tailnet appear in public logs of certificates.
-- Tailscale takes two ports: 7678 for the short address and 7679 for the page. With `--port`, that one and
-  the next. If Tailscale already passes one of them on to something else, pick another one.
+- Tailscale takes two ports: 7678 for the short address and 7679 for the page. With another port for the
+  page, that one and the next. [`tailscale_port`](configuration.md#web) in your config file sets the second
+  one, such as 443 for an address without a number, `https://atlas.tail1234.ts.net`. If Tailscale already
+  passes one of the two on to something else, pick another one.
+- After you change a port, run `pocketop web --tailscale on` again. It takes the old ones back. A new port is
+  a new address, so a browser that needs a link needs a new one.
 
 The traffic stays in your tailnet. Everybody in the tailnet can load the page, but only your devices get
 in without a link. Whoever uses a device that is signed in to Tailscale as you gets in and can change
@@ -282,7 +298,8 @@ The [Android app](android.md) needs none of this. It connects to your machines i
   [`--tailscale on`](#from-a-phone-or-another-computer).
 - [Your own devices need no link](#who-needs-a-link). Everybody else signs in with a link, which works
   once, and can then do everything that the page can. This computer keeps only hashes of links and logins.
-  **Sign out** ends a login.
+  **Sign out** ends a login, and so does the time in [`sign_in_lasts`](configuration.md#web), if you set
+  one.
 - On a computer that you share, add `--no-open` when you get a link, and copy it yourself. Otherwise
   others can read it in the list of running programs.
 - This computer keeps a key for each paired machine, in a file that only you can read.
@@ -311,8 +328,9 @@ then, the machine still lets the key in.
 
 | It says | Do this |
 |---|---|
-| `port 7678 is used by another program` | Pick another one with `--port`. A new port is a new address, so sign in again |
-| Port 7678 is used by a `pocketop web` that is not yours | Another user runs one there, or yours runs with another `POCKETOP_STATE`. Pick another port with `--port` |
+| `port 7678 is used by another program` | Pick another one with `--port`, or `port` in [your config file](configuration.md#web). A new port is a new address, so sign in again |
+| Port 7678 is used by a `pocketop web` that is not yours | Another user runs one there, or yours runs with another `POCKETOP_STATE`. Pick another port with `--port` or in your config file |
+| The path of a `config.toml`, and what is wrong in it | Fix the file, and run the command again. Nothing was changed. `--always off` and `--tailscale off` work without that |
 | `the page does not run as root` | Run `pocketop web` without `sudo` |
 | `this program was built without the page` | Use a release, or [build](https://github.com/pixelactstudio/pocketop#build) the page first |
 | `web.json is damaged` or `web-machines.json is damaged` | Delete that file. Then run `pocketop web` again, or add your machines again |
@@ -322,7 +340,8 @@ then, the machine still lets the key in.
 | `this needs Tailscale` | [Install Tailscale](https://tailscale.com/download), sign in, and run the command again |
 | `Tailscale is not connected`, or `tailscale status --json` did not work | Open Tailscale, or run `tailscale up` |
 | `this computer has no name in your tailnet` | Turn on MagicDNS in the [DNS settings](https://login.tailscale.com/admin/dns) of the tailnet |
-| `Tailscale already passes port … on to something else` | The page needs two ports, 7678 and 7679. Pick another one with `--port`. `tailscale serve status` shows what has them |
+| `Tailscale already passes port … on to something else` | The page needs two ports, 7678 and 7679 unless you changed them. Pick another one with `--port`, or with `port` or `tailscale_port` in [your config file](configuration.md#web). `tailscale serve status` shows what has them |
+| `tailscale_port` … is the port of the page | Give [`tailscale_port`](configuration.md#web) another number than the port of the page, or remove it |
 | `Tailscale Funnel opens port … to the whole internet` | Run the command that the message names |
 | `Tailscale needs an administrator for this` | Run the commands that it prints, or run yours again in a terminal, where `sudo` can ask for the password |
 | `Tailscale does not pass port … on yet` | Allow HTTPS for your tailnet, at the address that Tailscale shows or in its DNS settings, and run the command again |
@@ -332,7 +351,7 @@ then, the machine still lets the key in.
 | The page says | Do this |
 |---|---|
 | Run `pocketop web --tailscale on` on the computer of this page | The short address reached it, but it has no HTTPS address for you. Run that command there |
-| Open Pocketop with a link | Run `pocketop web --link` and open the new link. A login counts for one address: to a browser, `localhost` and `127.0.0.1` are two, and so are two ports. If you expected to get in [without a link](#who-needs-a-link), check there, and run `pocketop web --tailscale on` again |
+| Open Pocketop with a link, or You are signed out | Run `pocketop web --link` and open the new link. A login ends after [`sign_in_lasts`](configuration.md#web), if you set it. It counts for one address: to a browser, `localhost` and `127.0.0.1` are two, and so are two ports. If you expected to get in [without a link](#who-needs-a-link), check there, and run `pocketop web --tailscale on` again |
 | This link was already used or is too old | Run `pocketop web --link` again. If you did not use it, and the terminal says `Signed in: …`, somebody else did: [end all logins](security.md#end-all-logins) |
 | Pocketop web does not answer | Run `pocketop web` on the computer again. The page comes back by itself |
 | This browser may not … | [Allow it on that machine](#another-machine). The note shows the command |

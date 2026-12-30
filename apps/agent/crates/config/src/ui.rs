@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::path::{Path, PathBuf};
-use std::{env, fs, io};
 
 use serde::Deserialize;
 
 use crate::values::set;
-use crate::{Error, Face, Period};
+use crate::{Error, Face, Period, section};
 
 /// The terminal interface.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -149,38 +149,12 @@ impl Ui {
 
     /// The settings of the current user, or those of the system when the user has none.
     pub fn load() -> Result<Self, Error> {
-        if env::var_os("POCKETOP_CONFIG").is_none()
-            && let Some(path) = Self::user_file()
-        {
-            match fs::read_to_string(&path) {
-                Ok(text) => {
-                    if let Some(ui) = Self::parse(&text).map_err(|error| inside(&path, error))? {
-                        return Ok(ui);
-                    }
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(Error::Read(path, error)),
-            }
-        }
-        Self::load_from(&crate::path())
+        section::load(Self::parse)
     }
 
     /// The settings in the file of the system.
     pub fn load_from(path: &Path) -> Result<Self, Error> {
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                let ui = Self::parse(&text).map_err(|error| inside(path, error))?;
-                Ok(ui.unwrap_or_default())
-            }
-            // It can hold secrets of the agent, so it may be closed to other users.
-            Err(error)
-                if [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied]
-                    .contains(&error.kind()) =>
-            {
-                Ok(Self::default())
-            }
-            Err(error) => Err(Error::Read(path.to_owned(), error)),
-        }
+        section::load_from(path, Self::parse)
     }
 
     /// `config.toml` of the current user.
@@ -200,16 +174,7 @@ impl Ui {
 
     /// Reads only the `[ui]` section. The rest is for the agent.
     fn parse(text: &str) -> Result<Option<Self>, Error> {
-        let file: OnlyUi =
-            toml::from_str(text).map_err(|error| Error::Invalid(error.to_string()))?;
-        let Some(ui) = file.ui else { return Ok(None) };
-        let mut problems = Vec::new();
-        ui.check(&mut problems);
-        if problems.is_empty() {
-            Ok(Some(ui))
-        } else {
-            Err(Error::Invalid(problems.join("\n")))
-        }
+        section::parse(text, |file: OnlyUi| file.ui, Self::check)
     }
 
     /// Whether the text of a config file has a `[ui]` section.
@@ -325,14 +290,6 @@ impl Overview {
                 ));
             }
         }
-    }
-}
-
-/// Several files can have this section, so say which one is wrong.
-fn inside(path: &Path, error: Error) -> Error {
-    match error {
-        Error::Invalid(text) => Error::Invalid(format!("{}:\n{text}", path.display())),
-        other => other,
     }
 }
 

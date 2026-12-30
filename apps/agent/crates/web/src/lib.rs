@@ -27,6 +27,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pocketop_config::Web;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
@@ -53,9 +54,10 @@ const MAX_PER_MACHINE: usize = 4;
 const TAKEN: Duration = Duration::from_secs(30);
 
 pub struct Options {
-    /// Without one, that of the server that starts with the login, or else [`PORT`].
+    /// `--port`. Without it, the page that starts with the login and the config file decide, see
+    /// [`chosen_port`] and [`always::lasting_port`].
     pub port: Option<u16>,
-    /// Open the page in the browser.
+    /// Open the page in the browser. `open = false` in the config file turns it off too.
     pub open: bool,
     /// Also give a link that signs one browser in, for one that is not recognised as the owner's.
     pub link: bool,
@@ -77,6 +79,8 @@ struct Times {
     send: Duration,
     /// How long a login code works.
     code: Duration,
+    /// How often a live connection looks whether its sign-in has run out.
+    recheck: Duration,
     /// To get to `welcome` of another machine, with all its addresses. Less than `request`, so
     /// that pairing still gets its answer.
     dial: Duration,
@@ -89,6 +93,7 @@ const TIMES: Times = Times {
     silence: Duration::from_secs(60),
     send: Duration::from_secs(30),
     code: Duration::from_secs(5 * 60),
+    recheck: Duration::from_secs(60),
     dial: Duration::from_secs(8),
 };
 
@@ -103,6 +108,8 @@ struct Server {
     /// Whether this is the server that starts with the login.
     always: bool,
     times: Times,
+    /// The `[web]` section as it is now, so that a change applies without a restart.
+    web: Box<dyn Fn() -> Result<Web, pocketop_config::Error> + Send + Sync>,
     /// Places for WebSockets that are logged in.
     live: Semaphore,
     /// Places for those to each other machine, by its ID.
@@ -128,10 +135,23 @@ impl Server {
             port,
             always: false,
             times,
+            web: Box::new(Web::load),
             live: Semaphore::new(MAX_LIVE),
             per_machine: Mutex::default(),
             changed: watch::Sender::new(false),
         }
+    }
+
+    /// Whether the token is a login that has not run out. Those of the owner never do. Without a
+    /// config file that says how long the others last, they do not work.
+    fn knows(&self, token: &str) -> Result<bool, String> {
+        let lasts = if token.starts_with(store::OWNER) {
+            None
+        } else {
+            let web = (self.web)().map_err(|error| error.to_string())?;
+            web.sign_in_lasts.map(|time| time.0)
+        };
+        self.store.knows(token, lasts)
     }
 
     async fn stopped(&self) {
@@ -159,23 +179,37 @@ fn prepare() -> Result<Store, String> {
     Store::open(state_dir().ok_or("cannot tell where your home folder is")?)
 }
 
+/// The `[web]` section of the config file, with its `open` already in the options.
+fn settings(options: &mut Options) -> Result<Web, String> {
+    let web = Web::load().map_err(|error| error.to_string())?;
+    options.open &= web.open;
+    Ok(web)
+}
+
 /// The port that was asked for. Without one, that of the server that starts with the login, if it
-/// answers there.
-async fn chosen_port(store: &Store, asked: Option<u16>) -> u16 {
+/// answers there, and else `written`, that of the config file.
+async fn chosen_port(store: &Store, asked: Option<u16>, written: Option<u16>) -> u16 {
     if let Some(port) = asked {
         return port;
     }
     match store.noted_always() {
         Some((port, _)) if matches!(ours(store, port).await, Ok(true)) => port,
-        _ => PORT,
+        _ => written.unwrap_or(PORT),
     }
 }
 
 /// Serves the page until Ctrl-C. When a `pocketop web` of this user already has the port, it only
 /// says how to get into that one.
-pub async fn run(options: Options) -> Result<(), String> {
+pub async fn run(mut options: Options) -> Result<(), String> {
     // Before the first thread.
     pocketop_lean::keep_heap_small();
+    // What the system starts gets its port with `--port` and opens nothing, so it also starts with
+    // a broken config file.
+    let written = if options.service {
+        None
+    } else {
+        settings(&mut options)?.port
+    };
     let store = prepare()?;
     let mut program = env::current_exe().map_err(|error| format!("cannot find itself: {error}"))?;
     if options.service {
@@ -184,7 +218,7 @@ pub async fn run(options: Options) -> Result<(), String> {
     // Looked at first, so that an update while this starts is not missed.
     let own = always::mark(&program);
 
-    let port = chosen_port(&store, options.port).await;
+    let port = chosen_port(&store, options.port, written).await;
     if options.service {
         store.note_always(port);
     }

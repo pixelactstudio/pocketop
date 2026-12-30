@@ -298,7 +298,7 @@ pub fn is_login(
     if token.starts_with(store::OWNER) && !is_owner(server, headers, peer) {
         return Ok(false);
     }
-    server.store.knows(token)
+    server.knows(token)
 }
 
 /// Whether the request is the owner's, who needs no sign-in: from another of their devices through
@@ -322,6 +322,7 @@ fn is_from_owner_in_tailnet(server: &Server, headers: &HeaderMap) -> bool {
         address,
         owner: Some(owner),
         own,
+        ..
     }) = server.store.tailnet()
     else {
         return false;
