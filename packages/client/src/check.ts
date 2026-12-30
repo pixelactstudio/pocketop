@@ -500,6 +500,8 @@ export type Welcome = {
   hostName: string;
   /** What the agent understands. Missing in the first versions. */
   level: number | null;
+  /** Where the machine can be reached now, as `host:port`. Missing in older versions and from `pocketop web`. */
+  hosts: string[] | null;
 };
 
 export const isWelcome = object<Welcome>({
@@ -516,4 +518,5 @@ export const isWelcome = object<Welcome>({
   }),
   hostName: string,
   level: optional(number),
+  hosts: optional(array(string, 100)),
 });

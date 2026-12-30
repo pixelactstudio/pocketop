@@ -56,7 +56,7 @@ import {
   list,
   type Welcome,
 } from './check.ts';
-import type { PairingLink } from './link.ts';
+import { type PairingLink, splitHost } from './link.ts';
 import {
   apply,
   type Live,
@@ -125,6 +125,8 @@ const SINCE: { requests: Partial<Record<Request['type'], number>>; metrics: Part
 const NEEDS_SINCE: Partial<Record<keyof Needs, number>> = { fans: 2, busiest: 2 };
 /** The agent asks its resolver for no more at once. */
 const MOST_NAMES = 50;
+/** Addresses of one machine. */
+const MOST_HOSTS = 8;
 /** The agent refuses a `watch` that names more services. */
 const MOST_SERVICES = 50;
 
@@ -196,12 +198,24 @@ export type Status = 'off' | 'connecting' | 'online' | 'offline' | 'refused';
 /** `reason` as in `explain`. */
 export type Tried = { host: string; reason: string };
 
+/**
+ * What the server needs to know before it lets us in, such as a password of SSH. `confirm` is yes or
+ * no, `text` shows what is typed. Answer once: null gives up.
+ */
+export type Question = { kind: 'password' | 'confirm' | 'text'; prompt: string; answer(text: string | null): void };
+
 export type State = {
   status: Status;
   /** Why it is offline or refused, as a sentence. */
   problem: string | null;
   /** The addresses of the last round that led nowhere, and what each of them said. */
   tried: Tried[];
+  /** Waits for an answer, and until then nothing happens. */
+  ask: Question | null;
+  /** One line that SSH said about the last failure. */
+  detail: string | null;
+  /** The ID of the machine that this one turned out to be, after `moved`. */
+  moved: string | null;
   /** When it tries again by itself. Null while it does not wait for that. */
   next: number | null;
   hostName: string;
@@ -216,6 +230,8 @@ export type State = {
   tooOldFor: Feature[];
   /** The one of its addresses that leads to the machine, as `host:port`. */
   host: string | null;
+  /** Where the machine says that it can be reached, for the next time. Empty when it does not say. */
+  hosts: string[];
   /** Goes up when this app may have changed rules or receivers, so that lists are asked for again. */
   edits: number;
   live: Live;
@@ -251,18 +267,23 @@ function handshake(
   target: Parameters<Transport>[0],
   on: {
     welcome(welcome: Welcome): void;
-    failed(reason: string): void;
+    /** `denied` is what the refusal said besides its reason. */
+    failed(reason: string, denied?: Record<string, unknown> | null): void;
     message(text: string): void;
     closed(reason: string): void;
+    /** Without it, a question ends the attempt. */
+    ask?(question: Question): void;
   },
   patience = HANDSHAKE_MS,
 ): Socket {
   let welcomed = false;
-  const fail = (reason: string) => {
+  let isOver = false;
+  const fail = (reason: string, denied?: Record<string, unknown> | null) => {
+    isOver = true;
     clearTimeout(timer);
     socket.close();
     if (welcomed) on.closed(reason);
-    else on.failed(reason);
+    else on.failed(reason, denied);
   };
   const socket = transport(target, {
     message(text) {
@@ -272,21 +293,43 @@ function handshake(
         welcomed = true;
         clearTimeout(timer);
         on.welcome(message);
+      } else if (message?.type === 'ask' && on.ask && isAsked(message)) {
+        // The user may take longer than a machine gets to answer.
+        clearTimeout(timer);
+        const { id, kind, prompt } = message;
+        let isAnswered = false;
+        on.ask({
+          kind,
+          prompt: cleanLines(prompt).slice(0, 2000),
+          answer(text) {
+            if (isAnswered || isOver) return;
+            isAnswered = true;
+            timer = wait();
+            socket.send(JSON.stringify({ type: 'answer', id, text }));
+          },
+        });
       } else {
         const reason = message?.type === 'denied' && message.reason;
-        fail(typeof reason === 'string' ? reason : 'protocol');
+        fail(typeof reason === 'string' ? reason : 'protocol', message);
       }
     },
     closed: fail,
   });
-  const timer = setTimeout(() => fail('network'), patience);
+  const wait = () => setTimeout(() => fail('network'), patience);
+  let timer = wait();
   return {
     send: socket.send,
     close() {
+      isOver = true;
       clearTimeout(timer);
       socket.close();
     },
   };
+}
+
+function isAsked(message: Record<string, unknown>): message is { id: number; kind: Question['kind']; prompt: string } {
+  const { id, kind, prompt } = message;
+  return Number.isSafeInteger(id) && typeof prompt === 'string' && (kind === 'password' || kind === 'confirm' || kind === 'text');
 }
 
 function parse(text: string): Record<string, unknown> | null {
@@ -334,6 +377,9 @@ export class Connection {
     status: 'off',
     problem: null,
     tried: [],
+    ask: null,
+    detail: null,
+    moved: null,
     next: null,
     hostName: '',
     device: '',
@@ -342,6 +388,7 @@ export class Connection {
     level: 1,
     tooOldFor: [],
     host: null,
+    hosts: [],
     edits: 0,
     live: NOTHING,
     trend: [],
@@ -361,7 +408,7 @@ export class Connection {
   readonly used = { received: 0, sent: 0, again: 0, since: 0 };
 
   readonly #transport: Transport;
-  readonly #address: Address;
+  #address: Address;
   readonly #patience: number;
   readonly #device: string;
   readonly #listeners = new Set<() => void>();
@@ -438,7 +485,7 @@ export class Connection {
     clearTimeout(this.#retry);
     this.#socket?.close();
     this.#lost();
-    this.#set({ status: 'off', problem: null, next: null });
+    this.#set({ status: 'off', problem: null, next: null, ask: null, detail: null, moved: null });
   }
 
   /** Streams these metrics until the returned function is called. */
@@ -648,11 +695,30 @@ export class Connection {
       { host, fingerprint, key, device },
       {
         welcome: (welcome) => this.#welcome(welcome, host),
-        failed: (reason) => {
+        failed: (reason, denied) => {
           this.#socket = null;
           this.#tried.push({ host, reason });
+          const { detail, machine } = denied ?? {};
+          this.#set({
+            ask: null,
+            detail: (typeof detail === 'string' && cleanText(detail, 200)) || null,
+            moved: reason === 'moved' && typeof machine === 'string' && /^[\w-]{1,128}$/.test(machine) ? machine : null,
+          });
           this.#failed(reason, tried + 1);
         },
+        ask: ({ kind, prompt, answer }) =>
+          this.#set({
+            status: 'connecting',
+            next: null,
+            ask: {
+              kind,
+              prompt,
+              answer: (text) => {
+                this.#set({ ask: null });
+                answer(text);
+              },
+            },
+          }),
         message: (text) => this.#message(text),
         closed: (reason) => {
           this.#lost();
@@ -688,7 +754,7 @@ export class Connection {
     this.#retry = setTimeout(() => this.#open(0), pause);
   }
 
-  #welcome({ device, permissions, hostName, level }: Welcome, host: string): void {
+  #welcome({ device, permissions, hostName, level, hosts: said }: Welcome, host: string): void {
     this.#since = Date.now();
     if (this.#broke) this.used.again++;
     this.#broke = false;
@@ -697,11 +763,21 @@ export class Connection {
     this.#named = [];
     this.#renamed = 0;
     const { kill, services, alerts, logs, settings, invite } = permissions;
+    const valid = (said ?? []).filter((one) => splitHost(one));
+    // The one that has just worked stays, also when the machine does not know of it.
+    const hosts = valid.length > 0 ? [...new Set([host, ...valid])].slice(0, MOST_HOSTS) : [];
+    if (hosts.length > 0) {
+      this.#address = { ...this.#address, hosts };
+      this.#host = 0;
+    }
     const old = alerts === null;
     this.#set({
       status: 'online',
       problem: null,
       tried: [],
+      ask: null,
+      detail: null,
+      moved: null,
       next: null,
       permissions: {
         kill: kill ?? false,
@@ -715,6 +791,7 @@ export class Connection {
       level: level ?? 1,
       tooOldFor: tooOldFor(level ?? 1, old),
       host,
+      hosts,
       hostName,
       device,
       agent: true,
