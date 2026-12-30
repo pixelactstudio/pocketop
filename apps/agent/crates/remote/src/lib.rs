@@ -52,6 +52,8 @@ struct Shared {
     sessions: mpsc::Sender<Session>,
     times: Times,
     config: pocketop_config::Remote,
+    /// Why this machine may be a copy of another one.
+    copy: Option<String>,
     /// Locked before the gate, never after it.
     networks: Mutex<Vec<Network>>,
     /// Somebody paired or was removed, so other networks can be needed.
@@ -103,6 +105,7 @@ impl Remote {
             sessions,
             times,
             config: config.clone(),
+            copy: identity::copy(state_dir),
             networks: Mutex::default(),
             changed: Notify::new(),
         });
@@ -125,6 +128,11 @@ impl Remote {
     pub fn problems(&self) -> Vec<String> {
         let networks = self.shared.networks.lock().unwrap();
         networks.iter().filter_map(|n| n.problem.clone()).collect()
+    }
+
+    /// Why this machine may have the certificate of another one.
+    pub fn copy(&self) -> Option<String> {
+        self.shared.copy.clone()
     }
 
     /// The networks that a device could be paired for right now, the best one first.

@@ -442,6 +442,7 @@ impl Agent {
         let remote = self.remote();
         let from_remote = remote.iter().flat_map(|remote| remote.problems());
         problems.extend(from_remote.map(|problem| format!("Devices cannot connect: {problem}")));
+        problems.extend(remote.iter().filter_map(|remote| remote.copy()));
         Status {
             version: env!("CARGO_PKG_VERSION").into(),
             host_name: self.host_name.clone(),

@@ -15,6 +15,8 @@ use tokio_rustls::rustls::{ServerConfig, crypto};
 use crate::private;
 
 pub const FILE: &str = "identity.pem";
+/// Which machine the certificate was made for, as a digest of what the system calls it.
+const MACHINE: &str = "machine";
 
 pub struct Identity {
     pub tls: TlsAcceptor,
@@ -77,6 +79,54 @@ impl Identity {
     }
 }
 
+/// Why this may be a copy of another machine, made with the certificate in it. Devices cannot tell
+/// such machines apart. It only says so, because the ID of a machine can change for other reasons, as
+/// when a backup is restored, and a new certificate would lock all devices out.
+pub fn copy(dir: &Path) -> Option<String> {
+    copy_of(dir, &machine_id()?)
+}
+
+fn copy_of(dir: &Path, id: &str) -> Option<String> {
+    let path = dir.join(MACHINE);
+    let id =
+        data_encoding::HEXLOWER.encode(digest::digest(&digest::SHA256, id.as_bytes()).as_ref());
+    match fs::read_to_string(&path) {
+        Ok(known) if known.trim() == id => None,
+        Ok(_) => Some(format!(
+            "This machine has the certificate of another one, as after cloning it, so devices cannot \
+             tell the two apart. If it is a clone, stop the agent, delete {FILE}, {} and {MACHINE} in \
+             {}, start it and pair again. If it is the same machine as before, only delete {MACHINE}",
+            crate::gate::FILE,
+            dir.display()
+        )),
+        Err(error) => {
+            // The next start tries again.
+            if error.kind() == io::ErrorKind::NotFound {
+                let _ = private::write(&path, id.as_bytes());
+            }
+            None
+        }
+    }
+}
+
+/// Nothing where the system has no ID, or a new one after each start, which it puts over the file.
+#[cfg(target_os = "linux")]
+fn machine_id() -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let device = |path| fs::metadata(path).ok().map(|found| found.dev());
+    let id = fs::read_to_string("/etc/machine-id").ok()?;
+    let is_lasting = device("/etc/machine-id") == device("/etc");
+    let id = id.trim();
+    (is_lasting && id.len() == 32).then(|| id.to_owned())
+}
+
+// shortcut: clones are only noticed on Linux. Add the ID of Windows when somebody clones those.
+#[cfg(not(target_os = "linux"))]
+fn machine_id() -> Option<String> {
+    None
+}
+
 fn create(path: &Path) -> Result<Vec<u8>, Problem> {
     // ECDSA P-256 with SHA-256.
     let key = KeyPair::generate()?;
@@ -95,6 +145,19 @@ fn create(path: &Path) -> Result<Vec<u8>, Problem> {
 mod tests {
     use super::*;
     use crate::tests::Directory;
+
+    #[test]
+    fn notices_a_copy_until_somebody_decides() {
+        let dir = Directory::new();
+        assert_eq!(copy_of(&dir.0, "one"), None);
+        assert_eq!(copy_of(&dir.0, "one"), None);
+        for _ in 0..2 {
+            assert!(copy_of(&dir.0, "two").unwrap().contains(FILE));
+        }
+        fs::remove_file(dir.0.join(MACHINE)).unwrap();
+        assert_eq!(copy_of(&dir.0, "two"), None);
+        assert_eq!(copy_of(&dir.0, "two"), None);
+    }
 
     #[test]
     fn stays_the_same_and_is_never_replaced_silently() {

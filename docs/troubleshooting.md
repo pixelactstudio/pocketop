@@ -23,6 +23,7 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 | The agent has another version and answers in another form | The program was updated, but the service still runs the old one. `sudo pocketop install` updates it |
 | `status` says that the config has a mistake | The old settings are still in use. `sudo pocketop config check` shows the line |
 | `status` says that the machine was not read for some minutes | A disk or a driver hangs, often a network drive that has gone |
+| `status` says that the machine has the certificate of another one | It was cloned, or the system got another ID, as after restoring a backup. The message says which files to delete for each case |
 
 ## Numbers
 
