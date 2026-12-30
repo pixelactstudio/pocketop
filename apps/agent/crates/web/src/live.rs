@@ -39,6 +39,7 @@ const ALL: Permissions = Permissions {
     alerts: true,
     logs: true,
     settings: true,
+    invite: false,
 };
 
 #[derive(Deserialize)]

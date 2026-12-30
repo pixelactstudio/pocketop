@@ -511,6 +511,7 @@ export const isWelcome = object<Welcome>({
     alerts: optional(boolean),
     logs: optional(boolean),
     settings: optional(boolean),
+    invite: optional(boolean),
   }),
   hostName: string,
   level: optional(number),

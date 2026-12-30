@@ -1255,7 +1255,7 @@ async fn the_owner_needs_no_code_on_this_computer() {
 
 #[cfg(unix)]
 fn all_rights() -> Value {
-    json!({ "kill": true, "services": true, "alerts": true, "logs": true, "settings": true })
+    json!({ "kill": true, "services": true, "alerts": true, "logs": true, "settings": true, "invite": false })
 }
 
 #[cfg(unix)]

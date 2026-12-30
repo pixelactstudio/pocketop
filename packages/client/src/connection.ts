@@ -337,7 +337,7 @@ export class Connection {
     next: null,
     hostName: '',
     device: '',
-    permissions: { kill: false, services: false, alerts: false, logs: false, settings: false },
+    permissions: { kill: false, services: false, alerts: false, logs: false, settings: false, invite: false },
     old: false,
     level: 1,
     tooOldFor: [],
@@ -696,7 +696,7 @@ export class Connection {
     this.#watched = NO_NEEDS;
     this.#named = [];
     this.#renamed = 0;
-    const { kill, services, alerts, logs, settings } = permissions;
+    const { kill, services, alerts, logs, settings, invite } = permissions;
     const old = alerts === null;
     this.#set({
       status: 'online',
@@ -709,6 +709,7 @@ export class Connection {
         alerts: alerts ?? false,
         logs: logs ?? false,
         settings: settings ?? false,
+        invite: invite ?? false,
       },
       old,
       level: level ?? 1,

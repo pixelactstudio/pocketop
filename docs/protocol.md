@@ -88,7 +88,8 @@ agent sends nothing about the machine until the device has signed a challenge.
        "services": false,
        "alerts": false,
        "logs": false,
-       "settings": false
+       "settings": false,
+       "invite": false
      },
      "hostName": "workstation",
      "level": 9,
@@ -131,6 +132,7 @@ that is missing in `permissions` is one that this agent does not know, and count
 | 6 | The request `whyAt` |
 | 7 | The metrics `battery.health_percent` and `battery.cycles` |
 | 8 | The metrics `disk.failing` and `disk.wear_percent` |
+| 9 | `hosts` in `welcome`. The right `invite`, with the requests `devices`, `revoke` and `pair`. `networks` of `pair` |
 
 A field that is missing in an answer is one that this agent does not know. So an agent without
 `utcOffset` in `status` does not say how far its local time is ahead of UTC, and nobody can say when
@@ -196,8 +198,14 @@ chose more when pairing. A request that is not permitted gets `denied`, and is r
 | `alerts` | `setRule`, `removeRule`, `switchRule`, `setReceiver`, `removeReceiver`, `testReceiver`, and `setRecording` when it changes `quietHours` |
 | `logs` | `logs`, `logActivity` |
 | `settings` | `setRecording` when it changes anything else, and `setTelemetry` when it turns something on. Turning it off needs no right |
+| `invite` | `devices`, `revoke` and `pair` |
 
 A `setRecording` that changes both needs both rights.
+
+A device with `invite` gets a link with `pair`, which gives at most the rights that it has itself, in
+the networks that it uses itself, whatever `route` and `networks` say. `revoke` only removes a device
+that may do no more than it. No device can change rights. See
+[Security](security.md#letting-other-devices-in).
 
 `processDetails` and `names` need no right. The first shows what belongs to a process that the device
 sees anyway, and the second only names addresses that it could already see. Programs on the machine

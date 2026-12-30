@@ -438,6 +438,8 @@ export type Permissions = {
   logs: boolean;
   /** Change what is recorded and for how long. */
   settings: boolean;
+  /** Let other devices in, with at most its own rights, and remove such devices. */
+  invite: boolean;
 };
 
 export type Point = {

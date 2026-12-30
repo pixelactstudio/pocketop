@@ -36,15 +36,10 @@ const NONE: Permissions = Permissions {
     alerts: false,
     logs: false,
     settings: false,
+    invite: false,
 };
 const KILL: Permissions = Permissions { kill: true, ..NONE };
-const ALL: Permissions = Permissions {
-    kill: true,
-    services: true,
-    alerts: true,
-    logs: true,
-    settings: true,
-};
+const ALL: Permissions = Permissions::ALL;
 
 /// The agent of another machine, on the loopback interface, and what arrives there.
 struct Far {

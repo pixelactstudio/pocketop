@@ -294,8 +294,17 @@ impl Agent {
                 networks,
                 permissions,
             } => {
+                let asker = match access {
+                    Access::Local { .. } => None,
+                    Access::Device { id, .. } => Some(id.as_str()),
+                };
                 let remote = self.needed_remote()?;
-                Reply::Pairing(remote.pair(route, networks, None, permissions)?)
+                let pairing = remote.pair(route, networks, asker, permissions)?;
+                if asker.is_some() {
+                    let text = "asked for a code to pair another device".to_owned();
+                    self.record_action(access, Severity::Info, text);
+                }
+                Reply::Pairing(pairing)
             }
             Request::Devices => Reply::Devices(self.needed_remote()?.devices()),
             Request::SetPermissions {
@@ -311,8 +320,26 @@ impl Agent {
             Request::Revoke { device } => {
                 let remote = self.needed_remote()?;
                 let name = device_name(&remote, &device);
+                let text = match access {
+                    Access::Local { .. } => "was removed and can no longer connect".into(),
+                    Access::Device {
+                        name: by,
+                        permissions,
+                        ..
+                    } => {
+                        // Otherwise a phone that may only look could lock out all others.
+                        let its = remote.permissions(&device);
+                        if its.is_some_and(|its| !its.is_within(*permissions)) {
+                            return Err(format!(
+                                "{name} may do more here than this device, so only the machine \
+                                 itself can remove it"
+                            ));
+                        }
+                        format!("was removed by {by} and can no longer connect")
+                    }
+                };
                 remote.revoke(&device)?;
-                self.record_device(&name, "was removed and can no longer connect");
+                self.record_device(&name, &text);
                 Reply::Done
             }
         })
@@ -551,6 +578,7 @@ fn may(permissions: Permissions) -> String {
         (permissions.alerts, "change alerts"),
         (permissions.logs, "read the log"),
         (permissions.settings, "change what is recorded"),
+        (permissions.invite, "let other devices in"),
     ];
     let rights = rights.iter().filter(|(may, _)| *may);
     let rights: Vec<_> = rights.map(|(_, what)| *what).collect();

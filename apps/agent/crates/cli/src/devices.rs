@@ -27,7 +27,7 @@ struct Right {
     of: fn(&mut Permissions) -> &mut bool,
 }
 
-const RIGHTS: [Right; 5] = [
+const RIGHTS: [Right; 6] = [
     Right {
         flag: "kill",
         name: "End processes",
@@ -57,6 +57,12 @@ const RIGHTS: [Right; 5] = [
         name: "Change what is recorded",
         hint: "and for how long, which can delete history",
         of: |permissions| &mut permissions.settings,
+    },
+    Right {
+        flag: "invite",
+        name: "Let your other devices in",
+        hint: "with at most its own rights, and remove them",
+        of: |permissions| &mut permissions.invite,
     },
 ];
 

@@ -120,6 +120,10 @@ enum Command {
         /// an administrator can permit this
         #[arg(long, alias = "settings")]
         allow_settings: bool,
+        /// Let the device show this machine to your other devices, with at most its own rights, and
+        /// remove them. Only an administrator can permit this
+        #[arg(long)]
+        allow_invite: bool,
         /// If access for devices is off in the config file, turn it on. Only an administrator can
         /// do this
         #[arg(long)]
@@ -247,6 +251,9 @@ struct Rights {
     /// Change what is recorded and for how long. This can delete history
     #[arg(long)]
     settings: bool,
+    /// Show this machine to your other devices, with at most its own rights, and remove them
+    #[arg(long)]
+    invite: bool,
 }
 
 impl From<Rights> for Permissions {
@@ -257,6 +264,7 @@ impl From<Rights> for Permissions {
             alerts: rights.alerts,
             logs: rights.logs,
             settings: rights.settings,
+            invite: rights.invite,
         }
     }
 }
@@ -375,6 +383,7 @@ fn run(cli: Cli) -> Result {
             allow_alerts,
             allow_logs,
             allow_settings,
+            allow_invite,
             enable,
         } => {
             network.extend(lan.then(|| "lan".into()));
@@ -385,6 +394,7 @@ fn run(cli: Cli) -> Result {
                 alerts: allow_alerts,
                 logs: allow_logs,
                 settings: allow_settings,
+                invite: allow_invite,
             };
             // With any of these, it is a command for a script or from this program itself.
             if network.is_empty() && permissions == Permissions::default() && !enable {

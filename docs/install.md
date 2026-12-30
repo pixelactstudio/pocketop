@@ -282,6 +282,7 @@ pocketop devices revoke "Pixel 9"             # it cannot connect any more
 | `--alerts` | Change [alert rules, receivers](alerts.md) and quiet hours |
 | `--logs` | Read the log of the system, which can hold passwords |
 | `--settings` | Change [what is recorded](configuration.md#from-the-app) |
+| `--invite` | [Let other devices in](security.md#letting-other-devices-in), and remove them |
 
 Giving rights takes an administrator, because otherwise any program you run could give itself these
 rights. On Linux and macOS, the commands start `sudo` for that. On Windows, use a PowerShell that runs as

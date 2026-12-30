@@ -62,6 +62,7 @@ const VIEW: Permissions = Permissions {
     alerts: false,
     logs: false,
     settings: false,
+    invite: false,
 };
 const KILL: Permissions = Permissions {
     kill: true,
@@ -69,6 +70,7 @@ const KILL: Permissions = Permissions {
     alerts: false,
     logs: false,
     settings: false,
+    invite: false,
 };
 /// So long that a busy machine does not matter.
 const LONG: Duration = Duration::from_secs(120);
@@ -386,7 +388,7 @@ async fn a_device_pairs_talks_and_comes_back() {
     let file = dir.0.join(gate::FILE);
     let mut devices: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     let permissions = devices[0]["permissions"].as_object_mut().unwrap();
-    for right in ["logs", "settings"] {
+    for right in ["logs", "settings", "invite"] {
         permissions.remove(right).unwrap();
     }
     fs::write(&file, devices.to_string()).unwrap();
@@ -403,7 +405,8 @@ async fn a_device_pairs_talks_and_comes_back() {
                 "services": false,
                 "alerts": false,
                 "logs": false,
-                "settings": false
+                "settings": false,
+                "invite": false
             },
             "hostName": HOST_NAME,
             "level": pocketop_core::protocol::LEVEL,
@@ -606,6 +609,7 @@ async fn permissions_change_at_once() {
         welcome["permissions"],
         json!({
             "kill": false, "services": false, "alerts": false, "logs": false, "settings": false,
+            "invite": false,
         })
     );
     assert!(matches!(session.access, Access::Device { permissions, .. } if permissions == VIEW));

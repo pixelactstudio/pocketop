@@ -852,7 +852,7 @@ The same as the [commands](commands.md#paired-devices) of these names. They need
 { "type": "reply", "id": 30, "reply": { "type": "pairing", "value": { "link": "pocketop://pair?v=1&h=100.64.0.7:7677&f=…&c=…&n=workstation", "expires": 1767225900000 } } }
 { "id": 31, "request": { "type": "devices" } }
 { "type": "reply", "id": 31, "reply": { "type": "devices", "value": [{
-  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false },
+  "id": "63f2f2255d2f", "name": "Pixel 9", "permissions": { "kill": false, "services": false, "alerts": true, "logs": false, "settings": false, "invite": false },
   "paired": 1767000000000, "lastSeen": 1767225000000, "online": false
 }] } }
 { "id": 32, "request": { "type": "setPermissions", "device": "63f2f2255d2f", "permissions": { "kill": false, "services": false, "alerts": false } } }
@@ -864,7 +864,8 @@ Tailscale and the local network, as far as the machine is in them. `route` is th
 `setPermissions` sets all rights at once.
 
 Show the `link` as a QR code. It works once and is as good as a password, so do not store it. `logs` lets a phone
-read the log, and `settings` lets it change what is recorded.
+read the log, `settings` lets it change what is recorded, and `invite` lets it pair and remove other devices, with at
+most its own rights.
 
 ## Versions
 
@@ -1317,6 +1318,8 @@ export type Permissions = {
   logs: boolean;
   /** Change what is recorded and for how long. */
   settings: boolean;
+  /** Let other devices in, with at most its own rights, and remove such devices. */
+  invite: boolean;
 };
 
 export type Point = {
