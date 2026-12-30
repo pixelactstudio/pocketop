@@ -19,6 +19,9 @@ pub struct History {
     pub events: Period,
     pub alerts: Period,
     pub commands: Commands,
+    /// The most processes that one interval lists by name, with half as many apps and a fifth as
+    /// many remote addresses. The rest is added up.
+    pub names: usize,
 }
 
 /// How much of each command line is kept. Arguments can hold passwords.
@@ -44,6 +47,7 @@ impl Default for History {
             events: Period::days(90),
             alerts: Period::days(365),
             commands: Commands::Redacted,
+            names: 2048,
         }
     }
 }
@@ -68,6 +72,10 @@ impl History {
         }
         if self.max_size < Size(10 << 20) {
             problems.push("history.max_size must be at least 10MB".into());
+        }
+        // Each one costs space and time in every interval.
+        if !(64..=20_000).contains(&self.names) {
+            problems.push("history.names must be from 64 to 20000".into());
         }
     }
 }
@@ -96,9 +104,23 @@ mod tests {
             (
                 History {
                     max_size: Size(1 << 20),
-                    ..defaults
+                    ..defaults.clone()
                 },
                 "history.max_size",
+            ),
+            (
+                History {
+                    names: 63,
+                    ..defaults.clone()
+                },
+                "history.names",
+            ),
+            (
+                History {
+                    names: 20_001,
+                    ..defaults
+                },
+                "history.names",
             ),
         ] {
             assert!(problems(history).contains(expected));

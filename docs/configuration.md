@@ -119,6 +119,7 @@ What is kept, and for how long. [History](history.md) explains the three levels.
 | `events` | `"90d"` | up to 100y | Changes of services, containers and ports, programs that crashed, and what paired devices did. The last part stays for at least 30 days |
 | `alerts` | `"1y"` | up to 100y | Alerts that fired and ended |
 | `commands` | `"redacted"` | `full`, `redacted`, `name` | How much of each command line is kept: everything, without values that look like a password, or only the name of the program |
+| `names` | `2048` | 64 to 20000 | The most processes that one interval lists by name, with half as many apps and a fifth as many remote addresses. [The rest is added up](history.md#how-it-stays-small). More of them make the history larger, so less fits into `max_size` |
 
 `commands` also decides what paired devices see of command lines. In messages of the log, both
 `redacted` and `name` hide what looks like a password. A change counts from then on: what is already

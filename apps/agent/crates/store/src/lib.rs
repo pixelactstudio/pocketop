@@ -173,7 +173,13 @@ impl Store {
         event.about = event.about.map(|about| shorten(about.into()).into());
         self.now = event.time;
         if self.waiting_events.len() == MAX_WAITING_EVENTS {
-            self.waiting_events.pop_front();
+            // What devices did is the last to go.
+            let trail = |kind| matches!(kind, EventKind::Device | EventKind::Action);
+            match self.waiting_events.iter().position(|old| !trail(old.kind)) {
+                Some(other) => self.waiting_events.remove(other),
+                None if trail(event.kind) => self.waiting_events.pop_front(),
+                None => return,
+            };
         }
         self.waiting_events.push_back(event);
     }
@@ -217,7 +223,7 @@ impl Store {
         };
         let changes = self.db.transaction()?;
         for sample in &self.waiting {
-            state.sample(&changes, sample, self.limits.commands)?;
+            state.sample(&changes, sample, &self.limits)?;
         }
         for event in &self.waiting_events {
             write::insert_event(&changes, event)?;
