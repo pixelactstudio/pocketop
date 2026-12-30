@@ -176,9 +176,10 @@ pocketop telemetry off
 - `pocketop web` listens on this computer only, and other devices reach it only through Tailscale, if
   you say so. Your own devices need no sign-in, except this computer when it runs macOS or Windows.
   Everybody else needs a link that works once. Whoever is signed in can also change things.
-- The agent opens no port until you pair a device. Then the agent listens only in the network you chose
-  for it, with TLS and its own certificate. The QR code carries the fingerprint of
-  that certificate, works once and expires after five minutes.
+- The agent opens no port until you pair a device, or let your own Tailscale devices look with
+  `pocketop devices trust`. Then it listens only in the networks that this takes, with TLS and its own
+  certificate. The QR code carries the fingerprint of that certificate, works once and expires after five
+  minutes.
 - A paired device proves who it is with its own key every time, before the agent sends anything.
   It may only look, until an administrator permits more. Every action is recorded.
 - Ending processes and restarting services from a device takes a second, very small service with

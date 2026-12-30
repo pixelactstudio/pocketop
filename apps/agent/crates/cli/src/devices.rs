@@ -9,6 +9,7 @@ use pocketop_core::protocol::{
     Device, PairingNetwork, PairingOptions, Permissions, Reply, Request,
 };
 use pocketop_ipc::Client;
+use pocketop_remote::tailscale;
 use pocketop_tui::prompt::{self, Choice};
 use qrcode::render::unicode::Dense1x2;
 use qrcode::{EcLevel, QrCode};
@@ -98,6 +99,8 @@ pub async fn menu() -> Result {
     loop {
         let mut agent = connect().await?;
         let devices = devices(&mut agent).await?;
+        // Those that are not paired follow the config file.
+        let devices: Vec<_> = devices.into_iter().filter(is_paired).collect();
         let mut choices: Vec<_> = devices.iter().map(choice).collect();
         choices.push(simple("Pair a new device", ""));
         choices.push(simple("Done", ""));
@@ -132,6 +135,38 @@ pub async fn menu() -> Result {
         }
         println!();
     }
+}
+
+fn is_paired(device: &Device) -> bool {
+    device.person.is_none()
+}
+
+/// Writes whose devices may look into the config file.
+pub async fn trust() -> Result {
+    let account = tokio::task::spawn_blocking(tailscale::me).await?.ok_or(
+        "Tailscale is not connected on this machine, or it has tags there and belongs to nobody",
+    )?;
+    let file = pocketop_config::path();
+    let written = fs::read_to_string(&file).and_then(|text| {
+        let text = pocketop_config::let_in(&text, "tailscale", &account)
+            .map_err(|error| io::Error::other(format!("{}: {error}", file.display())))?;
+        face::write(&file, &text)
+    });
+    if let Err(error) = written {
+        if error.kind() == io::ErrorKind::PermissionDenied {
+            return Err(install::elevate(
+                "only an administrator may change the config file",
+                &["devices".into(), "trust".into()],
+            ));
+        }
+        return Err(error.into());
+    }
+    println!(
+        "Devices that are signed in to Tailscale as {account} may look at this machine from now \
+         on, without pairing. The section [people] of {} says so. Remove it there to end this.",
+        file.display()
+    );
+    Ok(())
 }
 
 /// `enable` turns access on in the config file without a question.

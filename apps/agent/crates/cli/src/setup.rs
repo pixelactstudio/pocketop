@@ -21,13 +21,16 @@ pub enum Question {
     Docker,
     Look,
     Alerts,
+    /// The other devices of the same Tailscale account.
+    Devices,
     Phone,
 }
 
-const ALL: [Question; 4] = [
+const ALL: [Question; 5] = [
     Question::Docker,
     Question::Look,
     Question::Alerts,
+    Question::Devices,
     Question::Phone,
 ];
 
@@ -41,6 +44,8 @@ struct Known {
     /// Their names.
     receivers: Vec<String>,
     has_devices: bool,
+    /// Of Tailscale, when it is connected and none of the devices of this account get in yet.
+    account: Option<String>,
 }
 
 /// Before the interface opens. Asks each question once, and never stands in the way of what comes next.
@@ -111,7 +116,8 @@ pub fn run(only_docker: bool) -> Result {
     })?;
     let mut questions = ALL.to_vec();
     questions.retain(|question| {
-        *question != Question::Docker || is_open(Question::Docker, docker, &known)
+        !matches!(question, Question::Docker | Question::Devices)
+            || is_open(*question, docker, &known)
     });
     if ask(&questions, &known, "") {
         println!("\nThat is all. `pocketop` opens the interface.");
@@ -130,6 +136,8 @@ fn is_open(question: Question, docker: Docker, known: &Known) -> bool {
         },
         Question::Look => !is_older && !known.has_own_look,
         Question::Alerts => !is_older && known.receivers.is_empty(),
+        // Also after an update, because it is new and saves pairing every computer with every other.
+        Question::Devices => known.account.is_some(),
         Question::Phone => !is_older && !known.has_devices,
     }
 }
@@ -150,6 +158,7 @@ async fn known() -> Result<Known> {
             has_own_look: Ui::load().map_or(true, |ui| ui.face != Face::DEFAULT),
             receivers: receivers.into_iter().map(|one| one.name).collect(),
             has_devices: matches!(devices, Ok(Reply::Devices(all)) if !all.is_empty()),
+            account: tokio::task::spawn_blocking(account).await?,
         })
     })
     .await
@@ -171,6 +180,7 @@ fn ask(questions: &[Question], known: &Known, end: &str) -> bool {
             Question::Docker => "Docker",
             Question::Look => "Look",
             Question::Alerts => "Alerts",
+            Question::Devices => "Your other computers",
             Question::Phone => "Phone",
         };
         println!();
@@ -182,6 +192,7 @@ fn ask(questions: &[Question], known: &Known, end: &str) -> bool {
             Question::Docker => ask_docker(),
             Question::Look => ask_look(),
             Question::Alerts => ask_alerts(&known.receivers),
+            Question::Devices => ask_devices(known.account.as_deref().unwrap_or_default()),
             Question::Phone => ask_phone(known.has_devices),
         };
         // Only now, so that the next start goes on here after Ctrl-C.
@@ -377,6 +388,37 @@ fn free_name(kind: &str, is_taken: impl Fn(&str) -> bool) -> String {
     name
 }
 
+/// The Tailscale account whose devices do not get in yet.
+fn account() -> Option<String> {
+    let account = pocketop_remote::tailscale::me()?;
+    // One that cannot be read says nothing about it.
+    let config = pocketop_config::Config::load(&pocketop_config::path()).unwrap_or_default();
+    let mut people = config.people.values();
+    (!people.any(|person| person.is("tailscale", &account))).then_some(account)
+}
+
+fn ask_devices(account: &str) -> Result<bool> {
+    prompt::say(&format!(
+        "Your devices in Tailscale ({account}) can see this machine without pairing, such as in \
+         `pocketop web` on another computer. They may only look. Every program on them can then \
+         look too."
+    ));
+    println!();
+    let mut choices = [
+        choice("Not now", "`pocketop devices trust` does it later"),
+        choice("Yes", "writes it into the config file"),
+    ];
+    let answer = prompt::one("Let your own devices look at this machine?", &mut choices)?;
+    if answer == Some(1) {
+        // On its own, because it can become a command of root.
+        let mut command = Command::new(env::current_exe()?);
+        if !command.args(["devices", "trust"]).status()?.success() {
+            return Err("nothing was changed. `pocketop devices trust` tries it again".into());
+        }
+    }
+    Ok(answer.is_some())
+}
+
 fn ask_phone(has_devices: bool) -> Result<bool> {
     prompt::say(
         "See this machine on your phone. Get the Android app first:\n\
@@ -436,6 +478,7 @@ fn name(question: Question) -> &'static str {
         Question::Docker => "docker",
         Question::Look => "look",
         Question::Alerts => "alerts",
+        Question::Devices => "devices",
         Question::Phone => "phone",
     }
 }
@@ -483,6 +526,7 @@ mod tests {
             has_own_look: has_all,
             receivers: vec!["phone".into(); usize::from(has_all)],
             has_devices: has_all,
+            account: (was_recorded && !has_all).then(|| "maya@example.com".into()),
         }
     }
 

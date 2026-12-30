@@ -37,7 +37,11 @@ impl Terminal {
         // Where the questions of the first start were already asked.
         let state = env::temp_dir().join("pocketop-terminal-test");
         fs::create_dir_all(&state).unwrap();
-        fs::write(state.join("setup-asked"), "docker\nlook\nalerts\nphone").unwrap();
+        fs::write(
+            state.join("setup-asked"),
+            "docker\nlook\nalerts\ndevices\nphone",
+        )
+        .unwrap();
         // And without the face of whoever runs this.
         command.env(Home::VARIABLE, &state);
         command.env("POCKETOP_STATE", state);
@@ -239,6 +243,8 @@ fn the_first_start_asks_once() {
         ("POCKETOP_STATE", &*state),
         ("POCKETOP_SOCKET", &*socket),
         ("POCKETOP_INGEST", ""),
+        // Without the Tailscale of this machine, which would add a question.
+        ("PATH", ""),
     ];
     let mut agent = Command::new(env!("CARGO_BIN_EXE_pocketop"))
         .arg("agent")
@@ -315,6 +321,8 @@ fn pairing_asks_what_it_needs_to_know() {
         ("POCKETOP_STATE", &*state),
         ("POCKETOP_SOCKET", &*socket),
         ("POCKETOP_INGEST", ""),
+        // Without the Tailscale of this machine, which would add a question.
+        ("PATH", ""),
     ];
     let mut agent = Command::new(env!("CARGO_BIN_EXE_pocketop"))
         .arg("agent")
