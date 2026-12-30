@@ -257,8 +257,11 @@ and known hosts, and `pocketop api` as the command there. Nothing listens on the
 - A password or passphrase that worked stays in the memory of `pocketop web` until that ends or you remove
   the machine, and is used again for the next connection, also of another browser that is signed in.
   **Sign out** does not forget it. It is never written to a file or a log, and is in no list of processes.
-- A machine over SSH that says it is one that you have already is joined with it only after you say yes,
-  because what it says proves nothing. After a no, it stays in the list on its own. A certificate that is pinned stays, whatever it says.
+- A machine over SSH that says it is one that you have already is joined with it when that is proven.
+  `pocketop web` asks both when their agent started, to the millisecond, which a machine only tells those
+  whom it lets in. When it cannot compare, such as while the other one is off, you are asked, because what a
+  machine says about itself proves nothing. After a no, it stays in the list on its own until it is proven. A
+  certificate that is pinned stays, whatever it says.
 
 ### A proxy in front
 

@@ -232,6 +232,7 @@
   .names { min-width: 0; }
   .name { display: block; font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; }
   .offline .name { color: var(--text-quiet); }
+  .ways { display: block; color: var(--text-faint); font-size: 12px; line-height: 16px; }
 
   .graph { position: relative; align-self: stretch; touch-action: pan-y; }
   .graph .plot-slot { position: absolute; left: 0; right: 0; top: 24px; height: 52px; }

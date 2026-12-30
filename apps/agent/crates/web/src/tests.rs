@@ -79,6 +79,7 @@ pub const PATIENT: Times = Times {
     dial: LONG,
     ssh: LONG,
     ask: LONG,
+    direct: LONG,
 };
 
 /// Without the SSH, the config of SSH and the Tailscale of who runs the tests.

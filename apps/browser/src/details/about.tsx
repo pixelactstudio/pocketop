@@ -17,6 +17,7 @@ import { Figures } from '../parts/stage.tsx';
 import { Answer, Command, Nothing, NotYet } from '../parts/states.tsx';
 import { SettingsNav } from '../settings/nav.tsx';
 import { useAsk, useNow, useWatch } from '../use.ts';
+import { waysTo, waysWords } from '../ways.ts';
 import './details.css';
 
 const NEEDS = { cpu: true, memory: true, disks: true, networks: true, gpus: true, batteries: true };
@@ -45,6 +46,7 @@ export default function About() {
   useWatch(NEEDS);
   const now = useNow(60_000);
   const { live } = state;
+  const ways = waysWords(waysTo(machine, state));
   // Again each minute: who is connected changes, and the agent can have started anew.
   const status = useAsk('status', () => connection.status(), { every: 60_000 });
 
@@ -166,11 +168,11 @@ export default function About() {
             />
           </Section>
         ) : null}
-        {interfaces.length > 0 || addresses.length > 0 || machine.ssh ? (
+        {interfaces.length > 0 || addresses.length > 0 || ways ? (
           <Section title="Network">
             <Facts
               rows={[
-                !!machine.ssh && (['Way', `SSH, ${clean(machine.ssh)}`] as const),
+                !!ways && (['Connected over', ways] as const),
                 ...(interfaces.length > 0
                   ? interfaces.map((one) => [clean(one.name), one.addresses!.map((address) => clean(address))] as const)
                   : addresses.length > 0

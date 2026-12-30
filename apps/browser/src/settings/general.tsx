@@ -23,6 +23,7 @@ import { Answer, Command, Nothing, useMay } from '../parts/states.tsx';
 import { say } from '../parts/toast.tsx';
 import { isByAccount, isByPerson, MORE_RIGHTS, type Machine } from '../session.ts';
 import { useAsk, useStatus } from '../use.ts';
+import { waysTo } from '../ways.ts';
 import { type Trouble, troubleOf } from '../words.ts';
 import '../machines/machines.css';
 import { SettingsNav } from './nav.tsx';
@@ -80,11 +81,19 @@ export default function General() {
           {isThis ? null : (
             <Section title="Connection">
               <Facts
-                rows={[
-                  !!ssh && ['Way', `SSH, ${ssh}`],
-                  !!machine.hosts?.length && [machine.hosts.length > 1 ? 'Addresses' : 'Address', machine.hosts.join(', ')],
-                ]}
+                rows={waysTo(machine, state).map(({ name, to }) => [
+                  name,
+                  to.map(({ text, isUsed }) => (
+                    <div key={text}>
+                      {isUsed ? <b>In use: </b> : null}
+                      {text}
+                    </div>
+                  )),
+                ])}
               />
+              {machine.hosts?.length && machine.ssh ? (
+                <p className="quiet">Its addresses come first. SSH is used while none of them works.</p>
+              ) : null}
               {/* Where nothing comes, the frame has "Try again" above. */}
               {online ? (
                 <div className="actions">

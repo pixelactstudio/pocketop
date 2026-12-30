@@ -516,6 +516,8 @@ export type Welcome = {
   level: number | null;
   /** Where the machine can be reached now, as `host:port`. Missing in older versions and from `pocketop web`. */
   hosts: string[] | null;
+  /** How `pocketop web` reaches it: an address, or the destination of SSH. Only from there. */
+  via: string | null;
 };
 
 export const isWelcome = object<Welcome>({
@@ -533,4 +535,5 @@ export const isWelcome = object<Welcome>({
   hostName: string,
   level: optional(number),
   hosts: optional(array(string, 100)),
+  via: optional(string),
 });

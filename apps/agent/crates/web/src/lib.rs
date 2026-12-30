@@ -96,6 +96,8 @@ struct Times {
     ssh: Duration,
     /// For the answer of the user to one of them.
     ask: Duration,
+    /// How often a connection over SSH looks whether an address of the machine answers again.
+    direct: Duration,
 }
 
 const TIMES: Times = Times {
@@ -109,6 +111,7 @@ const TIMES: Times = Times {
     dial: Duration::from_secs(8),
     ssh: Duration::from_secs(30),
     ask: Duration::from_secs(3 * 60),
+    direct: Duration::from_secs(60),
 };
 
 struct Server {
@@ -141,6 +144,8 @@ struct Server {
     passwords: Mutex<ssh::Kept>,
     /// Machines to add over SSH, by ID, until Pocketop has answered there. Then they are in the store.
     waiting: Mutex<HashMap<String, machines::Machine>>,
+    /// What a machine without a key said about itself at its last login over SSH, by its ID.
+    said: Mutex<HashMap<String, machines::Said>>,
     /// Held while `ssh` logs in to a machine, by its ID.
     logins: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// True once the server stops. It also counts as changed after a logout or a removed machine,
@@ -174,6 +179,7 @@ impl Server {
             per_machine: Mutex::default(),
             passwords: Mutex::default(),
             waiting: Mutex::default(),
+            said: Mutex::default(),
             logins: Mutex::default(),
             changed: watch::Sender::new(false),
         }
