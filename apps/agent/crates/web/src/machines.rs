@@ -1,6 +1,7 @@
-//! The paired machines of the page: pairing, and `web-machines.json` with the key of this
+//! The machines of the page: how one is added, and `web-machines.json` with the key of this
 //! computer for each of them and the address that worked last.
 
+use std::iter;
 use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
@@ -8,12 +9,12 @@ use pocketop_core::protocol::{Call, Message, Reply, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::dial::{self, Answer, Reason};
-use crate::link::{self, clean};
+use crate::link::{self, MAX_HOSTS, clean};
 use crate::store::{Store, new_id};
-use crate::{Server, live};
+use crate::{Server, found, live};
 
 pub const FILE: &str = "web-machines.json";
 
@@ -32,18 +33,29 @@ pub struct Machine {
     pub key: String,
     /// The address that worked last.
     pub last: Option<String>,
+    /// It let this computer in without pairing. It keeps nothing about that, so it is asked the
+    /// same way each time.
+    #[serde(default)]
+    pub joined: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Data {
     machines: Vec<Machine>,
+    /// This computer is left out of the list.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    hidden: bool,
 }
 
 impl Machine {
     /// What the page gets to know. Never the key.
     pub fn public(&self) -> Value {
-        json!({ "id": self.id, "name": self.name, "hosts": self.hosts })
+        let mut known = json!({ "id": self.id, "name": self.name, "hosts": self.hosts });
+        if self.joined {
+            known["joined"] = json!(true);
+        }
+        known
     }
 
     /// The address that worked last first, then the others.
@@ -56,9 +68,23 @@ impl Machine {
     }
 }
 
-/// Why pairing did not work.
+/// The addresses to keep: the one that worked first, then those that the machine names. When it
+/// names none, as an older one does, those from `before` stay.
+pub fn hosts_after(worked: &str, named: &[String], before: &[String]) -> Vec<String> {
+    if named.is_empty() {
+        return before.to_vec();
+    }
+    let others = named.iter().map(String::as_str);
+    iter::once(worked)
+        .chain(others.filter(|host| *host != worked))
+        .take(MAX_HOSTS)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Why a machine could not be added.
 pub enum NotPaired {
-    /// The link is one of this computer.
+    /// It is this computer.
     Own,
     Refused(Reason),
     /// A file of the page cannot be used.
@@ -68,23 +94,16 @@ pub enum NotPaired {
 /// Pairs with the machine of this link, with a key of its own.
 pub async fn pair(server: &Server, link: &str) -> Result<Machine, NotPaired> {
     let link = link::parse(link).map_err(NotPaired::Refused)?;
-    let host_name = clean(&server.host_name);
-    if link.name == host_name && is_listened_on(server, &link.hosts).await {
+    if link.name == clean(&server.host_name) && is_listened_on(server, &link.hosts).await {
         return Err(NotPaired::Own);
     }
     let fingerprint = BASE64URL_NOPAD.encode(&link.fingerprint);
     // The same key again, so that the machine knows it is the same device.
     let known = server.store.machine_with(&fingerprint);
-    let key = match known.map_err(NotPaired::State)? {
-        Some(known) => known.key,
-        None => dial::new_key().map_err(NotPaired::Refused)?,
-    };
-    // The agent takes 64 characters.
-    let name: String = host_name.chars().take(55).collect();
-    let name = format!("{name}, browser");
+    let key = key_for(known.map_err(NotPaired::State)?.as_ref())?;
     let answer = Answer::Pair {
         code: &link.code,
-        name: &name,
+        name: &browser_name(server),
     };
     let dial = server.times.dial;
     let connected = dial::connect(&link.hosts, link.fingerprint, &key, answer, dial)
@@ -94,16 +113,90 @@ pub async fn pair(server: &Server, link: &str) -> Result<Machine, NotPaired> {
         id: String::new(),
         name: link.name,
         fingerprint,
-        hosts: link.hosts,
+        hosts: hosts_after(&connected.host, &connected.welcome.hosts, &link.hosts),
         device: connected.welcome.device,
+        key,
+        last: Some(connected.host),
+        joined: false,
+    };
+    server.store.keep_machine(machine).map_err(NotPaired::State)
+}
+
+/// Adds a machine of Tailscale that lets this computer in without pairing.
+pub async fn join(server: &Server, host: &str) -> Result<Machine, NotPaired> {
+    let offline = NotPaired::Refused(Reason::Offline);
+    let deadline = Instant::now() + server.times.dial;
+    // Only one that Tailscale names right now. Nothing is dialed just because the page says so.
+    let listed = found::listed(server).await;
+    let Some(one) = listed
+        .into_iter()
+        .find(|one| found::address(server, one) == host)
+    else {
+        return Err(offline);
+    };
+    let opened = match timeout_at(deadline, dial::look(host.to_owned())).await {
+        Ok(opened) => opened.map_err(NotPaired::Refused)?,
+        Err(_) => return Err(offline),
+    };
+    let fingerprint = BASE64URL_NOPAD.encode(&opened.fingerprint);
+    let own = own_status(server).await.and_then(|own| own.fingerprint);
+    if own.is_some_and(|own| own == fingerprint) {
+        return Err(NotPaired::Own);
+    }
+    let known = server.store.machine_with(&fingerprint);
+    let known = known.map_err(NotPaired::State)?;
+    let key = key_for(known.as_ref())?;
+    let name = browser_name(server);
+    let join = dial::greet(opened, &key, Answer::Join { name: &name });
+    let connected = match timeout_at(deadline, join).await {
+        Ok(connected) => connected.map_err(NotPaired::Refused)?,
+        Err(_) => return Err(offline),
+    };
+    let welcome = connected.welcome;
+    let before: Vec<String> = iter::once(connected.host.clone())
+        .chain(known.iter().flat_map(|known| known.hosts.clone()))
+        .collect();
+    let name = Some(welcome.host_name)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| clean(&one.name));
+    let machine = Machine {
+        id: String::new(),
+        name,
+        fingerprint,
+        hosts: hosts_after(&connected.host, &welcome.hosts, &before),
+        // A machine that still knows this computer as paired says the same ID again.
+        joined: known
+            .as_ref()
+            .is_none_or(|known| known.joined || known.device != welcome.device),
+        device: welcome.device,
         key,
         last: Some(connected.host),
     };
     server.store.keep_machine(machine).map_err(NotPaired::State)
 }
 
-/// Whether the agent of this computer listens for devices on one of these addresses.
-async fn is_listened_on(server: &Server, hosts: &[String]) -> bool {
+/// The key that the entry has, or a new one.
+fn key_for(known: Option<&Machine>) -> Result<String, NotPaired> {
+    match known {
+        Some(known) => Ok(known.key.clone()),
+        None => dial::new_key().map_err(NotPaired::Refused),
+    }
+}
+
+/// How the machine lists this browser.
+pub fn browser_name(server: &Server) -> String {
+    // The agent takes 64 characters.
+    let name: String = clean(&server.host_name).chars().take(55).collect();
+    format!("{name}, browser")
+}
+
+/// What the agent of this computer says about how devices reach it.
+struct Own {
+    address: Option<String>,
+    fingerprint: Option<String>,
+}
+
+async fn own_status(server: &Server) -> Option<Own> {
     let ask = async {
         let mut child = live::api(server).ok()?;
         let mut stdin = child.stdin.take()?;
@@ -122,12 +215,20 @@ async fn is_listened_on(server: &Server, hosts: &[String]) -> bool {
                 let Reply::Status(status) = reply else {
                     return None;
                 };
-                return status.address;
+                return Some(Own {
+                    address: status.address,
+                    fingerprint: status.fingerprint,
+                });
             }
         }
         None
     };
-    let addresses = timeout(Duration::from_secs(1), ask).await.ok().flatten();
+    timeout(Duration::from_secs(1), ask).await.ok().flatten()
+}
+
+/// Whether the agent of this computer listens for devices on one of these addresses.
+async fn is_listened_on(server: &Server, hosts: &[String]) -> bool {
+    let addresses = own_status(server).await.and_then(|own| own.address);
     addresses.is_some_and(|addresses| {
         let mut addresses = addresses.split(", ");
         addresses.any(|address| hosts.iter().any(|host| host == address))
@@ -135,10 +236,12 @@ async fn is_listened_on(server: &Server, hosts: &[String]) -> bool {
 }
 
 impl Store {
+    fn machines_data<T>(&self, change: impl FnOnce(&mut Data) -> T) -> Result<T, String> {
+        self.change(FILE, "add your machines again", change)
+    }
+
     fn machines_file<T>(&self, change: impl FnOnce(&mut Vec<Machine>) -> T) -> Result<T, String> {
-        self.change(FILE, "add your machines again", |data: &mut Data| {
-            change(&mut data.machines)
-        })
+        self.machines_data(|data| change(&mut data.machines))
     }
 
     pub fn machines(&self) -> Result<Vec<Machine>, String> {
@@ -156,7 +259,7 @@ impl Store {
         })
     }
 
-    /// Adds a machine, which gets an ID. One that is paired again keeps its entry, with its ID
+    /// Adds a machine, which gets an ID. One that is added again keeps its entry, with its ID
     /// and its name.
     pub fn keep_machine(&self, machine: Machine) -> Result<Machine, String> {
         self.machines_file(|machines| {
@@ -199,11 +302,22 @@ impl Store {
         })
     }
 
-    pub fn reached(&self, id: &str, host: &str) -> Result<(), String> {
+    /// The machine answered at `host`, and named the addresses where it can be reached now.
+    pub fn reached(&self, id: &str, host: &str, named: &[String]) -> Result<(), String> {
         self.machines_file(|machines| {
             if let Some(one) = machines.iter_mut().find(|one| one.id == id) {
+                one.hosts = hosts_after(host, named, &one.hosts);
                 one.last = Some(host.to_owned());
             }
         })
+    }
+
+    pub fn is_hidden(&self) -> Result<bool, String> {
+        self.machines_data(|data| data.hidden)
+    }
+
+    /// Leaves this computer out of the list, or not. True when that changed.
+    pub fn hide(&self, hidden: bool) -> Result<bool, String> {
+        self.machines_data(|data| std::mem::replace(&mut data.hidden, hidden) != hidden)
     }
 }

@@ -1,9 +1,9 @@
 //! Tailscale, and Headscale, which has the same program: it knows whose each device in the tailnet
-//! is.
+//! is, and which machines there are.
 
 use std::env;
 use std::io::Read;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::Provider;
+use super::{Found, Provider};
 use crate::interface;
 
 /// It only asks the Tailscale of this computer.
@@ -37,9 +37,49 @@ fn person_in(whois: &Value) -> Option<String> {
     login(&whois["UserProfile"])
 }
 
+/// The other devices of the same user and those with tags, which are on right now. Phones are none
+/// that anybody watches.
+pub fn machines() -> Result<Vec<Found>, String> {
+    let program = find().ok_or("Tailscale is not installed here")?;
+    Ok(machines_in(&json(&program, &["status", "--json"])?))
+}
+
 /// Whose devices may look at this machine if somebody allows that, for a question.
 pub fn me() -> Option<String> {
     owner(&json(&find()?, &["status", "--json"]).ok()?)
+}
+
+fn machines_in(status: &Value) -> Vec<Found> {
+    if status["BackendState"] != "Running" {
+        return Vec::new();
+    }
+    let user = status["Self"]["UserID"].as_u64();
+    let peers = status["Peer"].as_object().into_iter().flatten();
+    let mut found: Vec<_> = peers
+        .filter(|(_, peer)| {
+            let system = peer["OS"].as_str().unwrap_or_default();
+            peer["Online"] == true
+                && !["android", "iOS", "tvOS"].contains(&system)
+                && (is_tagged(peer) || peer["UserID"].as_u64() == user)
+        })
+        .filter_map(|(_, peer)| {
+            let own = peer["TailscaleIPs"].as_array()?.iter();
+            let address = own
+                .filter_map(|one| one.as_str()?.parse::<IpAddr>().ok())
+                .find(|one| interface::is_tailscale(*one))?;
+            let name = peer["DNSName"].as_str()?.split('.').next()?;
+            Some(Found {
+                name: if name.is_empty() {
+                    peer["HostName"].as_str()?.to_owned()
+                } else {
+                    name.to_owned()
+                },
+                address,
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
 }
 
 fn is_tagged(node: &Value) -> bool {
@@ -174,5 +214,37 @@ mod tests {
             assert_eq!(person_in(&odd), None, "{odd}");
         }
         assert_eq!(person_in(&json!(null)), None);
+    }
+
+    #[test]
+    fn finds_the_machines_of_the_same_user() {
+        let peer = |name: &str, more: Value| {
+            let mut peer = json!({
+                "HostName": name, "DNSName": format!("{name}.tail1234.ts.net."), "OS": "linux",
+                "UserID": 12, "Online": true, "TailscaleIPs": ["100.64.0.7", "fd7a:115c:a1e0::7"],
+            });
+            let more = more.as_object().unwrap().clone();
+            peer.as_object_mut().unwrap().extend(more);
+            peer
+        };
+        let status = json!({
+            "BackendState": "Running",
+            "Self": { "UserID": 12 },
+            "Peer": {
+                "1": peer("zeus", json!({})),
+                "2": peer("atlas", json!({ "UserID": 99, "Tags": ["tag:server"] })),
+                "3": peer("phone", json!({ "OS": "android" })),
+                "4": peer("off", json!({ "Online": false })),
+                "5": peer("other", json!({ "UserID": 13 })),
+                "6": peer("odd", json!({ "TailscaleIPs": ["203.0.113.9", "x"] })),
+                "7": json!(null),
+            },
+        });
+        let found = machines_in(&status);
+        let names: Vec<_> = found.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!(names, ["atlas", "zeus"]);
+        assert_eq!(found[0].address.to_string(), "100.64.0.7");
+        assert!(machines_in(&json!({ "BackendState": "Stopped" })).is_empty());
+        assert!(machines_in(&json!(null)).is_empty());
     }
 }

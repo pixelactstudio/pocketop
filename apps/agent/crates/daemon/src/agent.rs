@@ -486,6 +486,7 @@ impl Agent {
             database_bytes,
             oldest,
             clients: self.watched.count() as u32,
+            fingerprint: remote.as_ref().map(|remote| remote.fingerprint()),
             address: remote.and_then(|remote| remote.address()),
             addresses: pocketop_remote::addresses(),
             problems,

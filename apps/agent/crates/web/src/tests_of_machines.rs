@@ -3,13 +3,18 @@
 
 use std::fs;
 use std::future::pending;
+use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use data_encoding::BASE64URL_NOPAD;
+use futures_util::{SinkExt, StreamExt};
 use pocketop_core::protocol::{self, Permissions, Reply, Request};
 use pocketop_ipc::Session;
 use pocketop_remote::Remote;
+use ring::digest::{SHA256, digest};
+use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional, duplex};
 use tokio::net::{TcpListener, TcpStream};
@@ -23,12 +28,14 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName,
 use tokio_rustls::rustls::server::{ClientHello, ResolvesServerCert};
 use tokio_rustls::rustls::sign::CertifiedKey;
 use tokio_rustls::rustls::{ServerConfig, SupportedProtocolVersion, version};
+use tokio_tungstenite::accept_async;
+use tokio_tungstenite::tungstenite::Message as Frame;
 
 use crate::dial::{self, Answer, Budget, Pinned, Reason};
 use crate::link;
-use crate::machines::FILE;
+use crate::machines::{FILE, hosts_after};
 use crate::tests::*;
-use crate::{MAX_PER_MACHINE, Times};
+use crate::{MAX_PER_MACHINE, Server, Times};
 
 const NONE: Permissions = Permissions {
     kill: false,
@@ -42,8 +49,8 @@ const KILL: Permissions = Permissions { kill: true, ..NONE };
 const ALL: Permissions = Permissions::ALL;
 
 /// The agent of another machine, on the loopback interface, and what arrives there.
-struct Far {
-    remote: Remote,
+pub struct Far {
+    pub remote: Remote,
     /// Every request that got through to it.
     calls: mpsc::UnboundedReceiver<Request>,
     /// One for each connection that has ended.
@@ -52,7 +59,7 @@ struct Far {
 }
 
 impl Far {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         Self::named("far away").await
     }
 
@@ -123,7 +130,7 @@ fn part<'a>(link: &'a str, name: &str) -> &'a str {
 
 impl Machine {
     /// As the page sends it.
-    async fn as_user(&self, method: &str, path: &str, token: &str, body: &str) -> (u16, Value) {
+    pub async fn as_user(&self, method: &str, path: &str, token: &str, body: &str) -> (u16, Value) {
         let origin = self.origin();
         let bearer = format!("Bearer {token}");
         let headers = [("Origin", origin.as_str()), ("Authorization", &bearer)];
@@ -132,36 +139,36 @@ impl Machine {
         (answer.status, body)
     }
 
-    async fn add(&self, token: &str, link: &str) -> (u16, Value) {
+    pub async fn add(&self, token: &str, link: &str) -> (u16, Value) {
         let body = json!({ "link": link }).to_string();
         self.as_user("POST", "/api/machines", token, &body).await
     }
 
     /// Pairs and gives the ID.
-    async fn pair(&self, token: &str, far: &Far, permissions: Permissions) -> String {
+    pub async fn pair(&self, token: &str, far: &Far, permissions: Permissions) -> String {
         let (status, body) = self.add(token, &far.link(permissions)).await;
         assert_eq!(status, 200, "{body}");
         body["id"].as_str().unwrap().to_owned()
     }
 
-    async fn machines(&self, token: &str) -> Vec<Value> {
+    pub async fn machines(&self, token: &str) -> Vec<Value> {
         let (_, body) = self.as_user("GET", "/api/machines", token, "").await;
         body["machines"].as_array().unwrap().clone()
     }
 
-    fn file(&self) -> Value {
+    pub fn file(&self) -> Value {
         let text = fs::read(self.dir.0.join(FILE)).unwrap_or(br#"{"machines":[]}"#.to_vec());
         serde_json::from_slice(&text).unwrap()
     }
 
     /// Changes what is saved of the only machine.
-    fn change_file(&self, field: &str, value: Value) {
+    pub fn change_file(&self, field: &str, value: Value) {
         let mut file = self.file();
         file["machines"][0][field] = value;
         fs::write(self.dir.0.join(FILE), file.to_string()).unwrap();
     }
 
-    async fn live_to(&self, token: &str, id: &str) -> Socket {
+    pub async fn live_to(&self, token: &str, id: &str) -> Socket {
         let (socket, welcome) = self.welcome(token, id).await;
         assert_eq!(welcome["type"], "welcome", "{welcome}");
         socket
@@ -414,14 +421,18 @@ async fn a_certificate_without_its_key_is_refused() {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let host = listener.local_addr().unwrap().to_string();
             tokio::spawn(async move {
-                let (stream, _) = listener.accept().await.unwrap();
-                if let Ok(mut stream) = TlsAcceptor::from(Arc::new(config)).accept(stream).await {
-                    let _ = stream.read(&mut [0; 1024]).await;
-                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\n\r\n").await;
+                let acceptor = TlsAcceptor::from(Arc::new(config));
+                while let Ok((stream, _)) = listener.accept().await {
+                    if let Ok(mut stream) = acceptor.accept(stream).await {
+                        let _ = stream.read(&mut [0; 1024]).await;
+                        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\n\r\n").await;
+                    }
                 }
             });
             let key = dial::new_key().unwrap();
             let answer = Answer::Hello { device: "a" };
+            // Without a certificate to expect, whoever shows one still has to have its key.
+            let unknown = dial::look(host.clone()).await;
             let result = dial::connect(&[host], fingerprint, &key, answer, LONG).await;
             let expected = if refused {
                 Reason::Certificate
@@ -429,6 +440,7 @@ async fn a_certificate_without_its_key_is_refused() {
                 Reason::Version
             };
             assert_eq!(result.err(), Some(expected), "{protocol:?}");
+            assert_eq!(unknown.err(), Some(expected), "{protocol:?}");
         }
     }
 }
@@ -460,7 +472,8 @@ async fn the_next_address_is_used_when_one_is_dead() {
     let (status, added) = machine.add(&token, &link.replacen("h=", &dead, 1)).await;
     assert_eq!(status, 200, "{added}");
     assert!(start.elapsed() < Duration::from_secs(8));
-    assert_eq!(added["hosts"], json!(["127.0.0.1:1", silent, real]));
+    // Once in, the machine says where it is, so the dead ones are forgotten.
+    assert_eq!(added["hosts"], json!([real]));
     assert_eq!(machine.file()["machines"][0]["last"], real.as_str());
 
     // The one that worked is tried first from then on, so nothing waits.
@@ -681,6 +694,14 @@ async fn this_computer_is_not_added_twice() {
     );
     assert!(far.remote.devices().is_empty());
 
+    // Left out of the list, its own link brings it back.
+    let path = "/api/machines/this";
+    assert_eq!(machine.as_user("DELETE", path, &token, "").await.0, 204);
+    assert!(machine.machines(&token).await.is_empty());
+    assert_eq!(machine.add(&token, &link).await, (200, this.clone()));
+    assert_eq!(machine.machines(&token).await, [this]);
+    assert!(far.remote.devices().is_empty());
+
     // Another machine that only has the same name.
     let twin = Far::named(&host_name).await;
     assert_eq!(machine.add(&token, &twin.link(NONE)).await.0, 200);
@@ -716,7 +737,7 @@ fn agrees_with_the_documented_values() {
     let certificate = CertificateDer::from(bytes(&vectors["certificate"]));
     let name = ServerName::try_from("pocketop").unwrap();
     for (pinned, takes) in [(fingerprint, true), ([0; 32], false)] {
-        let pin = Pinned::new(pinned);
+        let pin = Pinned::new(Some(pinned));
         let result = pin.verify_server_cert(&certificate, &[], &name, &[], UnixTime::now());
         assert_eq!(result.is_ok(), takes);
         assert_eq!(
@@ -733,6 +754,285 @@ fn agrees_with_the_documented_values() {
     assert_eq!(found.fingerprint, fingerprint);
     assert_eq!(found.code, expected["code"].as_str().unwrap());
     assert_eq!(found.name, expected["name"].as_str().unwrap());
+}
+
+#[tokio::test]
+async fn this_computer_can_be_left_out() {
+    let machine = Machine::new().await;
+    let token = machine.login().await;
+    let host_name = pocketop_core::host_name();
+    let this = json!({ "id": "this", "name": host_name });
+    let list = async || machine.as_user("GET", "/api/machines", &token, "").await.1;
+    let found = async || machine.as_user("GET", "/api/found", &token, "").await.1;
+    assert_eq!(found().await, json!({ "this": false, "tailscale": [] }));
+
+    let path = "/api/machines/this";
+    for _ in 0..2 {
+        assert_eq!(machine.as_user("DELETE", path, &token, "").await.0, 204);
+    }
+    let left = list().await;
+    assert_eq!(
+        (&left["computer"], &left["machines"]),
+        (&json!(host_name), &json!([]))
+    );
+    assert_eq!(found().await["this"], true);
+    // It can still be looked at.
+    machine.live_to(&token, "this").await;
+
+    let bring = async |body: &str| machine.as_user("POST", "/api/machines", &token, body).await;
+    assert_eq!(bring(r#"{"this":true}"#).await, (200, this.clone()));
+    assert_eq!(bring(r#"{"this":true}"#).await, (200, this.clone()));
+    assert_eq!(list().await["machines"], json!([this]));
+    for wrong in [
+        r#"{"this":false}"#,
+        "{}",
+        r#"{"this":true,"ssh":"a"}"#,
+        r#"{"command":"a"}"#,
+    ] {
+        assert_eq!(
+            bring(wrong).await,
+            (400, json!({ "error": "request" })),
+            "{wrong}"
+        );
+    }
+}
+
+/// Lets `machine` find `far` in Tailscale, under this name.
+fn in_tailnet(far: &Far, name: &'static str) -> impl FnOnce(&mut Server, &Path) {
+    let address: SocketAddr = far.remote.address().unwrap().parse().unwrap();
+    move |server, _| {
+        server.agent_port = address.port();
+        server.tailnet = Arc::new(move || {
+            vec![pocketop_remote::Found {
+                name: name.to_owned(),
+                address: address.ip(),
+            }]
+        });
+    }
+}
+
+#[tokio::test]
+async fn only_what_tailscale_names_is_joined() {
+    let far = Far::new().await;
+    let machine = Machine::set_up(PATIENT, ECHO, in_tailnet(&far, "faraway")).await;
+    let token = machine.login().await;
+    let host = far.remote.address().unwrap();
+    let add = async |host: &str| {
+        let body = json!({ "tailscale": host }).to_string();
+        machine
+            .as_user("POST", "/api/machines", &token, &body)
+            .await
+    };
+    let (_, found) = machine.as_user("GET", "/api/found", &token, "").await;
+    assert_eq!(
+        found["tailscale"],
+        json!([{ "name": "faraway", "host": host }])
+    );
+
+    // The real agent, which trusts nobody without pairing.
+    assert_eq!(add(&host).await, (502, json!({ "error": "stranger" })));
+    assert!(far.remote.devices().is_empty());
+    // Also when something listens there.
+    let other = silent().await;
+    for host in [other.as_str(), "127.0.0.1:22", "nonsense", ""] {
+        assert_eq!(
+            add(host).await,
+            (502, json!({ "error": "offline" })),
+            "{host}"
+        );
+    }
+
+    // Once paired, the same key gets in by `join`, and it stays the same entry.
+    let id = machine.pair(&token, &far, KILL).await;
+    let saved = machine.file();
+    let (status, joined) = add(&host).await;
+    assert_eq!((status, &joined["id"]), (200, &json!(id)), "{joined}");
+    assert_eq!(machine.file(), saved);
+    assert_eq!(saved["machines"][0]["joined"], false);
+    assert_eq!(far.remote.devices().len(), 1);
+    let (_, found) = machine.as_user("GET", "/api/found", &token, "").await;
+    assert_eq!(found["tailscale"], json!([]), "it is there already");
+}
+
+/// An agent with the certificate of `like`, which lets a computer in with `join` alone, as after
+/// `pocketop devices trust`. With `refusal`, it says no to that. It says what it got.
+async fn trusting(
+    like: &Far,
+    refusal: Option<&'static str>,
+) -> (SocketAddr, mpsc::UnboundedReceiver<Value>) {
+    let pem = fs::read(like.dir.0.join("identity.pem")).unwrap();
+    let certificate = CertificateDer::from_pem_slice(&pem).unwrap();
+    let fingerprint: [u8; 32] = digest(&SHA256, &certificate).as_ref().try_into().unwrap();
+    let key = PrivateKeyDer::from_pem_slice(&pem).unwrap();
+    #[expect(deprecated, reason = "see identity.rs of pocketop-remote")]
+    let provider = Arc::new(provider::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate], key)
+        .unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (got, messages) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let Ok(stream) = acceptor.accept(stream).await else {
+                continue;
+            };
+            let Ok(mut socket) = accept_async(stream).await else {
+                continue;
+            };
+            let nonce = [7; 32];
+            let challenge = json!({
+                "type": "challenge", "version": protocol::VERSION,
+                "nonce": BASE64URL_NOPAD.encode(&nonce),
+            });
+            let _ = socket.send(Frame::text(challenge.to_string())).await;
+            let Some(Ok(Frame::Text(text))) = socket.next().await else {
+                continue;
+            };
+            let message: Value = serde_json::from_str(&text).unwrap();
+            let denied = |reason: &str| json!({ "type": "denied", "reason": reason });
+            let answer = if let Some(refusal) = refusal {
+                denied(refusal)
+            } else if message["type"] != "join" {
+                denied("unknown")
+            } else {
+                let part = |name: &str| {
+                    let text = message[name].as_str().unwrap();
+                    BASE64URL_NOPAD.decode(text.as_bytes()).unwrap()
+                };
+                let signed = pocketop_remote::signed_bytes("join", &nonce, &fingerprint);
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, part("publicKey"))
+                    .verify(&signed, &part("signature"))
+                    .expect("the signature covers this certificate");
+                json!({
+                    "type": "welcome", "device": "visitor1", "permissions": ALL,
+                    "hostName": "trusting", "level": 9,
+                    "hosts": ["100.64.0.9:7677", "bad host:1", "a/b:2", address.to_string()],
+                })
+            };
+            let _ = got.send(message);
+            let _ = socket.send(Frame::text(answer.to_string())).await;
+            tokio::spawn(async move { while socket.next().await.is_some() {} });
+        }
+    });
+    (address, messages)
+}
+
+#[tokio::test]
+async fn a_machine_that_trusts_this_computer_is_joined_each_time() {
+    let like = Far::new().await;
+    let (address, mut got) = trusting(&like, None).await;
+    let machine = Machine::set_up(PATIENT, ECHO, move |server, _| {
+        server.agent_port = address.port();
+        server.tailnet = Arc::new(move || {
+            vec![pocketop_remote::Found {
+                name: "found".into(),
+                address: address.ip(),
+            }]
+        });
+    })
+    .await;
+    let token = machine.login().await;
+    let body = json!({ "tailscale": address.to_string() }).to_string();
+    let (status, added) = machine
+        .as_user("POST", "/api/machines", &token, &body)
+        .await;
+    assert_eq!(status, 200, "{added}");
+    let id = added["id"].as_str().unwrap();
+    // What is no address is not kept.
+    let hosts = json!([address.to_string(), "100.64.0.9:7677"]);
+    assert_eq!(
+        added,
+        json!({ "id": id, "joined": true, "name": "trusting", "hosts": hosts })
+    );
+    let saved = machine.file()["machines"][0].clone();
+    assert_eq!(
+        (&saved["joined"], &saved["device"]),
+        (&json!(true), &json!("visitor1"))
+    );
+    let first = got.recv().await.unwrap();
+    let name = first["name"].as_str().unwrap();
+    assert!(name.ends_with(", browser"), "{name}");
+
+    let (_, welcome) = machine.welcome(&token, id).await;
+    assert_eq!(welcome["type"], "welcome", "{welcome}");
+    let again = got.recv().await.unwrap();
+    assert_eq!(again["type"], "join");
+    assert_eq!(again["publicKey"], first["publicKey"]);
+    let answer = machine
+        .as_user("POST", "/api/machines", &token, &body)
+        .await;
+    assert_eq!(answer.1["id"], id);
+    assert_eq!(machine.machines(&token).await.len(), 2);
+}
+
+#[tokio::test]
+async fn an_agent_that_does_not_let_this_computer_in_needs_pairing() {
+    let like = Far::new().await;
+    // An older one does not know `join`.
+    for refusal in ["stranger", "version"] {
+        let (address, _got) = trusting(&like, Some(refusal)).await;
+        let machine = Machine::set_up(PATIENT, ECHO, move |server, _| {
+            server.agent_port = address.port();
+            server.tailnet = Arc::new(move || {
+                vec![pocketop_remote::Found {
+                    name: "found".into(),
+                    address: address.ip(),
+                }]
+            });
+        })
+        .await;
+        let token = machine.login().await;
+        let body = json!({ "tailscale": address.to_string() }).to_string();
+        let answer = machine
+            .as_user("POST", "/api/machines", &token, &body)
+            .await;
+        assert_eq!(answer, (502, json!({ "error": "stranger" })), "{refusal}");
+        assert_eq!(machine.machines(&token).await.len(), 1);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_certificate_of_this_computer_is_not_joined() {
+    let far = Far::new().await;
+    let status = json!({
+        "type": "reply",
+        "id": 1,
+        "reply": { "type": "status", "value": {
+            "version": "1", "hostName": "here", "system": "s", "kernel": null, "started": 0,
+            "cpu": 0.0, "memory": 0, "databaseBytes": 0, "oldest": null, "clients": 0,
+            "address": null, "addresses": [], "problems": [],
+            "fingerprint": far.remote.fingerprint(), "utcOffset": null, "update": null
+        }}
+    });
+    let script = format!("read -r line\necho '{status}'\nread -r line");
+    let machine = Machine::set_up(PATIENT, &script, in_tailnet(&far, "me")).await;
+    let token = machine.login().await;
+    let body = json!({ "tailscale": far.remote.address().unwrap() }).to_string();
+    let (status, answer) = machine
+        .as_user("POST", "/api/machines", &token, &body)
+        .await;
+    assert_eq!((status, &answer["error"]), (409, &json!("known")));
+    assert!(far.remote.devices().is_empty());
+}
+
+#[test]
+fn keeps_the_address_that_worked_first() {
+    let of = |all: &[&str]| all.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
+    let before = of(&["a:1", "b:1"]);
+    assert_eq!(hosts_after("b:1", &[], &before), before);
+    assert_eq!(
+        hosts_after("b:1", &of(&["c:1", "b:1"]), &before),
+        of(&["b:1", "c:1"])
+    );
+    let many: Vec<String> = (0..8).map(|one| format!("h{one}:1")).collect();
+    let kept = hosts_after("b:1", &many, &before);
+    assert_eq!((kept.len(), kept[0].as_str()), (8, "b:1"));
 }
 
 /// The same cases as in `packages/client/src/link.test.ts`.

@@ -1,5 +1,5 @@
 //! One WebSocket: the hello with the token, and then the messages between the browser and
-//! `pocketop api` or a paired machine.
+//! `pocketop api` or another machine.
 
 use std::future::{Future, pending};
 use std::net::SocketAddr;
@@ -22,7 +22,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use crate::dial::{self, Answer, Reason};
-use crate::machines::Machine;
+use crate::machines::{self, Machine};
 use crate::{MAX_PER_MACHINE, Server, Times, http, store};
 
 /// The ID of this computer.
@@ -33,14 +33,7 @@ const MAX_CALL: usize = 64 << 10;
 /// For the end of a connection, when there is little left to say.
 const GOODBYE: Duration = Duration::from_secs(1);
 /// What a login may do on this computer: all that the page can. Another machine says itself.
-const ALL: Permissions = Permissions {
-    kill: true,
-    services: true,
-    alerts: true,
-    logs: true,
-    settings: true,
-    invite: false,
-};
+const ALL: Permissions = Permissions::ALL;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -221,8 +214,13 @@ async fn remote(
         return deny(socket, Reason::Failed).await;
     };
     let hosts = far.order();
-    let answer = Answer::Hello {
-        device: &far.device,
+    let name = machines::browser_name(server);
+    let answer = if far.joined {
+        Answer::Join { name: &name }
+    } else {
+        Answer::Hello {
+            device: &far.device,
+        }
     };
     let connected = tokio::select! {
         connected = dial::connect(&hosts, fingerprint, &far.key, answer, server.times.dial) => {
@@ -236,7 +234,10 @@ async fn remote(
         Ok(connected) => connected,
         Err(reason) => return deny(socket, reason).await,
     };
-    if let Err(problem) = server.store.reached(&far.id, &connected.host) {
+    let reached = server
+        .store
+        .reached(&far.id, &connected.host, &connected.welcome.hosts);
+    if let Err(problem) = reached {
         eprintln!("pocketop: {problem}");
     }
     let welcome = Greeting::Welcome {

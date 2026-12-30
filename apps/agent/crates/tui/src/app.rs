@@ -3597,6 +3597,7 @@ mod tests {
                 address: None,
                 addresses: Vec::new(),
                 problems: Vec::new(),
+                fingerprint: None,
                 utc_offset: None,
                 update: None,
             }))

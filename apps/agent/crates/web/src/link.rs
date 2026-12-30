@@ -5,8 +5,8 @@ use data_encoding::BASE64URL_NOPAD;
 
 use crate::dial::Reason;
 
-/// Addresses in one link.
-const MAX_HOSTS: usize = 8;
+/// Addresses in one link, and those of one machine.
+pub const MAX_HOSTS: usize = 8;
 
 pub struct PairingLink {
     /// `host:port`, in the order to try them.
@@ -74,7 +74,7 @@ pub fn parse(text: &str) -> Result<PairingLink, Reason> {
 }
 
 /// A name or an IP address, the latter of IPv6 in brackets, and a port.
-fn is_host(text: &str) -> bool {
+pub fn is_host(text: &str) -> bool {
     let Some((host, port)) = text.rsplit_once(':') else {
         return false;
     };

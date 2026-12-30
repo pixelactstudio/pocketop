@@ -22,3 +22,11 @@ pub struct Provider {
     /// is the device of nobody, or when the answer is odd in any way. It can take seconds.
     pub person: fn(SocketAddr) -> Option<String>,
 }
+
+/// A machine that a provider knows. This is a hint for a list, and no reason to trust it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub name: String,
+    /// Without a port.
+    pub address: std::net::IpAddr,
+}

@@ -1228,6 +1228,7 @@ pub fn answer(request: &Request, now: i64) -> Reply {
             address: Some("100.64.0.7:7677".into()),
             addresses: vec!["192.168.1.20".into(), "100.64.0.7".into()],
             problems: Vec::new(),
+            fingerprint: None,
             utc_offset: Some(60),
             update: None,
         })),

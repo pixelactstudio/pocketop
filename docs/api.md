@@ -105,8 +105,8 @@ Says where the numbers come from. It arrives soon after the start, and again whe
 or goes:
 
 ```json
-{ "type": "source", "agent": true, "problem": null }
-{ "type": "source", "agent": false, "problem": null }
+{ "type": "source", "agent": true, "problem": null, "level": 9 }
+{ "type": "source", "agent": false, "problem": null, "level": 9 }
 ```
 
 `agent` is `false` when there is none. Then `pocketop api` reads the machine itself, with your rights:
@@ -452,13 +452,15 @@ The agent itself, and the machine it runs on:
   "started": 1766710600000, "cpu": 0.2, "memory": 17825792, "databaseBytes": 88080384,
   "oldest": 1735689600000, "clients": 1, "address": null,
   "addresses": ["192.168.1.20"], "utcOffset": 60, "update": "1.2.0",
-  "problems": ["Network use per process needs more rights."]
+  "problems": ["Network use per process needs more rights."],
+  "fingerprint": "-KvvzfYJ1rpXfDdy2U2EAOO2ZnEvNJJcJW-mZPkA7gY"
 } } }
 ```
 
 `oldest` is where a view of the past can begin. `problems` lists what is missing and why, so show it
 somewhere. `address` is where paired devices connect, if that is on, and `addresses` are all that the machine has.
 `utcOffset` is how many minutes the clock on its wall is ahead of UTC now. `update` is the version of a newer release, or `null`.
+`fingerprint` is the certificate that devices recognize the machine by, or `null` when access for devices is off.
 
 ### why
 
@@ -1218,6 +1220,8 @@ export type Message =
       agent: boolean;
       /** Why the agent cannot be used, when it is there but does not work. */
       problem: string | null;
+      /** See [`LEVEL`]. Missing from an older version. */
+      level: number | null;
     };
 
 /** A number the machine reports. One metric can have several readings, one per label. */
@@ -1768,6 +1772,11 @@ export type Status = {
   addresses: Array<string>;
   /** What is missing and why, such as network use per process without permission. */
   problems: Array<string>;
+  /**
+   * SHA-256 of the certificate that devices recognize this machine by, base64url. Missing
+   * when access for devices is off, and from an older agent.
+   */
+  fingerprint: string | null;
   /**
    * Minutes that the clock on the wall of the machine is ahead of UTC now. The quiet hours
    * follow it. Missing when the machine does not know, and from an older agent.

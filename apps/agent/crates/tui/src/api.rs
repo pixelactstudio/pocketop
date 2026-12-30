@@ -11,7 +11,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 use std::{mem, thread};
 
-use pocketop_core::protocol::{Call, HostName, Message, Reply, Request, Update};
+use pocketop_core::protocol::{Call, HostName, LEVEL, Message, Reply, Request, Update};
 use pocketop_core::{Needs, Snapshot, actions};
 
 use crate::app::Source;
@@ -346,6 +346,7 @@ impl Bridge {
             self.outbox.push(Message::Source {
                 agent: is_agent,
                 problem,
+                level: Some(LEVEL),
             });
             for call in mem::take(&mut self.waiting) {
                 self.on_call(call);
