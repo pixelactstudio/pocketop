@@ -312,7 +312,6 @@ fn free(memory: *mut c_void) {
 }
 
 /// Whether [`is_admin`] is true for this process.
-#[cfg(test)]
 pub fn am_admin() -> bool {
     is_administrator(None)
 }

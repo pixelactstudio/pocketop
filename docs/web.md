@@ -195,8 +195,8 @@ The link works once, for five minutes. To that machine, this browser is a
 [paired device](install.md#paired-devices), like a phone. `pocketop devices` there lists it with the name
 of this computer, followed by `, browser`.
 
-To end processes and restart services there, that machine also needs the helper:
-`sudo pocketop install --helper`. The page connects to a machine only while the page is open and in view.
+To end processes and restart services there, that machine also needs the helper.
+`pocketop devices` there offers to install it when you give one of these rights. The page connects to a machine only while the page is open and in view.
 
 ## Show on another device
 
@@ -258,11 +258,10 @@ the rights that this computer got when you [added the machine](#add-a-machine). 
 the other machine:
 
 ```sh
-sudo pocketop install --helper   # once, for processes and services
-pocketop devices                 # pick the browser, and switch its rights on or off
+pocketop devices   # pick the browser, and switch its rights on or off
 ```
 
-On Windows, leave out `sudo`, and use a PowerShell that runs as administrator for both.
+On Windows, use a PowerShell that runs as administrator.
 [Paired devices](install.md#paired-devices) lists the rights.
 
 ### Never from the page

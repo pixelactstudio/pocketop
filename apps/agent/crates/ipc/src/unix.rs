@@ -149,7 +149,6 @@ fn from_systemd() -> Option<io::Result<UnixListener>> {
 }
 
 /// Whether [`is_admin`] is true for this process.
-#[cfg(test)]
 pub fn am_admin() -> bool {
     // SAFETY: geteuid cannot fail and touches no memory.
     unsafe { libc::geteuid() == 0 }

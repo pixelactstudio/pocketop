@@ -101,11 +101,10 @@ pocketop devices
 | Change what is recorded and for how long, and so delete history. Turn on usage data and crash reports | `--allow-settings` | `--settings` |
 | [Let other devices in](security.md#letting-other-devices-in), and remove them | `--allow-invite` | `--invite` |
 
-With the options, nothing is asked. Only an administrator can permit more, so the commands start `sudo` on Linux
+With the options, nothing is asked, except whether to install the helper if it is missing. Only an administrator can permit more, so the commands start `sudo` on Linux
 and macOS. On Windows, use a PowerShell that runs as administrator:
 
 ```sh
-sudo pocketop install --helper               # once, for processes and services
 pocketop pair --allow-kill --allow-services  # a new phone
 pocketop devices allow "Pixel 9" --kill      # gives a phone one more right
 pocketop devices deny "Pixel 9" --kill       # takes it away
