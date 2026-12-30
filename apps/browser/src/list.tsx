@@ -371,9 +371,7 @@ export function List({ machines, search }: { machines: Machine[]; search: string
         {machines.length === 1 ? (
           <div className="add-first">
             <h2>Add another machine</h2>
-            <p className="quiet">
-              <Words text="Run `pocketop pair` on it and paste its link here." />
-            </p>
+            <p className="quiet">Pocketop finds those in your Tailscale and your SSH config, or takes a pairing link.</p>
             <Link to="/add" className="button">
               Add a machine
             </Link>
