@@ -1,4 +1,4 @@
-import { parsePairingLink } from '@pocketop/client/link.ts';
+import { parsePairingLinks } from '@pocketop/client/link.ts';
 
 import { pageOf } from '@/lib/links';
 import { paired } from '@/machines';
@@ -8,8 +8,8 @@ import { openLater, openPage } from '@/open';
 let asked = '';
 
 const isDone = (path: string): boolean => {
-  const link = parsePairingLink(path);
-  return typeof link === 'object' && paired(link) !== undefined;
+  const links = parsePairingLinks(path);
+  return typeof links === 'object' && links.every((link) => paired(link) !== undefined);
 };
 
 /**

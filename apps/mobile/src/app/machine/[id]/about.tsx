@@ -51,6 +51,7 @@ const RIGHTS = [
   ['alerts', 'Change alerts and quiet hours', 1],
   ['logs', 'Read logs', 2],
   ['settings', 'Change what is recorded', 2],
+  ['invite', 'Let your other devices in', 9],
 ] as const;
 
 const wrapping = (addresses: string[]) => addresses.join('\n').replaceAll(':', ':\u200b');
