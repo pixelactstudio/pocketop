@@ -6,6 +6,7 @@ pub mod helper;
 mod identity;
 mod interface;
 pub mod private;
+mod providers;
 #[cfg(test)]
 mod tests;
 #[cfg(windows)]
@@ -34,6 +35,8 @@ pub use gate::signed_bytes;
 use identity::Identity;
 use interface::Interface;
 pub use interface::addresses;
+use providers::Provider;
+pub use providers::tailscale;
 
 /// How often to look whether an interface has another address, such as in another network, and which
 /// networks are still needed.
