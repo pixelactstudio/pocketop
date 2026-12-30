@@ -764,7 +764,10 @@ async fn this_computer_can_be_left_out() {
     let this = json!({ "id": "this", "name": host_name });
     let list = async || machine.as_user("GET", "/api/machines", &token, "").await.1;
     let found = async || machine.as_user("GET", "/api/found", &token, "").await.1;
-    assert_eq!(found().await, json!({ "this": false, "tailscale": [] }));
+    assert_eq!(
+        found().await,
+        json!({ "this": false, "tailscale": [], "ssh": [] })
+    );
 
     let path = "/api/machines/this";
     for _ in 0..2 {

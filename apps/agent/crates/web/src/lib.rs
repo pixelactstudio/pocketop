@@ -121,6 +121,8 @@ struct Server {
     ssh: (PathBuf, Vec<String>),
     /// The program that `ssh` starts to ask a question: this one, see [`askpass`].
     askpass: PathBuf,
+    /// Where the SSH config of the user is.
+    ssh_folder: Option<PathBuf>,
     /// The machines of Tailscale that are on. It waits for Tailscale.
     tailnet: Arc<dyn Fn() -> Vec<Found> + Send + Sync>,
     /// Where their agents listen.
@@ -158,6 +160,7 @@ impl Server {
             host_name: pocketop_core::host_name(),
             ssh: ("ssh".into(), Vec::new()),
             askpass: api.0.clone(),
+            ssh_folder: env::home_dir().map(|home| home.join(".ssh")),
             tailnet: Arc::new(|| tailnet().unwrap_or_default()),
             agent_port: found::AGENT_PORT,
             api,
