@@ -246,6 +246,27 @@ Panels are `cpu`, `memory`, `battery`, `network`, `disks`, `gpu`, `temperatures`
 | `base` | The theme to start from |
 | `background`, `text`, `dim`, `border`, `accent`, `selected`, `good`, `warn`, `bad`, `down`, `up`, `cpu`, `memory`, `disk`, `gpu` | A color: `"#rrggbb"`, a number of the 256-color palette, or `"none"` for what the terminal uses |
 
+## `[web]`
+
+The [page in the browser](web.md), `pocketop web`. As with `[ui]`, this section can be in a file of your
+own, which then replaces the one of the system: `~/.config/pocketop/config.toml`, or
+`%APPDATA%\pocketop\config.toml` on Windows. Use that file unless you are the administrator: on Linux and
+Windows, nobody else can read the one of the system, so the defaults would apply.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `port` | `7678` | The port of the page on this computer, not 0. `--port` wins over it |
+| `tailscale_port` | the one after `port` | The [second port that Tailscale needs](web.md#from-a-phone-or-another-computer), for the HTTPS address of the page in your tailnet. Not 0, and not the port of the page |
+| `open` | `true` | Open the page in the browser. `false` is the same as `--no-open` |
+| `sign_in_lasts` | `"never"` | How long a sign-in with a link lasts, counted from the sign-in, not from the last visit. `"never"`, or at least `"1m"`, such as `"12h"` or `"30d"`. `m` is minutes |
+
+- After you change `port`, run the command that you used again: `pocketop web --always on` or
+  `--tailscale on`. After you change `tailscale_port`, run `--tailscale on` again.
+- `sign_in_lasts` applies at once, also to who is signed in already. It does not apply to
+  [your own devices](web.md#who-needs-a-link), where Pocketop recognises you without a link.
+- While the file has a mistake, `pocketop web` says what is wrong and changes nothing. A page that already
+  runs goes on, but only who needs no link gets in.
+
 ## An example
 
 ```toml
