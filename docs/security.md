@@ -117,6 +117,7 @@ computer cannot make one.
 
 There is one kind of login. Whoever has it may look, read logs, end processes, restart services, change
 alert rules, receivers, quiet hours, what is recorded and usage data, and add, rename and remove machines.
+Where this browser may, it can also remove devices and let others in, which stay when the login has ended.
 So give a link only to people whom you would let use your computer.
 
 A login does not end by time, unless you set [`sign_in_lasts`](configuration.md#web) in your config file,
@@ -134,8 +135,8 @@ that you open in a browser that the server knows as yours.
 
 Your own rights stay the limit: on this computer the page can change nothing that you cannot change with
 `pocketop` yourself. Of what is recorded, it can only change the quiet hours there, because the rest takes
-an administrator. The page cannot force a process to end, or pair devices with a machine or change their
-rights.
+an administrator. It can remove devices from this computer and let another one look, as `pocketop` can for
+you. The page cannot force a process to end, or change the rights of a device.
 
 Other websites cannot use the page, because the server refuses a login, a change or a live connection from
 any other address. It takes at most 640 connections at once, of them 512 live ones, and 4 for each other

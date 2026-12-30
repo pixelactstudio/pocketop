@@ -1256,7 +1256,7 @@ async fn the_owner_needs_no_code_on_this_computer() {
 
 #[cfg(unix)]
 fn all_rights() -> Value {
-    json!({ "kill": true, "services": true, "alerts": true, "logs": true, "settings": true, "invite": false })
+    json!({ "kill": true, "services": true, "alerts": true, "logs": true, "settings": true, "invite": true })
 }
 
 #[cfg(unix)]
@@ -1380,9 +1380,7 @@ async fn a_token_from_a_link_does_all_that_the_page_can_also_after_a_restart() {
     // Not even with every right.
     for request in [
         r#"{"type":"forceKill","pid":4194303,"started":1}"#,
-        r#"{"type":"pairingOptions"}"#,
-        r#"{"type":"devices"}"#,
-        r#"{"type":"revoke","device":"a"}"#,
+        r#"{"type":"setPermissions","device":"a","permissions":{}}"#,
         r#"{"type":"used","what":[]}"#,
         r#"{"type":"crashed","crash":{}}"#,
     ] {
@@ -1409,6 +1407,9 @@ async fn messages_pass_as_they_are() {
         r#"{"id":1,"request":{"type":"status"}}"#,
         r#"{"id":2,"request":{"type":"telemetry"}}"#,
         r#"{"id":3,"request":{"type":"alerts"}}"#,
+        // For sharing this computer. `pocketop api` lets a user give no rights.
+        r#"{"id":5,"request":{"type":"devices"}}"#,
+        r#"{"id":6,"request":{"type":"revoke","device":"a"}}"#,
         r#"{"id":4,"request":{"type":"logs","query":{"service":null,"after":null,"before":null,"limit":5,"severity":null,"search":null}}}"#,
     ] {
         say(&mut socket, call).await;
@@ -1419,11 +1420,7 @@ async fn messages_pass_as_they_are() {
     let all = all_rights().to_string();
     let refused = [
         r#"{"type":"forceKill","pid":1,"started":1}"#.to_owned(),
-        r#"{"type":"pairingOptions"}"#.to_owned(),
-        format!(r#"{{"type":"pair","permissions":{all}}}"#),
-        r#"{"type":"devices"}"#.to_owned(),
         format!(r#"{{"type":"setPermissions","device":"a","permissions":{all}}}"#),
-        r#"{"type":"revoke","device":"a"}"#.to_owned(),
         r#"{"type":"used","what":[]}"#.to_owned(),
         r#"{"type":"crashed","crash":{}}"#.to_owned(),
     ];

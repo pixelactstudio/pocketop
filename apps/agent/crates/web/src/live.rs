@@ -33,14 +33,7 @@ const MAX_CALL: usize = 64 << 10;
 /// For the end of a connection, when there is little left to say.
 const GOODBYE: Duration = Duration::from_secs(1);
 /// What a login may do on this computer: all that the page can. Another machine says itself.
-const ALL: Permissions = Permissions {
-    kill: true,
-    services: true,
-    alerts: true,
-    logs: true,
-    settings: true,
-    invite: false,
-};
+const ALL: Permissions = Permissions::ALL;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
