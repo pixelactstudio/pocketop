@@ -1,7 +1,7 @@
 // What the pages of the history add up and put into words.
 import type { State } from '@pocketop/client/connection.ts';
 import { hourOf } from '@pocketop/client/energy.ts';
-import { heat, midnight, power, type Scale, share, speed } from '@pocketop/client/format.ts';
+import { clock, heat, midnight, plural, power, type Scale, share, speed } from '@pocketop/client/format.ts';
 import type { IconName } from '@pocketop/client/icons.ts';
 import type { By } from '@pocketop/client/measures.ts';
 import type { Curves } from '@pocketop/client/past.ts';
@@ -49,6 +49,38 @@ export function again(events: readonly Event[]): [Event, ...Event[]][] {
     else found.set(key, [event]);
   }
   return [...found.values()].filter((list) => list.length > 1).sort((a, b) => b.length - a.length || b[0].time - a[0].time);
+}
+
+/** A port for this machine alone. One that others can reach is worth a line of its own. */
+const LOCAL_PORT = /^(.+) (opened|closed) (\w+ port \d+)(?: to this machine)?$/;
+/** So many of them in a row become one event. */
+const MANY = 4;
+
+/**
+ * Makes one event of the ports that a program opened and closed one after the other on a day, as
+ * some do all the time. The events come newest first.
+ */
+export function folded(events: readonly Event[]): Event[] {
+  const found: Event[] = [];
+  const portOf = ({ kind, message }: Event) => (kind === 'port' ? LOCAL_PORT.exec(message) : null);
+  for (let i = 0; i < events.length; ) {
+    const first = events[i]!;
+    const who = portOf(first)?.[1];
+    const isAlike = (event: Event) => portOf(event)?.[1] === who && midnight(event.time) === midnight(first.time);
+    let end = i + 1;
+    while (who && end < events.length && isAlike(events[end]!)) end++;
+    const run = events.slice(i, end);
+    if (run.length < MANY) {
+      found.push(first);
+      i++;
+      continue;
+    }
+    const did = [...new Set(run.map((event) => portOf(event)![2]))].sort((a, b) => b!.localeCompare(a!)).join(' and ');
+    const ports = new Set(run.map((event) => portOf(event)![3])).size;
+    found.push({ ...first, message: `${who} ${did} ${plural(ports, 'port')}, ${clock(run.at(-1)!.time)} to ${clock(first.time)}` });
+    i = end;
+  }
+  return found;
 }
 
 /** Where each hour, day or week of a range begins, so that bars also stand where nothing was. */
@@ -104,7 +136,7 @@ export function peaksOf(curves: Curves, watts: Point[] = [], scale: Scale = 'C')
     { name: 'Read', icon: 'disk', points: curves.read, words: speed, by: 'disk' },
     { name: 'Written', icon: 'disk', points: curves.written, words: speed, by: 'disk' },
     { name: 'Graphics card', icon: 'graphics', points: curves.graphics, words: share },
-    { name: 'Heat', icon: 'heat', points: curves.heat, words: (value) => heat(value, scale) },
+    { name: 'Temperature', icon: 'heat', points: curves.heat, words: (value) => heat(value, scale) },
     { name: 'Power', icon: 'power', points: watts, words: power },
   ];
   return all.flatMap(({ points, words, ...of }) => {

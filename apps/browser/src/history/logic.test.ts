@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { curvesOf } from '@pocketop/client/past.ts';
 import type { Event, EventKind } from '@pocketop/protocol';
 
-import { again, leadsTo, peaksOf, perStep, runningNow, sinceOpened, stepped } from './logic.ts';
+import { again, folded, leadsTo, peaksOf, perStep, runningNow, sinceOpened, stepped } from './logic.ts';
 
 const HOUR = 3_600_000;
 
@@ -83,4 +83,24 @@ test('what runs now comes only from a reading made with the processes watched', 
 
 test('the night watch goes on until now, also after a day', () => {
   assert.deepEqual(sinceOpened(1000, 1000 + 30 * HOUR, 5), { from: 1005, to: 1005 + 30 * HOUR + 60_000 });
+});
+
+test('ports that a program opens and closes all the time are one event', () => {
+  const at = (minute: number) => new Date(2026, 0, 9, 17, minute).getTime();
+  const port = (minute: number, message: string) => event(at(minute), 'port', message);
+  const run = [
+    port(20, 'node closed TCP port 45932'),
+    port(12, 'node opened TCP port 45932 to this machine'),
+    port(9, 'node closed TCP port 45658'),
+    port(2, 'node opened TCP port 45658 to this machine'),
+  ];
+  assert.deepEqual(folded(run).map(({ message, time }) => [message, time]), [['node opened and closed 2 ports, 17:02 to 17:20', at(20)]]);
+  // Three are few, and one that others can reach always stands alone.
+  assert.equal(folded(run.slice(1)).length, 3);
+  const open = port(30, 'node opened TCP port 3000 to the network');
+  assert.deepEqual(folded([open, ...run]).map(({ message }) => message), [open.message, 'node opened and closed 2 ports, 17:02 to 17:20']);
+  // Another program, or another day, ends a run.
+  assert.equal(folded([run[0]!, port(15, 'java closed TCP port 1234'), ...run.slice(1)]).length, 5);
+  const before = run.map((one) => ({ ...one, time: one.time - 24 * HOUR }));
+  assert.equal(folded([...run, ...before]).length, 2);
 });

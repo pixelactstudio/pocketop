@@ -27,6 +27,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 
 import { useScreen } from '../context.ts';
+import { Icon } from '../parts.tsx';
 import { Chips } from '../parts/controls.tsx';
 import { DetailHead } from '../parts/detail.tsx';
 import { askFirst } from '../parts/dialog.tsx';
@@ -446,7 +447,9 @@ export function RuleEditor({
         </div>
         <Who notify={form.notify} onChange={(notify) => change({ notify })} />
         <details className="alerts-more">
-          <summary>More</summary>
+          <summary>
+            More <Icon name="unfold" size={16} />
+          </summary>
           {!isNew && rule?.source === 'own' ? nameField : null}
           <TextField
             label="Time between two messages about the same thing"

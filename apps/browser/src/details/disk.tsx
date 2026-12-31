@@ -25,6 +25,7 @@ import { Figures } from '../parts/stage.tsx';
 import { useScale } from '../prefs.ts';
 import { AlertMe } from '../running/shared.tsx';
 import { useAsk, useWatch } from '../use.ts';
+import { worstAbout } from '../words.ts';
 import { Recorded } from './shared.tsx';
 
 const NEEDS = { disks: true };
@@ -50,7 +51,7 @@ export default function Disk() {
   }).data;
   const limit = rules ? diskLimit(rules, mount) : null;
   const disk = live.disks.find((one) => one.mount === mount);
-  const alert = alerts.find((one) => one.subject === mount);
+  const alert = worstAbout(alerts, mount) ?? alerts.find((one) => one.subject === mount);
   const used = disk ? percent(disk.used, disk.total) : 0;
 
   return (

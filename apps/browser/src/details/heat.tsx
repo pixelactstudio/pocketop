@@ -4,7 +4,7 @@ import { gaps } from '@pocketop/client/events.ts';
 import { clock, count, degrees, heat, heatParts } from '@pocketop/client/format.ts';
 import { curve } from '@pocketop/client/live.ts';
 import { nearestToLimit, summary, type Sensor } from '@pocketop/client/range.ts';
-import { around } from '@pocketop/client/sensors.ts';
+import { around, nearLimit, sensorNames } from '@pocketop/client/sensors.ts';
 import { useState } from 'react';
 
 import { useScreen } from '../context.ts';
@@ -18,9 +18,13 @@ import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useScale } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
+import { worstAbout } from '../words.ts';
 import { Detail, Recorded } from './shared.tsx';
 
 const NEEDS = { temperatures: true, fans: true };
+
+/** `Fan, processor`: apart from the sensor of the same name. */
+const fanName = (label: string) => (/fan/i.test(label) ? label : `Fan, ${label.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase())}`);
 const DAY = 86_400_000;
 
 export default function Heat() {
@@ -39,43 +43,50 @@ export default function Heat() {
 
   if (!live.time || (live.temperatures.length === 0 && live.fans.length === 0 && !came)) {
     return (
-      <Detail title="Heat">
+      <Detail title="Temperatures">
         <NotYet />
       </Detail>
     );
   }
   const ranked = nearestToLimit(live.temperatures, day ?? []);
+  const names = sensorNames(live.temperatures.map(({ label }) => clean(label)));
+  const nameOf = (label: string) => names.get(clean(label)) ?? clean(label);
+  const leftNow = (one: Sensor) => (one.critical === null ? null : one.critical - one.celsius);
   const sensor = ranked.find((one) => one.label === chosen) ?? ranked[0];
   const limit = sensor?.critical ?? null;
   const dots = sensor
     ? curve(recent, 'temperatures', (then) => then.temperatures.find(({ label }) => label === sensor.label)?.celsius)
     : [];
   const { top } = around(limit, dots.map(({ value }) => value));
-  const sign = (label: string) => <Sign of={alerts.find((alert) => alert.subject === label)} />;
+  const sign = ({ label, celsius, critical }: Sensor) => {
+    const near = nearLimit(celsius, critical);
+    return <Sign of={worstAbout(alerts, label) ?? (near && { severity: near })} />;
+  };
 
   if (!sensor && live.fans.length === 0) {
     return (
-      <Detail title="Heat">
+      <Detail title="Temperatures">
         <Nothing>This machine shows no temperatures.</Nothing>
       </Detail>
     );
   }
   const columns: Column<Sensor>[] = [
-    { id: 'name', name: 'Sensor', by: (one) => one.label },
+    { id: 'name', name: 'Sensor', by: (one) => nameOf(one.label) },
     { id: 'now', name: 'Now', by: (one) => one.celsius, className: 'details-degrees' },
     { id: 'highest', name: 'Highest 24 h', by: (one) => one.highest, className: 'details-degrees details-wide' },
-    { id: 'limit', name: 'Limit', by: (one) => one.critical ?? Infinity, className: 'details-degrees' },
+    { id: 'limit', name: 'Limit', by: (one) => one.critical, className: 'details-degrees details-wide' },
+    { id: 'left', name: 'To the limit', by: leftNow, className: 'details-degrees details-left' },
   ];
 
   return (
     <Detail
-      title="Heat"
+      title="Temperatures"
       stage={
         sensor ? (
           <>
             <div className="stage">
               <Head
-                name="Heat"
+                name="Temperature"
                 beside={
                   // Now is said below the value.
                   sensor.left === null || sensor.at === null ? null : (
@@ -89,7 +100,7 @@ export default function Heat() {
               >
                 <Figure {...heatParts(sensor.celsius, scale)} />
                 <div className="below">
-                  {clean(sensor.label)}
+                  {nameOf(sensor.label)}
                   {limit !== null ? (
                     <span>
                       {degrees(Math.abs(limit - sensor.celsius), scale)} {sensor.celsius > limit ? 'above' : 'below'} its limit
@@ -100,7 +111,7 @@ export default function Heat() {
             </div>
             <LiveGraph
               key={sensor.label}
-              name={clean(sensor.label)}
+              name={nameOf(sensor.label)}
               data={{
                 samples: dots.map(({ time, value }) => ({ time, values: [value] })),
                 top,
@@ -120,7 +131,7 @@ export default function Heat() {
               columns={columns}
               rows={ranked}
               keyOf={(one) => one.label}
-              initial={{ by: 'now', isDown: true }}
+              initial={{ by: 'left', isDown: false }}
               noun="sensors"
               first={8}
               isLive
@@ -134,16 +145,19 @@ export default function Heat() {
                       title="Show this sensor above and below"
                       onClick={() => setChosen(one.label)}
                     >
-                      {sign(one.label)}
-                      <span>{clean(one.label)}</span>
+                      {sign(one)}
+                      <span>{nameOf(one.label)}</span>
                     </button>
                   </th>
                   <td className="details-degrees">
                     <b>{heat(one.celsius, scale)}</b>
                   </td>
                   <td className="details-degrees details-wide">{heat(one.highest, scale)}</td>
-                  <td className="details-degrees">
+                  <td className="details-degrees details-wide">
                     {one.critical === null ? <span className="dash">–</span> : heat(one.critical, scale)}
+                  </td>
+                  <td className="details-degrees details-left">
+                    {one.critical === null ? <span className="dash">–</span> : degrees(one.critical - one.celsius, scale)}
                   </td>
                 </tr>
               )}
@@ -181,8 +195,8 @@ export default function Heat() {
               <>
                 {sensor ? (
                   <RecordedGraph
-                    name={`${clean(sensor.label)} over time`}
-                    title={clean(sensor.label)}
+                    name={`${nameOf(sensor.label)} over time`}
+                    title={nameOf(sensor.label)}
                     lines={[{ points }]}
                     format={(value) => heat(value, scale)}
                     top={values.top}
@@ -195,7 +209,7 @@ export default function Heat() {
                   <RecordedGraph
                     key={fan.label}
                     name={`${clean(fan.label)} over time`}
-                    title={clean(fan.label)}
+                    title={fanName(clean(fan.label))}
                     lines={[{ points: fan.points }]}
                     format={(value) => `${count(Math.round(value))} rpm`}
                     gaps={off}

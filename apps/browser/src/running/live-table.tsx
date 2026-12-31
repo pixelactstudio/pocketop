@@ -9,42 +9,21 @@ import { type Column, Heads, type Sorting } from '../parts/table.tsx';
 const ROW = 56;
 /** Rows drawn above and below what is seen, so that the keys and a fast scroll find them. */
 const OVER = 10;
-/** An order stands at least this long. */
-const STANDS = 5000;
-
 /** With the pointer over it, or with the keyboard in it. A finger leaves no pointer behind. */
 export const isUnder = (element: Element | null): boolean =>
   !!element &&
   ((matchMedia('(hover: hover)').matches && element.matches(':hover')) || !!element.querySelector(':focus-visible'));
 
-/** The held rows without what is gone. */
-function alive(held: Row[], now: Row[]): Row[] {
-  const pids = new Map(now.map((row) => [row.key, new Set(row.processes.map((process) => process.pid))]));
-  return held.flatMap((row) => {
-    const still = pids.get(row.key);
-    return still ? [{ ...row, processes: row.processes.filter((process) => still.has(process.pid)) }] : [];
-  });
-}
-
 /**
- * The rows as they are shown. They are sorted anew at most every 5 seconds, and not while somebody
- * is at them: then one that is gone keeps its place, and one that is new comes at the end.
- * A new `order`, such as another column, sorts at once.
+ * The rows as they are shown. Their order stands still while somebody is at them: then one that is
+ * gone keeps its place, and one that is new comes at the end. A new `order`, such as another column,
+ * sorts at once.
  */
-export function useSteadyRows(rows: Row[], order: string, isHeld: () => boolean): Row[] {
-  const last = useRef({ order, rows: [] as Row[], since: 0 });
+export function useSteadyRows(rows: Row[], order: string, isHeld: boolean): Row[] {
+  const last = useRef({ order, rows: [] as Row[] });
   const before = last.current;
-  const now = Date.now();
-  let since = now;
-  let shown = rows;
-  if (before.order === order && before.rows.length) {
-    const held = isHeld();
-    if (held || now - before.since < STANDS) {
-      shown = inHeldRows(rows, held ? before.rows : alive(before.rows, rows));
-      since = before.since;
-    }
-  }
-  last.current = { order, rows: shown, since };
+  const shown = isHeld && before.order === order && before.rows.length ? inHeldRows(rows, before.rows) : rows;
+  last.current = { order, rows: shown };
   return shown;
 }
 

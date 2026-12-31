@@ -265,7 +265,7 @@ const routeTree = root.addChildren([
     under('overview', 'network', 'Network', () => import('./details/network.tsx')),
     disks.addChildren([disk]),
     under('overview', 'graphics', 'Graphics card', () => import('./details/graphics.tsx')),
-    under('overview', 'heat', 'Heat', () => import('./details/heat.tsx')),
+    under('overview', 'heat', 'Temperatures', () => import('./details/heat.tsx')),
     under('overview', 'power', 'Power', () => import('./details/power.tsx')),
     under('overview', 'battery', 'Battery', () => import('./details/battery.tsx')),
     general,

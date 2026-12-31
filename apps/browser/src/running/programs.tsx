@@ -1,11 +1,12 @@
 // What runs now: programs, families or single processes, in one table that sorts and filters.
 import { clean } from '@pocketop/client/check.ts';
-import { count, coresParts, plural, sizeParts } from '@pocketop/client/format.ts';
+import { count, plural, sizeParts } from '@pocketop/client/format.ts';
+import { appName } from '@pocketop/client/measures.ts';
 import { branchesOf, finds, sumOf } from '@pocketop/client/programs.ts';
 import { rowsOfFamilies, rowsOfProcesses, sorted, type Row, type Sort, whereOf } from '@pocketop/client/running.ts';
 import { type TreeEntry, treeRows } from '@pocketop/client/used.ts';
 import type { Process } from '@pocketop/protocol';
-import { Link } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { type CSSProperties, useRef, useState } from 'react';
 
 import { useScreen } from '../context.ts';
@@ -13,16 +14,17 @@ import { Icon, ProgramMark } from '../parts.tsx';
 import { SearchField, Segmented } from '../parts/controls.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
 import { Nothing, Waiting } from '../parts/states.tsx';
-import type { Column, Sorting } from '../parts/table.tsx';
+import { type Column, Cores, foldsIdle, IdleLine, isIdle, type Sorting, useStill, Value } from '../parts/table.tsx';
 import { useWatch } from '../use.ts';
 import { keyOfProcess } from './end.ts';
 import { isUnder, LiveTable, useSteadyRows } from './live-table.tsx';
 import { RunningNav } from './nav.tsx';
-import { rateParts, TreeLines, useLinks, Value } from './shared.tsx';
+import { rateParts, TreeLines, useLinks } from './shared.tsx';
 import './running.css';
 
 const MODES = { programs: 'Programs', families: 'Families', processes: 'Each process' };
 type Mode = keyof typeof MODES;
+const NOUNS: Record<Mode, string> = { programs: 'programs', families: 'families', processes: 'processes' };
 
 /** What was chosen last, for the way back from another list. */
 const chosen: { mode: Mode; sort: Sorting } = { mode: 'programs', sort: { by: 'cpu', isDown: true } };
@@ -85,15 +87,26 @@ export default function Running() {
   const [sort, setSort] = useState(chosen.sort);
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [showsIdle, setShowsIdle] = useState(false);
   Object.assign(chosen, { mode, sort });
 
   const { processes } = state.live;
   const wanted = search.trim();
   const found = wanted ? processes.filter((process) => finds(process, wanted)) : processes;
   const table = useRef<HTMLTableElement>(null);
-  const rows = useSteadyRows(rowsIn(mode, found, sort), `${mode} ${sort.by} ${sort.isDown} ${wanted}`, () =>
-    isUnder(table.current),
+  const order = `${mode} ${sort.by} ${sort.isDown} ${wanted}`;
+  const isHeld = isUnder(table.current);
+  const rows = useSteadyRows(rowsIn(mode, found, sort), order, isHeld);
+  // What is open stays in the list, whatever it does.
+  const { name: shown } = useParams({ strict: false });
+  const isShown = (row: Row) => shown !== undefined && appName(row.name) === shown;
+  const idle = useStill(
+    new Set(rows.filter((row) => isIdle(row.use.cpu) && !open.has(row.key) && !isShown(row)).map((row) => row.key)),
+    `${order} ${shown}`,
+    isHeld,
   );
+  // Who looks for one finds it.
+  const folds = !wanted && foldsIdle(idle.size, sort);
   const present = new Set(processes.map(keyOfProcess));
   const hasNetwork = processes.some((process) => down(process) !== null);
   const columns = COLUMNS.filter((column) => (!column.only || column.only === mode) && (column.id !== 'network' || hasNetwork));
@@ -127,7 +140,7 @@ export default function Running() {
               sort={sort}
               onSort={setSort}
               sample={rows[0]}
-              lines={linesOf(rows, mode, open)}
+              lines={linesOf(folds && !showsIdle ? rows.filter((row) => !idle.has(row.key)) : rows, mode, open)}
               table={table}
             >
               {(line, index) => (
@@ -137,12 +150,14 @@ export default function Running() {
                   line={line}
                   mode={mode}
                   isOpen={open.has(line.row.key)}
+                  isShown={!line.member && isShown(line.row)}
                   onToggle={toggle}
                   isGone={(line.member ? [line.member.process] : line.row.processes).every((one) => !present.has(keyOfProcess(one)))}
                   hasNetwork={hasNetwork}
                 />
               )}
             </LiveTable>
+            {folds ? <IdleLine count={idle.size} noun={NOUNS[mode]} isOpen={showsIdle} onToggle={() => setShowsIdle(!showsIdle)} /> : null}
             {rows.length ? null : <Nothing>No process with “{clean(wanted)}”</Nothing>}
           </>
         )}
@@ -156,6 +171,7 @@ function Entry({
   index,
   mode,
   isOpen,
+  isShown,
   onToggle,
   isGone,
   hasNetwork,
@@ -164,6 +180,8 @@ function Entry({
   index: number;
   mode: Mode;
   isOpen: boolean;
+  /** Its details stand beside the list. */
+  isShown: boolean;
   onToggle: (key: string) => void;
   isGone: boolean;
   hasNetwork: boolean;
@@ -220,7 +238,7 @@ function Entry({
             <span className="running-toggle" />
           )}
           {/* A link to a page of services or containers is no detail of this list. */}
-          <Link {...(group ? {} : openDetail)} {...to} className="program" title={name}>
+          <Link {...(group ? {} : openDetail)} {...to} {...(isShown && !group ? { 'aria-current': 'page' } : {})} className="program" title={name}>
             {member ? null : (
               // A container can have any name, what runs in it says more.
               <ProgramMark name={row.name} inside={group === 'container' ? first.name : (first.container ?? first.service)} />
@@ -241,7 +259,7 @@ function Entry({
         </>
       ) : null}
       <td className="c-cpu">
-        <Value of={coresParts(use.cpu)} />
+        <Cores of={use.cpu} />
       </td>
       <td className="c-memory">
         <Value of={sizeParts(use.memory)} />

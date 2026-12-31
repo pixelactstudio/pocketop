@@ -76,6 +76,7 @@ function Reader({ look, onLook }: { look: Look; onLook: (next: Look) => void }) 
   const [open, setOpen] = useState<number | null>(null);
   /** The one line that Tab goes to. The arrow keys go from there. */
   const [at, setAt] = useState<number | null>(null);
+  const [picks, setPicks] = useState(false);
   const paused = log.stopped || until !== null;
 
   const keep = () => {
@@ -170,7 +171,11 @@ function Reader({ look, onLook }: { look: Look; onLook: (next: Look) => void }) 
         <label className="running-until">
           <span className="quiet">Until</span>
           <input
-            type="datetime-local"
+            // An empty field for a date shows the letters of the browser and not that it is now.
+            type={look.time || picks ? 'datetime-local' : 'text'}
+            placeholder="Now"
+            onFocus={() => setPicks(true)}
+            onBlur={() => setPicks(false)}
             className="input"
             value={look.time ? localOf(look.time) : ''}
             onChange={(event) => onLook({ time: new Date(event.target.value).getTime() || undefined })}

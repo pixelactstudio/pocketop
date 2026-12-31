@@ -22,7 +22,7 @@ import { Answer, Command, NotAllowed, Nothing, useMay } from '../parts/states.ts
 import { say } from '../parts/toast.tsx';
 import { useScale } from '../prefs.ts';
 import { type Asked, useAnswer, useAsk, useStatus } from '../use.ts';
-import { peaksOf } from './logic.ts';
+import { folded, peaksOf } from './logic.ts';
 import { EventRow, lastLook, MOST_EVENTS, Peaks, percentOf, spanOf, TimeBar, useLook } from './shared.tsx';
 import './history.css';
 
@@ -93,7 +93,7 @@ const PAGES = {
   Network: '/machines/$id/network',
   Disk: '/machines/$id/disks',
   'Graphics card': '/machines/$id/graphics',
-  Heat: '/machines/$id/heat',
+  Temperature: '/machines/$id/heat',
   Power: '/machines/$id/power',
   Battery: '/machines/$id/battery',
 } as const;
@@ -132,7 +132,7 @@ function Graphs({
     ['Network', [{ name: 'Down', points: curves.received }, { name: 'Up', points: curves.sent }], { format: speed, base: 1024 }],
     ['Disk', [{ name: 'Read', points: curves.read }, { name: 'Written', points: curves.written }], { format: speed, base: 1024 }],
     ['Graphics card', [{ points: curves.graphics }], { format: share, top: 100 }],
-    ['Heat', [{ points: curves.heat }], { format: (value) => heat(value, scale), top: hottest }],
+    ['Temperature', [{ points: curves.heat }], { format: (value) => heat(value, scale), top: hottest }],
     ['Power', [{ points: watts }], { format: (value) => power(value) }],
     ['Battery', [{ points: curves.battery }], { format: share, top: 100 }],
   ];
@@ -256,9 +256,9 @@ function Happened({ of, range, end, keptFor }: { of: Asked<Event[]>; range: Rang
             <Nothing>{expired ? `No alert. Other events are kept for ${period(keptFor)}.` : 'Nothing happened in this time.'}</Nothing>
           ) : (
             <ul className="items">
-              {events.slice(0, 5).map((event, i) => (
+              {folded(events).slice(0, 5).map((event, i) => (
                 <li key={`${event.time} ${i}`}>
-                  <EventRow event={event} time={when(event.time, now)} />
+                  <EventRow event={event} time={when(event.time, now)} isBelow />
                 </li>
               ))}
             </ul>

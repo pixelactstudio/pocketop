@@ -93,7 +93,7 @@ export default function Battery() {
                 )
               }
             >
-              <Figure number={String(Math.round(battery.percent))} unit="%" />
+              <Figure number={`${Math.round(battery.percent)}%`} />
               <div className="below">
                 <span>
                   {DOING[battery.state]}

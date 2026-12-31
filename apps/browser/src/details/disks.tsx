@@ -19,9 +19,10 @@ import { PageHead, Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Nothing, NotYet, useCame, Waiting } from '../parts/states.tsx';
 import { useWatch } from '../use.ts';
+import { worstAbout } from '../words.ts';
 import { Recorded, UsingRates } from './shared.tsx';
 
-const NEEDS = { disks: true, busiest: true };
+const NEEDS = { disks: true, busiest: true, temperatures: true };
 
 export default function Disks() {
   const { machine, connection, state, online, gone, now } = useScreen();
@@ -81,7 +82,7 @@ export default function Disks() {
                         second={`${words.fill}, ${words.activity}`}
                         value={
                           <>
-                            <Sign of={alerts.find((alert) => alert.subject === disk.mount)} />
+                            <Sign of={worstAbout(alerts, disk.mount)} />
                             <b>{share(percent(disk.used, disk.total))}</b>
                           </>
                         }

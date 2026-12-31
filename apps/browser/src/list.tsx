@@ -4,7 +4,7 @@ import { clock, heat, midnight, plural, share, speedParts, uptime, weekday } fro
 import { clean } from '@pocketop/client/check.ts';
 import { fullest, percent, sum } from '@pocketop/client/live.ts';
 import { gapWords } from '@pocketop/client/measures.ts';
-import { nearestToLimit } from '@pocketop/client/range.ts';
+import { mainSensor } from '@pocketop/client/sensors.ts';
 import { Link } from '@tanstack/react-router';
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 
@@ -74,7 +74,7 @@ function Row({ machine, hidden, range, now, time, width }: Shared & { machine: M
   const disk = fullest(live);
   const physical = live.networks.filter((one) => one.physical);
   const [down, up] = [sum(physical, (one) => one.downRate), sum(physical, (one) => one.upRate)].map(speedParts);
-  const sensor = nearestToLimit(live.temperatures, [])[0];
+  const sensor = mainSensor(live.temperatures);
   const hasValues = live.memory !== null;
   const seen = live.time ? `, seen ${clock(live.time)}` : '';
   const gone = trouble && (trouble === 'connecting' ? (hasValues ? null : 'Connecting') : TROUBLE[trouble].short + seen);
@@ -349,7 +349,7 @@ export function List({ machines, search }: { machines: Machine[]; search: string
           <span className="r">Memory</span>
           <span className="r">Fullest disk</span>
           <span className="r">Network</span>
-          <span className="r">Heat</span>
+          <span className="r">Temperature</span>
           <span className="r">Up for</span>
         </div>
         <div
