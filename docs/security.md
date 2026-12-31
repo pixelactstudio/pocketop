@@ -3,6 +3,9 @@ title: Security
 description: Who may do what, and what an attacker would find
 ---
 
+[Permissions](permissions.md) is the short version: who may do what, and how to change it. This page has the
+reasons and the limits.
+
 ## Who has which rights
 
 ```mermaid
