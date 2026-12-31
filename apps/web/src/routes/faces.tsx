@@ -10,21 +10,19 @@ import { Footer } from "#/components/Footer";
 import { Reveal } from "#/components/motion";
 import { Screen } from "#/components/Screen";
 import { FACES } from "#/lib/faces";
+import { headOf } from "#/lib/head";
 import { baseOptions } from "#/lib/layout";
 import { find, useRelease } from "#/lib/release";
 import { FACE_ARCHIVE, SITE } from "#/lib/site";
 
 export const Route = createFileRoute("/faces")({
   component: Faces,
-  head: () => ({
-    meta: [
-      { title: "Faces · Pocketop" },
-      {
-        name: "description",
-        content: "Ten ready-made interfaces for Pocketop in the terminal, and how to make your own in any language.",
-      },
-    ],
-  }),
+  head: () =>
+    headOf(
+      "/faces",
+      "Ten faces for the terminal · Pocketop",
+      "Ten ready-made interfaces for Pocketop in the terminal, and how to make your own in any language.",
+    ),
 });
 
 function Faces() {

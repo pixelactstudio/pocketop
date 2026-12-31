@@ -5,6 +5,7 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layo
 import { Suspense, use } from "react";
 import { PageActions } from "#/components/Assistants";
 import { components } from "#/components/mdx";
+import { headOf } from "#/lib/head";
 import { docs, source } from "#/lib/source";
 
 const pageOf = createServerFn({ method: "GET" })
@@ -13,7 +14,7 @@ const pageOf = createServerFn({ method: "GET" })
   .handler(async ({ data: slugs }) => {
     const page = source.getPage(slugs);
     if (!page) throw notFound();
-    return { path: page.path, title: page.data.title, description: page.data.description };
+    return { path: page.path, url: page.url, title: page.data.title, description: page.data.description };
   });
 
 export const Route = createFileRoute("/docs/$")({
@@ -23,14 +24,8 @@ export const Route = createFileRoute("/docs/$")({
     await docs.getPage(data.path)?.preload();
     return data;
   },
-  head: ({ loaderData }) => ({
-    meta: loaderData
-      ? [
-          { title: `${loaderData.title} · Pocketop` },
-          { name: "description", content: loaderData.description },
-        ]
-      : [],
-  }),
+  head: ({ loaderData }) =>
+    loaderData ? headOf(loaderData.url, `${loaderData.title} · Pocketop`, loaderData.description) : {},
 });
 
 function Content({ path }: { path: string }) {
