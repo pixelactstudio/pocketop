@@ -40,6 +40,26 @@ test("links between the pages lead somewhere", () => {
   assert.ok(count > 50);
 });
 
+test("search engines get one address for each page, and a list of them all", () => {
+  const listed = [...readFileSync(`${output}sitemap.xml`, "utf8").matchAll(/<loc>(.+)<\/loc>/g)].map(([, url]) => url!);
+  const shown = [...pages.keys()].filter((address) => address !== "/404").map((address) => SITE + address);
+  assert.deepEqual(listed.sort(), shown.sort());
+  assert.match(readFileSync(`${output}robots.txt`, "utf8"), new RegExp(`^Sitemap: ${SITE}/sitemap.xml$`, "m"));
+
+  const titles = new Set();
+  for (const [address, html] of pages) {
+    const canonical = [...html.matchAll(/<link rel="canonical" href="([^"]+)"/g)].map(([, url]) => url);
+    assert.deepEqual(canonical, address === "/404" ? [] : [SITE + address]);
+    if (address === "/404") continue;
+    const title = /<title>([^<]+)<\/title>/.exec(html)![1];
+    assert.ok(html.includes(`<meta property="og:title" content="${title}"/>`), address);
+    titles.add(title);
+  }
+  assert.equal(titles.size, listed.length);
+  const [, facts] = /<script type="application\/ld\+json">(.+?)<\/script>/.exec(pages.get("/")!)!;
+  assert.equal(JSON.parse(facts!)["@graph"][1].name, "Pocketop");
+});
+
 test("everything names the same website", () => {
   for (const file of ["README.md", "docs/install.md", "apps/web/public/install.sh", "apps/web/public/install.ps1"]) {
     const found = readFileSync(repository + file, "utf8").match(/https:\/\/[\w.-]+(?=\/install\.)/g);

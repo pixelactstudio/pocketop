@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { FACE_ARCHIVE, FILES } from "../src/lib/site.ts";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
-const page = readFileSync(new URL("../dist/client/faces/index.html", import.meta.url), "utf8")
+const page = readFileSync(new URL("../dist/client/faces.html", import.meta.url), "utf8")
   .replaceAll("<!-- -->", "")
   .replaceAll("&quot;", '"')
   .replaceAll("&#x27;", "'")

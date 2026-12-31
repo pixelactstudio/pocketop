@@ -23,7 +23,8 @@ export default defineConfig({
     tailwindcss(),
     tanstackStart({
       // Every page becomes a file. The only server code is `src/worker.ts`.
-      prerender: { enabled: true, crawlLinks: true, failOnError: true },
+      // `download.html`, not `download/index.html`: Cloudflare sends all links to the second on to `/download/`.
+      prerender: { enabled: true, crawlLinks: true, failOnError: true, autoSubfolderIndex: false },
       pages: [
         { path: "/" },
         { path: "/download" },
@@ -32,6 +33,8 @@ export default defineConfig({
         { path: "/docs" },
         { path: "/404", prerender: { outputPath: "/404.html" } },
         { path: "/api/search" },
+        { path: "/sitemap.xml" },
+        { path: "/.well-known/security.txt" },
         { path: "/llms.txt" },
         { path: "/llms-full.txt" },
         ...globSync("*.md", { cwd: "../../docs" }).map((file) => ({ path: `/docs/${file}` })),

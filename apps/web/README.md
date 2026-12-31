@@ -17,10 +17,13 @@ pnpm test     # builds, then checks pages and links
 - **Language models** can read each page of the docs as Markdown, such as `/docs/alerts.md`. `/llms.txt`
   lists them, and `/llms-full.txt` has all in one. `src/lib/markdown.ts` makes them from the same files,
   with whole addresses in all links.
+- **Search engines** get `/sitemap.xml`, and from `src/lib/head.ts` the title, the description and the one
+  address of each page. A page that is not in the docs also goes into `src/routes/sitemap[.]xml.ts`.
+- **`/.well-known/security.txt`** says where to report a vulnerability, as [`SECURITY.md`](../../SECURITY.md) does.
 - **AI agents** get `public/agents.md` into their memory, with a command on the download page. The same text and
   commands are in `docs/ai-agents.md`, and a test compares them.
-- **The logo** is in `src/lib/layout.tsx`, `public/icon.svg` (drawn for 16 pixels), and
-  `public/apple-touch-icon.png`. `public/preview.png` is the picture that a shared link shows.
+- **The logo** is in `src/lib/layout.tsx`, `public/icon.svg` (drawn for 16 pixels),
+  `public/favicon.ico` (the same in 16, 32 and 48 pixels), and `public/apple-touch-icon.png`. `public/preview.png` is the picture that a shared link shows.
 - **Install scripts** are `public/install.sh` and `public/install.ps1`. CI runs both.
 - **Pictures** are placeholders until the look of the app is final. To change one, replace the file
   and keep its name: the phones are `src/images/phone-*.png`, 412 by 917 or a multiple of it. The
