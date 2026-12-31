@@ -27,7 +27,7 @@ const NEEDS = { gpus: true, temperatures: true };
 /** Sensors that are about a graphics card, to know its limit. */
 const SENSOR = /graphics|gpu|radeon|nvidia|nouveau|junction/i;
 
-const SHOWN = { use: 'Use', heat: 'Heat', power: 'Power' };
+const SHOWN = { use: 'Use', heat: 'Temperature', power: 'Power' };
 type Shown = keyof typeof SHOWN;
 const READ: Record<Shown, (gpu: Gpu) => number | null> = {
   use: (gpu) => gpu.usage,
@@ -185,7 +185,7 @@ export default function Graphics() {
 const metricsOf = (scale: Scale): { metric: Metric; name: string; format: (value: number) => string; top?: number }[] => [
   { metric: 'gpu.used_percent', name: 'Use', format: share, top: 100 },
   { metric: 'gpu.memory_used_percent', name: 'Memory', format: share, top: 100 },
-  { metric: 'gpu.celsius', name: 'Heat', format: (value) => heat(value, scale) },
+  { metric: 'gpu.celsius', name: 'Temperature', format: (value) => heat(value, scale) },
   { metric: 'gpu.watts', name: 'Power', format: power },
 ];
 

@@ -6,7 +6,6 @@ import { gapAt, gaps } from '@pocketop/client/events.ts';
 import {
   type Amount,
   clock,
-  coresParts,
   count,
   dateAndYear,
   heatParts,
@@ -31,7 +30,7 @@ import { PageHead, Section } from '../parts/page.tsx';
 import { Fold } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
-import { type Column, Table } from '../parts/table.tsx';
+import { type Column, Cores, Table, Value } from '../parts/table.tsx';
 import { useScale } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
 import { EventRow, lastLook } from './shared.tsx';
@@ -106,7 +105,7 @@ export default function At() {
     figure('Read', curves.read, speedParts),
     figure('Written', curves.written, speedParts),
     figure('Graphics card', curves.graphics, percent),
-    figure('Heat', curves.heat, (value) => heatParts(value, scale)),
+    figure('Temperature', curves.heat, (value) => heatParts(value, scale)),
     figure('Power', watts, (value) => ({ number: value.toFixed(0), unit: 'W' })),
     figure('Battery', curves.battery, percent),
   ].filter((one) => one !== null);
@@ -171,15 +170,6 @@ const COLUMNS: Column<Row>[] = [
   { id: 'network', name: 'Network', by: network, className: 'c-network' },
 ];
 
-const Value = ({ of }: { of: Amount | null }) =>
-  of ? (
-    <>
-      <b>{of.number}</b> <span className="quiet">{of.unit}</span>
-    </>
-  ) : (
-    <span className="dash">–</span>
-  );
-
 /** Everything that ran at the moment, with what each of them took. */
 function Ran({ at }: { at: ReturnType<typeof useAsk<ProcessesAt>> }) {
   const { machine, state } = useScreen();
@@ -231,6 +221,7 @@ function Ran({ at }: { at: ReturnType<typeof useAsk<ProcessesAt>> }) {
                 keyOf={(row) => row.key}
                 initial={{ by: 'cpu', isDown: true }}
                 shows={shows}
+                cpuOf={wanted ? undefined : (row) => row.use.cpu}
               >
                 {(row) => {
                   const [first] = row.processes;
@@ -260,7 +251,7 @@ function Ran({ at }: { at: ReturnType<typeof useAsk<ProcessesAt>> }) {
                         )}
                       </th>
                       <td className="c-cpu">
-                        <Value of={coresParts(row.use.cpu)} />
+                        <Cores of={row.use.cpu} />
                       </td>
                       <td className="c-memory">
                         <Value of={sizeParts(row.use.memory)} />

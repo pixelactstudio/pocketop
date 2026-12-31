@@ -34,6 +34,23 @@ type Row = {
   isNew: boolean;
 };
 
+/** Of more numbers than this, the first ones show, and a click shows the others. */
+const FEW = 4;
+
+function Numbers({ of }: { of: string }) {
+  const [showsAll, setShowsAll] = useState(false);
+  const all = of.split(', ');
+  if (showsAll || all.length <= FEW) return <b>{of}</b>;
+  return (
+    <>
+      <b>{all.slice(0, FEW - 1).join(', ')}</b>{' '}
+      <button className="running-link quiet" title={of} onClick={() => setShowsAll(true)}>
+        and {all.length - FEW + 1} more
+      </button>
+    </>
+  );
+}
+
 export default function Ports() {
   const { machine, connection, state, old, now } = useScreen();
   // The processes say which service or container a port belongs to.
@@ -178,8 +195,8 @@ export default function Ports() {
               {(row) => (
                 <tr key={row.key}>
                   <th scope="row">{program(row)}</th>
-                  <td className="running-c-ports" title={row.numbers}>
-                    <b>{row.numbers}</b>
+                  <td className="running-c-ports">
+                    <Numbers of={row.numbers} />
                   </td>
                   <td className="running-c-count">{row.protocols.toUpperCase()}</td>
                   <td className="running-c-place">{placeWords(row.place)}</td>

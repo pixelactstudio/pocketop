@@ -37,6 +37,7 @@
   .circle.history-sign.critical { color: var(--critical); }
   .history-day { padding: 8px 0 4px; font-size: 13px; line-height: 18px; font-weight: 500; }
   .history-again { --in-left: 0px; --in-right: 0px; }
+  .history-side .history-event .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .history-again > summary { list-style: none; cursor: pointer; }
   .history-again > summary::-webkit-details-marker { display: none; }
   .history-again > summary:hover { background: var(--pressed); }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { linkCommand, signInHelp, TROUBLE, troubleOf, troubleSaid, type Trouble, webCommand } from './words.ts';
+import { containerSaid, linkCommand, signInHelp, TROUBLE, troubleOf, troubleSaid, type Trouble, webCommand, worstAbout } from './words.ts';
 
 const tried = (reason: string) => [{ host: 'here', reason }];
 
@@ -49,4 +49,24 @@ test('the commands and the words fit the device', () => {
   assert.equal(webCommand('atlas.tail1234.ts.net'), 'pocketop web --tailscale on');
   assert.equal(linkCommand('atlas.tail1234.ts.net'), 'pocketop web --tailscale on --link');
   assert.match(signInHelp('atlas.tail1234.ts.net'), /^Sign this device in to Tailscale.+`pocketop web --tailscale on --link`/);
+});
+
+test('a container that ended with an error failed, and one that was told to stop did not', () => {
+  assert.deepEqual(containerSaid('Exited (137) 3 days ago'), { said: 'Failed (137), 3 days ago', isBad: true });
+  assert.deepEqual(containerSaid('Exited (0) 5 weeks ago'), { said: 'Stopped, 5 weeks ago', isBad: false });
+  assert.deepEqual(containerSaid('Exited (143) 2 hours ago'), { said: 'Stopped, 2 hours ago', isBad: false });
+  assert.deepEqual(containerSaid('Up 2 weeks (healthy)'), { said: 'Up 2 weeks, healthy', isBad: false });
+  assert.deepEqual(containerSaid('Up 2 weeks (unhealthy)'), { said: 'Up 2 weeks, unhealthy', isBad: true });
+  assert.deepEqual(containerSaid('Up 3 hours'), { said: 'Up 3 hours', isBad: false });
+  assert.deepEqual(containerSaid('Created'), { said: 'Created', isBad: false });
+});
+
+test('of several alerts about one disk, the worst one counts', () => {
+  const alerts = [
+    { subject: '/', severity: 'warning' },
+    { subject: '/home', severity: 'critical' },
+    { subject: '/', severity: 'critical' },
+  ];
+  assert.equal(worstAbout(alerts, '/'), alerts[2]);
+  assert.equal(worstAbout(alerts, '/srv'), undefined);
 });

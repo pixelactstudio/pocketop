@@ -69,6 +69,7 @@
   .details-note { padding: 0 var(--pad) 16px; }
   .details-degrees { width: 76px; }
   .details-degrees.details-wide { width: 116px; }
+  .details-degrees.details-left { width: 100px; }
   @container main (max-width: 499px) {
     .details-wide { display: none; }
   }

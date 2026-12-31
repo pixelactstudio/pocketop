@@ -34,7 +34,7 @@ const kindsOf = (scale: Scale) =>
     Memory: { metrics: ['memory.used_percent'], how: 'average', words: share },
     Data: { metrics: ['network.down_rate', 'network.up_rate'], how: 'sum', words: size },
     Power: { metrics: ['cpu.watts', 'gpu.watts'], how: 'sum', words: (joules) => energy(joules / 3.6e6) },
-    Heat: { metrics: ['temperature.celsius'], how: 'average', words: (value) => heat(value, scale) },
+    Temperature: { metrics: ['temperature.celsius'], how: 'average', words: (value) => heat(value, scale) },
   }) satisfies Record<string, Kind>;
 type Shown = keyof ReturnType<typeof kindsOf>;
 
@@ -43,7 +43,7 @@ const SAYS: Record<Shown, string> = {
   Memory: 'Memory, average of each day',
   Data: 'Data of each day',
   Power: 'Energy of each day',
-  Heat: 'Hottest sensor, average of each day',
+  Temperature: 'Hottest sensor, average of each day',
 };
 
 export default function Records() {
@@ -102,7 +102,7 @@ function Days({ range, end }: { range: Range; end: number | null }) {
       // One day more than is shown: the facts leave out the first day, which is often not whole.
       const asked = { from: midnight(span.from, -1), to: span.to };
       const series = await inSteps((query) => connection.history(query), kind.metrics, asked, step);
-      return { range: span, days: daysOf(combine(series, shown === 'Heat' ? 'max' : 'sum'), asked, kind.how, step) };
+      return { range: span, days: daysOf(combine(series, shown === 'Temperature' ? 'max' : 'sum'), asked, kind.how, step) };
     },
     end === null ? 30 * 60_000 : 0,
     connection,
@@ -119,7 +119,7 @@ function Days({ range, end }: { range: Range; end: number | null }) {
 
   return (
     <Section title="Days">
-      <Chips label="What the days show" options={{ CPU: 'CPU', Memory: 'Memory', Data: 'Data', Power: 'Power', Heat: 'Heat' }} value={shown} onChange={(next) => set({ show: next })} />
+      <Chips label="What the days show" options={{ CPU: 'CPU', Memory: 'Memory', Data: 'Data', Power: 'Power', Temperature: 'Temperature' }} value={shown} onChange={(next) => set({ show: next })} />
       <Answer of={days} height={300}>
         {({ range: span, days: all }) => {
           const found = all.slice(1);

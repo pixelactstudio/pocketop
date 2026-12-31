@@ -15,7 +15,7 @@ import { PageHead, Section } from '../parts/page.tsx';
 import { LinkItem } from '../parts/rows.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
 import { useAsk } from '../use.ts';
-import { again, perStep } from './logic.ts';
+import { again, folded, perStep } from './logic.ts';
 import { EventRow, EventSign, MOST_EVENTS, spanOf, TimeBar, useLook } from './shared.tsx';
 import './history.css';
 
@@ -69,6 +69,8 @@ export default function Events() {
           const shownFrom: TimeRange = isCut ? { from: all.at(-1)!.time, to: asked.to } : asked;
           const points = perStep(found, shownFrom, STEP[range]);
           const groups = again(found);
+          // Who looks for a port finds it.
+          const lines = wanted ? found : folded(found);
           return (
             <>
               <div className="history-filters">
@@ -95,9 +97,9 @@ export default function Events() {
                   {found.length === 0 ? (
                     <Nothing>{all.length === 0 ? 'Nothing happened in this time.' : 'Nothing like this happened.'}</Nothing>
                   ) : (
-                    <Days events={found.slice(0, limit)} now={now} />
+                    <Days events={lines.slice(0, limit)} now={now} />
                   )}
-                  {found.length > limit ? (
+                  {lines.length > limit ? (
                     <button type="button" className="button more" onClick={() => setLimit(limit + PAGE)}>
                       Show more
                     </button>

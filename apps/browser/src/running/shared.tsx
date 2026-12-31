@@ -25,6 +25,7 @@ import { Section } from '../parts/page.tsx';
 import { Facts, Fold, Item, LinkItem } from '../parts/rows.tsx';
 import { Figures } from '../parts/stage.tsx';
 import { Answer, Nothing } from '../parts/states.tsx';
+import { isIdle } from '../parts/table.tsx';
 import { useAsk } from '../use.ts';
 import { endsWith, endThem, keyOfProcess, notEnded, same, type Which } from './end.ts';
 
@@ -33,15 +34,6 @@ const LEAST_RATE = 1024;
 
 export const rateParts = (bytesPerSecond: number | null): Amount | null =>
   bytesPerSecond === null || bytesPerSecond < LEAST_RATE ? null : speedParts(bytesPerSecond);
-
-export const Value = ({ of }: { of: Amount | null }) =>
-  of ? (
-    <>
-      <b>{of.number}</b> <span className="quiet">{of.unit}</span>
-    </>
-  ) : (
-    <span className="dash">–</span>
-  );
 
 /** The props of a link to the details of something that runs. */
 export function useLinks() {
@@ -110,7 +102,7 @@ export function Tree({ processes, inList = false, first = 8 }: { processes: Proc
           }
           value={
             <>
-              <b>{cores(row.process.cpu)}</b>
+              {isIdle(row.process.cpu) ? <span className="quiet">idle</span> : <b>{cores(row.process.cpu)}</b>}
               <span className="quiet">{size(row.process.memory)}</span>
             </>
           }

@@ -6,8 +6,8 @@ import { capacity, clock, energy, heat, midnight, partOf, power, share, since, s
 import type { IconName } from '@pocketop/client/icons.ts';
 import { percent, watts, type Live } from '@pocketop/client/live.ts';
 import { batteryWords, loadText, processorName } from '@pocketop/client/measures.ts';
-import { nearestToLimit } from '@pocketop/client/range.ts';
 import { saidOf } from '@pocketop/client/said.ts';
+import { mainSensor, nearLimit, sensorName } from '@pocketop/client/sensors.ts';
 import { presentText } from '@pocketop/client/watching.ts';
 import type { Alert } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
@@ -22,7 +22,7 @@ import { CHIPS, type Chip, fullestFirst, gpuOf, graphOf, physicalOf, programsOf,
 import { type Scale, useScale } from './prefs.ts';
 import { Programs } from './programs.tsx';
 import { useAnswer, useWatch } from './use.ts';
-import { worst } from './words.ts';
+import { worst, worstAbout } from './words.ts';
 
 const NEEDS = {
   cpu: true,
@@ -68,7 +68,8 @@ function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | un
   const [down, up] = speeds(live, 'network');
   const full = fullestFirst(live)[0];
   const gpu = gpuOf(live);
-  const sensor = nearestToLimit(temperatures, [])[0];
+  const sensor = mainSensor(temperatures);
+  const near = sensor ? nearLimit(sensor.celsius, sensor.critical) : undefined;
   const battery = batteries[0];
   const drawn = watts(live);
   const rows: (Measure | false | null | undefined)[] = [
@@ -77,7 +78,7 @@ function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | un
       chip: 'cpu',
       icon: 'processor',
       title: 'CPU',
-      second: cpu.load ? `Load ${cpu.load.map(loadText).join(', ')}` : clean(processorName(cpu.model)),
+      second: cpu.load ? `Load ${loadText(cpu.load[0])} of ${cpu.cores.length}` : clean(processorName(cpu.model)),
       value: value(share(cpu.usage)),
     },
     memory && {
@@ -105,7 +106,7 @@ function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | un
         disks.length > 4
           ? `${clean(full.mount)}, fullest of ${disks.length} disks`
           : `${partOf(full.used, full.total)} on ${clean(full.mount)}`,
-      value: value(share(percent(full.used, full.total)), undefined, <Sign of={alerts.find((alert) => alert.subject === full.mount)} />),
+      value: value(share(percent(full.used, full.total)), undefined, <Sign of={worstAbout(alerts, full.mount)} />),
     },
     gpu && {
       page: 'graphics',
@@ -126,9 +127,9 @@ function measuresOf(live: Live, alerts: Alert[], energyToday: number | null | un
     sensor && {
       page: 'heat',
       icon: 'heat',
-      title: 'Heat',
-      second: [clean(sensor.label), sensor.critical !== null && `limit ${heat(sensor.critical, scale)}`].filter(Boolean).join(', '),
-      value: value(heat(sensor.celsius, scale)),
+      title: 'Temperatures',
+      second: [sensorName(clean(sensor.label)), sensor.critical !== null && `limit ${heat(sensor.critical, scale)}`].filter(Boolean).join(', '),
+      value: value(heat(sensor.celsius, scale), undefined, <Sign of={near && { severity: near }} />),
     },
     drawn !== null && {
       page: 'power',

@@ -1,6 +1,6 @@
 // The services of a machine: what failed first, then what runs, then what is stopped.
 import { clean, cleanText } from '@pocketop/client/check.ts';
-import { coresParts, count, sizeParts, when } from '@pocketop/client/format.ts';
+import { count, sizeParts, when } from '@pocketop/client/format.ts';
 import { servicesWithUse, type ServiceUse } from '@pocketop/client/programs.ts';
 import { shortService } from '@pocketop/client/running.ts';
 import type { ServiceState } from '@pocketop/protocol';
@@ -12,10 +12,10 @@ import { ProgramMark } from '../parts.tsx';
 import { Chips, SearchField } from '../parts/controls.tsx';
 import { ListDetail, useOpenDetail } from '../parts/detail.tsx';
 import { Nothing, NotYet, useCame } from '../parts/states.tsx';
-import { type Column, Table } from '../parts/table.tsx';
+import { type Column, Cores, Table, Value } from '../parts/table.tsx';
 import { useWatch } from '../use.ts';
 import { RunningNav } from './nav.tsx';
-import { useLinks, Value } from './shared.tsx';
+import { useLinks } from './shared.tsx';
 import './running.css';
 
 export const STATE_WORDS: Record<ServiceState, string> = {
@@ -114,7 +114,7 @@ export default function Services() {
                       {one.since === null ? <span className="dash">–</span> : <span className="quiet">{when(one.since, now)}</span>}
                     </td>
                     <td className="c-cpu running-c-spare">
-                      <Value of={uses(one) ? coresParts(one.use.cpu) : null} />
+                      <Cores of={uses(one) ? one.use.cpu : null} />
                     </td>
                     <td className="c-memory">
                       <Value of={uses(one) ? sizeParts(one.use.memory) : null} />

@@ -139,3 +139,21 @@ export const worst = <T extends { severity: string }>(alerts: readonly T[]) =>
   (alerts.find(({ severity }) => severity === 'critical') ?? alerts.find(({ severity }) => severity === 'warning')) as
     | (T & { severity: 'critical' | 'warning' })
     | undefined;
+
+/** The worst alert about one thing, such as a disk that fails and is full. */
+export const worstAbout = <T extends { severity: string; subject: string }>(alerts: readonly T[], subject: string) =>
+  worst(alerts.filter((alert) => alert.subject === subject));
+
+/** What an engine says when a container was told to stop: by Ctrl+C or by the engine. */
+const WAS_STOPPED = ['0', '130', '143'];
+
+/** `Failed (137), 3 days ago` for `Exited (137) 3 days ago`. What is not known stays as the engine says it. */
+export function containerSaid(status: string): { said: string; isBad: boolean } {
+  const [, code, ago] = /^Exited \((\d+)\) (.+)$/.exec(status) ?? [];
+  if (code && ago) {
+    const isBad = !WAS_STOPPED.includes(code);
+    return { said: `${isBad ? `Failed (${code})` : 'Stopped'}, ${ago}`, isBad };
+  }
+  const [, time, health] = /^(Up .+?)(?: \((.+)\))?$/.exec(status) ?? [];
+  return { said: time ? [time, health].filter(Boolean).join(', ') : status, isBad: health === 'unhealthy' };
+}

@@ -99,7 +99,7 @@ export const EventSign = ({ event: { kind, severity } }: { event: Event }) => (
 );
 
 /** An event: a click shows the machine at that moment, the arrow what it is about. */
-export function EventRow({ event, time }: { event: Event; time: string }) {
+export function EventRow({ event, time, isBelow = false }: { event: Event; time: string; /** The time, where little room is beside the words. */ isBelow?: boolean }) {
   const { machine } = useScreen();
   const { id } = machine;
   const thing = leadsTo(event);
@@ -113,7 +113,8 @@ export function EventRow({ event, time }: { event: Event; time: string }) {
         params={{ id, time: String(Math.round(event.time)) }}
         mark={<EventSign event={event} />}
         name={cleanText(event.message, 300)}
-        value={<span className="quiet">{time}</span>}
+        second={isBelow ? time : undefined}
+        value={isBelow ? undefined : <span className="quiet">{time}</span>}
       />
       {thing?.page === 'alert' ? (
         <Link to="/machines/$id/alerts" params={{ id }} search={{ rule: thing.name, subject: thing.subject || undefined, since: thing.since }} {...onward}>

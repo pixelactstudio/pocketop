@@ -5,14 +5,14 @@
   /* The lines that say who started whom, see `TreeLines`. Each level is `--step` further in. The line
      of the first one begins under the middle of the mark of its row, and its name stands below the
      name there. `--most` levels have lines; what is deeper stands one step further in, without. */
-  .running-table { --mark: 46px; --name: 78px; --step: 24px; --in: 8px; --gap: 6px; --most: 8; }
+  .running-table { --mark-at: 46px; --name: 78px; --step: 24px; --in: 8px; --gap: 6px; --most: 8; }
   /* The color of the row, on a box of its own: here the shadow of the cell does not get out of the table. */
   .running-table tbody tr > :first-child { position: relative; isolation: isolate; background: none; box-shadow: none; }
   .running-table tbody tr > :first-child::before { content: ''; position: absolute; z-index: -1; inset: 0 0 0 -10px; border-radius: 12px 0 0 12px; background: var(--row); }
   .running-member { padding-left: calc(var(--name) + (min(var(--level), var(--most) + 1) - 1) * var(--step)); }
   .running-tree { position: absolute; inset: 0; pointer-events: none; color: color-mix(in srgb, var(--text-faint) 65%, var(--sheet)); }
   .running-tree i { position: absolute; top: 0; bottom: 0; left: calc(var(--name) + (var(--column) - 2) * var(--step) + var(--in) - .75px); --turn: calc(var(--step) - var(--in) - var(--gap) + .75px); }
-  .running-tree i[data-column='1'] { left: calc(var(--mark) - .75px); --turn: calc(var(--name) - var(--gap) - var(--mark) + .75px); }
+  .running-tree i[data-column='1'] { left: calc(var(--mark-at) - .75px); --turn: calc(var(--name) - var(--gap) - var(--mark-at) + .75px); }
   .running-tree i.on::before, .running-tree i.own::after { content: ''; position: absolute; box-sizing: border-box; top: 0; left: 0; border-left: 1.5px solid; }
   .running-tree i.on::before { bottom: 0; }
   /* The turn to the row, in its middle whatever its height. */
@@ -36,8 +36,8 @@
   .running-c-count { width: 80px; }
   .running-c-status { width: 200px; overflow: hidden; text-overflow: ellipsis; }
   .running-table tbody td.running-c-status { padding-left: 12px; }
-  /* Every number is to be read, so a long list of them breaks. */
-  .running-c-ports { width: 144px; white-space: normal; }
+  /* A few numbers fit. All of them, after a click, break. */
+  .running-c-ports { width: 216px; white-space: normal; }
   .running-c-place { width: 152px; overflow: hidden; text-overflow: ellipsis; }
   .running-c-address { width: 184px; overflow: hidden; text-overflow: ellipsis; }
   .running-table tbody td.running-c-place, .running-table tbody td.running-c-address { padding-left: 12px; }
@@ -62,6 +62,8 @@
   .running-bar .running-sources + .field.small { margin-left: auto; }
   .running-written { display: flex; flex-direction: column; gap: 8px; }
   .running-until { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .running-until .input { width: 128px; }
+  .running-until .input[type='datetime-local'] { width: 208px; font-variant-numeric: tabular-nums; }
   .running-log-box { position: relative; }
   .running-log { position: relative; height: max(320px, calc(100dvh - 540px)); overflow-y: auto; overflow-anchor: none; margin: 0 -8px; padding: 0 8px; list-style: none; border-block: 1px solid var(--line); }
   .running-log > li[data-id] { border-radius: 8px; padding: 0 8px; margin: 0 -8px; }
@@ -124,7 +126,7 @@
     .running-c-state { width: 72px; }
     .running-c-place, .running-wide { display: none; }
     .running-narrow { display: inline; }
-    .running-c-ports { width: 96px; }
+    .running-c-ports { width: 116px; }
     .running-c-status, .running-table .running-c-spare { display: none; }
     /* A phone scrolls down to the log, which then has most of its height. */
     .running-log { height: 70dvh; }
@@ -138,7 +140,7 @@
   }
   @container running (max-width: 399px) {
     /* The mark and the arrow are smaller here, and so is the room before the name. */
-    .running-table { --mark: 36px; --name: 60px; --step: 14px; --in: 3px; --gap: 3px; --most: 4; }
+    .running-table { --mark-at: 36px; --name: 60px; --step: 14px; --in: 3px; --gap: 3px; --most: 4; }
     .running-table .running-tree [data-column='5'] { display: none; }
     .running-table .c-cpu { width: 80px; }
     .running-table .c-memory { width: 70px; }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { around, diskSensor, graphicsLimit, nearLimit, processorHeat, sensorName, sensorNames } from './sensors.ts';
+import { around, diskSensor, graphicsLimit, mainSensor, nearLimit, processorHeat, sensorName, sensorNames } from './sensors.ts';
 
 const at = (label: string, celsius: number) => ({ label, celsius, critical: null });
 
@@ -52,4 +52,14 @@ test('a scale of temperatures reaches past the limit, and starts at 30 °C or be
   assert.deepEqual(around(100, [50, 60]), { top: 110, bottom: 30 });
   assert.deepEqual(around(null, [95, 12]), { top: 100, bottom: 10 });
   assert.deepEqual(around(null, []), { top: 90, bottom: 30 });
+});
+
+test('where only one sensor has room, it is that of the processor, unless another is close to its limit', () => {
+  const processor = { label: 'k10temp Tctl', celsius: 61, critical: 95 };
+  const disk = (celsius: number) => ({ label: 'nvme Composite', celsius, critical: 82 });
+  assert.equal(mainSensor([disk(55), processor])?.label, 'k10temp Tctl');
+  assert.equal(mainSensor([processor, disk(75)])?.label, 'nvme Composite');
+  // Without one of the processor, the nearest to its limit.
+  assert.equal(mainSensor([{ label: 'acpitz temp1', celsius: 40, critical: null }, disk(50)])?.label, 'nvme Composite');
+  assert.equal(mainSensor([]), null);
 });

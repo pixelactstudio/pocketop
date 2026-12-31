@@ -213,7 +213,7 @@
   .segment button[aria-pressed='true'] { background: var(--chosen); color: var(--on-chosen); }
   .list .sheet { padding: 8px var(--pad) 24px; }
   .cols, .row, .axis {
-    --columns: 272px minmax(0, 1fr) 56px 140px 108px 56px 76px;
+    --columns: 272px minmax(0, 1fr) 56px 140px 104px 84px 76px;
     display: grid;
     grid-template-columns: var(--columns);
     column-gap: 28px;
@@ -371,6 +371,8 @@
   .below { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; color: var(--text-quiet); }
   .below span { margin-right: 2px; }
   .below span + span { margin-left: 0; }
+  .below .warning { color: var(--warning); }
+  .below .critical { color: var(--critical); }
   /* With no alert line above, the number keeps its distance from the tabs. */
   .tabs + .stage > .headline { padding-top: 20px; }
   .headline:has(.state) { min-height: 100px; }
@@ -492,6 +494,10 @@
   .mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--raised); color: var(--mark); }
   .mark .quiet { display: flex; }
   .programs .nothing { padding: 16px 0; }
+  /* The last line of a list, for all that does nothing. */
+  .idle-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 48px; border-top: 1px solid var(--line); text-align: left; color: var(--text-quiet); }
+  .idle-line span:last-child { color: var(--accent); font-weight: 500; }
+  .idle-line:hover span:first-child { color: var(--text); }
 
   .gone-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 24px var(--pad) 16px; }
   .gone-head.danger .state { color: var(--critical); }
@@ -584,14 +590,18 @@
   .input:focus-visible { outline-offset: 1px; }
   .input[aria-invalid] { box-shadow: inset 0 0 0 1px var(--critical); }
   .input:disabled { opacity: 0.5; }
-  select.input { padding-right: 8px; }
+  .input::placeholder { color: var(--text-quiet); opacity: 1; }
+  /* The arrow of a list to choose from, drawn with the two halves of a corner. */
+  select.input { appearance: none; padding-right: 36px; text-overflow: ellipsis; background-image: linear-gradient(45deg, transparent 50%, var(--text-quiet) 50%), linear-gradient(-45deg, transparent 50%, var(--text-quiet) 50%); background-position: right 17px top 18px, right 13px top 18px; background-size: 4px 4px; background-repeat: no-repeat; }
   select.input option { background: var(--sheet); color: var(--text); }
   .with-unit { display: flex; align-items: center; gap: 8px; }
   .number-input { width: 9em; }
   .time-input { width: 9em; }
-  .switch-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 24px; }
+  /* The switch stays near its words. */
+  .switch-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 440px; min-height: 24px; }
   /* The hint stands right below its label. */
   .form-field:has(> .switch-line) { gap: 0; }
+  .form-field:has(> .switch-line) p { max-width: 380px; }
   .toggle { appearance: none; flex: none; position: relative; width: 44px; height: 24px; border-radius: 12px; background: var(--track); cursor: pointer; }
   .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-quiet); transition: translate 0.15s; }
   .toggle:checked { background: var(--accent); }
@@ -722,9 +732,16 @@
     .number, .on-line { font-size: 48px; line-height: 56px; }
     .chips { flex-wrap: nowrap; gap: 0; padding-inline: 12px; }
     .chips :is(button, a) { flex: 1 0 auto; justify-content: center; padding: 0 6px; font-size: 13px; }
-    /* Only the chips of a graph spread over the width. Filters stay as wide as their words. */
-    .page .chips, .split-detail .chips { flex-wrap: wrap; gap: 4px; }
+    /* Only the chips of a graph spread over the width. Filters are one row that moves sideways, and
+       have a ground, so that the one that is cut off shows that there are more. */
+    .page .chips:not(.running-nav), .split-detail .chips:not(.running-nav) { flex-wrap: nowrap; gap: 8px; min-width: 0; margin-inline: calc(-1 * var(--in-left)) calc(-1 * var(--in-right)); padding-inline: var(--in-left) var(--in-right); overflow-x: auto; scrollbar-width: none; }
     .page .chips :is(button, a), .split-detail .chips :is(button, a) { flex: none; padding: 0 14px; }
+    :is(.page, .split-detail) .chips:not(.running-nav) :is(button, a):not([aria-pressed='true'], [aria-current]) { background: var(--raised); }
+    /* Three numbers beside each other, each on one line. */
+    .page .figures { flex-wrap: nowrap; gap: 12px 24px; }
+    .page .figures > div { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+    .page .figures dt { font-size: 13px; line-height: 18px; }
+    .page .figures dd b { font-size: 28px; line-height: 36px; }
     .columns { padding-top: 16px; }
     .tabs { gap: 0; justify-content: space-between; }
     .page { gap: 20px; }

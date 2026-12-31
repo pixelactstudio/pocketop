@@ -1,6 +1,6 @@
 // The programs of the overview: what each of them takes now.
 import { clean } from '@pocketop/client/check.ts';
-import { coresParts, count, sizeParts, speedParts, type Amount } from '@pocketop/client/format.ts';
+import { count, sizeParts, speedParts } from '@pocketop/client/format.ts';
 import { whereOf } from '@pocketop/client/running.ts';
 import type { Program } from '@pocketop/protocol';
 import { Link } from '@tanstack/react-router';
@@ -9,7 +9,7 @@ import { Fragment, memo, useState } from 'react';
 import { useScreen } from './context.ts';
 import { ProgramMark } from './parts.tsx';
 import { SearchField } from './parts/controls.tsx';
-import { type Column, Table } from './parts/table.tsx';
+import { type Column, Cores, Table, Value } from './parts/table.tsx';
 
 /** A row shows nothing for less than this, such as a byte now and then. */
 const LEAST_RATE = 1024;
@@ -27,15 +27,6 @@ const COLUMNS: Column<Program>[] = [
   { id: 'disk', name: 'Disk', by: disk, className: 'c-disk' },
   { id: 'network', name: 'Network', by: (program) => network(program) ?? -1, className: 'c-network' },
 ];
-
-const Value = ({ of }: { of: Amount | null }) =>
-  of ? (
-    <>
-      <b>{of.number}</b> <span className="quiet">{of.unit}</span>
-    </>
-  ) : (
-    <span className="dash">–</span>
-  );
 
 /** A service name breaks after its points and `@`, not in the middle of a word. */
 const breakable = (text: string) =>
@@ -72,7 +63,7 @@ const Row = memo(function Row({ id, name, second, inside, cpu, memory, disk, dow
         </Link>
       </th>
       <td className="c-cpu">
-        <Value of={coresParts(cpu)} />
+        <Cores of={cpu} />
       </td>
       <td className="c-memory">
         <Value of={sizeParts(memory)} />
@@ -114,6 +105,8 @@ export function Programs({ programs, processes, title }: { programs: Program[]; 
         shows={shows}
         noun="programs"
         isLive
+        // Who looks for one finds it, whatever it does.
+        cpuOf={wanted ? undefined : (one) => one.cpu}
       >
         {(program) => (
           <Row

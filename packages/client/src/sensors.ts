@@ -24,6 +24,14 @@ export const processorHeat = (sensors: Temperature[]): number | null => processo
 /** The hottest sensor of all disks. */
 export const diskSensor = (sensors: Temperature[]): Temperature | null => hottestOf(sensors, DISK);
 
+/** The sensor for where only one has room: that of the processor, unless another is close to its limit. */
+export function mainSensor(sensors: Temperature[]): Temperature | null {
+  const left = ({ critical, celsius }: Temperature) => (critical === null ? Infinity : critical - celsius);
+  const nearest = sensors.reduce<Temperature | null>((best, one) => (!best || left(one) < left(best) ? one : best), null);
+  if (nearest && nearLimit(nearest.celsius, nearest.critical)) return nearest;
+  return processorSensor(sensors) ?? nearest;
+}
+
 /** The limit of a graphics card, which only its sensors tell. */
 export const graphicsLimit = (sensors: Temperature[]): number | null =>
   sensors.find(({ label, critical }) => critical !== null && GRAPHICS.test(label))?.critical ?? null;

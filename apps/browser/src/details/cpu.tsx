@@ -4,7 +4,8 @@ import { gaps } from '@pocketop/client/events.ts';
 import { cores, heat, plural, power, share } from '@pocketop/client/format.ts';
 import { processorFacts, processorName } from '@pocketop/client/measures.ts';
 import { busiestPrograms, byUse, threads } from '@pocketop/client/programs.ts';
-import { processorHeat } from '@pocketop/client/sensors.ts';
+import { around, isProcessor, processorSensor } from '@pocketop/client/sensors.ts';
+import { combine } from '@pocketop/client/series.ts';
 import { Link } from '@tanstack/react-router';
 
 import { useScreen } from '../context.ts';
@@ -37,19 +38,19 @@ export default function Cpu() {
   }
   const { processes, programs } = busiestPrograms(live);
   const groups = cpu ? threads(cpu.cores) : null;
-  const hot = processorHeat(live.temperatures);
+  const hot = processorSensor(live.temperatures);
   const there = { params: { id: machine.id }, className: 'details-link' };
   const facts = !cpu
     ? []
     : [
         ...processorFacts(cpu).map(({ name, value }) => [name, value] as const),
-        ...(hot === null
+        ...(!hot
           ? []
           : [
               [
                 'Temperature',
                 <Link to="/machines/$id/heat" {...there}>
-                  {heat(hot, scale)}
+                  {heat(hot.celsius, scale)}
                 </Link>,
               ] as const,
             ]),
@@ -117,14 +118,31 @@ export default function Cpu() {
         </div>
       ) : null}
       <Recorded
-        metrics={['cpu.used_percent']}
+        metrics={['cpu.used_percent', 'temperature.celsius']}
         by="cpu"
         draw={({ series, events }) => {
-          const points = series[0]?.points ?? [];
+          const points = series.find(({ metric }) => metric === 'cpu.used_percent')?.points ?? [];
+          // The hottest one can be another each moment.
+          const degrees = combine(series.filter(({ metric, label }) => metric === 'temperature.celsius' && isProcessor(label)), 'max');
           return {
             figures: figuresOf(points, share),
             main: points,
-            graphs: <RecordedGraph name="CPU" lines={[{ points }]} format={share} top={100} gaps={gaps(events, points)} />,
+            graphs: (
+              <>
+                <RecordedGraph name="CPU" lines={[{ points }]} format={share} top={100} gaps={gaps(events, points)} />
+                {degrees.length > 0 ? (
+                  <RecordedGraph
+                    name="Temperature of the processor"
+                    title="Temperature"
+                    lines={[{ points: degrees }]}
+                    format={(value) => heat(value, scale)}
+                    {...around(hot?.critical ?? null, degrees.map(({ average }) => average))}
+                    height={96}
+                    gaps={gaps(events, points)}
+                  />
+                ) : null}
+              </>
+            ),
           };
         }}
       />

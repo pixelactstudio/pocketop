@@ -5,15 +5,30 @@ import { capacity, clock, heat, midnight, partOf, power, share, size, sizeParts,
 import { curve, percent, sum, type Live, type Moment } from '@pocketop/client/live.ts';
 import { inUnit, loadText, processorName } from '@pocketop/client/measures.ts';
 import { highestToday } from '@pocketop/client/range.ts';
+import { diskSensor, graphicsLimit, nearLimit, processorSensor } from '@pocketop/client/sensors.ts';
 import type { Alert } from '@pocketop/protocol';
 
 import { Icon } from '../parts.tsx';
 import { useScale } from '../prefs.ts';
 import { useAnswer } from '../use.ts';
+import { worstAbout } from '../words.ts';
 import { CHIPS, type Chip, fullestFirst, gpuOf, largestOf, layerColors, speeds } from './live-data.ts';
 import { Beside, Figure, Head } from './stage.tsx';
 
 export type Stage = { live: Live; recent: Moment[]; alerts: Alert[]; connection: Connection; online: boolean; now: number };
+
+/** A temperature below a large number, amber when it comes close to its limit. */
+function Degrees({ of, limit, after = '' }: { of: number; limit: number | null; after?: string }) {
+  const scale = useScale();
+  const near = nearLimit(of, limit);
+  return (
+    <span className={near} title={limit === null ? undefined : `Its limit is ${heat(limit, scale)}`}>
+      {heat(of, scale)}
+      {after}
+      {near ? <span className="sr">, close to its limit</span> : null}
+    </span>
+  );
+}
 
 export function CpuHead({ live, recent, connection, online, now }: Stage) {
   const recorded = useAnswer(
@@ -31,6 +46,7 @@ export function CpuHead({ live, recent, connection, online, now }: Stage) {
   const highest =
     recorded && highestToday([...recorded, ...seen.map(({ time, value }) => ({ time, average: value, peak: value }))], now);
   const { cpu } = live;
+  const hot = processorSensor(live.temperatures);
   return (
     <Head
       name="CPU"
@@ -38,13 +54,11 @@ export function CpuHead({ live, recent, connection, online, now }: Stage) {
     >
       <Figure number={cpu ? share(cpu.usage) : '–'} />
       <div className="below">
+        {hot ? <Degrees of={hot.celsius} limit={hot.critical} /> : null}
         {!cpu ? null : cpu.load ? (
-          <>
-            Load{' '}
-            {cpu.load.map((load, i) => (
-              <span key={i}>{loadText(load)}</span>
-            ))}
-          </>
+          <span title={`Load of the last 1, 5 and 15 minutes: ${cpu.load.map(loadText).join(', ')}`}>
+            Load {loadText(cpu.load[0])} of {cpu.cores.length}
+          </span>
         ) : (
           clean(processorName(cpu.model))
         )}
@@ -98,13 +112,16 @@ export function SpeedHead(stage: Stage & { chip: 'network' | 'disks' }) {
   const [first, second] = speeds(live, chip);
   const [a, b] = chip === 'network' ? ['down', 'up'] : ['read', 'written'];
   const main = speedParts(first);
+  const warm = chip === 'disks' ? diskSensor(live.temperatures) : null;
   const beside = chip === 'disks' ? <DiskLegend {...stage} /> : today?.length ? <Today total={today} /> : null;
   return (
     <Head name={CHIPS[chip]} beside={beside}>
       <Figure number={main.number} unit={`${main.unit} ${a}`} keyed />
       <div className="below">
-        {speed(second)} {b}
-        <i className="key second" />
+        <span>
+          {speed(second)} {b} <i className="key second" />
+        </span>
+        {warm ? <Degrees of={warm.celsius} limit={warm.critical} after={live.disks.length > 1 ? ', the warmest' : ''} /> : null}
       </div>
     </Head>
   );
@@ -125,7 +142,7 @@ function DiskLegend({ live, alerts }: Stage) {
       {shown.map(({ mount, used, total }) => (
         <li key={mount}>
           <span>{clean(mount)}</span>
-          <Sign of={alerts.find((alert) => alert.subject === mount)} />
+          <Sign of={worstAbout(alerts, mount)} />
           <b>{share(percent(used, total))}</b>
         </li>
       ))}
@@ -138,7 +155,7 @@ function DiskLegend({ live, alerts }: Stage) {
   );
 }
 
-export const Sign = ({ of }: { of: Alert | undefined }) =>
+export const Sign = ({ of }: { of: Pick<Alert, 'severity'> | undefined }) =>
   of && of.severity !== 'info' ? (
     <span className={`warn ${of.severity}`} role="img" aria-label={of.severity}>
       <Icon name={of.severity} size={16} />
@@ -146,7 +163,6 @@ export const Sign = ({ of }: { of: Alert | undefined }) =>
   ) : null;
 
 export function GpuHead({ live }: Stage) {
-  const scale = useScale();
   const gpu = gpuOf(live);
   if (!gpu) return null;
   if (gpu.asleep) {
@@ -165,8 +181,9 @@ export function GpuHead({ live }: Stage) {
     <Head name="Graphics card" beside={figure ? <Beside name="Memory" figure={figure} after={after.join(' ')} /> : null}>
       <Figure number={gpu.usage === null ? '–' : share(gpu.usage)} />
       <div className="below">
-        {[gpu.celsius !== null && heat(gpu.celsius, scale), gpu.watts !== null && power(gpu.watts)].filter(Boolean).join(', ') ||
-          clean(gpu.name)}
+        {gpu.celsius === null ? null : <Degrees of={gpu.celsius} limit={graphicsLimit(live.temperatures)} />}
+        {gpu.watts === null ? null : <span>{power(gpu.watts)}</span>}
+        {gpu.celsius === null && gpu.watts === null ? clean(gpu.name) : null}
       </div>
     </Head>
   );
