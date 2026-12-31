@@ -37,6 +37,9 @@ flowchart TB
 - The **helper** has full rights, does only two things, and is only there if you
   [install it](security.md#the-helper).
 
+[Network and ports](network.md) shows the same parts from the side of the network, and [Linux, Windows and
+macOS](platforms.md) what is different on each system.
+
 ## When you type `pocketop`
 
 ```mermaid

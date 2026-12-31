@@ -32,6 +32,18 @@ that is not in your search path, the script says how to start it.
 & ([scriptblock]::Create((irm https://pocketop.damnlabs.com/install.ps1))) -Cli
 ```
 
+## Tell your AI agent
+
+If you use an AI agent in the terminal, let it know that this machine now has a memory. This line is for
+Claude Code:
+
+```sh
+mkdir -p ~/.claude && curl -fsSL https://pocketop.damnlabs.com/agents.md >> ~/.claude/CLAUDE.md
+```
+
+Then ask it "Why was this computer slow around 15:30?", and it looks that up. [AI coding agents](ai-agents.md)
+has the text that this adds, the lines for Codex and others, and what to know before.
+
 ## The first start
 
 However you installed it, `pocketop` asks a few questions when you open it for the first time while the agent
@@ -192,6 +204,8 @@ records when they start and stop, unless `containers` is `false` under
 [`[collectors]`](configuration.md#collectors).
 
 Podman has no such group: its socket `/run/podman/podman.sock` belongs to root unless you change that.
+The interface and the page run as you. As long as the agent sees no containers, they look for some
+themselves, also in the Docker or Podman that runs without root under your own account.
 
 **Without systemd:** let your service manager run `pocketop agent`. The variables
 `POCKETOP_CONFIG`, `POCKETOP_STATE` and `POCKETOP_SOCKET` say where its files are. Set
@@ -213,6 +227,10 @@ The user who runs `install` can use the agent, and so can administrators. If you
 password of another account to become administrator, that account counts as the user.
 
 `install` adds the program to the search path, so open a new terminal and run `pocketop`.
+
+**Containers:** Windows lets only administrators and the group `docker-users` talk to Docker, and the account of
+the agent is in neither. So containers are in the interface and on the page while you look, but not in the history
+or on a paired phone.
 
 ## macOS
 
@@ -303,6 +321,9 @@ The [helper](security.md#the-helper) is a second service with full rights that o
 agent. It refuses to touch what the system needs to run.
 
 ## Upgrade
+
+[What changed in the config](configuration.md#what-changed) lists the new settings of each version, and the
+defaults that are different. An update never changes your config file.
 
 The agent looks once a day whether there is a newer release, or for a nightly build a newer nightly
 build. Then `pocketop status` and the bottom line of the interface say so. You can [turn that off](configuration.md#updates).

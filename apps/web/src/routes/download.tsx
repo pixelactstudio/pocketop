@@ -13,7 +13,7 @@ import { QrCode } from "#/components/QrCode";
 import { baseOptions } from "#/lib/layout";
 import { useShell } from "#/lib/platform";
 import { find, type Release, useRelease } from "#/lib/release";
-import { APK, type Channel, downloads, FILES, GITHUB, releaseNotes, WAYS } from "#/lib/site";
+import { AGENTS, APK, type Channel, downloads, FILES, GITHUB, releaseNotes, tellCommand, WAYS } from "#/lib/site";
 
 export const Route = createFileRoute("/download")({
   component: Download,
@@ -114,6 +114,7 @@ function Download() {
           </div>
 
           {channel === "stable" && <Ways />}
+          <Tell />
 
           <h2 className="mt-20 text-3xl font-semibold tracking-tight">All files</h2>
           {FILES.map(({ system, icon, note, files }) => (
@@ -210,6 +211,48 @@ function Ways() {
           ))}
         </dl>
         <p className="mt-6 text-sm text-quiet md:pl-34">{way.note}</p>
+      </div>
+    </section>
+  );
+}
+
+/** One line that tells an AI agent of the terminal about Pocketop. */
+function Tell() {
+  const [shell] = useShell();
+  const [id, setId] = useState<(typeof AGENTS)[number]["id"]>("claude");
+  const agent = AGENTS.find((agent) => agent.id === id)!;
+  return (
+    <section>
+      <h2 className="mt-20 text-3xl font-semibold tracking-tight">Tell your AI agent</h2>
+      <p className="mt-3 max-w-[60ch] text-quiet">
+        Why was the build slow at three? Your AI agent can look it up instead of guessing. This adds a short text to
+        its memory, once.
+      </p>
+      <div className="mt-6 rounded-[1.75rem] bg-sheet p-6 md:p-10">
+        <Chips
+          label="Which AI agent"
+          options={AGENTS.map(
+            ({ id, icon, label }) =>
+              [
+                id,
+                <>
+                  <Icon name={icon} className="size-4" />
+                  {label}
+                </>,
+              ] as const,
+          )}
+          value={id}
+          onChange={setId}
+          className="-ml-1 flex-wrap"
+        />
+        <div className="mt-6">
+          <Copy wrap text={tellCommand(agent, shell)} label={`Copy the command that tells ${agent.label}`} />
+        </div>
+        <p className="mt-6 text-sm text-quiet">
+          <Link to="/docs/$" params={{ _splat: "ai-agents" }} className="link">
+            Read the text first, or use another agent
+          </Link>
+        </p>
       </div>
     </section>
   );

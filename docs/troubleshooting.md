@@ -64,6 +64,14 @@ On Windows, leave out `sudo` and use a terminal that runs as administrator.
 
 More for those who make one: [Find mistakes](build-a-face.md#find-mistakes).
 
+## AI agents
+
+| What you see | Why, and what to do |
+|---|---|
+| Your AI agent does not think of Pocketop | It reads its memory only at the start of a session, so open a new one. Then ask it which file it reads, and look whether [the text](ai-agents.md#the-text) is in there |
+| It says that it cannot reach the agent, but in your terminal it works | It runs commands [in a sandbox](ai-agents.md#what-you-should-know) or as another user |
+| It takes "agent" for itself | The agent in the messages of Pocketop is the service in the background. Tell it so |
+
 ## Adding a machine
 
 | What you see | Why, and what to do |

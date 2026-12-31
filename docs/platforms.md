@@ -1,0 +1,135 @@
+---
+title: Linux, Windows and macOS
+description: What is different on each system, from installing to what can be measured
+---
+
+It is the same program with the same commands everywhere. What differs is what the system tells, how a
+service runs there, and who may do what. Linux and Windows are both supported and tested with every change.
+macOS builds, but gets best-effort support only.
+
+## In short
+
+- **Linux** has everything.
+- **Windows** has nearly everything. Missing are crashes, fans, the power of the processor, and containers in
+  the history. The temperature is mostly missing too, because Windows rarely shares it.
+- **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
+  containers, with history and alerts. It has no services, ports, logs, battery or network use per process.
+
+## What it needs
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Version | Linux 5.8 and glibc 2.34: Debian 12, Ubuntu 22.04, Fedora, Arch and newer ones | Windows 10 or newer | No fixed limit, best effort |
+| Processor | x86-64, ARM64 | x86-64, ARM64 | Apple silicon, Intel |
+| For the agent | systemd, or [your own service manager](install.md#linux) | Nothing | Nothing |
+| To install the agent | `sudo` | A terminal that runs as administrator | `sudo`, from your own account |
+
+## What each can measure
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Processor, each core, memory, swap | yes | yes | yes |
+| Load average | yes | no | yes |
+| Clock speed, disk wait, steal | yes | no | no |
+| Power of the processor | yes, if it counts it | no | no |
+| Disks: space, reads and writes | yes | yes | yes |
+| Disks: how busy, and inodes | yes | no | no |
+| [Health of disks](calculations.md#disk-health) | with UDisks2 | NVMe drives | no |
+| Network of the machine | yes | yes | yes |
+| Network use per process | Linux 5.11 or newer, on ARM 6.4 | yes | no |
+| Temperatures | yes | rarely shared by the system | yes |
+| Fans | yes | no | no |
+| GPU use and memory | NVIDIA, AMD | all vendors | yes, no total memory |
+| GPU temperature and power | NVIDIA, AMD | NVIDIA | no |
+| Battery | yes | yes, without watts | no |
+| Wear of the battery | yes, with charge cycles | yes, without cycles | no |
+| Processes | yes | yes | with details only for those of your user |
+| Programs that [crash or run out of memory](how-it-works.md#how-programs-end) | Linux 5.11 or newer | no | no |
+| Services | systemd | service control manager | no |
+| Containers | Docker, Podman | Docker, without CPU and memory | Docker, without CPU and memory |
+| Containers in the history | after [you allow it](install.md#linux) | no | yes |
+| Open ports | yes | yes | no |
+| Logs | journal | event log | no |
+
+`pocketop status` says what yours cannot measure, and why. [How it
+works](how-it-works.md#where-the-numbers-come-from) names the source of each number.
+
+Three numbers mean something else on Windows:
+
+- The **disk use of a process** includes all that it reads and writes, also over the network and to other
+  programs. Windows does not count them apart.
+- **Memory of a process** is without what it shares with others, as in Task Manager.
+- The **user of a process** of another account is what the process says itself, so it is a label and no
+  proof.
+
+On Windows and macOS, Docker runs in a virtual machine. So the processes in a container cannot be seen from
+outside, and it has no CPU and memory.
+
+## The agent
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Runs as | The systemd service `pocketop.service` | The service `pocketop` | The LaunchDaemon `dev.pocketop.agent` |
+| Its account | `pocketop`, with four capabilities | `NT SERVICE\pocketop`, with `SeDebugPrivilege` | You, or the user of `--owner` |
+| Who may use it | You and root | You and administrators | You and root |
+| Local connection | `/run/pocketop/pocketop.sock` | `\\.\pipe\pocketop` | `/usr/local/var/pocketop/pocketop.sock` |
+| Its log | `journalctl -u pocketop` | `C:\ProgramData\pocketop\state\agent.log` | `/usr/local/var/pocketop/agent.log` |
+| [Helper](security.md#the-helper) | `pocketop-helper.service`, started when it is asked | The service `pocketop-helper` | There is none |
+
+You are here the user who installed it. On Linux and macOS, `--owner` names another one.
+[What the agent may do](install.md#what-the-agent-may-do) explains the capabilities and privileges.
+
+## Files
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Program | `/usr/local/bin/pocketop`, `/usr/bin` with a package | `C:\Program Files\pocketop` | `/usr/local/bin/pocketop`, or the folder of Homebrew |
+| Program without the agent | `~/.local/bin/pocketop` | `%LOCALAPPDATA%\Programs\pocketop` | `~/.local/bin/pocketop` |
+| Config of the machine | `/etc/pocketop/config.toml` | `C:\ProgramData\pocketop\config.toml` | `/usr/local/etc/pocketop/config.toml` |
+| Your own config | `~/.config/pocketop/config.toml` | `%APPDATA%\pocketop\config.toml` | `~/.config/pocketop/config.toml` |
+| Your own faces | `~/.config/pocketop/faces` | `%APPDATA%\pocketop\faces` | `~/.config/pocketop/faces` |
+| History, certificate, devices | `/var/lib/pocketop` | `C:\ProgramData\pocketop\state` | `/usr/local/var/pocketop` |
+| Files of the page in the browser | `~/.local/state/pocketop` | `%LOCALAPPDATA%\pocketop` | `~/Library/Application Support/pocketop` |
+| Secrets from the environment | `/etc/pocketop/environment` | Use files | Use files |
+
+The settings in the config file are the same on all systems.
+
+## Commands that differ
+
+Where this documentation says `sudo pocketop …`, leave out `sudo` on Windows and use a terminal that runs
+as administrator.
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Rights that a command needs | `pair` and `devices` ask for `sudo` by themselves | The terminal has to run as administrator already | As on Linux |
+| `install --owner` | yes | no. Run `uninstall`, then `install` as the other user | yes |
+| `install --helper` | yes | yes | no |
+| `setup --docker` | yes | no | Not needed |
+| `update --automatic on` | A systemd timer, not with a package | A scheduled task | no |
+| End a process | Asks it to end, or forces it, or [another signal](tui.md#keys) | A program with a window is asked to close. Others can only be forced | As on Linux |
+| Change the priority of a process | yes | no | yes |
+| Restart a service | yes | yes | no |
+
+## The page in the browser
+
+[`pocketop web`](web.md) is the same page on all three. What differs is how you get in and how it stays on:
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| On this computer | Needs no link | Needs a link, which `pocketop web` opens | Needs a link, which `pocketop web` opens |
+| From your other devices, with `--tailscale on` | Needs no link | Needs no link | Needs no link |
+| `--always on` makes | The systemd user unit `pocketop-web.service` | An entry `Pocketop web` in the programs that start with your login | The LaunchAgent `dev.pocketop.web` |
+| Its log | `journalctl --user -u pocketop-web` | None | `~/Library/Logs/pocketop-web.log` |
+| Started as administrator | It refuses root | It starts, with all rights of an administrator. Do not do that | It refuses root |
+
+Why a link: only Linux tells a program whose user is at the other end of a connection. So only there does
+Pocketop [know that the browser is yours](security.md#without-a-link).
+
+When the page shows a machine with another system, what counts is that machine: a paired Mac has no
+services in the page, whatever computer runs it.
+
+## Phones
+
+The [app](android.md) is for Android 7 or newer, on phones, foldables and tablets. There is no app for the
+iPhone. Its browser can open the page of `pocketop web` instead, over
+[Tailscale](web.md#from-a-phone-or-another-computer). We have tested that less than on a computer.

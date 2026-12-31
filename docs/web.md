@@ -8,6 +8,22 @@ services and alerts. The page is part of the program, so there is nothing else t
 computer can reach it, until you [let your other devices in](#from-a-phone-or-another-computer). There is
 no account and no server of ours in between, and the page loads nothing from the internet.
 
+## Which command do I need?
+
+| I want to | Command |
+|---|---|
+| Look now, on this computer | `pocketop web` |
+| Have it always there, on this computer | [`pocketop web --always on`](#keep-it-on) |
+| Open it on my phone, tablet or laptop | [`pocketop web --tailscale on`](#from-a-phone-or-another-computer) |
+| See a server on this computer | `pocketop web` here, then [**Add a machine**](#add-a-machine). The server needs no page of its own |
+| Let the page itself run on a server | [`--tailscale on`](#from-a-phone-or-another-computer) there, or [a tunnel](#through-an-ssh-tunnel) |
+| Sign in another browser or person | [`pocketop web --link`](#who-needs-a-link) |
+| Use another port | `pocketop web --port 9000`, or [`port`](configuration.md#web) to keep it |
+| Stop all of it | `pocketop web --always off` |
+
+One page shows all your machines, so run it on the computer where you sit, not on each server. The servers only
+need Pocketop with its agent.
+
 ## Open it
 
 ```sh
@@ -358,6 +374,26 @@ things, also another user of a computer or phone account that you share. So do n
 if you share such an account. Do not use `tailscale funnel`: it puts the page into the internet.
 
 The [Android app](android.md) needs none of this. It connects to your machines itself.
+
+### Through an SSH tunnel
+
+Without Tailscale, SSH can bring the page of a server to your computer. Run this on your computer:
+
+```sh
+ssh -t -L 9000:127.0.0.1:7678 me@server pocketop web --no-open
+```
+
+Then open `http://127.0.0.1:9000` in your browser. It works until you press Ctrl-C. `9000` is any free port of
+your computer. It is not 7678 here, because your own `pocketop web` may use that.
+
+- On a Linux server, no link is needed, because the tunnel ends in a program that runs there as you. On a Mac
+  or on Windows, take the link that the command prints, and put your port into it instead of 7678.
+- Every user of your computer who opens that address gets in as you while the tunnel is open. So do not do this
+  on a computer that you share.
+- If the page runs on the server already, with `--always on`, leave out the command:
+  `ssh -N -L 9000:127.0.0.1:7678 me@server`.
+- For more than a quick look, [add the server over SSH](#over-ssh) to the page of your own computer. That needs no
+  tunnel, and shows it next to your other machines.
 
 ## Privacy and security
 

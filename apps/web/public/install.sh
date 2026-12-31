@@ -92,11 +92,15 @@ main() {
 		*:"$HOME/.local/bin":*) echo "Run: pocketop" ;;
 		*) echo "That is not in your PATH. Run: ~/.local/bin/pocketop" ;;
 		esac
-	elif [ "$(id -u)" = 0 ]; then
-		"$program" install
 	else
-		echo "Installing $version. This needs root, so sudo may ask for your password."
-		sudo "$program" install
+		if [ "$(id -u)" = 0 ]; then
+			"$program" install
+		else
+			echo "Installing $version. This needs root, so sudo may ask for your password."
+			sudo "$program" install
+		fi
+		echo "Do you use Claude Code, Codex or another AI agent? One line lets it look things up here:"
+		echo "https://pocketop.damnlabs.com/docs/ai-agents"
 	fi
 }
 

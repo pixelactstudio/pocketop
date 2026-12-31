@@ -3,7 +3,7 @@ title: Configuration
 description: Every setting, with its default and its limits
 ---
 
-There is one file, in the format [TOML](https://toml.io):
+The settings of the machine are in one file, in the format [TOML](https://toml.io):
 
 | System | Path |
 |---|---|
@@ -13,6 +13,46 @@ There is one file, in the format [TOML](https://toml.io):
 
 `pocketop install` writes it with all defaults and an explanation of each. Every setting is
 optional, so an empty or missing file is fine too.
+
+## Which file
+
+There can be a second file, your own. It is only for how Pocketop looks to you, and needs no administrator:
+
+| | Of the machine | Your own |
+|---|---|---|
+| Path on Linux | `/etc/pocketop/config.toml` | `~/.config/pocketop/config.toml` |
+| Path on Windows | `C:\ProgramData\pocketop\config.toml` | `%APPDATA%\pocketop\config.toml` |
+| Path on macOS | `/usr/local/etc/pocketop/config.toml` | `~/.config/pocketop/config.toml` |
+| Who may change it | Administrators | You |
+| Who reads it | The agent | The interface and `pocketop web` |
+| Sections | All | Only [`[ui]`](#ui) and [`[web]`](#web) |
+| It is there | After `pocketop install` | When you or `pocketop face use` make it |
+
+```mermaid
+flowchart LR
+  system[Config of the machine] --> agent[Agent:<br/>recording, alerts, devices]
+  app[Changes from the app<br/>or the page] -->|only what the file<br/>leaves at its default| agent
+  own[Your own config] --> looks[Interface and<br/>pocketop web]
+  system -.->|a section that is<br/>not in your own| looks
+```
+
+A section in your own file replaces that of the machine as a whole. The two are not mixed line by line.
+
+Three more places hold settings. You never have to open them: the agent keeps [changes from the
+app](#from-the-app) in `recording-edits.json`, [rules and receivers](alerts.md) that were made in the interface, on
+the page or in the app in `alert-edits.json`, and paired devices in its state directory. What is in the config file
+wins over the first two.
+
+To change the file of the machine:
+
+```sh
+sudo nano /etc/pocketop/config.toml   # or any other editor
+sudo pocketop config check            # finds mistakes
+pocketop status                       # says so when the agent still uses the old settings
+```
+
+On Windows, open the editor as administrator, such as with
+`Start-Process notepad C:\ProgramData\pocketop\config.toml -Verb RunAs`, and leave out `sudo`.
 
 ## How changes apply
 
@@ -58,6 +98,43 @@ The agent cannot write the config file. It keeps these changes in its state dire
 
 A shorter time or a smaller size deletes older history for good, with the next writing. Every change
 is recorded with the old and the new value.
+
+## What changed
+
+An update never changes your config file. A setting that is new has its default until you write it into the file.
+A default that is different only applies to you when your file does not have that line. The file that `pocketop
+install` once wrote has all lines, so there the old value stays.
+
+**Version 0.3.0**
+
+| Setting | What is new |
+|---|---|
+| [`[collectors]`](#collectors) `containers` | The default was `false` and is `true`. It still needs [access to Docker](install.md#linux) |
+| [`[history]`](#history) `names` | New: how many processes one interval lists by name |
+| [`[history]`](#history) `events` | Also holds programs that crashed |
+| [`[remote]`](#remote) `enabled` | The default was `false` and is `true`. Still no port is open until you pair a device |
+| [`[remote]`](#remote) `interface` | The default was `"tailscale"` and is the new value `"auto"`: only the networks that you choose when pairing |
+| [`[people]`](#people) | New: whose devices get in without pairing |
+| [`[ui]`](#ui) `every` | New: how often the lists of processes change |
+| [`[ui.overview]`](#uioverview) `row`, `bottom` | New, with the panel `hardware`. The overview looks different by default. A layout of your own stays |
+| [`[ui.themes.<name>]`](#uithemesname) | The new colors `cpu`, `memory`, `disk` and `gpu` |
+| [`[web]`](#web) | New: the page in the browser |
+| [Ready-made rules](alerts.md#presets) | The new rule `disk failing`. Leave it out with `skip` |
+| [Conditions of rules](alerts.md#conditions) | `disk.failing`, `disk.wear_percent`, `battery.health_percent` and `battery.cycles` |
+
+To get the new defaults for devices and containers in an older file, you need no editor: `pocketop pair` offers to
+turn access on, and `sudo pocketop setup --docker` turns on containers.
+
+**Version 0.2.0**
+
+| Setting | What is new |
+|---|---|
+| [`[telemetry]`](#telemetry) | New: usage data and crash reports |
+| [`[updates]`](#updates) | New: the daily look for a newer version |
+| [`[ui]`](#ui) `face` | New: another interface in the place of the built-in one |
+
+An older version of Pocketop does not know the new settings, and calls them a mistake. So take them out of the file
+before you go back to one.
 
 ## Values
 

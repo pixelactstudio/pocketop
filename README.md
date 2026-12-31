@@ -92,6 +92,15 @@ Then try it with `pocketop alerts test phone`. The same tab makes and changes ru
 page in the browser, and the app if you permit it. [docs/alerts.md](docs/alerts.md) explains rules and
 all receivers. [docs/tui.md](docs/tui.md) is about the interface.
 
+**AI agents.** Claude Code, Codex and others can ask Pocketop why something was slow or broke, instead of
+guessing. One line tells them that it is there, here for Claude Code:
+
+```sh
+mkdir -p ~/.claude && curl -fsSL https://pocketop.damnlabs.com/agents.md >> ~/.claude/CLAUDE.md
+```
+
+[docs/ai-agents.md](docs/ai-agents.md) has the text that this adds, and the lines for others.
+
 **Another interface.** Any program can take the place of the built-in one, with all of its data. That
 is called a face. Ten are ready-made, and `pocketop face new mine` writes a small one that works, to
 change as you like: see [docs/faces.md](docs/faces.md).
@@ -188,6 +197,8 @@ pocketop telemetry off
   full rights. It only exists if you say yes to it when you give such a right, or run
   `pocketop install --helper`.
 
+[docs/permissions.md](docs/permissions.md) says what each part may do, and
+[docs/network.md](docs/network.md) which ports and connections there are.
 [docs/protocol.md](docs/protocol.md) describes how devices connect, and
 [docs/how-it-works.md](docs/how-it-works.md) how everything else does. If you find a hole,
 [report it in private](SECURITY.md).
@@ -202,6 +213,8 @@ pocketop telemetry off
 | Battery | yes | yes | no |
 | Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | no |
 | Programs that crash or run out of memory | yes, Linux 5.11 or newer | no | no |
+
+[docs/platforms.md](docs/platforms.md) has the whole list, with where everything is on each system.
 
 On Linux, a sleeping GPU is shown as asleep and not read, because reading would wake it.
 

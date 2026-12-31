@@ -68,6 +68,30 @@ finds it after an address has changed.
 If access is off in the [config file](configuration.md#remote), as it was at first up to version 0.2,
 `pocketop pair` asks whether to turn it on.
 
+## What you see
+
+The first page lists your machines, with their use of the processor, memory and disks, and what is firing.
+Tap one to open it:
+
+| Tab | Shows |
+|---|---|
+| **Overview** | A live graph, with chips to choose what it shows. Below it are the measurements, the busiest programs, the health of the machine, the open ports and the logs. Each measurement has a page of its own: processor, memory, network, disks, graphics card, temperatures, battery and power |
+| **History** | Graphs of up to a year, the busiest moments, events, and who used what. Touch a graph to see what ran at that moment |
+| **Running** | Processes, services and containers. Each one has a page |
+| **Alerts** | What is firing, the last 7 days, rules, receivers and quiet hours |
+
+- **Temperatures** stand beside the numbers that they belong to, such as that of the processor. They turn amber
+  within 10 degrees of the limit.
+- **Network** has a page for each interface, with its graph, history and addresses.
+- **About this machine**, behind the three dots, has the hardware, the system and the version of Pocketop.
+
+### Foldables and tablets
+
+A large screen shows two pages next to each other: the graph on the left and the list on the right, or a list and
+what you picked in it. On a foldable phone, they meet at the fold. Half folded, with the fold across, the graph
+is above it. You can fold and unfold at any time: the page and what you picked stay. On a wide screen, the
+tabs are at the left.
+
 ## Several machines at once
 
 One code can hold several machines. Make it on a phone that has them, or in
