@@ -15,7 +15,7 @@ export function DiskHealthFacts({ health, level }: {
     <View>
       <SectionTitle title="Health" note={health ? health.drives.map(clean).join(', ') : undefined} />
       {healthFacts(health, level).map((fact) => (
-        <FactRow key={fact.name} {...fact} />
+        <FactRow key={fact.name} {...fact} sign={fact.name === 'State' && health?.failing ? 'critical' : undefined} />
       ))}
     </View>
   );

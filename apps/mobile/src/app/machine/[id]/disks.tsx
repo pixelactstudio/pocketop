@@ -1,9 +1,10 @@
-// Disks: what is read and written now and by whom, how full each one is, and what was recorded.
+// Disks: what is read and written now and by whom, how full and how well each one is, and what was
+// recorded.
 import { View } from 'react-native';
 import { clean } from '@pocketop/client/check.ts';
 import { share, speed, speedParts } from '@pocketop/client/format.ts';
 import { percent, sum } from '@pocketop/client/live.ts';
-import { diskWords, samplesOf, together } from '@pocketop/client/measures.ts';
+import { diskWords, healthRow, samplesOf, together } from '@pocketop/client/measures.ts';
 import { busiestPrograms, slices } from '@pocketop/client/programs.ts';
 import { summary } from '@pocketop/client/range.ts';
 import { combine, niceTop } from '@pocketop/client/series.ts';
@@ -14,7 +15,7 @@ import { useEntry } from '@/ui/machine';
 import { MachinePage } from '@/ui/page';
 import { ofWhom, useOpenPage, useOpenProgram } from '@/ui/program-rows';
 import { RecordedSection } from '@/ui/recorded-section';
-import { SectionTitle } from '@/ui/rows';
+import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline } from '@/ui/stage';
 import { useFrame, useWatch } from '@/ui/use-live';
@@ -50,6 +51,8 @@ function Now() {
   const read = speedParts(sum(disks, (disk) => disk.readRate));
   const fullest = [...disks].sort((a, b) => percent(b.used, b.total) - percent(a.used, a.total));
   const roomy = disks.length <= ROOMY;
+  // Of many disks, only those with bad news. Where no drive tells anything, nothing stands here.
+  const told = disks.some(({ health }) => health) ? fullest.filter(({ health }) => roomy || health?.failing) : [];
   const samples = samplesOf(state.recent, 'disks', (live) => [
     sum(live.disks, (disk) => disk.readRate),
     sum(live.disks, (disk) => disk.writeRate),
@@ -88,7 +91,7 @@ function Now() {
                 title={clean(disk.mount)}
                 value={share(used)}
                 share={used / 100}
-                sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
+                sign={disk.health?.failing || alert?.severity === 'critical' ? 'critical' : alert ? 'warning' : undefined}
                 beside={roomy ? undefined : words.brief}
                 note={roomy ? words.fill : undefined}
                 note2={roomy ? words.activity : undefined}
@@ -97,6 +100,24 @@ function Now() {
             );
           })}
         </View>
+        {told.length > 0 ? (
+          <View>
+            <SectionTitle title="Health of the drives" />
+            {told.map((disk) => {
+              const { value, second } = healthRow(disk);
+              return (
+                <FactRow
+                  key={disk.mount}
+                  name={clean(disk.mount)}
+                  second={clean(second)}
+                  value={value}
+                  sign={disk.health?.failing ? 'critical' : undefined}
+                  onPress={() => openPage('disk', { mount: disk.mount })}
+                />
+              );
+            })}
+          </View>
+        ) : null}
         {using.length > 0 ? (
           <View>
             <TitleOfTwoColumns title="Using it now" first="Read" last="Written" />

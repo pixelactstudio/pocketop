@@ -1,4 +1,4 @@
-// The graphics card: its use, heat and power now, its memory by program, and what was recorded.
+// The graphics card: its use, temperature and power now, its memory by program, and what was recorded.
 import { useState, type ReactNode } from 'react';
 import { ToastAndroid, View } from 'react-native';
 import type { Gpu } from '@pocketop/protocol';
@@ -8,6 +8,7 @@ import { heat, partOf, power, share, size } from '@pocketop/client/format.ts';
 import { percent } from '@pocketop/client/live.ts';
 import { holes, samplesOf, together } from '@pocketop/client/measures.ts';
 import { summary } from '@pocketop/client/range.ts';
+import { graphicsLimit, nearLimit } from '@pocketop/client/sensors.ts';
 import { niceTop } from '@pocketop/client/series.ts';
 
 import { gpuName, shownGpu } from '@/lib/gpus';
@@ -31,8 +32,6 @@ import { PartsBar, ShareRow } from '@/ui/values';
 import { Says, Waiting } from '@/ui/waiting';
 
 const NEEDS = { gpus: true, temperatures: true };
-/** Sensors that are about a graphics card, to know its limit. */
-const SENSOR = /graphics|gpu|radeon|nvidia|nouveau|junction/i;
 
 export default function GraphicsCard() {
   const { machine, connection } = useEntry();
@@ -130,7 +129,7 @@ function Now({ index, cards }: { index: number; /** The cards to choose from, wh
     own.flatMap(({ time, values }) => (values[place] === null ? [] : [{ time, value: values[place]! }]));
   const last = own.at(-1)?.time ?? state.live.time;
   const range = { from: last - 60_000, to: last };
-  const limit = state.live.temperatures.find(({ label, critical }) => critical !== null && SENSOR.test(label))?.critical;
+  const limit = graphicsLimit(state.live.temperatures);
   const { memoryUsed, memoryTotal } = gpu;
   const programs = gpu.programs ?? [];
   const most = programs[0]?.memory || 1;
@@ -153,8 +152,9 @@ function Now({ index, cards }: { index: number; /** The cards to choose from, wh
           {gpu.celsius === null ? null : (
             <Lane
               range={range}
+              sign={old ? undefined : nearLimit(gpu.celsius, limit)}
               lane={{
-                name: 'Heat',
+                name: 'Temperature',
                 points: points(1),
                 top: limit ?? 100,
                 value: () => [heat(gpu.celsius!, scale), limit ? `of ${heat(limit, scale)}` : undefined],

@@ -103,9 +103,9 @@ export function thingLabel(what: string): string | null {
   return thing ? thing.charAt(0).toUpperCase() + thing.slice(1) : null;
 }
 
-/** The name of a graph of the last day: `Heat`, `Disk /`, `Memory`. */
+/** The name of a graph of the last day: `Temperature`, `Disk /`, `Memory`. */
 export function laneName(what: string, name: string): string {
-  if (what.startsWith('temperature.')) return 'Heat';
+  if (what.startsWith('temperature.')) return 'Temperature';
   if (what.startsWith('disk.')) return name ? diskName(name) : 'Disk';
   if (what.startsWith('battery.')) return batteryName(name) || 'Battery';
   return name || (WATCHED.find((watched) => watched.name === what)?.area ?? what);

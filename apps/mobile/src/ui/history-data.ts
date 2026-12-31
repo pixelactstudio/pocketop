@@ -80,7 +80,7 @@ export function lanesOf(curves: Curves, gaps: Gap[], scale: Scale, onOpen: (page
   if (curves.graphics.length) lanes.push(single('Graphics card', 'gpu', curves.graphics, 100, share));
   if (curves.heat.length) {
     const top = Math.max(100, ...curves.heat.map((point) => Math.ceil(point.average / 10) * 10));
-    lanes.push(single('Heat', 'heat', curves.heat, top, (celsius) => heat(celsius, scale)));
+    lanes.push(single('Temperature', 'heat', curves.heat, top, (celsius) => heat(celsius, scale)));
   }
   if (curves.battery.length) lanes.push(single('Battery', 'battery', curves.battery, 100, share));
   return lanes;

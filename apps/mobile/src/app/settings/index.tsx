@@ -35,7 +35,7 @@ import { FactRow, ListRow, SectionTitle } from '@/ui/rows';
 import { Sheet, SheetOverPage } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
-import { INSTALLED, useNewer, useUpdateLine } from '@/update';
+import { useNewer, useUpdateLine } from '@/update';
 import phone from '../../../modules/pocketop-phone';
 
 const REPOSITORY = 'https://github.com/pixelactstudio/pocketop';
@@ -81,7 +81,7 @@ function List() {
   const is = (page: string) => marked((chosen) => chosen.page === page);
   const go = (page: string) => (choosing ? choosing.choose({ page, params: {} }) : router.push(`/settings/${page}`));
   const settings = useSettings();
-  const { theme, scale, cost, every } = settings;
+  const { theme, scale, cost, every, updates } = settings;
   const { held, last } = useBackground();
   const consent = useConsent();
   const newer = useNewer();
@@ -121,6 +121,7 @@ function List() {
     <Page top={<TopBar title="Settings" onBack={() => router.back()} />}>
       <Sheet>
         <View>
+          <SectionTitle title="Tells you" />
           <ListRow
             icon="bell"
             title="Notifications"
@@ -136,11 +137,14 @@ function List() {
             selected={is('widgets')}
             onPress={() => go('widgets')}
           />
+        </View>
+        <View>
+          <SectionTitle title="Shows" />
           <ListRow icon="theme" title="Theme" value={THEMES[theme]} onPress={() => setOpen('theme')} />
-          <ListRow icon="heat" title="Temperature" value={`°${scale}`} onPress={() => setOpen('scale')} />
+          <ListRow icon="heat" title="Temperatures in" value={`°${scale}`} onPress={() => setOpen('scale')} />
           <ListRow
             icon="cost"
-            title="Show what electricity costs"
+            title="What electricity costs"
             second={cost.on ? `${price} for 1 kWh` : 'On the page Power'}
             toggle={{
               on: cost.on || open === 'switched-on',
@@ -149,57 +153,54 @@ function List() {
             onPress={() => setOpen('price')}
           />
           <ListRow
+            icon="device"
+            title="Keep the screen on"
+            second="While you watch live values"
+            toggle={{ on: settings.awake, onChange: (awake) => changeSettings({ awake }) }}
+          />
+        </View>
+        <View>
+          <SectionTitle title="Your devices" />
+          {hasMachines ? (
+            <>
+              <ListRow
+                icon="share"
+                title="Show on another device"
+                second="One link for your machines"
+                selected={is('share')}
+                onPress={() => go('share')}
+              />
+              <ListRow
+                icon="laptop"
+                title="Devices"
+                second="What gets into your machines"
+                selected={is('devices')}
+                onPress={() => go('devices')}
+              />
+            </>
+          ) : null}
+          <ListRow
             icon="lock"
             title="Lock with fingerprint"
             second={locksWhen(settings, android.canLock)}
             selected={is('lock')}
             onPress={() => go('lock')}
           />
-          <ListRow
-            icon="device"
-            title="Keep the screen on"
-            second="While you watch live values"
-            toggle={{ on: settings.awake, onChange: (awake) => changeSettings({ awake }) }}
-          />
-          <ListRow
-            icon="monitoring"
-            title="Usage data"
-            second={phoneSends(consent)}
-            selected={is('usage')}
-            onPress={() => go('usage')}
-          />
-          <ListRow
-            icon="updates"
-            title="Updates"
-            second={update?.text ?? (newer ? `Version ${newer} is out` : `Version ${INSTALLED}`)}
-            selected={is('update')}
-            onPress={() => go('update')}
-          />
         </View>
-        {hasMachines ? (
-          <View>
-            <SectionTitle title="Your devices" />
-            <ListRow
-              icon="share"
-              title="Show on another device"
-              second="One link for your machines"
-              selected={is('share')}
-              onPress={() => go('share')}
-            />
-            <ListRow
-              icon="laptop"
-              title="Devices"
-              second="What gets into your machines"
-              selected={is('devices')}
-              onPress={() => go('devices')}
-            />
-          </View>
-        ) : null}
         <View>
           <SectionTitle title="About Pocketop" />
           <Pressable onPress={tapped}>
             <FactRow name="Version" value={Constants.expoConfig?.version ?? '–'} />
           </Pressable>
+          <FactRow
+            name="Updates"
+            value={update?.text ?? (newer ? `Version ${newer} is out` : updates ? 'Looks by itself' : 'Off')}
+            selected={is('update')}
+            onPress={() => go('update')}
+          />
+          <FactRow name="What is new" value={date(timeOf(NEWS[0]!.day))} selected={is('news')} onPress={() => go('news')} />
+          <FactRow name="Usage data" value={phoneSends(consent)} selected={is('usage')} onPress={() => go('usage')} />
+          <FactRow name="Report a problem" value="GitHub" selected={is('report')} onPress={() => go('report')} />
           <FactRow name="Source code" value="GitHub" onPress={() => Linking.openURL(REPOSITORY)} />
           <FactRow name="Licence" value="GPL-3.0" onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/LICENSE`)} />
           <FactRow
@@ -207,8 +208,6 @@ function List() {
             value="Simple Icons, Lucide"
             onPress={() => Linking.openURL(`${REPOSITORY}/blob/main/packages/client/src/logos.ts`)}
           />
-          <FactRow name="What is new" value={date(timeOf(NEWS[0]!.day))} selected={is('news')} onPress={() => go('news')} />
-          <FactRow name="Report a problem" value="GitHub" selected={is('report')} onPress={() => go('report')} />
           <Text kind="secondLine" color="textQuiet" style={styles.note}>
             No account. This app connects to your machines directly, with no server in between.
           </Text>
@@ -227,7 +226,7 @@ function List() {
           />
         ))}
       </SheetOverPage>
-      <SheetOverPage visible={open === 'scale'} title="Temperature" onClose={() => setOpen(null)}>
+      <SheetOverPage visible={open === 'scale'} title="Temperatures in" onClose={() => setOpen(null)}>
         {(['C', 'F'] as const).map((value) => (
           <OptionRow
             key={value}

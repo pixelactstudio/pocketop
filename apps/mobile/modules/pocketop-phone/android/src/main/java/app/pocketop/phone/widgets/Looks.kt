@@ -125,13 +125,13 @@ internal data class OneMachine(
 
 internal data class OneGraph(
   override val link: String,
-  /** `CPU`, `Memory`, `Network`, `Disks`, `Heat` or `Power`. */
+  /** `CPU`, `Memory`, `Network`, `Disks`, `Temperature` or `Power`. */
   val title: String,
   val name: String,
   override val age: Age,
   /** Network and disks have two curves. */
   val value: Value?,
-  /** Why there is no value: `No heat sensor`, `Needs a newer Pocketop`, `Not read yet`. Or empty. */
+  /** Why there is no value: `No temperature sensor`, `Needs a newer Pocketop`, `Not read yet`. Or empty. */
   val note: String,
   val to: Long,
 ) : Look
@@ -232,7 +232,7 @@ internal data class SpaceLook(
 internal data class NumberLook(
   /** The machine. When it was never read, a tap reads. */
   override val link: String,
-  /** `CPU`, `Memory`, `Disk`, `Heat` or `Battery`. */
+  /** `CPU`, `Memory`, `Disk`, `Temperature` or `Battery`. */
   val title: String,
   /** `34%`, `61 °C`, or a dash. */
   val value: String,
@@ -378,7 +378,7 @@ internal class Looks(
         ?: figure("Disk", NOTHING, machine.missing["disk"].orEmpty(), "disks"),
       figure("Network", of("network")?.number ?: NOTHING, of("network")?.unit.orEmpty(), "network"),
       when {
-        "heat" !in machine.missing -> figure("Heat", of("heat")?.let { "${it.number} ${it.unit}" } ?: NOTHING, "", "heat")
+        "heat" !in machine.missing -> figure("Temperature", of("heat")?.let { "${it.number} ${it.unit}" } ?: NOTHING, "", "heat")
         battery != null -> figure("Battery", battery.number + battery.unit, battery.beside, "battery")
         else -> null
       },
@@ -561,9 +561,9 @@ internal class Looks(
     private const val FINE = "All fine"
     private const val NOT_REACHABLE = "Not reachable"
     private val GRAPHS = mapOf(
-      "cpu" to "CPU", "memory" to "Memory", "network" to "Network", "disks" to "Disks", "heat" to "Heat", "power" to "Power",
+      "cpu" to "CPU", "memory" to "Memory", "network" to "Network", "disks" to "Disks", "heat" to "Temperature", "power" to "Power",
     )
-    private val NUMBERS = mapOf("cpu" to "CPU", "memory" to "Memory", "disk" to "Disk", "heat" to "Heat", "battery" to "Battery")
+    private val NUMBERS = mapOf("cpu" to "CPU", "memory" to "Memory", "disk" to "Disk", "heat" to "Temperature", "battery" to "Battery")
 
     private fun count(value: Int, one: String) = "$value $one${if (value == 1) "" else "s"}"
 

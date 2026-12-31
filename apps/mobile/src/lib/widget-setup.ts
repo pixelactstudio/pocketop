@@ -61,7 +61,7 @@ export const SHOWS_TITLES: Record<Shows, string> = {
   disk: 'Disk',
   network: 'Network',
   disks: 'Disks',
-  heat: 'Heat',
+  heat: 'Temperature',
   power: 'Power',
   battery: 'Battery',
 };

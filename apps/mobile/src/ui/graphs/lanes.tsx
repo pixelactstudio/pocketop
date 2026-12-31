@@ -8,6 +8,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Arrow, Icon } from '../icon.tsx';
 import { useForm } from '../panes.ts';
+import { SIGNS } from '../rows.tsx';
 import { Text } from '../text.tsx';
 import { space, useTheme } from '../theme.ts';
 import { Across, Fade, GapSign, TimeAxis, type Tick } from './frame.tsx';
@@ -59,12 +60,14 @@ function Words({
   name,
   value,
   of,
+  sign,
   scale,
   onOpen,
 }: {
   name: string;
   value?: Said;
   of?: string;
+  sign?: 'warning' | 'critical';
   scale?: string;
   onOpen?: () => void;
 }) {
@@ -77,7 +80,7 @@ function Words({
     <View style={[styles.words, { height: useWordsHeight() }]}>
       <Pressable
         accessibilityRole={onOpen ? 'link' : 'text'}
-        accessibilityLabel={[name, spoken(value), of].filter(Boolean).join(' ')}
+        accessibilityLabel={[name, spoken(value), of, sign].filter(Boolean).join(' ')}
         disabled={!onOpen}
         onPress={onOpen}
         hitSlop={{ top: 12, bottom: 12 }}
@@ -91,10 +94,12 @@ function Words({
       {value ? (
         // Its ground hides the line of the moment behind the value.
         <View style={[styles.value, { backgroundColor: theme.stage }]} importantForAccessibility="no-hide-descendants">
+          {sign ? <Icon name={SIGNS[sign].icon} size={16} color={SIGNS[sign].color} /> : null}
           <Text
             // Android does not let a shrunk text grow again.
             key={large ? spoken(value)?.length : undefined}
             kind="textMedium"
+            color={sign && SIGNS[sign].color}
             numberOfLines={1}
             adjustsFontSizeToFit={crowded || large}
             style={large && styles.shrinks}
@@ -181,13 +186,25 @@ function Plot({
   );
 }
 
-/** One low graph on its own, such as the heat of a graphics card. */
-export function Lane({ lane, range, at = range.to }: { lane: LaneData; range: Range; /** The moment of its value. */ at?: number }) {
+/** One low graph on its own, such as the temperature of a graphics card. */
+export function Lane({
+  lane,
+  range,
+  at = range.to,
+  sign,
+}: {
+  lane: LaneData;
+  range: Range;
+  /** The moment of its value. */
+  at?: number;
+  /** The value is worth a look. */
+  sign?: 'warning' | 'critical';
+}) {
   const [width, setWidth] = useState(0);
   const [value, of] = lane.value(at);
   return (
     <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
-      <Words name={lane.name} value={value} of={of} scale={lane.scale} onOpen={lane.onOpen} />
+      <Words name={lane.name} value={value} of={of} sign={sign} scale={lane.scale} onOpen={lane.onOpen} />
       <Plot lane={lane} range={range} width={width} upright={[]} />
     </View>
   );

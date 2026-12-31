@@ -4,6 +4,7 @@ import { gaps } from '@pocketop/client/events.ts';
 import { cores, heat, plural, power, share } from '@pocketop/client/format.ts';
 import { processorFacts, processorName } from '@pocketop/client/measures.ts';
 import { busiestPrograms, byUse, threads } from '@pocketop/client/programs.ts';
+import { processorHeat } from '@pocketop/client/sensors.ts';
 import { Link } from '@tanstack/react-router';
 
 import { useScreen } from '../context.ts';
@@ -16,7 +17,6 @@ import { Facts } from '../parts/rows.tsx';
 import { Waiting } from '../parts/states.tsx';
 import { useScale } from '../prefs.ts';
 import { useWatch } from '../use.ts';
-import { processorHeat } from './sensors.ts';
 import { Detail, figuresOf, Recorded, Using } from './shared.tsx';
 
 const NEEDS = { cpu: true, busiest: true, temperatures: true };

@@ -188,7 +188,7 @@ function Overview() {
           <ListRow icon="network" title="Network" second="1.9 MB/s up, enp5s0" value="8.4 MB/s" unit="down" onPress={nothing} />
           <ListRow icon="disk" title="Disks" second="14.6 of 16.0 TB on /srv/media" sign="warning" value="91%" onPress={nothing} />
           <ListRow icon="graphics" title="Graphics card" second="7.1 of 12 GB, 58 °C, 44 W" value="48%" onPress={nothing} />
-          <ListRow icon="heat" title="Heat" second="Processor, limit 95 °C" value="61 °C" onPress={nothing} />
+          <ListRow icon="heat" title="Temperatures" second="Processor, limit 95 °C" value="61 °C" onPress={nothing} />
           <ListRow icon="power" title="Power" second="0.94 kWh today" value="114 W" onPress={nothing} />
         </View>
         <View>
@@ -294,7 +294,7 @@ const LANES: LaneData[] = [
     second: curve(16, 200, LAST_DAY, 9, 4),
   },
   lane('Graphics card', 17, 100, '100%', () => ['84%'], 8, 5, 70, 0.02),
-  lane('Heat', 18, 100, '100 °C', () => ['78 °C'], 45, 3, 30),
+  lane('Temperature', 18, 100, '100 °C', () => ['78 °C'], 45, 3, 30),
 ];
 
 function History() {
@@ -828,7 +828,7 @@ function Graphs() {
       <LiveGraph samples={lines} top={100} scale={{ upper: '12 MB/s' }} label="Network down and up" />
       <LiveGraph samples={filling} top={100} scale={{ upper: '100%' }} label="CPU since the page was opened" />
       <Headline value="8.4" unit="MB/s down" keys below="1.9 MB/s up">
-        <NamesAndValues caption="3 disks" rows={[{ name: '/', value: '47%' }, { name: '/srv/media', value: '91%', warning: true }, { name: '/home', value: '58%' }]} />
+        <NamesAndValues caption="3 disks" rows={[{ name: '/', value: '47%' }, { name: '/srv/media', value: '91%', sign: 'warning' }, { name: '/home', value: '58%' }]} />
       </Headline>
       <Headline name="Memory" value="39.0" unit="GB" old below="61% of 64 GB">
         <Legend parts={SHARES.map((share) => ({ name: share.name, value: share.value.split(' ')[0]! }))} rest={{ name: 'rest', value: '3.1' }} />
@@ -855,7 +855,7 @@ function Graphs() {
           <GapSign label="Asleep" time="23:10 to 06:00" ground="sheet" />
           <GapSign label="Asleep" ground="stage" narrow />
         </View>
-        <Lane lane={lane('Heat', 18, 95, '95 °C', () => ['58 °C', 'of 95 °C'], 45, 3, 30)} range={LAST_DAY} />
+        <Lane lane={lane('Temperature', 18, 95, '95 °C', () => ['58 °C', 'of 95 °C'], 45, 3, 30)} range={LAST_DAY} />
         <Kind>Thirty days, months, days</Kind>
         <ThirtyDays
           range={MONTH_RANGE}

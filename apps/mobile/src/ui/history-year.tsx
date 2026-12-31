@@ -27,7 +27,7 @@ import { space } from './theme.ts';
 import { useFrame } from './use-live.ts';
 import { Says } from './waiting.tsx';
 
-const SHOWN = ['CPU', 'Memory', 'Data', 'Power', 'Heat'] as const;
+const SHOWN = ['CPU', 'Memory', 'Data', 'Power', 'Temperature'] as const;
 type Shown = (typeof SHOWN)[number];
 
 type Kind = {
@@ -45,7 +45,7 @@ const KINDS: Record<Shown, Kind> = {
   Data: { metrics: ['network.down_rate', 'network.up_rate'], how: 'sum', title: 'Data of a day', words: size },
   // Watts added up over time are joules.
   Power: { metrics: ['cpu.watts', 'gpu.watts'], how: 'sum', title: 'Energy of a day', words: (joules) => energy(joules / 3.6e6) },
-  Heat: { metrics: ['temperature.celsius'], how: 'average', title: 'Hottest sensor, average of a day', words: heat },
+  Temperature: { metrics: ['temperature.celsius'], how: 'average', title: 'Hottest sensor, average of a day', words: heat },
 };
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -95,7 +95,7 @@ export function Year({
     async () => {
       const range = { from: new Date(year, 0, 1).getTime(), to: Math.min(new Date(year + 1, 0, 1).getTime(), Date.now()) };
       const series = await inSteps((query) => connection.history(query), kind.metrics, range, YEAR_STEP);
-      const points = combine(series, shown === 'Heat' ? 'max' : 'sum');
+      const points = combine(series, shown === 'Temperature' ? 'max' : 'sum');
       return { year, shown, range, days: daysOf(points, range, kind.how, YEAR_STEP) };
     },
   );

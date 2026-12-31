@@ -90,7 +90,7 @@ With more than one machine, **Compare** shows them in a table that sorts by any 
 
 | Tab | Shows |
 |---|---|
-| **Overview** | A live graph of the processor, memory, network, disks or graphics card, the other measurements and the busiest programs. Each measurement has a page of its own, with heat, power, battery and how worn it is, and each disk |
+| **Overview** | A live graph of the processor, memory, network, disks or graphics card, the other measurements and the busiest programs. Each measurement has a page of its own, with temperatures, power, battery and how worn it is, and each disk |
 | **History** | Graphs of up to a year, events, records, and who used what by app, user, service, container or address. Click a moment in a graph to see what ran then |
 | **Running** | Processes, as programs, as families or one by one, services, containers, open ports and the log |
 | **Alerts** | What is firing and why, past alerts, rules, and receivers with the quiet hours |

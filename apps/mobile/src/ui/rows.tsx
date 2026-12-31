@@ -681,6 +681,7 @@ export function FactRow({
   name,
   value,
   second,
+  sign,
   longterm = false,
   selected,
   onPress,
@@ -689,6 +690,8 @@ export function FactRow({
   name: string;
   value: string;
   second?: string;
+  /** Colours the value. */
+  sign?: Exclude<Severity, 'info'>;
   longterm?: boolean;
   /** See `RowFrame`. */
   selected?: boolean;
@@ -699,7 +702,7 @@ export function FactRow({
   const large = useWindowDimensions().fontScale > 1.15;
   return (
     <RowFrame
-      label={spoken(name, value, longterm && 'long term support', second)}
+      label={spoken(name, sign, value, longterm && 'long term support', second)}
       selected={selected}
       onPress={onPress}
       onLongPress={onLongPress}
@@ -717,7 +720,7 @@ export function FactRow({
         ) : null}
       </View>
       {longterm ? <LongtermMark /> : null}
-      <Text kind="rowName" style={styles.factValue}>
+      <Text kind="rowName" color={sign ? SIGNS[sign].color : 'text'} style={styles.factValue}>
         {value}
       </Text>
       {onPress ? <Arrow /> : null}

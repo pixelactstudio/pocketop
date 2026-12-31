@@ -130,7 +130,7 @@ const machineOf = (parts: Partial<Reading>) =>
 test('says why a machine has no value, but not for what nobody has asked', () => {
   const none = { now: null, peak: null };
   const { missing, values } = machineOf({ disk: null, battery: null, heat: none, power: { ...none, tooOld: false } });
-  assert.deepEqual(missing, { disk: 'No disks', battery: 'No battery', heat: 'No heat sensor', power: 'Not measured' });
+  assert.deepEqual(missing, { disk: 'No disks', battery: 'No battery', heat: 'No temperature sensor', power: 'Not measured' });
   assert.deepEqual([values.heat, values.power], [null, null]);
   assert.equal(machineOf({ power: { ...none, tooOld: true } }).missing.power, 'Needs a newer Pocketop');
   const old = machineOf({ heat: undefined, power: undefined, otherDisks: undefined, busiest: undefined, picked: undefined });
