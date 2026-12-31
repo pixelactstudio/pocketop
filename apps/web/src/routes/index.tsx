@@ -21,9 +21,40 @@ import phoneHistory from "#/images/phone-history.png";
 import phoneOverview from "#/images/phone-overview.png";
 import { COSTS } from "#/lib/compare";
 import { baseOptions } from "#/lib/layout";
-import { GITHUB } from "#/lib/site";
+import { headOf } from "#/lib/head";
+import { GITHUB, SITE } from "#/lib/site";
 
-export const Route = createFileRoute("/")({ component: Home });
+const TITLE = "Pocketop: the featherweight system monitor with a perfect memory";
+const DESCRIPTION =
+  "A tiny system monitor for Linux and Windows. A year of history, alerts, an Android app, and a terminal interface that you can replace. No accounts, no cloud.";
+
+/** Tells search engines the name of the website, and that Pocketop is a free program. */
+const FACTS = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebSite", name: "Pocketop", url: `${SITE}/` },
+    {
+      "@type": "SoftwareApplication",
+      name: "Pocketop",
+      description: DESCRIPTION,
+      url: `${SITE}/`,
+      image: `${SITE}/preview.png`,
+      downloadUrl: `${SITE}/download`,
+      applicationCategory: "UtilitiesApplication",
+      operatingSystem: "Linux, Windows, macOS, Android",
+      offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+      sameAs: GITHUB,
+    },
+  ],
+};
+
+export const Route = createFileRoute("/")({
+  component: Home,
+  head: () => ({
+    ...headOf("/", TITLE, DESCRIPTION),
+    scripts: [{ type: "application/ld+json", children: JSON.stringify(FACTS) }],
+  }),
+});
 
 const SECTION = "py-20 md:py-32";
 

@@ -5,24 +5,20 @@ import { StaticSearch } from "#/components/Search";
 import { SITE } from "#/lib/site";
 import appCss from "#/styles/app.css?url";
 
-const TITLE = "Pocketop: the featherweight system monitor with a perfect memory";
-const DESCRIPTION =
-  "A tiny system monitor for Linux and Windows. A year of history, alerts, an Android app, and a terminal interface that you can replace. No accounts, no cloud.";
-
 export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: TITLE },
-      { name: "description", content: DESCRIPTION },
-      { property: "og:title", content: TITLE },
-      { property: "og:description", content: DESCRIPTION },
+      { title: "Pocketop" },
+      { property: "og:site_name", content: "Pocketop" },
+      { property: "og:type", content: "website" },
       { property: "og:image", content: `${SITE}/preview.png` },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
       { rel: "icon", type: "image/svg+xml", href: "/icon.svg" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
     ],

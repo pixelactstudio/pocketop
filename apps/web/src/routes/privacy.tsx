@@ -4,18 +4,19 @@ import { HomeLayout } from "fumadocs-ui/layouts/home";
 import type { ReactNode } from "react";
 import { Footer } from "#/components/Footer";
 import type { Consent } from "#/lib/consent";
+import { headOf } from "#/lib/head";
 import { baseOptions } from "#/lib/layout";
 import { SITE } from "#/lib/site";
 import { choose, useTelemetry } from "#/lib/telemetry";
 
 export const Route = createFileRoute("/privacy")({
   component: Privacy,
-  head: () => ({
-    meta: [
-      { title: "Privacy · Pocketop" },
-      { name: "description", content: "What Pocketop sends to its makers, why, and how to turn it off." },
-    ],
-  }),
+  head: () =>
+    headOf(
+      "/privacy",
+      "Privacy · Pocketop",
+      "What Pocketop sends to its makers, why, and how to turn it off.",
+    ),
 });
 
 const SWITCHES: [keyof Consent, string][] = [

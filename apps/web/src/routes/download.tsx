@@ -10,6 +10,7 @@ import { Footer } from "#/components/Footer";
 import { Icon } from "#/components/Icon";
 import { Night } from "#/components/Night";
 import { QrCode } from "#/components/QrCode";
+import { headOf } from "#/lib/head";
 import { baseOptions } from "#/lib/layout";
 import { useShell } from "#/lib/platform";
 import { find, type Release, useRelease } from "#/lib/release";
@@ -17,15 +18,12 @@ import { AGENTS, APK, type Channel, downloads, FILES, GITHUB, releaseNotes, tell
 
 export const Route = createFileRoute("/download")({
   component: Download,
-  head: () => ({
-    meta: [
-      { title: "Download · Pocketop" },
-      {
-        name: "description",
-        content: "Pocketop for Linux, Windows, macOS and Android: the latest release and nightly builds.",
-      },
-    ],
-  }),
+  head: () =>
+    headOf(
+      "/download",
+      "Download · Pocketop",
+      "Pocketop for Linux, Windows, macOS and Android: the latest release and nightly builds.",
+    ),
 });
 
 const CHANNELS: Record<Channel, string> = {
