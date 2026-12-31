@@ -1,8 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Nothing is merged by itself. Updates come on Mondays, in few pull requests.",
-    "Transitive npm packages have to wait as long, see minimumReleaseAge in pnpm-workspace.yaml."
+    "Minor versions and patches merge themselves when every check is green. Major versions, minor versions before 1.0 and changed digests get a pull request and wait for us. Updates come on Mondays, security updates at any time.",
+    "Renovate merges, not GitHub: `main` only requires `CI passed`, which does not cover the Android build.",
+    "The lock files are made anew every week, because that is the only way to update what others bring along. pnpm and cargo leave out what is younger than minimumReleaseAge, cargo only since Rust 1.100.",
+    "No limit for open pull requests, or major versions that wait for us would hold up the others."
   ],
   "extends": [
     "config:recommended",
@@ -12,19 +14,34 @@
   ],
   "minimumReleaseAge": "7 days",
   "minimumReleaseAgeBehaviour": "timestamp-required",
+  "minimumReleaseAgePackageManagerSync": true,
+  "constraints": {
+    "rust": "1.100"
+  },
   "internalChecksFilter": "strict",
   "vulnerabilityAlerts": {
     "minimumReleaseAge": "7 days"
   },
-  "prConcurrentLimit": 5,
-  "major": {
-    "description": "A major version only gets a pull request after a tick in the dashboard issue.",
-    "dependencyDashboardApproval": true
+  "prConcurrentLimit": 0,
+  "platformAutomerge": false,
+  "separateMinorPatch": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true
   },
   "packageRules": [
     {
+      "matchUpdateTypes": ["major"],
+      "prPriority": -1
+    },
+    {
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "description": "Not a digest that changed without a new version: that is how a tag that was taken over looks.",
       "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest"],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "GitHub Actions"
     },
     {
@@ -40,15 +57,15 @@
     },
     {
       "matchManagers": ["cargo"],
-      "matchUpdateTypes": ["patch"],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "Rust crates"
     },
     {
       "description": "Before 1.0, a minor version can break things, so each of those stays on its own.",
-      "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor"],
-      "matchCurrentVersion": "!/^0/",
-      "groupName": "Rust crates"
+      "matchCurrentVersion": "/^0/",
+      "groupName": null,
+      "automerge": false
     },
     {
       "description": "Within one SDK. The next SDK needs `npx expo install --fix` and changes by hand.",
@@ -71,6 +88,11 @@
     {
       "description": "Has to be the version that React Native uses.",
       "matchPackageNames": ["com.squareup.okhttp3:**"],
+      "enabled": false
+    },
+    {
+      "description": "Has to be the version that expo-secure-store uses.",
+      "matchPackageNames": ["androidx.biometric:**"],
       "enabled": false
     },
     {
