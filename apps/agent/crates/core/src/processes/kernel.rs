@@ -355,9 +355,14 @@ mod tests {
                 .join()
                 .unwrap();
         }
+        let mut buffer = [0; 4096];
+        let before: std::collections::HashMap<u32, _> = std::fs::read_dir("/proc")
+            .unwrap()
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+            .filter_map(|pid| Some((pid, crate::procfs::stat(pid, &mut buffer)?)))
+            .collect();
         let tasks = tasks.read().unwrap();
         assert!(tasks.is_sorted_by_key(|task| task.pid));
-        let mut buffer = [0; 4096];
         let mut compared = 0;
         for task in &tasks {
             let Some(cpu) = crate::procfs::cpu_time(task.pid) else {
@@ -366,6 +371,13 @@ mod tests {
             let Some(stat) = crate::procfs::stat(task.pid, &mut buffer) else {
                 continue;
             };
+            // It became another program or got another parent in the meantime.
+            if !before.get(&task.pid).is_some_and(|before| {
+                (&before.name, before.parent, before.started)
+                    == (&stat.name, stat.parent, stat.started)
+            }) {
+                continue;
+            }
             compared += 1;
             let pid = task.pid;
             assert!(cpu >= task.used.cpu, "{pid}: {cpu} {task:?}");
