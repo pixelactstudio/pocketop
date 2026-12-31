@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.3.0](https://github.com/pixelactstudio/pocketop/compare/v0.2.0...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* **agent:** offer to install the helper when a device gets a right that needs it ([#122](https://github.com/pixelactstudio/pocketop/issues/122)) ([59f47c7](https://github.com/pixelactstudio/pocketop/commit/59f47c79d5e43871c45d9692765e95088740d82c))
+* ask a few questions on the first start, and record containers by default ([#108](https://github.com/pixelactstudio/pocketop/issues/108)) ([114e3b3](https://github.com/pixelactstudio/pocketop/commit/114e3b367c7ad3cadd7c01df01366de29ae56c16))
+* **client:** what the page and the app share for adding and sharing machines ([#118](https://github.com/pixelactstudio/pocketop/issues/118)) ([a8b0c27](https://github.com/pixelactstudio/pocketop/commit/a8b0c27f956d9a0ad91ac9d6d40820fcf8c73639))
+* **history:** keep what paired devices did, and choose how many processes are listed by name ([#111](https://github.com/pixelactstudio/pocketop/issues/111)) ([ac33ced](https://github.com/pixelactstudio/pocketop/commit/ac33ced0fd200a71b24130093417f7b10947a9d6))
+* **install:** name who may use the agent with --owner ([#112](https://github.com/pixelactstudio/pocketop/issues/112)) ([55ddff7](https://github.com/pixelactstudio/pocketop/commit/55ddff730eeae6acc13490b0de2e754f19090e52))
+* list the requests in pocketop api --help, with a text for AI agents ([#100](https://github.com/pixelactstudio/pocketop/issues/100)) ([9a4483b](https://github.com/pixelactstudio/pocketop/commit/9a4483b07f9ab02c2432d7a3a404f0328c80f0c9))
+* **mobile:** add several machines with one code, share them, and remove devices ([#120](https://github.com/pixelactstudio/pocketop/issues/120)) ([0f25add](https://github.com/pixelactstudio/pocketop/commit/0f25add8ae4f034a03ee88ea4cab63f2891ee5cf))
+* **mobile:** drag machines into your own order ([#94](https://github.com/pixelactstudio/pocketop/issues/94)) ([76efdca](https://github.com/pixelactstudio/pocketop/commit/76efdcae2c2b53a8c3c3d9b2342c2ea164e95a75))
+* **mobile:** pin a graphics card to the overview, and a page for each network interface ([#102](https://github.com/pixelactstudio/pocketop/issues/102)) ([9cd8b47](https://github.com/pixelactstudio/pocketop/commit/9cd8b473631d382105f8daa3adf24abaf6f6697c))
+* **mobile:** show how an update goes, and what is new with moving pictures ([#103](https://github.com/pixelactstudio/pocketop/issues/103)) ([f4eb8bf](https://github.com/pixelactstudio/pocketop/commit/f4eb8bf9c21e86c214f27519721e325df222d4db))
+* **mobile:** show temperatures and the health of drives beside the graphs ([#125](https://github.com/pixelactstudio/pocketop/issues/125)) ([f5dc10b](https://github.com/pixelactstudio/pocketop/commit/f5dc10b4d9158b69ad5e95eda3af3d66afffab7d))
+* **mobile:** two pages on foldable phones and tablets ([#107](https://github.com/pixelactstudio/pocketop/issues/107)) ([41cfa8f](https://github.com/pixelactstudio/pocketop/commit/41cfa8fc2cf53e4ba0070ed97a8f42e0fa909903))
+* open Pocketop with the short command pkt ([#88](https://github.com/pixelactstudio/pocketop/issues/88)) ([b01d609](https://github.com/pixelactstudio/pocketop/commit/b01d6096d5c6ac1da32d9b228c11cb5fdab6dd72))
+* pair and manage devices with questions in the terminal ([#86](https://github.com/pixelactstudio/pocketop/issues/86)) ([7f920b5](https://github.com/pixelactstudio/pocketop/commit/7f920b51039efd5cd48e5e68350bb6d1c786880e))
+* record when and why programs crash or run out of memory ([#97](https://github.com/pixelactstudio/pocketop/issues/97)) ([7bc2033](https://github.com/pixelactstudio/pocketop/commit/7bc2033fc7620d6ddd8d33567aa75cbd44e874a0))
+* **remote:** let other devices in from a paired one, and pair over several networks at once ([#114](https://github.com/pixelactstudio/pocketop/issues/114)) ([aac908f](https://github.com/pixelactstudio/pocketop/commit/aac908fb952d0bf38e8da8399f1f81e140f2d89e))
+* **remote:** let the devices of your own Tailscale account in without pairing ([#115](https://github.com/pixelactstudio/pocketop/issues/115)) ([f5aa2bf](https://github.com/pixelactstudio/pocketop/commit/f5aa2bff24d6687554e3d6c85f0b7c6ed0c847f0))
+* say what happened around a moment in the past with why --at ([#101](https://github.com/pixelactstudio/pocketop/issues/101)) ([d5bf88b](https://github.com/pixelactstudio/pocketop/commit/d5bf88bac51af2fd6e7ee7d27657a83abf5a6fee))
+* say when the machine restarted, and whether it shut down cleanly ([#98](https://github.com/pixelactstudio/pocketop/issues/98)) ([4f9e234](https://github.com/pixelactstudio/pocketop/commit/4f9e234596c6e51e6fb3c0ebd0bcc3ed6e8aa1a5))
+* set the ports and the sign-in time of pocketop web in the config file ([#109](https://github.com/pixelactstudio/pocketop/issues/109)) ([ad62709](https://github.com/pixelactstudio/pocketop/commit/ad627091bbd996d93d685f5cfb4d279337de558a))
+* show how much of its original capacity a battery still holds ([#105](https://github.com/pixelactstudio/pocketop/issues/105)) ([15828bd](https://github.com/pixelactstudio/pocketop/commit/15828bdeaa6b032a3d0f83192bc373249adf1110))
+* show your machines in the browser with pocketop web ([#91](https://github.com/pixelactstudio/pocketop/issues/91)) ([8335e44](https://github.com/pixelactstudio/pocketop/commit/8335e440047afc8fd764b6a66f61983cf228a11b))
+* tell when a disk is failing, and how worn an SSD is ([#106](https://github.com/pixelactstudio/pocketop/issues/106)) ([59f0eaa](https://github.com/pixelactstudio/pocketop/commit/59f0eaafc4daa7f70dd3480a4345f9dd048a6193))
+* **tui:** make the built-in interface simpler to read, with calm lists and a full page for each process ([#95](https://github.com/pixelactstudio/pocketop/issues/95)) ([ccae009](https://github.com/pixelactstudio/pocketop/commit/ccae009b70788267bec7203706a5f587b870e2d3))
+* **web:** add machines without pairing each, and show them on another device ([#119](https://github.com/pixelactstudio/pocketop/issues/119)) ([d71f330](https://github.com/pixelactstudio/pocketop/commit/d71f330f8c2772a8b8a6088e628d9ff4257cf480))
+* **web:** bring the nightly page to life and update the measured numbers ([#90](https://github.com/pixelactstudio/pocketop/issues/90)) ([b21e356](https://github.com/pixelactstudio/pocketop/commit/b21e3567792bc0c8fa24a0ca4304d8bb9060bdcf))
+* **web:** show temperatures beside the numbers and put what does nothing in one line ([0a2f78c](https://github.com/pixelactstudio/pocketop/commit/0a2f78cb2e995e978af2a05a9b158889ad09c543))
+* **web:** show temperatures beside the numbers, and idle programs in one line ([#126](https://github.com/pixelactstudio/pocketop/issues/126)) ([0a2f78c](https://github.com/pixelactstudio/pocketop/commit/0a2f78cb2e995e978af2a05a9b158889ad09c543))
+* **web:** the server of the page finds and adds machines of Tailscale ([#116](https://github.com/pixelactstudio/pocketop/issues/116)) ([0bc08b6](https://github.com/pixelactstudio/pocketop/commit/0bc08b6d303c58d1b1bb98b680279b0a225935d2))
+* **web:** the server of the page reaches machines over SSH ([#117](https://github.com/pixelactstudio/pocketop/issues/117)) ([0b017d9](https://github.com/pixelactstudio/pocketop/commit/0b017d98cd0f50df202f7f94b499d296f8d6fc13))
+
+
+### Fixes
+
+* ask about usage data once, and open faces from an administrator terminal on Windows ([#92](https://github.com/pixelactstudio/pocketop/issues/92)) ([08450f2](https://github.com/pixelactstudio/pocketop/commit/08450f26c09b5fac3e7b06d5e256e81fa7f3c960))
+* **mobile:** ask about usage data only once ([#93](https://github.com/pixelactstudio/pocketop/issues/93)) ([5e56c4e](https://github.com/pixelactstudio/pocketop/commit/5e56c4ee7be1d9b2b5b4f0070305228afe2f784d))
+* show crash reports in the logs, and stop alerts about crash handlers ([#99](https://github.com/pixelactstudio/pocketop/issues/99)) ([82cbc63](https://github.com/pixelactstudio/pocketop/commit/82cbc63a7d162fade9e38ecb6ae275be4e72f634))
+* show in pocketop api --help how to ask for logs and history ([#104](https://github.com/pixelactstudio/pocketop/issues/104)) ([5fbc702](https://github.com/pixelactstudio/pocketop/commit/5fbc70215a5a7e6c9c87c72927a813dc4465bbf1))
+* **web:** list a machine once, however it was added ([#121](https://github.com/pixelactstudio/pocketop/issues/121)) ([9c0895b](https://github.com/pixelactstudio/pocketop/commit/9c0895b76efe584fbb15101a4e7882cd5db103e4))
+
 ## [0.2.0](https://github.com/pixelactstudio/pocketop/compare/v0.1.0...v0.2.0) (2026-12-28)
 
 
