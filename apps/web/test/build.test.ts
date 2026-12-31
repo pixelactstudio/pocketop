@@ -44,7 +44,7 @@ test("search engines get one address for each page, and a list of them all", () 
   const listed = [...readFileSync(`${output}sitemap.xml`, "utf8").matchAll(/<loc>(.+)<\/loc>/g)].map(([, url]) => url!);
   const shown = [...pages.keys()].filter((address) => address !== "/404").map((address) => SITE + address);
   assert.deepEqual(listed.sort(), shown.sort());
-  assert.match(readFileSync(`${output}robots.txt`, "utf8"), new RegExp(`^Sitemap: ${SITE}/sitemap.xml$`, "m"));
+  assert.ok(readFileSync(`${output}robots.txt`, "utf8").split("\n").includes(`Sitemap: ${SITE}/sitemap.xml`));
 
   const titles = new Set();
   for (const [address, html] of pages) {
