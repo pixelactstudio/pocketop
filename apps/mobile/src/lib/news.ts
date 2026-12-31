@@ -21,11 +21,12 @@ export type News = {
 
 export const NEWS: readonly News[] = [
   {
-    day: '2026-12-30',
+    day: '2026-12-31',
     after: '0.2.0',
     items: [
       { icon: 'share', title: 'One link adds all your machines', second: 'To show them on another phone or a computer', picture: 'share' },
       { icon: 'disk', title: 'Know when a disk is failing', second: 'With an alert, and with how worn each SSD is', picture: 'health' },
+      { icon: 'heat', title: 'Temperature beside the processor', second: 'Amber when it comes within 10 degrees of its limit' },
       { icon: 'program', title: 'See what crashed, and when', second: 'In the events of each machine that runs Linux', picture: 'crashes' },
       { icon: 'laptop', title: 'Remove a lost phone from all machines', second: 'Under Devices in the settings' },
       { icon: 'offline', title: 'Paired at home, found when away', second: 'Over Tailscale, and after a new address' },

@@ -1,7 +1,7 @@
 // The Overview: one measurement large with its last minute, all others as rows, who is busiest,
 // and the ways to health, ports and logs.
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { groupPorts } from '@pocketop/client/addresses.ts';
@@ -15,8 +15,10 @@ import {
   count,
   energy,
   heat,
+  heatParts,
   midnight,
   partOf,
+  plural,
   power,
   share,
   since,
@@ -25,6 +27,7 @@ import {
   speed,
   speedParts,
   uptime,
+  type Scale,
 } from '@pocketop/client/format.ts';
 import { byArea, fine, health, relevant } from '@pocketop/client/health.ts';
 import { isLongterm } from '@pocketop/client/kernels.ts';
@@ -40,7 +43,8 @@ import {
 } from '@pocketop/client/measures.ts';
 import { busiestPrograms, byUse, containerOrName, MEASURES, slices } from '@pocketop/client/programs.ts';
 import { highestToday, nearestToLimit } from '@pocketop/client/range.ts';
-import { saidOf } from '@pocketop/client/said.ts';
+import { repeated, saidOf } from '@pocketop/client/said.ts';
+import { diskSensor, graphicsLimit, nearLimit, processorSensor, sensorName } from '@pocketop/client/sensors.ts';
 import { niceTop } from '@pocketop/client/series.ts';
 
 import { gpuName, shownGpu } from '@/lib/gpus';
@@ -64,7 +68,7 @@ import { ProgramRows, useOpenPage, useOpenRunning } from '@/ui/program-rows';
 import { usePull } from '@/ui/pull';
 import { FootLine, ListRow, SectionTitle, WaitingRow } from '@/ui/rows';
 import { Halves, Sheet } from '@/ui/sheet';
-import { Figure, Headline, Legend, NamesAndValues } from '@/ui/stage';
+import { Figure, Headline, Legend, NamesAndValues, type Vital } from '@/ui/stage';
 import { SwitchMachine } from '@/ui/switch-machine';
 import { useFrame, useOnce, usePick, usePresent, useWatch } from '@/ui/use-live';
 import { Unusual } from '@/ui/why';
@@ -133,7 +137,9 @@ function Firing() {
   const open = useOpenPage();
   const online = usePick(connection, ({ status }) => status === 'online');
   const now = useNow();
-  const alert = firingOn(useNotifications(), machine.fingerprint, now).find(({ severity }) => severity !== 'info');
+  // Services that failed for the same rule are one line already.
+  const [first, ...others] = repeated(firingOn(useNotifications(), machine.fingerprint, now).filter(({ severity }) => severity !== 'info'));
+  const alert = first?.[0];
   const edits = usePick(connection, (state) => state.edits);
   const rules = useAnswer(alert ? `rules ${edits}` : null, online, () => connection.rules());
   const [said] = usePresent(connection, rules.data, alert ? [alert] : []);
@@ -142,7 +148,7 @@ function Firing() {
     <AlertLine
       severity={alert.severity === 'critical' ? 'critical' : 'warning'}
       text={saidOf(cleanText(said!.message, 200)).line}
-      since={since(alert.since, now)}
+      since={others.length > 0 ? `and ${others.length} more` : since(alert.since, now)}
       onPress={() => open('alert', { rule: alert.rule, subject: alert.subject, since: String(alert.since) })}
     />
   );
@@ -204,6 +210,16 @@ function Values() {
   );
 }
 
+/** A temperature below a large number, amber when it comes close to its limit. */
+const hot = (celsius: number, limit: number | null, scale: Scale): Vital => ({
+  icon: 'heat',
+  label: 'Temperature',
+  value: heat(celsius, scale),
+  of: limit === null ? undefined : `of ${heatParts(limit, scale).number}`,
+  sign: nearLimit(celsius, limit),
+});
+const drawn = (watts: number): Vital => ({ icon: 'power', label: 'Power', value: power(watts) });
+
 /** What every stage needs: the live values, whether they are old, and the way to their page. */
 function useStage(page: string) {
   const { connection } = useEntry();
@@ -221,7 +237,16 @@ function CpuStage() {
     const series = await connection.history({ range, points: 500, metrics: ['cpu.used_percent'] });
     return series[0]?.points ?? [];
   });
-  const { cpu } = state.live;
+  const { cpu, temperatures } = state.live;
+  const { scale } = useSettings();
+  const sensor = processorSensor(temperatures);
+  const vitals: Vital[] = [
+    ...(sensor ? [hot(sensor.celsius, sensor.critical, scale)] : []),
+    ...(typeof cpu?.watts === 'number' ? [drawn(cpu.watts)] : []),
+    ...(cpu?.load
+      ? [{ icon: 'processor' as const, label: 'Load', value: `Load ${loadText(cpu.load[0])}`, of: cpu.cores.length ? `of ${cpu.cores.length}` : undefined }]
+      : []),
+  ];
   // The record is behind by up to a minute, so what was just seen counts as well.
   const seen = curve(state.recent, 'cpu', (live) => live.cpu?.usage);
   const highest =
@@ -232,7 +257,8 @@ function CpuStage() {
       <Headline
         name="CPU"
         value={cpu ? share(cpu.usage) : '–'}
-        below={!cpu ? 'No values yet' : cpu.load ? `Load ${cpu.load.map(loadText).join('   ')}` : clean(processorName(cpu.model))}
+        below={cpu ? clean(processorName(cpu.model)) : 'No values yet'}
+        vitals={vitals}
         old={old}
         onPress={open}
       >
@@ -356,17 +382,19 @@ function DisksStage() {
   const { state, old, open } = useStage('disks');
   const alerts = useAlerts(connection);
   const { disks } = state.live;
+  const { scale } = useSettings();
+  const warmest = diskSensor(state.live.temperatures);
   const read = speedParts(sum(disks, (disk) => disk.readRate));
   const fullest = [...disks].sort((a, b) => percent(b.used, b.total) - percent(a.used, a.total));
   // With more than four, the three fullest and how many there are besides them.
   const shown = fullest.length > 4 ? fullest.slice(0, 3) : fullest;
-  const rows = shown.map(({ mount, used, total }) => ({
-    name: clean(mount),
-    value: share(percent(used, total)),
-    warning: alerts.some((alert) => alert.subject === mount),
-  }));
+  const rows: ComponentProps<typeof NamesAndValues>['rows'][number][] = shown.map(({ mount, used, total, health }) => {
+    const own = alerts.filter((alert) => alert.subject === mount);
+    const isCritical = health?.failing || own.some(({ severity }) => severity === 'critical');
+    return { name: clean(mount), value: share(percent(used, total)), sign: isCritical ? 'critical' : own.length > 0 ? 'warning' : undefined };
+  });
   if (fullest.length > shown.length) {
-    rows.push({ name: `${fullest.length - shown.length} more`, value: '', warning: false });
+    rows.push({ name: `${fullest.length - shown.length} more`, value: '' });
   }
   const samples = samplesOf(state.recent, 'disks', (live) => [
     sum(live.disks, (disk) => disk.readRate),
@@ -384,7 +412,10 @@ function DisksStage() {
         old={old}
         onPress={open}
       >
-        <NamesAndValues caption={disks.length === 1 ? '1 disk' : `${disks.length} disks`} rows={rows} />
+        <NamesAndValues
+          caption={[plural(disks.length, 'disk'), warmest && heat(warmest.celsius, scale)].filter(Boolean).join(', ')}
+          rows={rows}
+        />
       </Headline>
       <LastMinute
         state={state}
@@ -408,20 +439,20 @@ function GpuStage() {
   const gpu = gpus[shownGpu(gpus, machine.gpu)];
   if (!gpu) return null;
   const { memoryUsed, memoryTotal } = gpu;
-  const below = [
-    gpus.length > 1 && gpuName(clean(gpu.name)),
-    gpu.asleep && 'Asleep',
-    gpu.celsius !== null && heat(gpu.celsius, scale),
-    gpu.watts !== null && power(gpu.watts),
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const below = [gpus.length > 1 && gpuName(clean(gpu.name)), gpu.asleep && 'Asleep'].filter(Boolean).join(', ');
+  const vitals = gpu.asleep
+    ? []
+    : [
+        ...(gpu.celsius === null ? [] : [hot(gpu.celsius, graphicsLimit(state.live.temperatures), scale)]),
+        ...(gpu.watts === null ? [] : [drawn(gpu.watts)]),
+      ];
   return (
     <>
       <Headline
         name="Graphics card"
         value={gpu.usage === null ? '–' : share(gpu.usage)}
         below={below || clean(gpu.name)}
+        vitals={vitals}
         old={old}
         onPress={open}
       >
@@ -463,6 +494,7 @@ function Measures({ chosen }: { chosen: Chosen }) {
   const physical = networks.filter((one) => one.physical);
   const full = [...disks].sort((a, b) => percent(b.used, b.total) - percent(a.used, a.total))[0];
   const fullAlert = alerts.find((alert) => alert.subject === full?.mount);
+  const failing = disks.find(({ health }) => health?.failing);
   const gpu = gpus[shownGpu(gpus, machine.gpu)];
   const sensor = nearestToLimit(temperatures, [])[0];
   const battery = batteries[0];
@@ -510,11 +542,13 @@ function Measures({ chosen }: { chosen: Chosen }) {
           icon="disk"
           title="Disks"
           second={
-            disks.length > 4
-              ? `${clean(full.mount)}, fullest of ${disks.length} disks`
-              : `${partOf(full.used, full.total)} on ${clean(full.mount)}`
+            failing
+              ? `${clean(failing.mount)} is failing`
+              : disks.length > 4
+                ? `${clean(full.mount)}, fullest of ${disks.length} disks`
+                : `${partOf(full.used, full.total)} on ${clean(full.mount)}`
           }
-          sign={fullAlert ? (fullAlert.severity === 'critical' ? 'critical' : 'warning') : undefined}
+          sign={failing || fullAlert?.severity === 'critical' ? 'critical' : fullAlert ? 'warning' : undefined}
           value={share(percent(full.used, full.total))}
           old={old}
           onPress={() => open('disks')}
@@ -543,10 +577,11 @@ function Measures({ chosen }: { chosen: Chosen }) {
       {sensor ? (
         <ListRow
           icon="heat"
-          title="Heat"
-          second={[clean(sensor.label), sensor.critical !== null && `limit ${heat(sensor.critical, scale)}`]
+          title="Temperatures"
+          second={[sensorName(clean(sensor.label)), sensor.critical !== null && `limit ${heat(sensor.critical, scale)}`]
             .filter(Boolean)
             .join(', ')}
+          sign={nearLimit(sensor.celsius, sensor.critical)}
           value={heat(sensor.celsius, scale)}
           old={old}
           onPress={() => open('heat')}
@@ -557,7 +592,7 @@ function Measures({ chosen }: { chosen: Chosen }) {
         <ListRow
           icon={battery.state === 'charging' ? 'charging' : 'battery'}
           title="Battery"
-          second={batteryWords(battery)}
+          second={[batteryWords(battery), battery.health !== null && `holds ${share(battery.health)}`].filter(Boolean).join(', ')}
           value={share(battery.percent)}
           old={old}
           onPress={() => open('battery')}

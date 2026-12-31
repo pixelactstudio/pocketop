@@ -1,4 +1,4 @@
-// Heat: the sensor that came closest to its limit, all sensors and fans now, and one over time.
+// Temperatures: the sensor that came closest to its limit, all sensors and fans now, and one over time.
 import { useState } from 'react';
 import { View } from 'react-native';
 import type { Series } from '@pocketop/protocol';
@@ -6,6 +6,7 @@ import { clean } from '@pocketop/client/check.ts';
 import { clock, count, degrees, heat } from '@pocketop/client/format.ts';
 import { samplesOf, together } from '@pocketop/client/measures.ts';
 import { nearestToLimit, summary } from '@pocketop/client/range.ts';
+import { around, nearLimit, sensorNames } from '@pocketop/client/sensors.ts';
 
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
@@ -40,7 +41,7 @@ export default function Heat() {
   });
   const measured = usePick(connection, ({ live }) => live.temperatures.length > 0 || live.fans.length > 0);
   return (
-    <MachinePage title="Heat" state={frame} live>
+    <MachinePage title="Temperatures" state={frame} live>
       {frame.live.time === 0 ? (
         <Waiting state={frame} />
       ) : !measured ? (
@@ -50,13 +51,6 @@ export default function Heat() {
       )}
     </MachinePage>
   );
-}
-
-/** The scale of a graph around a limit, such as 30 to 100 °C. */
-function around(limit: number | null, values: number[]) {
-  const top = Math.ceil((Math.max(limit === null ? 0 : limit + 5, ...values) || 90) / 10) * 10;
-  const bottom = Math.floor(Math.min(30, ...values) / 10) * 10;
-  return { top, bottom };
 }
 
 function useScaleWords() {
@@ -78,6 +72,8 @@ function Now({ day }: { day: Series[] }) {
   const old = state.status !== 'online';
   const ranked = nearestToLimit(state.live.temperatures, day);
   const sensor = ranked[0];
+  const names = sensorNames(ranked.map(({ label }) => clean(label)));
+  const nameOf = (label: string) => names.get(clean(label)) ?? clean(label);
   const own = sensor
     ? samplesOf(state.recent, 'temperatures', (live) => {
         const found = live.temperatures.find(({ label }) => label === sensor.label);
@@ -94,7 +90,7 @@ function Now({ day }: { day: Series[] }) {
             <Headline
               value={heat(sensor.celsius, scale)}
               below={[
-                clean(sensor.label),
+                nameOf(sensor.label),
                 limit !== null && `${degrees(limit - sensor.celsius, scale)} below its limit`,
               ]
                 .filter(Boolean)
@@ -110,7 +106,7 @@ function Now({ day }: { day: Series[] }) {
             </Headline>
             <LastMinute
               state={state}
-              what={clean(sensor.label)}
+              what={nameOf(sensor.label)}
               format={(value) => heat(value, scale)}
               samples={own}
               {...scaled}
@@ -138,13 +134,13 @@ function Now({ day }: { day: Series[] }) {
               return (
                 <BarRow
                   key={`${one.label} ${index}`}
-                  title={clean(one.label)}
+                  title={nameOf(one.label)}
                   beside={one.critical === null ? undefined : `limit ${heat(one.critical, scale)}`}
                   value={heat(one.celsius, scale)}
                   share={one.celsius / full}
                   mark={one.highest / full}
                   markSays={`highest ${heat(one.highest, scale)}`}
-                  sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : undefined}
+                  sign={alert ? (alert.severity === 'critical' ? 'critical' : 'warning') : nearLimit(one.celsius, one.critical)}
                 />
               );
             })}
@@ -176,6 +172,8 @@ function Recorded({ day }: { day: Series[] }) {
   );
   const labels = [...new Set(ranked ? ranked.split('\n') : [])];
   const [chosen, setChosen] = useState<string | null>(null);
+  const names = sensorNames(labels.map(clean));
+  const nameOf = (one: string) => names.get(clean(one)) ?? clean(one);
   const label = chosen ?? labels[0];
   if (label === undefined) return null;
   const limit = connection.state.live.temperatures.find((sensor) => sensor.label === label)?.critical ?? null;
@@ -183,7 +181,7 @@ function Recorded({ day }: { day: Series[] }) {
     <RecordedSection
       id={`heat ${label}`}
       by="cpu"
-      label={`${clean(label)} over time`}
+      label={`${nameOf(label)} over time`}
       load={async ({ range, points }) => {
         const all = await connection.history({ range, points, metrics: ['temperature.celsius'] });
         return { points: all.find((series) => series.label === label)?.points ?? [], limit };
@@ -210,9 +208,9 @@ function Recorded({ day }: { day: Series[] }) {
       {labels.length > 1 ? (
         <Chips
           label="Sensor"
-          options={labels.map(clean)}
-          value={clean(label)}
-          onChange={(name) => setChosen(labels.find((one) => clean(one) === name) ?? null)}
+          options={labels.map(nameOf)}
+          value={nameOf(label)}
+          onChange={(name) => setChosen(labels.find((one) => nameOf(one) === name) ?? null)}
           top={4}
           bottom={8}
         />

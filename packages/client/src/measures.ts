@@ -9,6 +9,7 @@ import type { Nearness } from './health.ts';
 import { shortKernel } from './kernels.ts';
 import { told, type Live, type Moment } from './live.ts';
 import { capital, unitName } from './said.ts';
+import { sensorName } from './sensors.ts';
 import type { RANGES } from './series.ts';
 
 export type SpanName = (typeof RANGES)[number]['name'];
@@ -250,8 +251,8 @@ const AREAS: Record<string, string> = {
   'swap.used_percent': 'Swap',
   'disk.used_percent': 'Disk',
   'disk.free_bytes': 'Disk',
-  'temperature.celsius': 'Heat',
-  'gpu.celsius': 'Graphics card heat',
+  'temperature.celsius': 'Temperature',
+  'gpu.celsius': 'Graphics card temperature',
   'battery.percent': 'Battery',
   'process.cpu_percent': 'Busiest program',
   'process.memory_percent': 'Largest program',
@@ -266,6 +267,7 @@ export function watchedWords({ name, test, value, rule }: Nearness): { title: st
   if (title === 'Disk') return { title: `Disk ${name}`.trim(), which: '' };
   // Which of several batteries, as the first one is `0`.
   if (what.startsWith('battery.')) return { title: title || capital(settings.name), which: batteryName(name) };
+  if (what === 'temperature.celsius') return { title: title || capital(settings.name), which: sensorName(name) };
   const more = what === 'service failed' && (value ?? 0) > 1 ? ` and ${value! - 1} more` : '';
   return { title: title || capital(settings.name), which: name && unitName(name) + more };
 }
@@ -299,6 +301,14 @@ export function diskWords({ used, total, readRate, writeRate, busy, inodesUsedPe
 }
 
 type Fact = { name: string; value: string; second?: string };
+
+/** The health of a disk in one row, for the list of all disks. */
+export function healthRow({ health }: Disk): { value: string; second: string } {
+  if (!health) return { value: 'Not known', second: '' };
+  const { drives, failing, wearPercent } = health;
+  const worn = wearPercent != null && !failing ? `${count(wearPercent)}% worn` : failing && 'copy what you need from it';
+  return { value: failing ? 'Failing' : 'No failure reported', second: [...drives, worn].filter(Boolean).join(', ') };
+}
 
 /** What the drives below a disk say about themselves. What is not known never looks like good news. */
 export function healthFacts(health: DiskHealth | null | undefined, level: number): Fact[] {

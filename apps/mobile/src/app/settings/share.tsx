@@ -1,8 +1,8 @@
 // Show on another device: one link that lets a computer or another phone into the machines.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 import { share, NO_RIGHTS, type Shared } from '@pocketop/client/devices.ts';
-import { clock, plural } from '@pocketop/client/format.ts';
+import { plural } from '@pocketop/client/format.ts';
 import type { Permissions } from '@pocketop/protocol';
 
 import { copy } from '@/copy';
@@ -12,7 +12,6 @@ import { TopBar } from '@/ui/bars';
 import { Button } from '@/ui/button';
 import { useGoBack, useParams } from '@/ui/choosing';
 import { useListed } from '@/ui/glance';
-import { useNow } from '@/ui/now';
 import { Page, useSay } from '@/ui/page';
 import { QrCode } from '@/ui/qr-code';
 import { Unreached, useReach } from '@/ui/reach';
@@ -98,9 +97,28 @@ function Choose({ entries }: { entries: Entry[] }) {
   );
 }
 
+/** The milliseconds until then, new each second. */
+function useLeft(until: number): number {
+  const [now, setNow] = useState(Date.now);
+  const over = now >= until;
+  useEffect(() => {
+    if (over) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [over]);
+  return Math.max(0, until - now);
+}
+
+/** `4:32` */
+function minutes(ms: number): string {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 function Made({ link, count, left, until, onAgain }: Shared & { until: number; onAgain: () => void }) {
   const say = useSay();
-  const over = useNow() > until;
+  const time = useLeft(until);
+  const over = time === 0;
   return (
     <>
       {link && !over ? (
@@ -121,7 +139,7 @@ function Made({ link, count, left, until, onAgain }: Shared & { until: number; o
               // It lets in whoever has it, so Android does not show it.
               onPress={() => void copy(link, true).then(() => say({ text: 'Copied' })).catch(console.warn)}
             />
-            <Text kind="paragraph" color="textQuiet">{`It works once, until ${clock(until)}.`}</Text>
+            <Text kind="paragraph" color="textQuiet">{`It works once, for ${minutes(time)} more minutes.`}</Text>
           </View>
         </View>
       ) : null}

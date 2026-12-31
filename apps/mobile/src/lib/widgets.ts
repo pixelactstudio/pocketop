@@ -41,7 +41,7 @@ export type WidgetMachine = {
   /** What fires and is not ignored, the worst first. */
   alerts: WidgetAlert[];
   values: Record<Shows, WidgetValue | null>;
-  /** Why the machine has no such value: `No heat sensor`. Only for those that it was asked for. */
+  /** Why the machine has no such value: `No temperature sensor`. Only for those that it was asked for. */
   missing: Partial<Record<Shows, string>>;
   /** The three fullest, the first one is also `values.disk`. */
   disks: WidgetDisk[];
@@ -242,7 +242,7 @@ function missingOf(reading: Reading | null): WidgetMachine['missing'] {
   return {
     ...(!disk && { disk: 'No disks' }),
     ...(!battery && { battery: 'No battery' }),
-    ...(heat && heat.now === null && { heat: 'No heat sensor' }),
+    ...(heat && heat.now === null && { heat: 'No temperature sensor' }),
     ...(power && power.now === null && { power: power.tooOld ? 'Needs a newer Pocketop' : 'Not measured' }),
   };
 }

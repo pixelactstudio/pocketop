@@ -251,7 +251,7 @@ class LooksTest {
   fun `one number`() {
     fun of(shows: String, machine: String = "id-atlas") = look(Kind.NUMBER, machine, shows) as NumberLook
     assertEquals(
-      listOf("CPU 34% null", "Memory 61% null", "Disk 91% warning", "Heat 61 °C null", "Battery 64% null"),
+      listOf("CPU 34% null", "Memory 61% null", "Disk 91% warning", "Temperature 61 °C null", "Battery 64% null"),
       listOf("cpu", "memory", "disk", "heat", "battery").map { of(it).run { "$title $value $severity" } },
     )
     assertEquals("–", of("battery", "id-forge").value)
@@ -263,7 +263,7 @@ class LooksTest {
   fun `the largest widget of a machine, with the battery where no sensor is`() {
     val figures = (look(Kind.MACHINE) as OneMachine).figures
     assertEquals(
-      listOf("Memory 39.0 of 64 GB", "/srv/media 91% 1.4 TB free", "Network 8.4 MB/s down", "Heat 61 °C "),
+      listOf("Memory 39.0 of 64 GB", "/srv/media 91% 1.4 TB free", "Network 8.4 MB/s down", "Temperature 61 °C "),
       figures.map { "${it.title} ${it.number} ${it.beside}" },
     )
     assertEquals(listOf(null, "warning", null, null), figures.map { it.severity })
@@ -281,7 +281,7 @@ class LooksTest {
   @Test
   fun `heat and power say why there is nothing`() {
     val heat = look(Kind.GRAPH, shows = "heat") as OneGraph
-    assertEquals(listOf("Heat", "61", "Peak 78 °C", ""), listOf(heat.title, heat.value!!.number, heat.value!!.beside, heat.note))
+    assertEquals(listOf("Temperature", "61", "Peak 78 °C", ""), listOf(heat.title, heat.value!!.number, heat.value!!.beside, heat.note))
     assertEquals("pocketop:///machine/id-atlas/power", (look(Kind.GRAPH, shows = "power") as OneGraph).link)
     assertEquals("the others open the machine", "pocketop:///machine/id-atlas", (look(Kind.GRAPH, shows = "network") as OneGraph).link)
     val machine = with(data.machines[1]) {

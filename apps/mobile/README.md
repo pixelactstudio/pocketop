@@ -132,7 +132,7 @@ Some widgets need more than that. A machine is asked for it only while such a wi
 | Programs, and one graph with the memory | `busiest`. An older agent sends all processes instead |
 | Services | `services` and `containers`, each only when one is picked. For containers, the machine reads all processes |
 | One number with the heat, one machine from 384 dp high | `temperatures` |
-| One graph with the heat | `temperatures`, and once an hour the curves of all sensors |
+| One graph with the temperature | `temperatures`, and once an hour the curves of all sensors |
 | One graph with the power | `gpus`, and once an hour the curves of the watts |
 
 While the app is open, it reads what the widgets show every 40 seconds, so that they have it when the

@@ -147,7 +147,7 @@ function Graph({
   const words = old ? 'textQuiet' : 'text';
   const isPercent = value?.unit === '%';
   const number = value ? (isPercent ? `${value.number}%` : value.number) : '–';
-  // Why there is no value, such as `No heat sensor`.
+  // Why there is no value, such as `No temperature sensor`.
   const unit = value ? (isPercent ? '' : value.unit) : kind === 'graph' ? (machine.missing[shows] ?? '') : '';
   const beside = narrow ? '' : (value?.beside ?? '');
   const curves = value?.curves ?? [];

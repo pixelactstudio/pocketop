@@ -4,6 +4,7 @@ import { gaps } from '@pocketop/client/events.ts';
 import { clock, count, degrees, heat, heatParts } from '@pocketop/client/format.ts';
 import { curve } from '@pocketop/client/live.ts';
 import { nearestToLimit, summary, type Sensor } from '@pocketop/client/range.ts';
+import { around } from '@pocketop/client/sensors.ts';
 import { useState } from 'react';
 
 import { useScreen } from '../context.ts';
@@ -17,7 +18,6 @@ import { Nothing, NotYet, useCame } from '../parts/states.tsx';
 import { type Column, Table } from '../parts/table.tsx';
 import { useScale } from '../prefs.ts';
 import { useAsk, useWatch } from '../use.ts';
-import { around } from './sensors.ts';
 import { Detail, Recorded } from './shared.tsx';
 
 const NEEDS = { temperatures: true, fans: true };

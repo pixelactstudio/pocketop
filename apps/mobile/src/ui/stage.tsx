@@ -3,7 +3,7 @@ import { use, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Stage } from './fold.tsx';
-import { Arrow, Icon } from './icon.tsx';
+import { Arrow, Icon, type IconName } from './icon.tsx';
 import { PaneWidth, useRoom } from './panes.ts';
 import { SIGNS } from './rows.tsx';
 import { Text } from './text.tsx';
@@ -34,6 +34,48 @@ function LineKey({ color }: { color: Color }) {
   return <View style={[styles.lineKey, { backgroundColor: theme[color] }]} />;
 }
 
+/** Height of a stage with a name, so that nothing moves when another measurement is chosen. */
+const NAMED = 26;
+const NAMED_TEXT = 98;
+/** Of the line of small values. */
+const VITALS = 28;
+
+export type Vital = {
+  icon: IconName;
+  value: string;
+  /** What it is of, such as `of 95`. */
+  of?: string;
+  sign?: 'warning' | 'critical';
+  /** For TalkBack, such as `Temperature`. */
+  label: string;
+};
+
+const spokenVital = ({ label, value, of, sign }: Vital) => [label, value, of, sign].filter(Boolean).join(' ');
+
+/** Small values below a large one, such as how hot the processor is. What does not fit is left out. */
+function Vitals({ vitals, old, scale }: { vitals: readonly Vital[]; old: boolean; scale: number }) {
+  return (
+    <View style={[styles.vitals, { height: VITALS * scale }]} importantForAccessibility="no-hide-descendants">
+      {vitals.map(({ icon, value, of, sign, label }) => {
+        const color: Color = old ? 'textFaint' : sign ? SIGNS[sign].color : 'text';
+        return (
+          <View key={label} style={[styles.vital, { height: VITALS * scale }]}>
+            <Icon name={icon} size={16} color={!old && sign ? SIGNS[sign].color : 'textQuiet'} />
+            <Text kind="textStrong" color={color} numberOfLines={1} maxFontSizeMultiplier={MOST}>
+              {value}
+            </Text>
+            {of ? (
+              <Text color={old ? 'textFaint' : 'textQuiet'} numberOfLines={1} maxFontSizeMultiplier={MOST}>
+                {of}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 /** The stage of a page with graphs: each with its number. */
 export function Groups({ children }: { children: ReactNode }) {
   return (
@@ -52,6 +94,7 @@ export function Headline({
   value,
   unit,
   below,
+  vitals = [],
   old = false,
   alert,
   keys = false,
@@ -65,6 +108,8 @@ export function Headline({
   /** Such as "GB" or "MB/s down". */
   unit?: string;
   below?: string;
+  /** In the place of `below`, over the whole width. */
+  vitals?: readonly Vital[];
   /** From before the connection was lost. */
   old?: boolean;
   alert?: 'warning' | 'critical';
@@ -84,7 +129,8 @@ export function Headline({
   // "MB/s" above "down" takes the width of one word.
   const two = tight && unit !== undefined && unit.includes('/s ');
   const color: Color = old ? 'textQuiet' : alert ? SIGNS[alert].color : 'text';
-  const label = [name, value, unit, alert, below, old && 'from before the connection was lost'].filter(Boolean).join(', ');
+  const hasVitals = vitals.length > 0;
+  const label = [name, value, unit, alert, ...(hasVitals ? vitals.map(spokenVital) : [below]), old && 'from before the connection was lost'].filter(Boolean).join(', ');
   const left = (
     <>
       {name ? (
@@ -114,7 +160,7 @@ export function Headline({
           </View>
         ) : null}
       </View>
-      {below ? (
+      {below && !hasVitals ? (
         <View style={styles.below}>
           <Text
             color={old ? 'textFaint' : 'textQuiet'}
@@ -131,9 +177,11 @@ export function Headline({
       ) : null}
     </>
   );
-  return (
-    // With a name and a line below, as high as the highest list beside it can be: a legend of six rows.
-    <View style={[styles.headline, name && below && children !== undefined ? { minHeight: 18 + Math.round(98 * scale) } : null]}>
+  // With a name, as high as the highest list beside it can be: a legend of six rows.
+  const whole = NAMED + Math.round(NAMED_TEXT * scale);
+  const least = name && children !== undefined && (below || hasVitals) ? { minHeight: whole - (hasVitals ? VITALS * scale : 0) } : null;
+  const row = (
+    <View style={[styles.headline, least]}>
       {onPress ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.left}>
           {left}
@@ -144,6 +192,13 @@ export function Headline({
         </View>
       )}
       {children ? <View style={[styles.side, tight && styles.near]}>{children}</View> : null}
+    </View>
+  );
+  if (!hasVitals) return row;
+  return (
+    <View>
+      {row}
+      <Vitals vitals={vitals} old={old} scale={scale} />
     </View>
   );
 }
@@ -213,7 +268,7 @@ export function NamesAndValues({
   rows,
 }: {
   caption: string;
-  rows: readonly { name: string; value: string; warning?: boolean }[];
+  rows: readonly { name: string; value: string; sign?: 'warning' | 'critical' }[];
 }) {
   const { wide } = useBeside();
   return (
@@ -222,13 +277,13 @@ export function NamesAndValues({
       <Text color="textQuiet" numberOfLines={2} maxFontSizeMultiplier={MOST} style={styles.caption}>
         {caption}
       </Text>
-      {rows.map(({ name, value, warning }) => (
-        <View key={name} accessible accessibilityLabel={[name, value, warning && 'warning'].filter(Boolean).join(' ')} style={styles.nameRow}>
+      {rows.map(({ name, value, sign }) => (
+        <View key={name} accessible accessibilityLabel={[name, value, sign].filter(Boolean).join(' ')} style={styles.nameRow}>
           <Text kind="secondLine" color="textQuiet" numberOfLines={1} ellipsizeMode="middle" maxFontSizeMultiplier={MOST} style={styles.grow}>
             {name}
           </Text>
-          {warning ? <Icon name="warning" size={14} color="warning" /> : null}
-          <Text kind="secondLineMedium" color={warning ? 'warning' : 'text'} numberOfLines={1} maxFontSizeMultiplier={MOST}>
+          {sign ? <Icon name={SIGNS[sign].icon} size={14} color={SIGNS[sign].color} /> : null}
+          <Text kind="secondLineMedium" color={sign ? SIGNS[sign].color : 'text'} numberOfLines={1} maxFontSizeMultiplier={MOST}>
             {value}
           </Text>
         </View>
@@ -304,6 +359,9 @@ const styles = StyleSheet.create({
   groupsOfPage: { gap: space.stage, paddingBottom: space.stage },
   headline: { flexDirection: 'row', gap: space.margin, paddingTop: 12, paddingBottom: 6, paddingHorizontal: space.margin },
   left: { flex: 1 },
+  // One that does not fit wraps to a line that is cut off.
+  vitals: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, overflow: 'hidden', paddingHorizontal: space.margin },
+  vital: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingBottom: 6 },
   side: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.margin, maxWidth: '58%' },
   // Three figures stand closer on a narrow screen.
   near: { gap: 10 },

@@ -11,6 +11,7 @@ import {
   diskLimit,
   diskWords,
   healthFacts,
+  healthRow,
   holes,
   inUnit,
   kernelName,
@@ -19,11 +20,11 @@ import {
   momentText,
   processorFacts,
   processorName,
-  watchedWords,
   ticksOf,
-  trafficPer,
   together,
   topApps,
+  trafficPer,
+  watchedWords,
 } from './measures.ts';
 
 const HOUR = 3_600_000;
@@ -121,7 +122,7 @@ test('what a rule is about', () => {
     });
   assert.deepEqual(near('cpu.used_percent > 95'), { title: 'CPU', which: '' });
   assert.deepEqual(near('disk.used_percent > 90', '/'), { title: 'Disk /', which: '' });
-  assert.deepEqual(near('temperature.celsius > 97', 'Tctl'), { title: 'Heat', which: 'Tctl' });
+  assert.deepEqual(near('temperature.celsius > 97', 'Tctl'), { title: 'Temperature', which: 'Tctl' });
   assert.deepEqual(near('battery.percent < 10', '0'), { title: 'Battery', which: '' });
   assert.deepEqual(near('battery.percent < 10', '1'), { title: 'Battery', which: 'Battery 2' });
   assert.deepEqual(near('service failed', '', 0), { title: 'Failed services', which: '' });
@@ -203,4 +204,12 @@ test('the first address, and how many more there are', () => {
   assert.equal(addressLine([]), undefined);
   assert.equal(addressLine(['192.168.1.20']), '192.168.1.20');
   assert.equal(addressLine(['192.168.1.20', 'fd00::1', 'fd00::2']), '192.168.1.20 and\u00a02\u00a0more');
+});
+
+test('the health of a disk in one row', () => {
+  const disk = { mount: '/', total: 1, used: 0, readRate: 0, writeRate: 0 };
+  const row = (health: DiskHealth | null) => Object.values(healthRow({ ...disk, health }));
+  assert.deepEqual(row(null), ['Not known', '']);
+  assert.deepEqual(row({ drives: ['nvme0n1'], failing: false, wearPercent: 4 }), ['No failure reported', 'nvme0n1, 4% worn']);
+  assert.deepEqual(row({ drives: ['sdc'], failing: true, wearPercent: 71 }), ['Failing', 'sdc, copy what you need from it']);
 });
