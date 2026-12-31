@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { SITE, WAYS } from "../src/lib/site.ts";
+import { AGENTS, SITE, tellCommand, WAYS } from "../src/lib/site.ts";
 
 /** What `pnpm build` made. */
 const output = fileURLToPath(new URL("../dist/client/", import.meta.url));
@@ -107,4 +107,13 @@ test("the privacy page says all that collected.json says, and promises no anonym
 test("the documentation has the commands of the download page", () => {
   const text = readFileSync(`${repository}docs/install.md`, "utf8");
   for (const { id, install } of WAYS) assert.ok(text.includes(install), `docs/install.md differs for ${id}`);
+});
+
+test("AI agents get the text and the commands that the documentation shows", () => {
+  const page = readFileSync(`${repository}docs/ai-agents.md`, "utf8");
+  const [, text] = /```markdown\n([\s\S]*?)```\n/.exec(page)!;
+  // The empty line keeps it apart from what is in the file already.
+  assert.equal(readFileSync(`${output}agents.md`, "utf8"), `\n${text}`);
+  for (const agent of AGENTS) assert.ok(page.includes(tellCommand(agent, "sh")), agent.id);
+  assert.ok(page.includes(tellCommand(AGENTS[0], "powershell")));
 });

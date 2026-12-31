@@ -24,6 +24,20 @@ export function installCommand(shell: Shell, channel: Channel = "stable") {
     : `irm ${SITE}/install.ps1 | iex`;
 }
 
+/** AI agents for the terminal, and the memory that each reads at the start of a session. */
+export const AGENTS = [
+  { id: "claude", icon: "claude", label: "Claude Code", folder: "~/.claude", file: "CLAUDE.md" },
+  { id: "codex", icon: "openai", label: "Codex", folder: "~/.codex", file: "AGENTS.md" },
+] as const;
+
+/** Adds `public/agents.md` to that memory. `docs/ai-agents.md` has the same commands and the same text. */
+export function tellCommand({ folder, file }: (typeof AGENTS)[number], shell: Shell) {
+  return shell === "sh"
+    ? `mkdir -p ${folder} && curl -fsSL ${SITE}/agents.md >> ${folder}/${file}`
+    : `New-Item -ItemType Directory -Force ${folder} | Out-Null
+irm ${SITE}/agents.md | Add-Content ${folder}/${file}`;
+}
+
 const PACKAGES = `${SITE}/packages`;
 
 /**

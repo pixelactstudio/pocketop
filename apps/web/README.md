@@ -17,6 +17,8 @@ pnpm test     # builds, then checks pages and links
 - **Language models** can read each page of the docs as Markdown, such as `/docs/alerts.md`. `/llms.txt`
   lists them, and `/llms-full.txt` has all in one. `src/lib/markdown.ts` makes them from the same files,
   with whole addresses in all links.
+- **AI agents** get `public/agents.md` into their memory, with a command on the download page. The same text and
+  commands are in `docs/ai-agents.md`, and a test compares them.
 - **The logo** is in `src/lib/layout.tsx`, `public/icon.svg` (drawn for 16 pixels), and
   `public/apple-touch-icon.png`. `public/preview.png` is the picture that a shared link shows.
 - **Install scripts** are `public/install.sh` and `public/install.ps1`. CI runs both.

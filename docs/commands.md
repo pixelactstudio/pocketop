@@ -123,20 +123,8 @@ tell something, such as for such an old time, or when you may only read your own
 
 ## For AI agents
 
-Paste this into the `AGENTS.md` or `CLAUDE.md` of a machine that runs Pocketop, so that an AI agent asks it
-before it guesses:
-
-```markdown
-## What happened on this machine
-Pocketop records load, processes, services, alerts and restarts, and on Linux crashes and programs
-killed for memory. Ask it before you guess why something was slow, broke or restarted:
-- `pocketop why`: alerts, warnings of the last hour, and what is unusual now.
-- `pocketop why --at 15:37` (or `--at "2026-12-29 15:37"`): what happened around that moment: crashes,
-  starts and ends, errors in the log, load. Facts close in time, not causes. Start here when something broke.
-- `echo '{"id":1,"request":{"type":"events","range":{"from":0,"to":9999999999999},"kinds":[],"limit":50}}' | pocketop api`
-  lists the newest events. Times are Unix milliseconds.
-- `pocketop api --help`: history, the processes of a past moment, usage and logs.
-```
+An AI agent such as Claude Code or Codex can run these commands itself, when it knows of them. [AI coding
+agents](ai-agents.md) has a text for its memory, and one line that puts it there.
 
 ## Config and alerts
 

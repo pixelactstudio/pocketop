@@ -64,6 +64,8 @@ param([switch]$Nightly, [switch]$Cli, [string]$From)
         else {
             & $program install
             if ($LASTEXITCODE -ne 0) { throw 'pocketop install did not succeed. See above.' }
+            Write-Host 'Do you use Claude Code, Codex or another AI agent? One line lets it look things up here:'
+            Write-Host 'https://pocketop.damnlabs.com/docs/ai-agents'
         }
     }
     finally {
