@@ -430,9 +430,9 @@ What happened, newest first:
 For an alert, `subject` is the name of the rule, and `about` which disk, sensor, process or service it was.
 
 A `crash` is a program that ended by its own error, and `outOfMemory` one that the kernel ended because memory ran
-out. Both have the severity `warning` and come from Linux 5.11 or newer. Windows has only `crash`, also for a program
-that was closed because it did not answer. `subject` is the program, and `about` its container, or else its service, or
-`null`, as always on Windows. `time` is the exact end. When a program does this again and again, one event
+out. Both have the severity `warning` and come from Linux 5.11 or newer. Windows and macOS have only `crash`. On
+Windows that includes a program that was closed because it did not answer. `subject` is the program, and `about` its container, or else its service, or
+`null`, as always on Windows and macOS. `time` is the exact end. When a program does this again and again, one event
 stands for many: the `message` has the number, and `time` is the last one.
 
 ```json

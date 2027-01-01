@@ -14,8 +14,8 @@ macOS builds, but gets best-effort support only.
   containers. Fans, the power of the processor and the sensors inside it need
   [another program](install.md#sensors-on-windows).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
-  containers, with history and alerts. Services, ports and network use per process are there too. It has
-  no logs and no battery.
+  containers, with history and alerts. Services, ports, crashes and network use per process are there too.
+  It has no logs and no battery.
 
 ## What it needs
 
@@ -48,7 +48,7 @@ macOS builds, but gets best-effort support only.
 | Battery | yes | yes, without watts | no |
 | Wear of the battery | yes, with charge cycles | yes, without cycles | no |
 | Processes | yes | yes | with details only for those of your user |
-| [Programs that crash](how-it-works.md#how-programs-end) | Linux 5.11 or newer | yes, also those that hang | no |
+| [Programs that crash](how-it-works.md#how-programs-end) | Linux 5.11 or newer | yes, also those that hang | yes, [as far as you may read the reports](how-it-works.md#how-programs-end) |
 | Programs that the system ends because memory ran out | Linux 5.11 or newer | Windows ends none | no |
 | Services | systemd | service control manager | launchd, without the [jobs of Apple](how-it-works.md#where-the-numbers-come-from) |
 | Containers | Docker, Podman | Docker, without CPU and memory | Docker, without CPU and memory |

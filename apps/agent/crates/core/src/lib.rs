@@ -15,9 +15,17 @@ mod cpu;
 #[cfg(windows)]
 #[path = "cpu_windows.rs"]
 mod cpu;
+#[cfg(unix)]
+mod crash_reasons;
 #[cfg(any(windows, test))]
 #[path = "crashes_windows.rs"]
 mod crashes;
+#[cfg(all(unix, any(target_os = "macos", test)))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only its parts are tested")
+)]
+mod crashes_macos;
 mod details;
 mod disks;
 mod gpu;

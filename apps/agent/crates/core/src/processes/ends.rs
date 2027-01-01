@@ -30,30 +30,6 @@ const GROUP: usize = 96;
 /// The kernel cuts longer names of programs.
 const LONGEST: usize = 15;
 
-/// Signals that the kernel sends for a mistake of the program, or that it sends to itself for one, and
-/// what the program did.
-const CRASHES: [(i32, &str); 7] = [
-    (
-        libc::SIGSEGV,
-        "it used memory that is not its own (SIGSEGV)",
-    ),
-    (libc::SIGABRT, "it gave up after an error (SIGABRT)"),
-    (libc::SIGBUS, "it used memory that is not there (SIGBUS)"),
-    (libc::SIGILL, "it ran an invalid instruction (SIGILL)"),
-    (libc::SIGFPE, "it made an impossible calculation (SIGFPE)"),
-    (libc::SIGSYS, "it made a forbidden system call (SIGSYS)"),
-    (
-        libc::SIGTRAP,
-        "it stopped at a trap, often after an error (SIGTRAP)",
-    ),
-];
-
-/// Nothing for what the kernel killed because memory ran out.
-pub(crate) fn reason(signal: i32) -> Option<&'static str> {
-    let found = CRASHES.iter().find(|(crash, _)| *crash == signal);
-    found.map(|(_, reason)| *reason)
-}
-
 /// Times are in nanoseconds since the system started.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 #[repr(C)]
@@ -346,7 +322,7 @@ fn code(layout: &Layout, maps: &Maps) -> Vec<Instruction> {
     a.math(Math::ShiftRight, R1, 57);
     a.jump_if(R1, If::Equal, 0, end);
     a.store(Size::Double, Stack, KEY + 24, R1);
-    for (signal, _) in CRASHES {
+    for (signal, _) in crate::crash_reasons::CRASHES {
         a.jump_if(R1, If::Equal, signal, crashed);
     }
     a.jump_if(R1, If::NotEqual, libc::SIGKILL, end);

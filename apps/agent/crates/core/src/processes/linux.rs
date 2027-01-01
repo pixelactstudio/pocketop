@@ -501,7 +501,7 @@ impl Processes {
                 pid: crash.pid,
                 time: time(&crash.end),
                 count: crash.count,
-                reason: super::ends::reason(crash.signal),
+                reason: crate::crash_reasons::reason(crash.signal),
             }
         });
         self.ended = Ended {

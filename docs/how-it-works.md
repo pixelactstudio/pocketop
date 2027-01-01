@@ -243,6 +243,10 @@ On Windows, the agent reads its event log instead: the events `1000` of `Applica
 The event says what the program did, and nothing about its service. The exact end of other programs is not known there.
 Windows ends no program because memory ran out. It refuses to give more, and the program can crash from that.
 
+On macOS, the agent looks for new crash reports in `Library/Logs/DiagnosticReports`, in your home folder and in `/`.
+The system writes them some seconds after the crash. Those in `/` are about programs of the system, and only
+administrators may read them. Programs that hang, or that the system ends because memory ran out, are not listed.
+
 ## Network use per process
 
 The network interface only knows totals. To know who sent what, small eBPF programs in the Linux
