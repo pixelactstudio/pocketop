@@ -480,11 +480,12 @@ fn found(disk: &sysinfo::Disk) -> Found {
     let usage = disk.usage();
     #[cfg(windows)]
     let volume = volume(&mount);
+    #[cfg(windows)]
+    let devices: Vec<String> = volume.iter().cloned().collect();
+    #[cfg(not(windows))]
+    let devices: Vec<String> = Vec::new();
     Found {
-        #[cfg(windows)]
-        devices: volume.iter().cloned().collect(),
-        #[cfg(not(windows))]
-        devices: Vec::new(),
+        devices: devices.clone(),
         #[cfg(windows)]
         disk: volume.unwrap_or_else(|| mount.clone()),
         #[cfg(not(windows))]
@@ -497,10 +498,31 @@ fn found(disk: &sysinfo::Disk) -> Found {
         counters: Counters {
             read: usage.total_read_bytes,
             written: usage.total_written_bytes,
+            #[cfg(windows)]
+            busy: devices.iter().filter_map(|volume| busy(volume)).collect(),
+            #[cfg(not(windows))]
             busy: Vec::new(),
         },
         mount,
     }
+}
+
+/// Milliseconds in which a volume had something to do. Windows counts the others.
+#[cfg(windows)]
+fn busy(volume: &str) -> Option<u64> {
+    use crate::health::windows::{control, open};
+
+    const IOCTL_DISK_PERFORMANCE: u32 = 0x7_0020;
+    /// Where the two times are, as numbers of 64 bits. Both are in units of 100 ns.
+    const IDLE: usize = 4;
+    const NOW: usize = 7;
+
+    let mut answer = [0; 22];
+    let device = open(volume.trim_end_matches('\\'))?;
+    let length = control(&device, IOCTL_DISK_PERFORMANCE, &[], &mut answer)?;
+    let number = |at: usize| u64::from(answer[at * 2]) | u64::from(answer[at * 2 + 1]) << 32;
+    let is_whole = length >= (NOW + 1) * 8;
+    is_whole.then(|| number(NOW).saturating_sub(number(IDLE)) / 10_000)
 }
 
 /// The name that Windows gave to a volume, which is the same wherever it is mounted. Its label would

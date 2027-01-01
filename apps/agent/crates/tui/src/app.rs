@@ -275,7 +275,6 @@ pub enum Confirm {
         /// Chosen instead of ending it. Only where the system has signals.
         signal: Option<Signal>,
     },
-    /// Only where the system has nice values.
     Priority {
         target: Target,
         /// It ended while the dialog was open.
@@ -2391,13 +2390,13 @@ impl App {
     }
 
     /// Goes through the signals, with the usual two choices before the first and after the last,
-    /// or through the nice values, which stop at both ends.
+    /// or through the priorities, which stop at both ends.
     fn adjust(&mut self, by: isize) -> bool {
         if let Some(Overlay::Confirm(Confirm::Priority {
             nice, gone: false, ..
         })) = &mut self.overlay
         {
-            *nice = (*nice + by as i32).clamp(-20, 19);
+            *nice = actions::next_priority(*nice, by as i32);
             return true;
         }
         let Some(Overlay::Confirm(Confirm::End {
@@ -2911,7 +2910,6 @@ mod tests {
         assert_eq!(app.jobs, [Job::Signal { target, signal }]);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_chosen_priority_is_set_and_nothing_else() {
         // No system gives out this PID, so there is no priority to read.
@@ -2930,7 +2928,8 @@ mod tests {
             started: 7,
             name: format!("process {pid}"),
         };
-        assert_eq!(app.jobs, [Job::Priority { target, nice: 3 }]);
+        let nice = if cfg!(windows) { 19 } else { 3 };
+        assert_eq!(app.jobs, [Job::Priority { target, nice }]);
 
         press(&mut app, KeyCode::Char('n'));
         for _ in 0..50 {

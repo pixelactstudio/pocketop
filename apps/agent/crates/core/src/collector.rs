@@ -48,6 +48,8 @@ pub struct Collector {
     sensors: crate::sensors::Sensors,
     #[cfg(windows)]
     libre_hardware: crate::libre_hardware::LibreHardware,
+    #[cfg(windows)]
+    crashes: crate::crashes::Crashes,
     gpus: gpu::Gpus,
     #[cfg(any(target_os = "linux", windows))]
     cpu_usage: crate::cpu::Usage,
@@ -60,7 +62,7 @@ pub struct Collector {
     ports: Ports,
     networks_read_at: Option<Instant>,
     /// What a screen shows right now. It gets a little more than the history has: which programs use the
-    /// memory of graphics cards, and on Linux the clock speed of the processor, the memory of each
+    /// memory of graphics cards, the clock speed of the processor, and on Linux the memory of each
     /// service, what each worker of the kernel does, and who has a port that is only open to send
     /// something.
     pub screen: Needs,
@@ -91,6 +93,8 @@ impl Collector {
             sensors: crate::sensors::Sensors::default(),
             #[cfg(windows)]
             libre_hardware: Default::default(),
+            #[cfg(windows)]
+            crashes: Default::default(),
             gpus: gpu::Gpus::default(),
             #[cfg(any(target_os = "linux", windows))]
             cpu_usage: crate::cpu::Usage::default(),
@@ -124,6 +128,10 @@ impl Collector {
         {
             self.ended = self.processes.take_ended();
             self.containers.name_crashes(&mut self.ended.crashes);
+        }
+        #[cfg(windows)]
+        if needs.processes {
+            self.ended.crashes = self.crashes.take();
         }
         #[cfg(target_os = "linux")]
         let groups = self.processes.containers();
@@ -221,8 +229,8 @@ impl Collector {
         None
     }
 
-    /// How processes ended between the last two readings of them. Only on Linux, and only with the
-    /// rights for it.
+    /// How processes ended between the last two readings of them. On Linux only with the rights for it, on
+    /// Windows only the crashes.
     pub fn take_ended(&mut self) -> Ended {
         std::mem::take(&mut self.ended)
     }
@@ -250,9 +258,12 @@ impl Collector {
             load: self.load(),
             #[cfg(target_os = "linux")]
             watts: self.power.read(&mut self.buffer),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             clock_mhz: match self.screen.cpu {
-                true => self.cpu_usage.clock(&mut self.buffer),
+                true => self.cpu_usage.clock(
+                    #[cfg(target_os = "linux")]
+                    &mut self.buffer,
+                ),
                 false => None,
             },
             ..measured

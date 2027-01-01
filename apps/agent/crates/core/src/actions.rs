@@ -80,8 +80,49 @@ pub fn send_signal(pid: u32, started: u64, signal: Signal) -> Result<(), String>
     }
 }
 
-/// The nice value of a process on Linux and macOS: from -20 to 19, and the higher it is, the more
-/// the process lets others go first. Nothing when it cannot be read.
+/// The steps of Windows from first to last, with the nice value that stands for each. Its highest one is left
+/// out, because a process can stop the whole machine with it.
+#[cfg(any(windows, test))]
+const STEPS: [(i32, &str); 5] = [
+    (-20, "High"),
+    (-10, "Above normal"),
+    (0, "Normal"),
+    (10, "Below normal"),
+    (19, "Low"),
+];
+
+/// What a person calls a nice value: `Nice 5`, or the name of the step in Task Manager.
+pub fn priority_name(nice: i32) -> String {
+    #[cfg(windows)]
+    return STEPS[step(nice)].1.into();
+    #[cfg(not(windows))]
+    format!("Nice {nice}")
+}
+
+/// The next value that there is, `by` steps further. It stops at both ends.
+pub fn next_priority(nice: i32, by: i32) -> i32 {
+    #[cfg(windows)]
+    return step_from(nice, by);
+    #[cfg(not(windows))]
+    (nice + by).clamp(-20, 19)
+}
+
+#[cfg(any(windows, test))]
+fn step_from(nice: i32, by: i32) -> i32 {
+    let last = STEPS.len() as i32 - 1;
+    STEPS[(step(nice) as i32 + by).clamp(0, last) as usize].0
+}
+
+/// The place of the nearest step.
+#[cfg(any(windows, test))]
+fn step(nice: i32) -> usize {
+    let places = 0..STEPS.len();
+    let nearest = places.min_by_key(|place| STEPS[*place].0.abs_diff(nice));
+    nearest.unwrap_or_default()
+}
+
+/// The nice value of a process: from -20 to 19, and the higher it is, the more the process lets others
+/// go first. On Windows, the one that stands for its step. Nothing when it cannot be read.
 pub fn priority(pid: u32) -> Option<i32> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -103,11 +144,44 @@ pub fn priority(pid: u32) -> Option<i32> {
         };
         (!failed).then_some(nice)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
     {
-        let _ = pid;
-        None
+        use windows::Win32::System::Threading::{
+            GetPriorityClass, HIGH_PRIORITY_CLASS, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            REALTIME_PRIORITY_CLASS,
+        };
+        use windows::core::Owned;
+
+        // SAFETY: takes no pointers, and nothing else owns the new handle.
+        let class = unsafe {
+            let rights = PROCESS_QUERY_LIMITED_INFORMATION;
+            GetPriorityClass(*Owned::new(OpenProcess(rights, false, pid).ok()?))
+        };
+        let highest = [HIGH_PRIORITY_CLASS.0, REALTIME_PRIORITY_CLASS.0];
+        let place = match classes().iter().position(|one| one.0 == class) {
+            Some(place) => place,
+            None if highest.contains(&class) => 0,
+            None => return None,
+        };
+        Some(STEPS[place].0)
     }
+}
+
+/// Those of [`STEPS`].
+#[cfg(windows)]
+fn classes() -> [windows::Win32::System::Threading::PROCESS_CREATION_FLAGS; STEPS.len()] {
+    use windows::Win32::System::Threading::{
+        ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS,
+        IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+    };
+
+    [
+        HIGH_PRIORITY_CLASS,
+        ABOVE_NORMAL_PRIORITY_CLASS,
+        NORMAL_PRIORITY_CLASS,
+        BELOW_NORMAL_PRIORITY_CLASS,
+        IDLE_PRIORITY_CLASS,
+    ]
 }
 
 /// Gives a process another nice value. Like [`send_signal`], only a program that the user runs
@@ -135,10 +209,21 @@ pub fn set_priority(pid: u32, started: u64, nice: i32) -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
     {
-        let _ = (pid, started, nice);
-        Err("This system has no nice values.".into())
+        use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
+        use windows::Win32::System::Threading::{PROCESS_SET_INFORMATION, SetPriorityClass};
+
+        let explain = |error: windows::core::Error| {
+            if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
+                "You do not have permission to change this process.".to_owned()
+            } else {
+                format!("The priority could not be changed: {}", error.message())
+            }
+        };
+        let process = opened(pid, started, PROCESS_SET_INFORMATION, explain)?;
+        // SAFETY: the handle is open.
+        unsafe { SetPriorityClass(*process, classes()[step(nice)]) }.map_err(explain)
     }
 }
 
@@ -351,32 +436,31 @@ fn restart(_: &str) -> Result<(), String> {
     Err("Restarting services does not work on macOS yet.".into())
 }
 
+/// The process that started at `started`, unless its PID belongs to another one by now.
 #[cfg(windows)]
-fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
-    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME};
+fn opened(
+    pid: u32,
+    started: u64,
+    rights: windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS,
+    explain: impl Fn(windows::core::Error) -> String,
+) -> Result<windows::core::Owned<windows::Win32::Foundation::HANDLE>, String> {
+    use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, FILETIME};
     use windows::Win32::System::Threading::{
-        GetProcessTimes, IsProcessCritical, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_TERMINATE, TerminateProcess,
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::core::{BOOL, Error, Owned};
+    use windows::core::{Error, Owned};
 
     /// Seconds from 1601, where Windows starts to count, to 1970.
     const UNIX_EPOCH: u64 = 11_644_473_600;
 
     let explain = |error: Error| {
-        if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
-            NOT_PERMITTED.to_owned()
-        } else if error.code() == ERROR_INVALID_PARAMETER.to_hresult() {
+        if error.code() == ERROR_INVALID_PARAMETER.to_hresult() {
             ENDED.to_owned()
         } else {
-            format!("The process could not be ended: {}", error.message())
+            explain(error)
         }
     };
-    let rights = if force {
-        PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE
-    } else {
-        PROCESS_QUERY_LIMITED_INFORMATION
-    };
+    let rights = PROCESS_QUERY_LIMITED_INFORMATION | rights;
     // Windows does not use a PID again as long as someone has a handle of its process.
     // SAFETY: takes no pointers, and nothing else owns the new handle.
     let process = unsafe { OpenProcess(rights, false, pid).map(|handle| Owned::new(handle)) }
@@ -384,17 +468,42 @@ fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
 
     let mut created = FILETIME::default();
     let (mut exited, mut kernel, mut user) = Default::default();
-    let mut critical = BOOL(0);
     // SAFETY: the handle is open and all pointers are valid for the whole call.
     unsafe {
         GetProcessTimes(*process, &mut created, &mut exited, &mut kernel, &mut user)
             .map_err(explain)?;
-        IsProcessCritical(*process, &mut critical).map_err(explain)?;
     }
     let created = u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime);
     if (created / 10_000_000).checked_sub(UNIX_EPOCH) != Some(started) {
         return Err(ENDED.into());
     }
+    Ok(process)
+}
+
+#[cfg(windows)]
+fn end(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
+    use windows::Win32::System::Threading::{
+        IsProcessCritical, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess,
+    };
+    use windows::core::{BOOL, Error};
+
+    let explain = |error: Error| {
+        if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
+            NOT_PERMITTED.to_owned()
+        } else {
+            format!("The process could not be ended: {}", error.message())
+        }
+    };
+    let rights = if force {
+        PROCESS_TERMINATE
+    } else {
+        PROCESS_QUERY_LIMITED_INFORMATION
+    };
+    let process = opened(pid, started, rights, explain)?;
+    let mut critical = BOOL(0);
+    // SAFETY: the handle is open and the pointer is valid for the whole call.
+    unsafe { IsProcessCritical(*process, &mut critical) }.map_err(explain)?;
     if critical.as_bool() {
         return Err("Windows cannot run without this process.".into());
     }
@@ -528,6 +637,41 @@ mod tests {
         }
         // Not a PID, and negative for the kernel, where it would mean a group of processes.
         assert_eq!(end_process(u32::MAX, 0, true), Err(ENDED.into()));
+    }
+
+    #[test]
+    fn windows_has_five_steps_of_priority() {
+        let walk = [(0, -1, -10), (-10, -1, -20), (-20, -1, -20), (10, 1, 19)];
+        for (from, by, to) in walk {
+            assert_eq!(step_from(from, by), to);
+        }
+        assert_eq!(STEPS[step(-4)].1, "Normal");
+        assert_eq!(STEPS[step(15)].1, "Low");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn changes_the_priority_of_a_process() {
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let started = {
+            use sysinfo::{Pid, ProcessesToUpdate, System};
+            let mut system = System::new().unwrap();
+            system.refresh_processes(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
+            system.process(Pid::from_u32(pid)).unwrap().start_time()
+        };
+        let before = priority(pid);
+        let changed = set_priority(pid, started, 10);
+        let after = priority(pid);
+        let other = set_priority(pid, started - 100, 0);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!((before, changed, after), (Some(0), Ok(()), Some(10)));
+        assert_eq!(other, Err(ENDED.into()));
     }
 
     #[test]

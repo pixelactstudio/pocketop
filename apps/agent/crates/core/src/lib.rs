@@ -7,11 +7,17 @@ mod battery;
 mod cgroup;
 mod collector;
 mod containers;
+#[cfg(windows)]
+#[path = "counter_windows.rs"]
+mod counter;
 #[cfg(target_os = "linux")]
 mod cpu;
 #[cfg(windows)]
 #[path = "cpu_windows.rs"]
 mod cpu;
+#[cfg(any(windows, test))]
+#[path = "crashes_windows.rs"]
+mod crashes;
 mod details;
 mod disks;
 mod gpu;

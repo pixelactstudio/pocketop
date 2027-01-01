@@ -668,18 +668,19 @@ fn cannot_read(reader: &Reader, error: &windows::core::Error) -> String {
 }
 
 #[cfg(windows)]
-mod event_log {
+pub(crate) mod event_log {
     use std::collections::HashMap;
     use std::time::Instant;
 
     use windows::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_TIMEOUT};
     use windows::Win32::System::EventLog::{
-        EVT_HANDLE, EVT_VARIANT, EvtClose, EvtCreateRenderContext, EvtFormatMessage,
-        EvtFormatMessageEvent, EvtNext, EvtOpenPublisherMetadata, EvtQuery, EvtQueryChannelPath,
-        EvtQueryReverseDirection, EvtRender, EvtRenderContextSystem, EvtRenderEventValues,
-        EvtSystemEventID, EvtSystemLevel, EvtSystemPropertyIdEND, EvtSystemProviderName,
-        EvtSystemTimeCreated, EvtVarTypeByte, EvtVarTypeFileTime, EvtVarTypeString,
-        EvtVarTypeUInt16,
+        EVT_HANDLE, EVT_VARIANT, EVT_VARIANT_TYPE, EvtClose, EvtCreateRenderContext,
+        EvtFormatMessage, EvtFormatMessageEvent, EvtNext, EvtOpenPublisherMetadata, EvtQuery,
+        EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender, EvtRenderContextSystem,
+        EvtRenderContextUser, EvtRenderEventValues, EvtSystemEventID, EvtSystemLevel,
+        EvtSystemPropertyIdEND, EvtSystemProviderName, EvtSystemTimeCreated, EvtVarTypeByte,
+        EvtVarTypeFileTime, EvtVarTypeHexInt32, EvtVarTypeHexInt64, EvtVarTypeString,
+        EvtVarTypeUInt16, EvtVarTypeUInt32, EvtVarTypeUInt64,
     };
     use windows::core::{HSTRING, PCWSTR, Result};
 
@@ -688,22 +689,22 @@ mod event_log {
 
     pub(super) const CHANNELS: [&str; 2] = ["System", "Application"];
 
-    pub(super) struct Handle(EVT_HANDLE);
+    pub(crate) struct Handle(pub(crate) EVT_HANDLE);
 
     /// An event, and what it takes to read its values.
-    pub(super) struct Event<'a> {
-        handle: Handle,
-        context: &'a Handle,
+    pub(crate) struct Event<'a> {
+        pub(crate) handle: Handle,
+        pub(crate) context: &'a Handle,
     }
 
     /// The programs that wrote events, with their texts.
     pub(super) type Publishers = HashMap<String, Option<Handle>>;
 
-    pub(super) struct Fields {
+    pub(crate) struct Fields {
         provider: String,
-        id: u16,
+        pub(crate) id: u16,
         pub(super) severity: Severity,
-        pub(super) time: i64,
+        pub(crate) time: i64,
     }
 
     impl Drop for Handle {
@@ -777,13 +778,9 @@ mod event_log {
         let deadline = Instant::now() + reader.patience / CHANNELS.len() as u32;
         let flags = EvtQueryChannelPath.0 | EvtQueryReverseDirection.0;
         // SAFETY: the texts live during the calls, and nothing else owns the new handles.
-        let (events, context) = unsafe {
-            (
-                EvtQuery(None, &HSTRING::from(channel), &HSTRING::from(filter), flags)
-                    .map(Handle)?,
-                EvtCreateRenderContext(None, EvtRenderContextSystem.0).map(Handle)?,
-            )
-        };
+        let events =
+            unsafe { EvtQuery(None, &HSTRING::from(channel), &HSTRING::from(filter), flags) };
+        let (events, context) = (Handle(events?), system_values()?);
         let next = || {
             let mut batch = [0_isize; 64];
             let mut count = 0;
@@ -810,18 +807,28 @@ mod event_log {
         )
     }
 
-    pub(super) fn fields(event: &Event) -> Option<Fields> {
-        /// Milliseconds from 1601, where Windows starts to count, to 1970.
-        const UNIX_EPOCH: i64 = 11_644_473_600_000;
+    /// For [`fields`].
+    pub(crate) fn system_values() -> Result<Handle> {
+        // SAFETY: nothing else owns the new handle.
+        unsafe { EvtCreateRenderContext(None, EvtRenderContextSystem.0) }.map(Handle)
+    }
 
-        // The texts are behind the values, in the same buffer.
+    /// For [`texts`].
+    pub(crate) fn user_values() -> Result<Handle> {
+        // SAFETY: nothing else owns the new handle.
+        unsafe { EvtCreateRenderContext(None, EvtRenderContextUser.0) }.map(Handle)
+    }
+
+    /// The values of an event, and how many of them there are. The texts are behind them, in the same
+    /// buffer.
+    fn values(event: &Handle, context: &Handle) -> Option<(Vec<EVT_VARIANT>, usize)> {
         let mut values = vec![EVT_VARIANT::default(); 256];
         let (mut used, mut count) = (0, 0);
         // SAFETY: the handles are open, and the size is that of the buffer.
         unsafe {
             EvtRender(
-                Some(event.context.0),
-                event.handle.0,
+                Some(context.0),
+                event.0,
                 EvtRenderEventValues.0,
                 size_of_val(&values[..]) as u32,
                 Some(values.as_mut_ptr().cast()),
@@ -830,6 +837,37 @@ mod event_log {
             )
         }
         .ok()?;
+        Some((values, count as usize))
+    }
+
+    /// What the program gave to the event, in its order. Numbers are in hexadecimal.
+    pub(crate) fn texts(event: &Event, context: &Handle) -> Vec<String> {
+        let Some((values, count)) = values(&event.handle, context) else {
+            return Vec::new();
+        };
+        let texts = values.iter().take(count).map(|value| {
+            // SAFETY: the type says which of them is stored, and the texts are still in the buffer.
+            unsafe {
+                let is = |kind: EVT_VARIANT_TYPE| value.Type == kind.0 as u32;
+                if is(EvtVarTypeString) {
+                    value.Anonymous.StringVal.to_string().unwrap_or_default()
+                } else if is(EvtVarTypeUInt32) || is(EvtVarTypeHexInt32) {
+                    format!("{:x}", value.Anonymous.UInt32Val)
+                } else if is(EvtVarTypeUInt64) || is(EvtVarTypeHexInt64) {
+                    format!("{:x}", value.Anonymous.UInt64Val)
+                } else {
+                    String::new()
+                }
+            }
+        });
+        texts.collect()
+    }
+
+    pub(crate) fn fields(event: &Event) -> Option<Fields> {
+        /// Milliseconds from 1601, where Windows starts to count, to 1970.
+        const UNIX_EPOCH: i64 = 11_644_473_600_000;
+
+        let (values, count) = values(&event.handle, event.context)?;
         if (count as i32) < EvtSystemPropertyIdEND.0 {
             return None;
         }

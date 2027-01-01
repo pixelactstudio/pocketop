@@ -100,7 +100,7 @@ wire! {
         pub load: Option<[f64; 3]>,
         /// What the processor draws, where it says so.
         pub watts: Option<f32>,
-        /// Mean of the cores that are switched on. Only on Linux, and only read for a screen.
+        /// Mean of the cores that are switched on. Not on macOS, and only read for a screen.
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         pub clock_mhz: Option<u32>,
         /// Percent of the time in which the cores had nothing to do but wait for a disk. Only

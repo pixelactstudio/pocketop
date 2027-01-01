@@ -1,6 +1,6 @@
 //! What lies on top of the screen: the palette, the help and dialogs.
 
-use pocketop_core::actions::Signal;
+use pocketop_core::actions::{Signal, priority_name};
 use pocketop_core::protocol::Telemetry;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -193,27 +193,38 @@ fn draw_confirm(frame: &mut Frame, targets: &mut Targets, area: Rect, confirm: &
             nice,
         } => {
             let title = "Change the priority?";
+            // A high nice value is a low priority.
+            let (left, right) = match cfg!(windows) {
+                true => ("Higher", "Lower"),
+                false => ("Lower", "Higher"),
+            };
             let mut text = vec![process(target), Line::default()];
             if *gone {
                 text.push(Line::from("It has already ended.").fg(theme::GOOD));
                 draw_dialog(frame, targets, area, title, text, &[cancel]);
                 return;
             }
-            text.push(Line::from(format!("Nice {nice}")).fg(theme::TEXT));
+            text.push(Line::from(priority_name(*nice)).fg(theme::TEXT));
             text.push(
-                Line::from("From -20 to 19. The higher, the more it lets others go first.")
-                    .fg(theme::DIM),
+                Line::from(if cfg!(windows) {
+                    "From High to Low. The lower, the more it lets others go first."
+                } else {
+                    "From -20 to 19. The higher, the more it lets others go first."
+                })
+                .fg(theme::DIM),
             );
             text.push(
-                Line::from(format!(
-                    "It is {now} now. A lower number needs more rights."
-                ))
+                Line::from(if cfg!(windows) {
+                    format!("It is {} now.", priority_name(*now))
+                } else {
+                    format!("It is {now} now. A lower number needs more rights.")
+                })
                 .fg(theme::DIM),
             );
             let buttons = [
                 ("Enter", "Set", Some(Action::Confirm(false))),
-                ("←", "Lower", Some(Action::Adjust(-1))),
-                ("→", "Higher", Some(Action::Adjust(1))),
+                ("←", left, Some(Action::Adjust(-1))),
+                ("→", right, Some(Action::Adjust(1))),
                 cancel,
             ];
             draw_dialog(frame, targets, area, title, text, &buttons);
