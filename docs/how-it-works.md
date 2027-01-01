@@ -172,7 +172,8 @@ connections are the lists `net.inet.tcp.pcblist_n` and `net.inet.udp.pcblist_n` 
 Services are what `launchctl print` lists for the system, and for your user while you are logged in at the desktop.
 The jobs of Apple, whose names begin with `com.apple.`, are left out: there are more than four hundred, and most of
 them run for a moment when something needs them. One that is not running and whose last run ended with an error
-counts as failed.
+counts as failed. Network use per process is from `nettop`, which comes with the system. The agent starts it for a
+moment at each reading.
 
 Some work is left out on purpose:
 

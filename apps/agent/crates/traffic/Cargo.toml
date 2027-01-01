@@ -1,6 +1,6 @@
 [package]
 name = "pocketop-traffic"
-description = "Network use per process: eBPF on Linux, event tracing on Windows"
+description = "Network use per process: eBPF on Linux, event tracing on Windows, nettop on macOS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

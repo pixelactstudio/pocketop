@@ -14,8 +14,8 @@ macOS builds, but gets best-effort support only.
   containers. Fans, the power of the processor and the sensors inside it need
   [another program](install.md#sensors-on-windows).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
-  containers, with history and alerts. Services and ports are there too. It has no logs, battery or network
-  use per process.
+  containers, with history and alerts. Services, ports and network use per process are there too. It has
+  no logs and no battery.
 
 ## What it needs
 
@@ -40,7 +40,7 @@ macOS builds, but gets best-effort support only.
 | Disks: inodes | yes | no | no |
 | [Health of disks](calculations.md#disk-health) | with UDisks2 | NVMe drives, and SATA drives that Windows lets it ask | no |
 | Network of the machine | yes | yes | yes |
-| Network use per process | Linux 5.11 or newer, on ARM 6.4 | yes | no |
+| Network use per process | Linux 5.11 or newer, on ARM 6.4 | yes | yes, without [very short connections](calculations.md#network) |
 | Temperatures | yes | NVMe drives, and around the processor on most laptops. More with [LibreHardwareMonitor](install.md#sensors-on-windows) | yes |
 | Fans | yes | with [LibreHardwareMonitor](install.md#sensors-on-windows) | no |
 | GPU use and memory | NVIDIA, AMD | all vendors | yes, no total memory |

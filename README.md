@@ -211,7 +211,7 @@ pocketop telemetry off
 | GPU temperature and power | NVIDIA, AMD | NVIDIA | no |
 | Temperatures | yes | NVMe drives, and around the processor on most laptops | yes |
 | Battery | yes | yes | no |
-| Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | no |
+| Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | yes |
 | Programs that crash | yes, Linux 5.11 or newer | yes | no |
 
 [docs/platforms.md](docs/platforms.md) has the whole list, with where everything is on each system.
