@@ -210,7 +210,7 @@ pocketop telemetry off
 | GPU usage and memory | NVIDIA, AMD | all vendors | yes, no total memory |
 | GPU temperature and power | NVIDIA, AMD | NVIDIA | no |
 | Temperatures | yes | NVMe drives, and around the processor on most laptops | yes |
-| Battery | yes | yes | no |
+| Battery | yes | yes | yes, not tried on a real one yet |
 | Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | yes |
 | Programs that crash | yes, Linux 5.11 or newer | yes | yes |
 
