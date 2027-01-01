@@ -157,9 +157,9 @@ message is sent.
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
 | Services | systemd, over the system bus. Without a bus, `systemctl` | Service control manager |
-| Containers | Docker or Podman socket, and control groups | Docker |
+| Containers | Docker or Podman socket, and control groups | Docker, also for their CPU and memory |
 | Open ports | The kernel's list of sockets, over netlink, and the open files of each process | System tables |
-| Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
+| Battery | `/sys/class/power_supply` | `GetSystemPowerStatus`, and `IOCTL_BATTERY_QUERY_STATUS` for the watts |
 | Wear of the battery, every 10 minutes | `/sys/class/power_supply` | `IOCTL_BATTERY_QUERY_INFORMATION` |
 | Temperatures | `/sys/class/hwmon` | The counter `Thermal Zone Information`, NVMe drives themselves, and LibreHardwareMonitor if [you allow it](install.md#sensors-on-windows) |
 | Fans | `/sys/class/hwmon` | LibreHardwareMonitor |
@@ -172,7 +172,8 @@ connections are the lists `net.inet.tcp.pcblist_n` and `net.inet.udp.pcblist_n` 
 Services are what `launchctl print` lists for the system, and for your user while you are logged in at the desktop.
 The jobs of Apple, whose names begin with `com.apple.`, are left out: there are more than four hundred, and most of
 them run for a moment when something needs them. One that is not running and whose last run ended with an error
-counts as failed. Network use per process is from `nettop`, which comes with the system. The agent starts it for a
+counts as failed. The battery is the entry `AppleSmartBattery` of
+`ioreg`. Network use per process is from `nettop`, which comes with the system. The agent starts it for a
 moment at each reading.
 
 The log of a Mac is from `log show`, which only administrators may use. It reads forwards only, and a Mac writes

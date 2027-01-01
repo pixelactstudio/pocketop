@@ -235,7 +235,9 @@ time left = energy left / power             discharging
 time left = (full − energy left) / power    charging
 ```
 
-On Windows, percent and time left come from the system, and there are no watts.
+On Windows, percent and time left come from the system, and the watts from the driver of the battery. With several
+batteries they are added up. On macOS, all of it is what the driver says, as in `ioreg -rc AppleSmartBattery`. We
+have not tried that on a real MacBook yet, only with the text that one prints.
 
 How worn it is comes from what it holds when it is full, and what it was built for:
 

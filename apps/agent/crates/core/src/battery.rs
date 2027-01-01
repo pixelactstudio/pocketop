@@ -39,7 +39,6 @@ struct Wear {
 }
 
 /// From the capacity of a full battery and the one it was built with, in any unit.
-#[cfg(any(target_os = "linux", windows, test))]
 fn health(full: f64, design: f64) -> Option<f32> {
     // A new battery often holds a little more than it was built for. Whole numbers, because some
     // programs round and others cut, and they should all say the same.
@@ -181,6 +180,8 @@ fn read_one(files: &mut Files, buffer: &mut Vec<u8>) -> Option<Battery> {
 #[cfg(windows)]
 #[derive(Default)]
 pub(crate) struct Batteries {
+    /// The path of each battery that says its power in milliwatts.
+    paths: Vec<Vec<u16>>,
     wear: Wear,
     wear_read_at: Option<std::time::Instant>,
 }
@@ -194,11 +195,19 @@ impl Batteries {
             return Vec::new();
         };
         if self.wear_read_at.is_none_or(|at| at.elapsed() >= AGAIN) {
-            self.wear = wear_of_windows(&information());
+            let (paths, information): (Vec<_>, Vec<_>) = information().into_iter().unzip();
+            self.wear = wear_of_windows(&information);
+            let own = information.iter().zip(paths);
+            self.paths = own
+                .filter(|(battery, _)| battery.is_own() && !battery.is_relative())
+                .map(|(_, path)| path)
+                .collect();
             self.wear_read_at = Some(std::time::Instant::now());
         }
         let Wear { health, cycles } = self.wear;
+        let rates: Vec<_> = self.paths.iter().map(|path| rate(path)).collect();
         vec![Battery {
+            watts: watts_of_windows(&rates),
             health,
             cycles,
             ..battery
@@ -224,7 +233,7 @@ fn power_status() -> Option<Battery> {
 /// What `BATTERY_INFORMATION` says about each battery. It comes from the battery driver, and
 /// `GetSystemPowerStatus` does not pass it on.
 #[cfg(windows)]
-fn information() -> Vec<Information> {
+fn information() -> Vec<(Vec<u16>, Information)> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_GET_DEVICE_INTERFACE_LIST_PRESENT as PRESENT, CM_Get_Device_Interface_List_SizeW,
         CM_Get_Device_Interface_ListW, CR_SUCCESS,
@@ -247,24 +256,26 @@ fn information() -> Vec<Information> {
     let paths = paths.split_inclusive(|sign| *sign == 0);
     paths
         .filter(|path| path.len() > 1)
-        .filter_map(information_of)
+        .filter_map(|path| Some((path.to_vec(), information_of(path)?)))
         .collect()
 }
 
-/// `path` ends with a zero.
+/// The battery that is in there now, with its tag. `path` ends with a zero.
 #[cfg(windows)]
-fn information_of(path: &[u16]) -> Option<Information> {
+fn open(
+    path: &[u16],
+) -> Option<(
+    windows::core::Owned<windows::Win32::Foundation::HANDLE>,
+    u32,
+)> {
     use windows::Win32::Foundation::GENERIC_READ;
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
-    use windows::Win32::System::Power::{
-        BATTERY_INFORMATION, BATTERY_QUERY_INFORMATION, BatteryInformation,
-        IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG,
-    };
+    use windows::Win32::System::Power::IOCTL_BATTERY_QUERY_TAG;
     use windows::core::{Owned, PCWSTR};
 
-    // Both requests ask for no more than reading, so nothing more is asked for here.
+    // All requests ask for no more than reading, so nothing more is asked for here.
     // SAFETY: the path ends with a zero, and the handle is closed when it goes out of scope.
     let battery = unsafe {
         Owned::new(
@@ -280,8 +291,36 @@ fn information_of(path: &[u16]) -> Option<Information> {
             .ok()?,
         )
     };
-    // The tag names the battery that is in there now. Zero milliseconds: do not wait for one.
-    let tag: u32 = ask(*battery, IOCTL_BATTERY_QUERY_TAG, &0_u32)?;
+    // Zero milliseconds: do not wait for one.
+    let tag = ask(*battery, IOCTL_BATTERY_QUERY_TAG, &0_u32)?;
+    Some((battery, tag))
+}
+
+/// Milliwatts, less than zero while it runs down.
+#[cfg(windows)]
+fn rate(path: &[u16]) -> Option<i32> {
+    use windows::Win32::System::Power::{
+        BATTERY_STATUS, BATTERY_WAIT_STATUS, IOCTL_BATTERY_QUERY_STATUS,
+    };
+
+    let (battery, tag) = open(path)?;
+    // No time to wait, so the answer is what the driver knows now.
+    let question = BATTERY_WAIT_STATUS {
+        BatteryTag: tag,
+        ..Default::default()
+    };
+    let answer: BATTERY_STATUS = ask(*battery, IOCTL_BATTERY_QUERY_STATUS, &question)?;
+    Some(answer.Rate)
+}
+
+#[cfg(windows)]
+fn information_of(path: &[u16]) -> Option<Information> {
+    use windows::Win32::System::Power::{
+        BATTERY_INFORMATION, BATTERY_QUERY_INFORMATION, BatteryInformation,
+        IOCTL_BATTERY_QUERY_INFORMATION,
+    };
+
+    let (battery, tag) = open(path)?;
     let question = BATTERY_QUERY_INFORMATION {
         BatteryTag: tag,
         InformationLevel: BatteryInformation,
@@ -334,17 +373,44 @@ struct Information {
     cycles: u32,
 }
 
+#[cfg(any(windows, test))]
+impl Information {
+    /// Whether it is a battery of the machine, and not one such as a UPS.
+    fn is_own(&self) -> bool {
+        const SYSTEM_BATTERY: u32 = 0x8000_0000;
+        const SHORT_TERM: u32 = 0x2000_0000;
+
+        self.capabilities & (SYSTEM_BATTERY | SHORT_TERM) == SYSTEM_BATTERY
+    }
+
+    /// Whether its numbers are in a unit that nobody knows.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn is_relative(&self) -> bool {
+        self.capabilities & 0x4000_0000 != 0
+    }
+}
+
+/// Of all batteries together, as Windows shows them. Nothing when one of them does not tell.
+/// Compiled for tests on every system.
+#[cfg(any(windows, test))]
+fn watts_of_windows(rates: &[Option<i32>]) -> Option<f32> {
+    const UNKNOWN_RATE: i32 = i32::MIN;
+
+    let mut all = 0;
+    for rate in rates {
+        all += i64::from(rate.filter(|rate| *rate != UNKNOWN_RATE)?);
+    }
+    (all != 0).then(|| (all.abs() as f64 / 1000.0) as f32)
+}
+
 /// Compiled for tests on every system.
 #[cfg(any(windows, test))]
 fn wear_of_windows(batteries: &[Information]) -> Wear {
-    const SYSTEM_BATTERY: u32 = 0x8000_0000;
-    /// Such as a UPS.
-    const SHORT_TERM: u32 = 0x2000_0000;
     const UNKNOWN_CAPACITY: u32 = u32::MAX;
 
     let own: Vec<_> = batteries
         .iter()
-        .filter(|battery| battery.capabilities & (SYSTEM_BATTERY | SHORT_TERM) == SYSTEM_BATTERY)
+        .filter(|battery| battery.is_own())
         .collect();
     // Without one of the numbers, the sum of the others would say something else.
     let is_known = |capacity| capacity != 0 && capacity != UNKNOWN_CAPACITY;
@@ -396,15 +462,106 @@ fn from_windows(plugged_in: u8, flag: u8, percent: u8, seconds_left: u32) -> Opt
     })
 }
 
-// shortcut: no battery on macOS, add IOKit power sources when macOS moves past best effort.
-#[cfg(not(any(target_os = "linux", windows)))]
+/// From the driver of the battery. A Mac without one has no such entry.
+#[cfg(target_os = "macos")]
 pub(crate) fn read() -> Vec<Battery> {
-    Vec::new()
+    let output = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-r", "-c", "AppleSmartBattery", "-d", "1", "-w", "0"])
+        .stdin(std::process::Stdio::null())
+        .output();
+    let text = output.map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+    from_ioreg(&text.unwrap_or_default()).into_iter().collect()
+}
+
+/// Reads lines such as `"CycleCount" = 212`. Compiled for tests on every system.
+#[cfg(any(target_os = "macos", test))]
+fn from_ioreg(text: &str) -> Option<Battery> {
+    /// The time that is left while it is not known yet, in minutes.
+    const UNKNOWN: f64 = 65535.0;
+
+    let value = |name: &str| {
+        text.lines().find_map(|line| {
+            let (key, value) = line.trim().split_once(" = ")?;
+            (key.trim_matches('"') == name).then_some(value)
+        })
+    };
+    let number = |name: &str| value(name)?.parse::<u64>().ok();
+    // Numbers below zero are written as if they had no sign.
+    let amount = |name: &str| number(name).map(|number| number.cast_signed() as f64);
+    let is = |name: &str| value(name) == Some("Yes");
+
+    // On Apple silicon these two are percent, on Intel milliampere hours.
+    let (now, full) = (amount("CurrentCapacity")?, amount("MaxCapacity")?);
+    if value("BatteryInstalled") == Some("No") || full <= 0.0 {
+        return None;
+    }
+    let state = if is("FullyCharged") {
+        BatteryState::Full
+    } else if is("IsCharging") {
+        BatteryState::Charging
+    } else if is("ExternalConnected") {
+        BatteryState::Idle
+    } else {
+        BatteryState::Discharging
+    };
+    // Milliampere times millivolt are millionths of a watt.
+    let watts = amount("Amperage").zip(amount("Voltage"));
+    let watts = watts.map(|(current, voltage)| (current * voltage / 1e6).abs() as f32);
+    let is_moving = matches!(state, BatteryState::Charging | BatteryState::Discharging);
+    let minutes = amount("TimeRemaining").filter(|time| is_moving && (0.0..UNKNOWN).contains(time));
+    let whole = amount("AppleRawMaxCapacity").unwrap_or(full);
+    Some(Battery {
+        percent: (now / full * 100.0).clamp(0.0, 100.0) as f32,
+        state,
+        watts: watts.filter(|watts| *watts > 0.0),
+        seconds_left: minutes.map(|minutes| minutes as u64 * 60),
+        health: amount("DesignCapacity").and_then(|design| health(whole, design)),
+        cycles: number("CycleCount")
+            .and_then(|cycles| cycles.try_into().ok())
+            .filter(|cycles| *cycles > 0),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_what_a_mac_says() {
+        let text = "+-o AppleSmartBattery  <class AppleSmartBattery, id 0x100000a3f>\n    {\n      \
+            \"ExternalConnected\" = No\n      \"TimeRemaining\" = 250\n      \
+            \"AppleRawMaxCapacity\" = 4100\n      \"CurrentCapacity\" = 81\n      \
+            \"MaxCapacity\" = 100\n      \"DesignCapacity\" = 5000\n      \
+            \"Amperage\" = 18446744073709550616\n      \"Voltage\" = 12000\n      \
+            \"IsCharging\" = No\n      \"FullyCharged\" = No\n      \"CycleCount\" = 212\n    }\n";
+        let battery = from_ioreg(text).unwrap();
+        assert_eq!(battery.percent, 81.0);
+        assert_eq!(battery.state, BatteryState::Discharging);
+        assert_eq!(battery.watts, Some(12.0));
+        assert_eq!(battery.seconds_left, Some(15_000));
+        assert_eq!((battery.health, battery.cycles), (Some(82.0), Some(212)));
+
+        // Plugged in, on Intel, where the capacity is no percentage.
+        let text = text
+            .replace("\"ExternalConnected\" = No", "\"ExternalConnected\" = Yes")
+            .replace("\"AppleRawMaxCapacity\" = 4100", "\"Other\" = 1")
+            .replace("\"CurrentCapacity\" = 81", "\"CurrentCapacity\" = 2050")
+            .replace("\"MaxCapacity\" = 100", "\"MaxCapacity\" = 4100");
+        let battery = from_ioreg(&text).unwrap();
+        assert_eq!((battery.percent, battery.state), (50.0, BatteryState::Idle));
+        assert_eq!((battery.health, battery.seconds_left), (Some(82.0), None));
+        assert_eq!(from_ioreg(""), None);
+    }
+
+    #[test]
+    fn adds_up_the_power_of_all_batteries_of_windows() {
+        assert_eq!(watts_of_windows(&[Some(-12_500)]), Some(12.5));
+        assert_eq!(watts_of_windows(&[Some(-9_000), Some(-1_000)]), Some(10.0));
+        assert_eq!(watts_of_windows(&[Some(5_000), Some(i32::MIN)]), None);
+        assert_eq!(watts_of_windows(&[Some(5_000), None]), None);
+        assert_eq!(watts_of_windows(&[Some(0)]), None);
+        assert_eq!(watts_of_windows(&[]), None);
+    }
 
     #[cfg(target_os = "linux")]
     fn supply(root: &std::path::Path, name: &str, files: &[(&str, &str)]) {
