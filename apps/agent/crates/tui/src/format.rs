@@ -165,6 +165,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_zone_of_windows_is_the_processor_unless_it_says_otherwise() {
+        let parts = ["TZ00", "CPUZ", "GFXZ", "BATZ", "É"];
+        let parts = parts.map(|zone| part(&format!("thermal zone {zone}")).unwrap());
+        assert_eq!(parts, ["CPU", "CPU", "GPU", "Mainboard", "CPU"]);
+        assert_eq!(part("acpitz temp1"), Some("Mainboard"));
+    }
+
+    #[test]
     fn sizes_stay_within_five_characters() {
         for (size, text) in [
             (0, "0B"),

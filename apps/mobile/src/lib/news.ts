@@ -25,6 +25,7 @@ export const NEWS: readonly News[] = [
     after: '0.3.0',
     items: [
       { icon: 'heat', title: 'See when your fans were loud', second: 'A graph for each fan, below the temperatures', picture: 'fans' },
+      { icon: 'laptop', title: 'Temperatures on Windows', second: 'Around the processor, and of NVMe drives' },
       { icon: 'disk', title: 'Sensors with plain names', second: 'SSD, Wi-Fi or mainboard instead of a model number' },
     ],
   },
