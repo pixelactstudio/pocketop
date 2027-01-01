@@ -2,7 +2,8 @@
 import type { Temperature } from '@pocketop/protocol';
 
 /** The sensors of a processor, by the names of the drivers that read them. */
-const PROCESSOR = /k10temp|coretemp|zenpower|cpu[-_]thermal|\bTctl\b|\bTdie\b|Package id/i;
+// A thermal zone of Windows mostly is what the firmware measures there. Some laptops name other places.
+const PROCESSOR = /^thermal zone (?!BAT|CHG|EXT|GFX|GPU|LOC|PCH)|k10temp|coretemp|zenpower|cpu[-_]thermal|\bTctl\b|\bTdie\b|Package id/i;
 const DISK = /^(nvme|drivetemp)\b/i;
 const GRAPHICS = /graphics|gpu|radeon|nvidia|nouveau|junction/i;
 
@@ -64,6 +65,11 @@ const NAMES: readonly (readonly [RegExp, (found: string[]) => readonly [name: st
   [/^(?:r8169|igc|ixgbe|atlantic)\b.* temp1$|^(?:r8169|igc)_\S* temp1$/, () => ['Network card']],
   [/^pch_\S+ temp1$/, () => ['Chipset']],
   [/^acpitz temp(\d+)$/, ([sensor]) => ['Mainboard', `sensor ${sensor}`]],
+  [/^thermal zone CPU/, () => ['Processor']],
+  [/^thermal zone (?:GFX|GPU)/, () => ['Graphics card']],
+  [/^thermal zone (?:BAT|CHG)/, () => ['Battery']],
+  [/^thermal zone ((?:EXT|LOC|PCH).*)$/, ([zone]) => ['Mainboard', zone]],
+  [/^thermal zone (.+)$/, ([zone]) => ['Around the processor', zone]],
   // The chips that watch a mainboard. What their other inputs measure is up to its maker.
   [/^(?:nct|it8|f7|w83)\w* SYSTIN$/, () => ['Mainboard']],
   [/^(?:nct|it8|f7|w83)\w* CPUTIN$/, () => ['Processor socket']],

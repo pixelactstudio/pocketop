@@ -1,11 +1,11 @@
 //! Temperatures and fans, as the drivers of the mainboard, of disks and of graphics cards report
-//! them. Only for Linux, because other systems tell the speed of fans only to their own drivers.
+//! them on Linux.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::aside::{Files, InFolder, Texts};
-use crate::collector::when;
+use crate::collector::{distinct, when};
 use crate::gpu::is_suspended;
 use crate::kept::{Folder, Kept};
 use crate::{Fan, Temperature};
@@ -275,22 +275,6 @@ fn as_temperatures(found: Vec<(String, Option<Value>)>) -> Vec<Temperature> {
         critical: critical.map(|critical| critical / 1000.0),
     });
     temperatures.collect()
-}
-
-/// Tells sensors with the same name apart, because each one has a history of its own. Leaves out
-/// those without a value, but only after they were counted: the others must keep their names.
-fn distinct<T>(found: Vec<(String, Option<T>)>, mark: &str) -> Vec<(String, T)> {
-    let mut seen = HashMap::new();
-    let found = found.into_iter().filter_map(|(label, value)| {
-        let count = seen.entry(label.clone()).or_insert(0);
-        *count += 1;
-        let label = match *count {
-            1 => label,
-            count => format!("{label}{mark}{count}"),
-        };
-        Some((label, value?))
-    });
-    found.collect()
 }
 
 #[cfg(test)]

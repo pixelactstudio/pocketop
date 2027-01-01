@@ -2,9 +2,11 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Instant;
 
-use sysinfo::System;
+#[cfg(not(any(target_os = "linux", windows)))]
+use sysinfo::Components;
 #[cfg(not(target_os = "linux"))]
-use sysinfo::{Components, Networks};
+use sysinfo::Networks;
+use sysinfo::System;
 
 use crate::containers::Containers;
 use crate::disks::Disks;
@@ -22,7 +24,6 @@ use crate::{
 /// Keeps the previous reading of every counter, so rates and CPU usage can be worked out.
 ///
 /// CPU usage and rates are zero on the first reading. Leave at least 200 ms between readings.
-/// Create and use it on the same thread, because Windows ties the temperature sensors to one.
 pub struct Collector {
     system: System,
     disks: Disks,
@@ -41,9 +42,9 @@ pub struct Collector {
     /// Bytes received and sent by each interface at the last reading.
     network_totals: HashMap<String, (u64, u64)>,
     /// Missing when the system exposes no sensors.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     components: Option<Components>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     sensors: crate::sensors::Sensors,
     gpus: gpu::Gpus,
     #[cfg(any(target_os = "linux", windows))]
@@ -80,9 +81,9 @@ impl Collector {
             load: Kept::new("/proc/loadavg"),
             buffer: Vec::new(),
             network_totals: HashMap::new(),
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             components: Components::new().ok(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             sensors: crate::sensors::Sensors::default(),
             gpus: gpu::Gpus::default(),
             #[cfg(any(target_os = "linux", windows))]
@@ -342,7 +343,12 @@ impl Collector {
         (temperatures, fans)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    fn temperatures(&mut self) -> Vec<Temperature> {
+        self.sensors.read()
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     fn temperatures(&mut self) -> Vec<Temperature> {
         let Some(components) = &mut self.components else {
             return Vec::new();
@@ -363,6 +369,23 @@ impl Collector {
 
 pub(crate) fn when<T>(needed: bool, read: impl FnOnce() -> Vec<T>) -> Vec<T> {
     if needed { read() } else { Vec::new() }
+}
+
+/// Tells sensors with the same name apart, because each one has a history of its own. Leaves out
+/// those without a value, but only after they were counted: the others must keep their names.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn distinct<T>(found: Vec<(String, Option<T>)>, mark: &str) -> Vec<(String, T)> {
+    let mut seen = HashMap::new();
+    let found = found.into_iter().filter_map(|(label, value)| {
+        let count = seen.entry(label.clone()).or_insert(0);
+        *count += 1;
+        let label = match *count {
+            1 => label,
+            count => format!("{label}{mark}{count}"),
+        };
+        Some((label, value?))
+    });
+    found.collect()
 }
 
 /// The addresses worth showing, IPv4 first. Most interfaces also have a link-local IPv6 one, which
