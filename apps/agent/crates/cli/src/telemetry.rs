@@ -1,6 +1,7 @@
 //! Usage data and crash reports: what is sent, and whether.
 
-use std::panic;
+use std::io::{Write, stderr};
+use std::{panic, process};
 
 use clap::ValueEnum;
 use pocketop_core::protocol::{Reply, Request};
@@ -124,6 +125,23 @@ fn when(usage: bool, crashes: bool) -> &'static str {
         }
         (false, false) => "Nothing is sent. This is what it would be:",
     }
+}
+
+/// `println!` panics when nobody can take the text, such as on a full disk. That is no mistake in this
+/// program, so it ends with an error, and nobody hears of a crash. Call it after the other hooks.
+pub fn end_without_output() {
+    let before = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        let reason = info
+            .payload_as_str()
+            .and_then(|text| text.strip_prefix("failed printing to stdout: "));
+        if let Some(reason) = reason {
+            // Not `eprintln!`, which panics as well when that is gone, too.
+            let _ = writeln!(stderr(), "pocketop: cannot write the output: {reason}");
+            process::exit(1);
+        }
+        before(info);
+    }));
 }
 
 /// The agent takes private things out, and sends it if crash reports are on. Only for a release,
