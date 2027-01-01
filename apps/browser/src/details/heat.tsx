@@ -4,7 +4,7 @@ import { gaps } from '@pocketop/client/events.ts';
 import { clock, count, degrees, heat, heatParts } from '@pocketop/client/format.ts';
 import { curve } from '@pocketop/client/live.ts';
 import { nearestToLimit, summary, type Sensor } from '@pocketop/client/range.ts';
-import { around, nearLimit, sensorNames } from '@pocketop/client/sensors.ts';
+import { around, fanNames, nearLimit, sensorNames } from '@pocketop/client/sensors.ts';
 import { useState } from 'react';
 
 import { useScreen } from '../context.ts';
@@ -23,8 +23,6 @@ import { Detail, Recorded } from './shared.tsx';
 
 const NEEDS = { temperatures: true, fans: true };
 
-/** `Fan, processor`: apart from the sensor of the same name. */
-const fanName = (label: string) => (/fan/i.test(label) ? label : `Fan, ${label.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase())}`);
 const DAY = 86_400_000;
 
 export default function Heat() {
@@ -51,6 +49,8 @@ export default function Heat() {
   const ranked = nearestToLimit(live.temperatures, day ?? []);
   const names = sensorNames(live.temperatures.map(({ label }) => clean(label)));
   const nameOf = (label: string) => names.get(clean(label)) ?? clean(label);
+  const fans = fanNames(live.fans.map(({ label }) => clean(label)));
+  const fanName = (label: string) => fans.get(clean(label)) ?? clean(label);
   const leftNow = (one: Sensor) => (one.critical === null ? null : one.critical - one.celsius);
   const sensor = ranked.find((one) => one.label === chosen) ?? ranked[0];
   const limit = sensor?.critical ?? null;
@@ -166,7 +166,7 @@ export default function Heat() {
         ) : null}
         {live.fans.length > 0 ? (
           <Section title="Fans" aside={<span className="quiet">turns a minute</span>}>
-            <Facts rows={live.fans.map((fan) => [clean(fan.label), count(fan.rpm)])} />
+            <Facts rows={live.fans.map((fan) => [fanName(fan.label), count(fan.rpm)])} />
           </Section>
         ) : tooOldFor.includes('fans') ? (
           <Section title="Fans">
@@ -179,7 +179,7 @@ export default function Heat() {
         by="cpu"
         draw={({ series, events }) => {
           const points = series.find((one) => one.metric === 'temperature.celsius' && one.label === sensor?.label)?.points ?? [];
-          const fans = series.filter((one) => one.metric === 'fan.rpm');
+          const turns = series.filter((one) => one.metric === 'fan.rpm');
           const figures = summary(points);
           const off = gaps(events, points);
           const values = around(limit, points.map(({ average }) => average));
@@ -205,11 +205,11 @@ export default function Heat() {
                     limit={limit === null ? undefined : { value: limit, label: `Limit, ${heat(limit, scale)}` }}
                   />
                 ) : null}
-                {fans.map((fan) => (
+                {turns.map((fan) => (
                   <RecordedGraph
                     key={fan.label}
-                    name={`${clean(fan.label)} over time`}
-                    title={fanName(clean(fan.label))}
+                    name={`${fanName(fan.label ?? '')} over time`}
+                    title={fanName(fan.label ?? '')}
                     lines={[{ points: fan.points }]}
                     format={(value) => `${count(Math.round(value))} rpm`}
                     gaps={off}
