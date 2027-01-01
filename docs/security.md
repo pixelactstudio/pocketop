@@ -334,6 +334,13 @@ The helper only listens to the agent, and checks each request again. It refuses:
 
 On Linux it cannot reach the network, and starts only when it is asked.
 
+## LibreHardwareMonitor
+
+With `libre_hardware_monitor = true` under [`[sensors]`](configuration.md#sensors), which is off by default, the
+agent on Windows asks port 8085 of its own machine for sensors. It believes whatever program answers there, so
+another user of the machine could show you wrong temperatures. It gets nothing else from it and sends nothing to
+it. [Sensors on Windows](install.md#sensors-on-windows) says what to know about the program itself.
+
 ## What leaves the machine
 
 Nothing of what Pocketop records, until you add a receiver, a heartbeat or a paired device, let devices

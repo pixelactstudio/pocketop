@@ -10,8 +10,8 @@ macOS builds, but gets best-effort support only.
 ## In short
 
 - **Linux** has everything.
-- **Windows** has nearly everything. Missing are crashes, fans, the power of the processor, and containers in
-  the history. It tells fewer [temperatures](calculations.md#temperatures-and-fans).
+- **Windows** has nearly everything. Missing are crashes, and containers in the history. Fans, the power of
+  the processor and the sensors inside it need [another program](install.md#sensors-on-windows).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
   containers, with history and alerts. It has no services, ports, logs, battery or network use per process.
 
@@ -31,14 +31,14 @@ macOS builds, but gets best-effort support only.
 | Processor, each core, memory, swap | yes | yes | yes |
 | Load average | yes | no | yes |
 | Clock speed, disk wait, steal | yes | no | no |
-| Power of the processor | yes, if it counts it | no | no |
+| Power of the processor | yes, if it counts it | with [LibreHardwareMonitor](install.md#sensors-on-windows) | no |
 | Disks: space, reads and writes | yes | yes | yes |
 | Disks: how busy, and inodes | yes | no | no |
 | [Health of disks](calculations.md#disk-health) | with UDisks2 | NVMe drives | no |
 | Network of the machine | yes | yes | yes |
 | Network use per process | Linux 5.11 or newer, on ARM 6.4 | yes | no |
-| Temperatures | yes | NVMe drives, and around the processor on most laptops | yes |
-| Fans | yes | no | no |
+| Temperatures | yes | NVMe drives, and around the processor on most laptops. More with [LibreHardwareMonitor](install.md#sensors-on-windows) | yes |
+| Fans | yes | with [LibreHardwareMonitor](install.md#sensors-on-windows) | no |
 | GPU use and memory | NVIDIA, AMD | all vendors | yes, no total memory |
 | GPU temperature and power | NVIDIA, AMD | NVIDIA | no |
 | Battery | yes | yes, without watts | no |

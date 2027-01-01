@@ -161,8 +161,8 @@ message is sent.
 | Open ports | The kernel's list of sockets, over netlink, and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
 | Wear of the battery, every 10 minutes | `/sys/class/power_supply` | `IOCTL_BATTERY_QUERY_INFORMATION` |
-| Temperatures | `/sys/class/hwmon` | The counter `Thermal Zone Information`, and NVMe drives themselves |
-| Fans | `/sys/class/hwmon` | |
+| Temperatures | `/sys/class/hwmon` | The counter `Thermal Zone Information`, NVMe drives themselves, and LibreHardwareMonitor if [you allow it](install.md#sensors-on-windows) |
+| Fans | `/sys/class/hwmon` | LibreHardwareMonitor |
 | Power of the processor | Energy counters in `/sys/class/powercap` | |
 | Graphics memory per program | NVML, only for cards from NVIDIA | NVML, if the driver tells it |
 | Logs | The journal | The event log |

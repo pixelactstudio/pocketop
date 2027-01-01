@@ -251,11 +251,12 @@ fn config() -> String {
         .map(|receiver| pocketop_alerts::kind(&receiver.kind))
         .collect();
     let mut text = format!(
-        "{:?}\n{:?}\n{:?}\nRemote {{ enabled: {}, interface: {interface}, port: {} }}\n\
+        "{:?}\n{:?}\n{:?}\n{:?}\nRemote {{ enabled: {}, interface: {interface}, port: {} }}\n\
          Alerting {{ presets: {}, skip: {}, quiet_hours: {:?}, heartbeat: {}, receivers by \
          severity: {:?} {:?} {:?} }}\nReceivers {kinds:?}\n",
         config.sampling,
         config.collectors,
+        config.sensors,
         config.history,
         config.remote.enabled,
         config.remote.port,

@@ -136,7 +136,7 @@ Starts the live numbers. Name what is on the screen now, and nothing else:
 
 | In `needs` | Type | Good to know |
 |---|---|---|
-| `cpu` | [`Cpu`](#all-types) | Model, use of the machine and of each core, load. `watts` only on Linux, when the hardware tells it |
+| `cpu` | [`Cpu`](#all-types) | Model, use of the machine and of each core, load. `watts` only when the hardware tells it, on Windows with [LibreHardwareMonitor](install.md#sensors-on-windows) |
 | `memory` | `Memory` | Memory and swap |
 | `disks` | List of `Disk` | Size, use, and what is read and written |
 | `networks` | List of `Network` | Add up only those with `physical`, or VPNs and containers count twice |
@@ -147,7 +147,7 @@ Starts the live numbers. Name what is on the screen now, and nothing else:
 | `services` | List of `Service` | systemd units or Windows services |
 | `containers` | List of `Container` | Docker or Podman |
 | `ports` | List of `Port` | What listens on a port, and for whom |
-| `fans` | List of `Fan` | Only on Linux |
+| `fans` | List of `Fan` | On Linux, and on Windows with [LibreHardwareMonitor](install.md#sensors-on-windows) |
 | `busiest` | `Busiest` | The programs that use the most, for a screen that does not list all processes. Needs the agent |
 
 What is missing in `needs` counts as `false`. A new `watch` replaces the one before, and one with nothing
@@ -283,7 +283,7 @@ Values of one or more metrics over a time, ready for a graph:
 | `cpu.used_percent` | 0 to 100 | |
 | `cpu.core_used_percent` | 0 to 100 | Number of the core, from `0` |
 | `cpu.load` | Average of 1 minute. Not on Windows | |
-| `cpu.watts` | Watts. Only on Linux, when the hardware tells it | |
+| `cpu.watts` | Watts, when the hardware tells it. On Windows with [LibreHardwareMonitor](install.md#sensors-on-windows) | |
 | `memory.used_percent`, `memory.used_bytes` | 0 to 100, bytes | |
 | `swap.used_percent` | 0 to 100 | |
 | `disk.used_percent`, `disk.free_bytes` | 0 to 100, bytes | Where it is mounted |

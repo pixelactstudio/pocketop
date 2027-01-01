@@ -22,7 +22,7 @@ pub use face::{Face, Manifest};
 pub use history::{Commands, History};
 pub use people::{People, Person, Right, let_in};
 pub use remote::Remote;
-pub use sampling::{Collectors, Sampling};
+pub use sampling::{Collectors, Sampling, Sensors};
 pub use telemetry::Telemetry;
 pub use ui::Ui;
 pub use values::{Period, Secret, Size};
@@ -36,6 +36,7 @@ pub const TEMPLATE: &str = include_str!("template.toml");
 pub struct Config {
     pub sampling: Sampling,
     pub collectors: Collectors,
+    pub sensors: Sensors,
     pub history: History,
     pub remote: Remote,
     pub people: People,

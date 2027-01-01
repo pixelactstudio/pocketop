@@ -21,6 +21,9 @@ mod history;
 mod interfaces;
 #[cfg(target_os = "linux")]
 mod kept;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "only its parts are tested"))]
+mod libre_hardware;
 mod logs;
 #[cfg(target_os = "linux")]
 mod memory;

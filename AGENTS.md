@@ -3,6 +3,21 @@
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and open a pull request. The
 [website](apps/web/README.md) and the [Android app](apps/mobile/README.md) have a README of their own.
 
+## The docs say what is true now
+
+With every change, check whether `docs` and the README still say the truth, and update them in the same pull
+request. Search for the names of what you changed, not only the page that comes to mind: most facts are in several
+places.
+
+- What one system can measure: `docs/platforms.md`, the table in the README, `docs/how-it-works.md` and
+  `docs/calculations.md`.
+- A setting: `docs/configuration.md` with **What changed**, and `apps/agent/crates/config/src/template.toml`.
+- A command or a key: `docs/commands.md`, `docs/tui.md`.
+- What clients get: `docs/api.md` and `docs/protocol.md`.
+- What leaves the machine, or a new right: `docs/security.md`, `docs/permissions.md`, `docs/network.md`.
+
+When nothing in them has to change, that is fine. Say nothing that was not tried or measured.
+
 ## The Android app says what is new
 
 After an update, the app opens **What is new** by itself: up to three slides with a moving picture and

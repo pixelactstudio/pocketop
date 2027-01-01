@@ -105,6 +105,12 @@ An update never changes your config file. A setting that is new has its default 
 A default that is different only applies to you when your file does not have that line. The file that `pocketop
 install` once wrote has all lines, so there the old value stays.
 
+**After version 0.3.0**
+
+| Setting | What is new |
+|---|---|
+| [`[sensors]`](#sensors) | New: more sensors on Windows, from LibreHardwareMonitor |
+
 **Version 0.3.0**
 
 | Setting | What is new |
@@ -181,6 +187,14 @@ CPU with its power, memory, disks, network and batteries are always recorded whi
 Up to version 0.2, `containers` was `false`, and the config file that came with it says so. An update does
 not change your file. To record containers there, run `pocketop setup --docker`, set it to `true`, or turn it
 on in the app.
+
+## `[sensors]`
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `libre_hardware_monitor` | `false` | On Windows, also read the sensors of the processor, fans and the power of the processor from LibreHardwareMonitor. [Sensors on Windows](install.md#sensors-on-windows) says how to set it up |
+
+On Linux and macOS, it changes nothing.
 
 ## `[history]`
 

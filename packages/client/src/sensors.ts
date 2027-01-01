@@ -52,6 +52,7 @@ export function nearLimit(celsius: number, limit: number | null): 'warning' | 'c
  */
 const NAMES: readonly (readonly [RegExp, (found: string[]) => readonly [name: string, which?: string]])[] = [
   [/^coretemp Core (\d+)$/, ([core]) => [`Processor, core ${core}`]],
+  [/^coretemp ([EP])-Core (\d+)$/, ([kind, core]) => [`Processor, ${kind}-core ${core}`]],
   [/^k10temp Tccd(\d+)$/, ([die]) => [`Processor, die ${die}`]],
   [/^(?:k10temp|zenpower) \w+$|^coretemp Package id \d+$|^cpu[-_]thermal(?: temp1)?$/, () => ['Processor']],
   [/^nvme Sensor (\d+)(?: (.+))?$/, ([sensor, model]) => [`SSD, sensor ${sensor}`, model]],
@@ -60,6 +61,9 @@ const NAMES: readonly (readonly [RegExp, (found: string[]) => readonly [name: st
   [/^(?:amdgpu edge|nouveau temp1|radeon temp1)$/, () => ['Graphics card']],
   [/^amdgpu junction$/, () => ['Graphics card, hottest spot']],
   [/^amdgpu mem$/, () => ['Graphics card, memory']],
+  // Those of LibreHardwareMonitor, which the agent reads on Windows.
+  [/^(?:nvidia|i915) GPU Core$/, () => ['Graphics card']],
+  [/^(?:amdgpu|nvidia|i915) GPU (.+)$/, ([place]) => [`Graphics card, ${place}`]],
   [/^(?:spd5118|jc42) temp1$/, () => ['Memory']],
   [/^(?:iwlwifi|ath1\dk|mt7\d|rtw8)\S* temp1$/, () => ['Wi-Fi']],
   [/^(?:r8169|igc|ixgbe|atlantic)\b.* temp1$|^(?:r8169|igc)_\S* temp1$/, () => ['Network card']],

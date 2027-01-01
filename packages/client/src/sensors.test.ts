@@ -49,6 +49,9 @@ test('sensors have plain names, and unknown ones their label', () => {
     'nct6799 AUXTIN0': 'Mainboard, AUXTIN0',
     'thermal zone TZ00': 'Around the processor',
     'thermal zone GFXZ': 'Graphics card',
+    'coretemp P-Core 2': 'Processor, P-core 2',
+    'nvidia GPU Core': 'Graphics card',
+    'nvidia GPU Hot Spot': 'Graphics card, Hot Spot',
     'PMU tdie1': 'PMU tdie1',
   };
   assert.deepEqual(Object.keys(names).map(sensorName), Object.values(names));

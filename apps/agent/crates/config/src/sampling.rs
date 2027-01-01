@@ -47,6 +47,14 @@ impl Sampling {
     }
 }
 
+/// Where else sensors are read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sensors {
+    /// The web server of LibreHardwareMonitor, on this machine. Only on Windows.
+    pub libre_hardware_monitor: bool,
+}
+
 /// What gets recorded in the background. A live screen always reads what it shows.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
