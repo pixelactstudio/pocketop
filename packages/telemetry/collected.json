@@ -105,7 +105,7 @@
       "switch": "crashes",
       "from": ["service"],
       "label": "The service did not stop cleanly",
-      "text": "When the service or the whole machine was stopped by force, the service says so at its next start.",
+      "text": "When the service was stopped by force while the machine kept running, it says so at its next start.",
       "events": ["$exception"]
     },
     {

@@ -344,6 +344,7 @@ fn run(cli: Cli) -> Result {
     // The agent keeps its own reports, and the helper only talks to the agent.
     if !matches!(cli.command, Some(Command::Agent | Command::Helper)) {
         telemetry::report_panics();
+        telemetry::end_without_output();
     }
     let Some(command) = cli.command else {
         if !stdout().is_terminal() {
@@ -491,7 +492,10 @@ fn run(cli: Cli) -> Result {
             .run(),
         ),
         Command::Completions { shell } => {
-            clap_complete::generate(shell, &mut Cli::command(), "pocketop", &mut stdout());
+            // Not to the output at once, because that panics in its own way when it is full.
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut Cli::command(), "pocketop", &mut script);
+            print!("{}", String::from_utf8(script)?);
             Ok(())
         }
         Command::Agent => Ok(service::agent()?),

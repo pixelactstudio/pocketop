@@ -56,7 +56,13 @@ fn fixture(name: &str) -> Fixture {
         notifier: Arc::new(Notifier::start(&config, "test", &directory)),
         problems,
         own: Arc::new(Mutex::new(Own::new())),
-        telemetry: Arc::new(Telemetry::open(&directory, &config, false, "test", 0)),
+        telemetry: Arc::new(Telemetry::open(
+            &directory,
+            &config,
+            false,
+            "test",
+            Since::Unknown,
+        )),
         live: live_updates,
         alerts: watch::channel(Vec::new()).1,
         rules: watch::channel(Vec::new()).1,
@@ -1005,11 +1011,32 @@ async fn elsewhere_it_is_on_but_waits_so_that_it_can_be_turned_off() {
 }
 
 #[test]
+fn only_a_killed_service_is_reported() {
+    let directory = fixture("telemetry-ends").directory.clone();
+    private_directory(&directory).unwrap();
+    let open = |since| Telemetry::open(&directory, &Config::default(), false, "test", since);
+    open(Since::Unknown).set(None, Some(true)).unwrap();
+    for (since, expected) in [
+        (Since::Unknown, false),
+        (Since::Stopped, false),
+        (Since::ShutDown, false),
+        (Since::Restarted, false),
+        (Since::Down, false),
+        (Since::Killed, true),
+    ] {
+        open(since);
+        let saved = fs::read_to_string(directory.join("telemetry.json")).unwrap();
+        assert_eq!(saved.contains("ServiceKilled"), expected, "{since:?}");
+    }
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
     let directory = fixture("telemetry-file").directory.clone();
     private_directory(&directory).unwrap();
     let config = Config::parse("[telemetry]\nusage = false").unwrap();
-    let telemetry = Telemetry::open(&directory, &config, false, "test", 0);
+    let telemetry = Telemetry::open(&directory, &config, false, "test", Since::Unknown);
     assert!(
         telemetry
             .set(Some(true), None)
@@ -1023,10 +1050,22 @@ fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
 
     // What was decided is still there after a restart, and lost with a damaged file it is a no.
     drop(telemetry);
-    let telemetry = Telemetry::open(&directory, &Config::default(), false, "test", 0);
+    let telemetry = Telemetry::open(
+        &directory,
+        &Config::default(),
+        false,
+        "test",
+        Since::Unknown,
+    );
     assert!(telemetry.state().crashes && !telemetry.state().usage);
     fs::write(directory.join("telemetry.json"), "{").unwrap();
-    let telemetry = Telemetry::open(&directory, &Config::default(), false, "test", 0);
+    let telemetry = Telemetry::open(
+        &directory,
+        &Config::default(),
+        false,
+        "test",
+        Since::Unknown,
+    );
     let state = telemetry.state();
     assert!(state.chosen && !state.crashes && !state.usage);
 
@@ -1041,7 +1080,7 @@ fn a_phone_can_always_turn_it_off_but_never_against_the_config_file() {
 
     // Whoever turns it off has to know that it will not last. It is off all the same.
     let missing = directory.join("missing");
-    let telemetry = Telemetry::open(&missing, &Config::default(), false, "test", 0);
+    let telemetry = Telemetry::open(&missing, &Config::default(), false, "test", Since::Unknown);
     let problem = telemetry.set(Some(false), Some(false)).unwrap_err();
     assert!(
         problem.contains("a restart of the agent can undo that"),
