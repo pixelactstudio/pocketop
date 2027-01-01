@@ -664,13 +664,14 @@ mod tests {
             system.refresh_processes(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
             system.process(Pid::from_u32(pid)).unwrap().start_time()
         };
-        let before = priority(pid);
-        let changed = set_priority(pid, started, 10);
-        let after = priority(pid);
+        // It begins with that of the tests, which can already be a lower one.
+        let set = |nice| (set_priority(pid, started, nice), priority(pid));
+        let (lowest, higher) = (set(19), set(10));
         let other = set_priority(pid, started - 100, 0);
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!((before, changed, after), (Some(0), Ok(()), Some(10)));
+        assert_eq!(lowest, (Ok(()), Some(19)));
+        assert_eq!(higher, (Ok(()), Some(10)));
         assert_eq!(other, Err(ENDED.into()));
     }
 
