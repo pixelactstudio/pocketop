@@ -39,6 +39,12 @@ mod names;
 mod netlink;
 mod number;
 mod ports;
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only its parts are tested")
+)]
+mod ports_macos;
 #[cfg(target_os = "linux")]
 mod power;
 mod processes;

@@ -167,6 +167,9 @@ message is sent.
 | Graphics memory per program | NVML, only for cards from NVIDIA | NVML, if the driver tells it |
 | Logs | The journal | The event log |
 
+On macOS, most numbers come from the same functions of the system that its Activity Monitor uses. Open ports and
+connections are the lists `net.inet.tcp.pcblist_n` and `net.inet.udp.pcblist_n` of the kernel, as in `netstat`.
+
 Some work is left out on purpose:
 
 - On Linux, the files that are read again and again stay open, because the way to a file costs more than

@@ -316,12 +316,11 @@ fn look(
         child = parent;
     }
 
-    #[cfg(windows)]
-    let all = ports::sockets();
-    #[cfg(not(windows))]
-    let all: Vec<ports::Socket> = Vec::new();
     let mut sockets = Sockets::default();
-    for socket in all.iter().filter(|one| one.owner == u64::from(pid)) {
+    for socket in ports::sockets()
+        .iter()
+        .filter(|one| one.owner == u64::from(pid))
+    {
         sockets.add(socket, pid, &name, limits.entries);
     }
     if !is_wanted() {

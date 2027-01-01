@@ -14,7 +14,8 @@ macOS builds, but gets best-effort support only.
   containers. Fans, the power of the processor and the sensors inside it need
   [another program](install.md#sensors-on-windows).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
-  containers, with history and alerts. It has no services, ports, logs, battery or network use per process.
+  containers, with history and alerts. Ports are there too. It has no services, logs, battery or network use
+  per process.
 
 ## What it needs
 
@@ -52,7 +53,7 @@ macOS builds, but gets best-effort support only.
 | Services | systemd | service control manager | no |
 | Containers | Docker, Podman | Docker, without CPU and memory | Docker, without CPU and memory |
 | Containers in the history | after [you allow it](install.md#linux) | no | yes |
-| Open ports | yes | yes | no |
+| Open ports, and the connections of a process | yes | yes | yes |
 | Logs | journal | event log | no |
 
 `pocketop status` says what yours cannot measure, and why. [How it

@@ -15,7 +15,7 @@ pub(crate) struct Socket {
     pub remote: SocketAddr,
     pub state: &'static str,
     pub listens: bool,
-    /// The PID on Windows. On Linux the number of the socket, which its processes link to.
+    /// The PID on Windows and macOS. On Linux the number of the socket, which its processes link to.
     pub owner: u64,
 }
 
@@ -506,7 +506,7 @@ fn address(bytes: &[u8]) -> Option<std::net::IpAddr> {
 #[cfg(windows)]
 pub(crate) use tables::sockets;
 
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 fn listening() -> Vec<Socket> {
     let mut sockets = sockets();
     sockets.retain(|socket| socket.listens);
@@ -650,18 +650,15 @@ mod tables {
     }
 }
 
-// shortcut: no ports on macOS, add libproc when macOS moves past best effort.
-#[cfg(not(any(target_os = "linux", windows)))]
-fn listening() -> Vec<Socket> {
-    Vec::new()
-}
+#[cfg(target_os = "macos")]
+pub(crate) use crate::ports_macos::sockets;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(target_endian = "little")]
+    #[cfg(all(target_os = "linux", target_endian = "little"))]
     fn parses_socket_tables() {
         let tcp = |line| parse_line(line, PortProtocol::Tcp).unwrap();
         let udp = |line| parse_line(line, PortProtocol::Udp).unwrap();
