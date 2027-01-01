@@ -1,4 +1,4 @@
-// Temperatures: the sensor that came closest to its limit, all sensors and fans now, and one over time.
+// Temperatures: the sensor that came closest to its limit, all sensors and fans now, and one of each over time.
 import { useState } from 'react';
 import { View } from 'react-native';
 import type { Series } from '@pocketop/protocol';
@@ -6,7 +6,8 @@ import { clean } from '@pocketop/client/check.ts';
 import { clock, count, degrees, heat } from '@pocketop/client/format.ts';
 import { samplesOf, together } from '@pocketop/client/measures.ts';
 import { nearestToLimit, summary } from '@pocketop/client/range.ts';
-import { around, nearLimit, sensorNames } from '@pocketop/client/sensors.ts';
+import { around, fanNames, nearLimit, sensorNames } from '@pocketop/client/sensors.ts';
+import { niceTop } from '@pocketop/client/series.ts';
 
 import { useAlerts, useMachineState } from '@/machines';
 import { useSettings } from '@/settings';
@@ -16,7 +17,7 @@ import { LastMinute } from '@/ui/last-minute';
 import { useAnswer, useEntry } from '@/ui/machine';
 import { useNow } from '@/ui/now';
 import { MachinePage } from '@/ui/page';
-import { RecordedSection } from '@/ui/recorded-section';
+import { figuresOf, RecordedSection } from '@/ui/recorded-section';
 import { FactRow, SectionTitle } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Groups, Headline, SmallFigure } from '@/ui/stage';
@@ -74,6 +75,7 @@ function Now({ day }: { day: Series[] }) {
   const sensor = ranked[0];
   const names = sensorNames(ranked.map(({ label }) => clean(label)));
   const nameOf = (label: string) => names.get(clean(label)) ?? clean(label);
+  const fans = fanNames(state.live.fans.map(({ label }) => clean(label)));
   const own = sensor
     ? samplesOf(state.recent, 'temperatures', (live) => {
         const found = live.temperatures.find(({ label }) => label === sensor.label);
@@ -150,11 +152,12 @@ function Now({ day }: { day: Series[] }) {
           <View>
             <SectionTitle title="Fans" note="turns a minute" />
             {state.live.fans.map((fan, index) => (
-              <FactRow key={`${fan.label} ${index}`} name={clean(fan.label)} value={count(fan.rpm)} />
+              <FactRow key={`${fan.label} ${index}`} name={fans.get(clean(fan.label))!} value={count(fan.rpm)} />
             ))}
           </View>
         ) : null}
         <Recorded day={day} />
+        <RecordedFans />
       </Sheet>
     </>
   );
@@ -208,6 +211,53 @@ function Recorded({ day }: { day: Series[] }) {
       {labels.length > 1 ? (
         <Chips
           label="Sensor"
+          options={labels.map(nameOf)}
+          value={nameOf(label)}
+          onChange={(name) => setChosen(labels.find((one) => nameOf(one) === name) ?? null)}
+          top={4}
+          bottom={8}
+        />
+      ) : null}
+    </RecordedSection>
+  );
+}
+
+const turns = (rpm: number) => `${count(Math.round(rpm))} rpm`;
+
+function RecordedFans() {
+  const { connection } = useEntry();
+  // As one text, so that this only renders again when there are other fans.
+  const all = usePick(connection, ({ live }) => live.fans.map(({ label }) => label).join('\n'));
+  const labels = all ? all.split('\n') : [];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const names = fanNames(labels.map(clean));
+  const nameOf = (one: string) => names.get(clean(one)) ?? clean(one);
+  const label = labels.find((one) => one === chosen) ?? labels[0];
+  if (label === undefined) return null;
+  return (
+    <RecordedSection
+      title="Fans, recorded"
+      id={`fan ${label}`}
+      by="cpu"
+      label={`${nameOf(label)} over time`}
+      load={async ({ range, points }) => {
+        const found = await connection.history({ range, points, metrics: ['fan.rpm'] });
+        return found.find((series) => series.label === label)?.points ?? [];
+      }}
+      draw={(points) => {
+        const top = niceTop(Math.max(1000, ...points.map(({ average }) => average)), 10);
+        return {
+          samples: together([points]),
+          top,
+          scale: { upper: turns(top), middle: turns(top / 2) },
+          value: ({ values }) => turns(values[0]!),
+          figures: figuresOf(points, turns, ['Average', 'Highest']),
+        };
+      }}
+    >
+      {labels.length > 1 ? (
+        <Chips
+          label="Fan"
           options={labels.map(nameOf)}
           value={nameOf(label)}
           onChange={(name) => setChosen(labels.find((one) => nameOf(one) === name) ?? null)}

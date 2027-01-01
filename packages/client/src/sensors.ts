@@ -45,37 +45,74 @@ export function nearLimit(celsius: number, limit: number | null): 'warning' | 'c
   return celsius < limit ? 'warning' : 'critical';
 }
 
-/** The parts of a label that say more than its driver does. */
-const NAMES: readonly (readonly [RegExp, (found: string[]) => string])[] = [
-  [/^coretemp Core (\d+)$/, ([core]) => `Processor, core ${core}`],
-  [/^k10temp Tccd(\d+)$/, ([die]) => `Processor, die ${die}`],
-  [/^(?:k10temp|zenpower) \w+$|^coretemp Package id \d+$|^cpu[-_]thermal(?: temp1)?$/, () => 'Processor'],
-  [/^nvme Sensor (\d+)(?: (.+))?$/, ([sensor, model]) => `${model || 'SSD'}, sensor ${sensor}`],
-  [/^nvme (?:Composite|temp1)(?: (.+))?$/, ([model]) => model || 'SSD'],
-  [/^drivetemp (?:temp1|(.+))$/, ([model]) => model || 'Disk'],
-  [/^(?:amdgpu edge|nouveau temp1|radeon temp1)$/, () => 'Graphics card'],
-  [/^amdgpu junction$/, () => 'Graphics card, hottest spot'],
-  [/^amdgpu mem$/, () => 'Graphics card, memory'],
-  [/^(?:spd5118|jc42) temp1$/, () => 'Memory'],
-  [/^iwlwifi\S* temp1$/, () => 'Wi-Fi'],
+/**
+ * What a sensor belongs to, and then what tells it apart where a machine has several of that kind, such as
+ * the model of a drive.
+ */
+const NAMES: readonly (readonly [RegExp, (found: string[]) => readonly [name: string, which?: string]])[] = [
+  [/^coretemp Core (\d+)$/, ([core]) => [`Processor, core ${core}`]],
+  [/^k10temp Tccd(\d+)$/, ([die]) => [`Processor, die ${die}`]],
+  [/^(?:k10temp|zenpower) \w+$|^coretemp Package id \d+$|^cpu[-_]thermal(?: temp1)?$/, () => ['Processor']],
+  [/^nvme Sensor (\d+)(?: (.+))?$/, ([sensor, model]) => [`SSD, sensor ${sensor}`, model]],
+  [/^nvme(?: Composite| temp1)?(?: (.+))?$/, ([model]) => ['SSD', model]],
+  [/^drivetemp (?:temp1|(.+))$/, ([model]) => ['Disk', model]],
+  [/^(?:amdgpu edge|nouveau temp1|radeon temp1)$/, () => ['Graphics card']],
+  [/^amdgpu junction$/, () => ['Graphics card, hottest spot']],
+  [/^amdgpu mem$/, () => ['Graphics card, memory']],
+  [/^(?:spd5118|jc42) temp1$/, () => ['Memory']],
+  [/^(?:iwlwifi|ath1\dk|mt7\d|rtw8)\S* temp1$/, () => ['Wi-Fi']],
+  [/^(?:r8169|igc|ixgbe|atlantic)\b.* temp1$|^(?:r8169|igc)_\S* temp1$/, () => ['Network card']],
+  [/^pch_\S+ temp1$/, () => ['Chipset']],
+  [/^acpitz temp(\d+)$/, ([sensor]) => ['Mainboard', `sensor ${sensor}`]],
+  // The chips that watch a mainboard. What their other inputs measure is up to its maker.
+  [/^(?:nct|it8|f7|w83)\w* SYSTIN$/, () => ['Mainboard']],
+  [/^(?:nct|it8|f7|w83)\w* CPUTIN$/, () => ['Processor socket']],
+  [/^(?:nct|it8|f7|w83|asusec|gigabyte_wmi)\w* (.+)$/, ([input]) => [`Mainboard, ${input}`]],
 ];
 
-/** `Processor` for `k10temp Tctl`. The label itself where nobody knows better. */
-export function sensorName(label: string): string {
-  // The agent numbers sensors with the same name: `spd5118 temp1 #2`.
-  const [, own = label, twin] = /^(.*?)(?: #(\d+))?$/.exec(label) ?? [];
-  for (const [kind, name] of NAMES) {
+const FANS: typeof NAMES = [
+  [/cpu|processor/i, () => ['Processor fan']],
+  [/^(?:amdgpu|nouveau|radeon)\b|gpu|video/i, () => ['Graphics card fan']],
+  [/ fan(\d+)$/, ([fan]) => [`Fan ${fan}`]],
+];
+
+/** The name of one, and the longer one for where the first is taken. Nothing where nobody knows better. */
+function named(kinds: typeof NAMES, label: string, number: RegExp): readonly [string, string?] | null {
+  const [, own = label, twin] = number.exec(label) ?? [];
+  const numbered = (name: string) => (twin ? `${name} ${twin}` : name);
+  for (const [kind, nameOf] of kinds) {
     const found = kind.exec(own);
-    if (found) return `${name(found.slice(1))}${twin ? ` ${twin}` : ''}`;
+    if (!found) continue;
+    const [name, which] = nameOf(found.slice(1));
+    return [numbered(name), which && numbered(`${name}, ${which}`)];
   }
-  return label;
+  return null;
 }
 
-/** The names of all sensors of a machine. Two that would be called the same keep their labels. */
-export function sensorNames(labels: string[]): Map<string, string> {
-  const names = labels.map(sensorName);
-  return new Map(labels.map((label, i) => [label, names.indexOf(names[i]!) === names.lastIndexOf(names[i]!) ? names[i]! : label]));
+// The agent numbers those with the same name: `spd5118 temp1 #2`, and `amdgpu fan1 2`.
+const sensor = (label: string) => named(NAMES, label, /^(.*?) #(\d+)$/);
+const fan = (label: string) => named(FANS, label, /^(.*\D.*) (\d+)$/) ?? ([/fan/i.test(label) ? label : `Fan, ${label}`] as const);
+
+/** Names for all of a machine. Those that would be called the same get the longer name, or keep their labels. */
+function distinct(labels: string[], nameOf: typeof sensor): Map<string, string> {
+  const names = labels.map((label) => nameOf(label) ?? [label]);
+  const isOnly = (place: 0 | 1, name: string) => names.filter((one) => one[place] === name).length === 1;
+  return new Map(
+    labels.map((label, i) => {
+      const [name, longer] = names[i]!;
+      return [label, isOnly(0, name) ? name : longer && isOnly(1, longer) ? longer : label];
+    }),
+  );
 }
+
+/** `Processor` for `k10temp Tctl`. The label itself where nobody knows better. */
+export const sensorName = (label: string): string => sensor(label)?.[0] ?? label;
+
+/** The names of all sensors of a machine. No two are the same. */
+export const sensorNames = (labels: string[]): Map<string, string> => distinct(labels, sensor);
+
+/** The names of all fans of a machine: `Processor fan` for `asus cpu_fan`. */
+export const fanNames = (labels: string[]): Map<string, string> => distinct(labels, fan);
 
 /** The ends of a scale of temperatures around a limit, such as 30 and 100 °C. */
 export function around(limit: number | null, values: number[]): { top: number; bottom: number } {

@@ -200,6 +200,10 @@ name, such as those of two equal disks, the second temperature is called `name #
 `name 2`. A sensor that gives no value, or belongs to a graphics card that sleeps, is left out
 until it does.
 
+The Android app and the page in the browser show plain names instead, such as `SSD` for
+`nvme Composite HFM512GD3JX013N`, and add the model when there are several. Alert rules and the
+terminal keep the names of the drivers.
+
 ## Battery
 
 Drivers report either energy and power, or charge and current:

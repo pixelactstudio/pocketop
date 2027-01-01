@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { around, diskSensor, graphicsLimit, mainSensor, nearLimit, processorHeat, sensorName, sensorNames } from './sensors.ts';
+import { around, diskSensor, fanNames, graphicsLimit, mainSensor, nearLimit, processorHeat, sensorName, sensorNames } from './sensors.ts';
 
 const at = (label: string, celsius: number) => ({ label, celsius, critical: null });
 
@@ -32,20 +32,35 @@ test('sensors have plain names, and unknown ones their label', () => {
     'k10temp Tccd1': 'Processor, die 1',
     'coretemp Core 3': 'Processor, core 3',
     'cpu-thermal': 'Processor',
-    'nvme Composite Samsung SSD 990 PRO': 'Samsung SSD 990 PRO',
+    'nvme Composite HFM512GD3JX013N': 'SSD',
+    'nvme Sensor 1 HFM512GD3JX013N': 'SSD, sensor 1',
+    'drivetemp WD Red': 'Disk',
     'nvme Composite': 'SSD',
     'nvme Sensor 2': 'SSD, sensor 2',
     'spd5118 temp1 #2': 'Memory 2',
     'amdgpu junction': 'Graphics card, hottest spot',
     'iwlwifi_1 temp1': 'Wi-Fi',
-    'acpitz temp1': 'acpitz temp1',
-    'nct6799 SYSTIN #2': 'nct6799 SYSTIN #2',
+    'mt7921_phy0 temp1': 'Wi-Fi',
+    'r8169_0_300:00 temp1': 'Network card',
+    'acpitz temp1': 'Mainboard',
+    'nct6799 SYSTIN #2': 'Mainboard 2',
+    'nct6799 AUXTIN0': 'Mainboard, AUXTIN0',
+    'PMU tdie1': 'PMU tdie1',
   };
   assert.deepEqual(Object.keys(names).map(sensorName), Object.values(names));
 });
 
 test('two sensors never get the same name', () => {
   assert.deepEqual([...sensorNames(['k10temp Tctl', 'k10temp Tdie', 'nvme Composite']).values()], ['k10temp Tctl', 'k10temp Tdie', 'SSD']);
+  const labels = ['nvme Composite WD Black', 'nvme Composite HFM512GD3JX013N', 'nvme Composite WD Black #2', 'acpitz temp1', 'acpitz temp2'];
+  assert.deepEqual([...sensorNames(labels).values()], ['SSD, WD Black', 'SSD, HFM512GD3JX013N', 'SSD 2', 'Mainboard, sensor 1', 'Mainboard, sensor 2']);
+});
+
+test('fans are named after what they cool, and no two are called the same', () => {
+  const names = (...labels: string[]) => [...fanNames(labels).values()];
+  assert.deepEqual(names('asus cpu_fan', 'asus gpu_fan'), ['Processor fan', 'Graphics card fan']);
+  assert.deepEqual(names('nct6798 CPU Fan', 'nct6798 fan2', 'amdgpu fan1', 'amdgpu fan1 2'), ['Processor fan', 'Fan 2', 'Graphics card fan', 'Graphics card fan 2']);
+  assert.deepEqual(names('nct6798 fan1', 'thinkpad fan1', 'nct6798 Pump'), ['nct6798 fan1', 'thinkpad fan1', 'Fan, nct6798 Pump']);
 });
 
 test('a scale of temperatures reaches past the limit, and starts at 30 °C or below', () => {

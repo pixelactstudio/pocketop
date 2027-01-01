@@ -21,13 +21,21 @@ export type News = {
 
 export const NEWS: readonly News[] = [
   {
+    day: '2027-01-01',
+    after: '0.3.0',
+    items: [
+      { icon: 'heat', title: 'See when your fans were loud', second: 'A graph for each fan, below the temperatures', picture: 'fans' },
+      { icon: 'disk', title: 'Sensors with plain names', second: 'SSD, Wi-Fi or mainboard instead of a model number' },
+    ],
+  },
+  {
     day: '2026-12-31',
     after: '0.2.0',
     items: [
-      { icon: 'share', title: 'One link adds all your machines', second: 'To show them on another phone or a computer', picture: 'share' },
-      { icon: 'disk', title: 'Know when a disk is failing', second: 'With an alert, and with how worn each SSD is', picture: 'health' },
+      { icon: 'share', title: 'One link adds all your machines', second: 'To show them on another phone or a computer' },
+      { icon: 'disk', title: 'Know when a disk is failing', second: 'With an alert, and with how worn each SSD is' },
       { icon: 'heat', title: 'Temperature beside the processor', second: 'Amber when it comes within 10 degrees of its limit' },
-      { icon: 'program', title: 'See what crashed, and when', second: 'In the events of each machine that runs Linux', picture: 'crashes' },
+      { icon: 'program', title: 'See what crashed, and when', second: 'In the events of each machine that runs Linux' },
       { icon: 'laptop', title: 'Remove a lost phone from all machines', second: 'Under Devices in the settings' },
       { icon: 'offline', title: 'Paired at home, found when away', second: 'Over Tailscale, and after a new address' },
       { icon: 'machine', title: 'Put your machines in your own order', second: 'Hold one in the list and drag it' },
