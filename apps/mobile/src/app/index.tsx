@@ -14,6 +14,7 @@ import { takeNews } from '@/news';
 import { useNotifications } from '@/notifications';
 import { askForRow } from '@/reading';
 import { useSettings } from '@/settings';
+import { openTailscale, useNeedsTailscale } from '@/tailscale';
 import { useConsent } from '@/telemetry';
 import { useAwake } from '@/ui/awake';
 import { TopBar } from '@/ui/bars';
@@ -28,6 +29,7 @@ import { Page } from '@/ui/page';
 import { useForm } from '@/ui/panes';
 import { DragCell, Draggable, useReorder } from '@/ui/reorder';
 import { Sheet } from '@/ui/sheet';
+import { StatusLine } from '@/ui/status-line';
 import { StillRunning, useFarPull } from '@/ui/still-running';
 import { SmallRow, TagChips } from '@/ui/switch-machine';
 import { Text } from '@/ui/text';
@@ -61,6 +63,7 @@ export function MachineList() {
   const router = useRouter();
   const theme = useTheme();
   const notifications = useNotifications();
+  const needsTailscale = useNeedsTailscale(entries);
   const now = useNow();
   const { bottom } = useSafeAreaInsets();
   const beside = besideOf(useForm());
@@ -179,7 +182,11 @@ export function MachineList() {
     : `${plural(machines.length, 'machine')}${connecting ? `, ${connected} connected` : ''}`;
   return (
     <Page whole top={top} scrolls={false}>
-      <LineAboveList text={text} note="CPU, last 24 hours" beside={beside} />
+      {needsTailscale && !searching ? (
+        <StatusLine color="warningFill" text="Tailscale is off" action="Turn on" onPress={openTailscale} />
+      ) : (
+        <LineAboveList text={text} note="CPU, last 24 hours" beside={beside} />
+      )}
       {many && !searching ? <TagChips machines={machines} tag={tagged} onChange={setTag} top={0} bottom={12} /> : null}
       {asked ? (
         <StillRunning
@@ -288,11 +295,9 @@ function LargeRow({
       heat={at.heat}
       words={at.words}
       todo={
+        // What to check when one is offline is on its own page, or it would stand here once for each.
         at.problem
-          ? {
-              text: at.problem,
-              action: at.state === 'refused' ? { label: 'Pair again', onPress: () => router.push('/add') } : undefined,
-            }
+          ? { text: at.problem, action: { label: 'Pair again', onPress: () => router.push('/add') } }
           : undefined
       }
       alert={at.alert && { ...at.alert, text: said?.message, since: at.front && since(at.front.since, now) }}

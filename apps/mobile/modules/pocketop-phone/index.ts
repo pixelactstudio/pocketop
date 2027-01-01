@@ -69,6 +69,8 @@ type Events = {
   onIgnored: () => void;
   /** `isLocked()` is another one. */
   onLock: () => void;
+  /** The network of the phone changed, and with it maybe `hasTailscale()`. */
+  onNetwork: () => void;
   /** `updating()` says something else. */
   onUpdate: () => void;
 };
@@ -136,6 +138,11 @@ declare class PocketopPhone extends NativeModule<Events> {
   lockShown(): Promise<void>;
   /** Asks for the fingerprint, the face or the lock of the phone. */
   unlock(title: string): Promise<boolean>;
+
+  /** Tailscale is connected on this phone, and this app goes through it. */
+  hasTailscale(): boolean;
+  /** Opens the Tailscale app, or the page to get it. */
+  openTailscale(): void;
 
   /** Android lets this app install apps. */
   canInstall(): boolean;

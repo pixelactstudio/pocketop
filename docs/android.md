@@ -226,8 +226,11 @@ revoke it on each machine, as below.
 
 ## When it does not connect
 
-Open the machine. The app shows which addresses it has tried and what came back, when it tries again,
-and what to check. **Try now** does not wait for that.
+When Tailscale is off on the phone and a machine waits for it, the line above the list says so. Tap it
+to open the Tailscale app. The machines connect as soon as Tailscale is on.
+
+Otherwise open the machine. The app shows which addresses it has tried and what came back, when it tries
+again, and what to check. **Try now** does not wait for that.
 
 | The app says | Do this |
 |---|---|

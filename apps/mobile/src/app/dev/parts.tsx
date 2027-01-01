@@ -158,6 +158,7 @@ function Machines() {
       }
     >
       <StatusLine color="accent" text="A new version is out" action="Update" onPress={nothing} onClose={nothing} near />
+      <StatusLine color="warningFill" text="Tailscale is off" action="Turn on" onPress={nothing} />
       <LineAboveList text="5 machines" note="CPU, last 24 hours" />
       <Sheet>
         <View>
