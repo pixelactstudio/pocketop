@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -46,6 +48,9 @@ internal object Updater {
   /** The dialog of Android, until it is answered. */
   private var question: Intent? = null
 
+  /** How far Android was when it asked. It only goes on after a yes. */
+  private var asked = 0f
+
   /** Whose answers count. In a new process that of any session, and 0 while there is none yet. */
   private var session: Int? = null
 
@@ -76,6 +81,7 @@ internal object Updater {
         Messages.showUpdate(context, "Downloading Pocketop $version", null, if (total > 0) (done * 100 / total).toInt() else -1)
       "installing" -> Messages.showUpdate(context, "Preparing Pocketop $version", null, -1)
       "confirm" -> Messages.showUpdate(context, "Pocketop $version is ready", "Tap to install it.")
+      "confirmed" -> Messages.hideUpdate(context)
       // Whoever has cancelled it knows that.
       else -> if (problem == null || problem == "cancelled") {
         Messages.hideUpdate(context)
@@ -88,12 +94,38 @@ internal object Updater {
 
   @Synchronized
   fun ended(context: Context, problem: String?) {
+    // Whoever cancelled may try again, and does not have to download it again for that.
+    if (problem != "cancelled") clear(context)
     val prefs = Prefs(context)
     prefs.update = if (problem == null) null else prefs.update?.copy(problem = problem)
     to(context, "idle", problem = problem)
   }
 
-  fun asks(context: Context, question: Intent) = to(context, "confirm", question = question)
+  @Synchronized
+  fun asks(context: Context, question: Intent, id: Int) {
+    asked = context.packageManager.packageInstaller.getSessionInfo(id)?.progress ?: 0f
+    to(context, "confirm", question = question)
+  }
+
+  /** Android says nothing when the person agrees, but then its installation moves on. */
+  private class Progress(private val context: Context, private val id: Int) : PackageInstaller.SessionCallback() {
+    override fun onProgressChanged(sessionId: Int, progress: Float) {
+      if (sessionId == id) moved(context, id, progress)
+    }
+
+    override fun onFinished(sessionId: Int, success: Boolean) {
+      if (sessionId == id) context.packageManager.packageInstaller.unregisterSessionCallback(this)
+    }
+
+    override fun onCreated(sessionId: Int) = Unit
+    override fun onBadgingChanged(sessionId: Int) = Unit
+    override fun onActiveChanged(sessionId: Int, active: Boolean) = Unit
+  }
+
+  @Synchronized
+  private fun moved(context: Context, id: Int, progress: Float) {
+    if (session == id && step == "confirm" && progress > asked) to(context, "confirmed")
+  }
 
   /**
    * At the start of the process. Android ends the app to install its update, and can also end it
@@ -101,9 +133,10 @@ internal object Updater {
    */
   @Synchronized
   fun resume(context: Context) {
-    clear(context)
     val prefs = Prefs(context)
-    val last = prefs.update ?: return
+    val last = prefs.update
+    if (last?.problem != "cancelled" || last.from != installed(context)) clear(context)
+    if (last == null) return
     val installed = installed(context)
     if (last.from != installed) {
       prefs.update = null
@@ -170,8 +203,6 @@ internal object Updater {
         Log.w("Pocketop", "update", failed)
         "failed"
       }
-      // Android has its own copy by now. Before the next try can begin.
-      clear(context)
       if (problem != null) ended(context, problem)
     }
   }
@@ -182,11 +213,18 @@ internal object Updater {
     val sum = Release.sumOf(sums, APK) ?: throw Release.Failed("missing")
 
     val apk = File(folder, APK)
+    // Still there after a cancelled update. All nightly builds have the same name, so the sum decides.
+    if (!apk.exists() || Release.sha256(apk) != sum) fetch(context, version, apk, sum)
+    to(context, "installing")
+    install(context, apk)
+  }
+
+  private fun fetch(context: Context, version: String, apk: File, sum: String) {
     val digest = MessageDigest.getInstance("SHA-256")
     get("$RELEASES/${Release.tagOf(version)}/$APK") { input, length ->
       if (length > Release.MOST_BYTES) throw Release.Failed("failed")
       // The file, and the copy of it that Android makes to install it.
-      if (folder.usableSpace < 2 * length) throw Release.Failed("space")
+      if (apk.parentFile!!.usableSpace < 2 * length) throw Release.Failed("space")
       apk.outputStream().use { output ->
         val buffer = ByteArray(64 * 1024)
         var done = 0L
@@ -208,9 +246,7 @@ internal object Updater {
         }
       }
     }
-    if (digest.digest().joinToString("") { "%02x".format(it) } != sum) throw Release.Failed("checksum")
-    to(context, "installing")
-    install(context, apk)
+    if (Release.hex(digest) != sum) throw Release.Failed("checksum")
   }
 
   /** Over HTTPS only: Java does not follow a redirect to another protocol. */
@@ -243,6 +279,7 @@ internal object Updater {
     }
     val id = installer.createSession(params)
     synchronized(this) { session = id }
+    installer.registerSessionCallback(Progress(context, id), Handler(Looper.getMainLooper()))
     try {
       installer.openSession(id).use { session ->
         session.openWrite(APK, 0, apk.length()).use { output ->
@@ -292,11 +329,12 @@ class UpdateReceiver : BroadcastReceiver() {
     // The new version is there. The start of the process, which this was for, has said so.
     if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) return
     // One that was abandoned for a new update answers as well.
-    if (!Updater.isOurs(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))) return
+    val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+    if (!Updater.isOurs(id)) return
     val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
     if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
       val question = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-      if (question != null) Updater.asks(context, question) else Updater.ended(context, "failed")
+      if (question != null) Updater.asks(context, question, id) else Updater.ended(context, "failed")
     } else {
       Updater.ended(context, Release.problemOf(status))
     }
@@ -322,6 +360,14 @@ internal object Release {
     Regex("""([0-9a-fA-F]{64}) [ *](.+)""").matchEntire(line.trimEnd())
       ?.takeIf { it.groupValues[2] == file }
       ?.groupValues?.get(1)?.lowercase()
+  }
+
+  fun hex(digest: MessageDigest): String = digest.digest().joinToString("") { "%02x".format(it) }
+
+  fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.forEachBlock { bytes, length -> digest.update(bytes, 0, length) }
+    return hex(digest)
   }
 
   fun read(input: InputStream, most: Int): String {
