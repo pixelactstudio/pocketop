@@ -1,4 +1,5 @@
-//! The log of the system: the journal on Linux, the event log on Windows.
+//! The log of the system: the journal on Linux, the event log on Windows, the unified log on
+//! macOS.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -40,19 +41,27 @@ wire! {
 /// More lines than anyone reads, and few enough to keep in memory.
 const MOST_LINES: usize = 10_000;
 /// What is kept of one text while the journal is read. A search looks at this much.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(unix, test))]
 const LONGEST_READ: usize = 16 * 1024;
 /// How often to look whether somebody still waits for the answer.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 const LOOK: Duration = Duration::from_millis(50);
 const TOO_LONG: &str = "This takes too long. Choose a shorter time.";
 /// What was found so far is an answer, but nothing at all could be mistaken for "there is nothing".
-#[cfg(any(target_os = "linux", windows, test))]
 const NOT_FOUND_YET: &str = "Nothing found in the newest lines, and the log is too long to search \
      all of it. Choose a service or a level.";
 #[cfg(target_os = "linux")]
 const ONLY_OWN: &str = "You may only read your own log. To see the rest, run `sudo usermod -aG \
      systemd-journal $USER` and log in again.";
+#[cfg(target_os = "macos")]
+const ONLY_OWN: &str = "Only an administrator of this Mac may read its log.";
+/// What the program that reads the log says when it may not read all of it.
+#[cfg(unix)]
+const REFUSALS: &[&str] = if cfg!(target_os = "linux") {
+    &["not seeing messages from other", "insufficient permissions"]
+} else {
+    &["not permitted", "Must be admin"]
+};
 
 /// For the user who asks, with everything that the user may see.
 const OWN: Reader = Reader {
@@ -185,7 +194,6 @@ fn is_between(query: &LogQuery, time: i64) -> bool {
 }
 
 /// Takes the lines that a query asks for, the newest first.
-#[cfg(any(target_os = "linux", windows, test))]
 struct Collected<'a> {
     reader: &'a Reader<'a>,
     query: &'a LogQuery,
@@ -196,7 +204,6 @@ struct Collected<'a> {
     bytes: usize,
 }
 
-#[cfg(any(target_os = "linux", windows, test))]
 impl<'a> Collected<'a> {
     fn new(reader: &'a Reader, query: &'a LogQuery, limit: usize) -> Self {
         let search = query.search.as_ref().filter(|search| !search.is_empty());
@@ -291,10 +298,11 @@ fn count_lines(
     Ok(end.in_time)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 struct End {
     in_time: bool,
     /// The lines of others are missing, because this user may not read them.
+    #[cfg_attr(target_os = "macos", allow(dead_code, reason = "there it is an error"))]
     is_partial: bool,
 }
 
@@ -325,7 +333,7 @@ fn journal(query: &LogQuery, fields: &str) -> std::process::Command {
 }
 
 /// Passes on every line that a program prints, until `each` has enough.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn lines_of(
     mut command: std::process::Command,
     reader: &Reader,
@@ -343,7 +351,10 @@ fn lines_of(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| "This system has no journal to read, because journalctl is missing.")?;
+        .map_err(|_| {
+            let name = command.get_program().to_string_lossy();
+            format!("This system has no log to read, because {name} is missing.")
+        })?;
     let (output, errors) = (child.stdout.take(), child.stderr.take());
 
     let deadline = Instant::now() + reader.patience;
@@ -384,9 +395,7 @@ fn lines_of(
     let status = child.wait().map_err(|error| error.to_string())?;
     let result = result?;
 
-    let is_partial = ["not seeing messages from other", "insufficient permissions"]
-        .iter()
-        .any(|reason| text.contains(reason));
+    let is_partial = REFUSALS.iter().any(|reason| text.contains(reason));
     if let Some(advice) = reader.advice.filter(|_| is_partial) {
         return Err(advice.into());
     }
@@ -394,8 +403,8 @@ fn lines_of(
         if is_partial {
             return Err(ONLY_OWN.into());
         }
-        let reason = text.lines().next().unwrap_or("journalctl gave no reason");
-        return Err(format!("The journal could not be read: {reason}"));
+        let reason = text.lines().next().unwrap_or("there is no reason given");
+        return Err(format!("The log could not be read: {reason}"));
     }
     Ok(End {
         in_time: result != Err(RecvTimeoutError::Timeout),
@@ -405,7 +414,7 @@ fn lines_of(
 
 /// Reads the next line of JSON into `line`. Of a very long text, or list of bytes, only the start
 /// is kept, so that the line stays small whatever a program writes. False at the end.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(unix, test))]
 fn read_line(input: &mut impl std::io::BufRead, line: &mut Vec<u8>) -> std::io::Result<bool> {
     use std::io::{BufRead, Read};
 
@@ -436,7 +445,7 @@ fn read_line(input: &mut impl std::io::BufRead, line: &mut Vec<u8>) -> std::io::
 }
 
 /// Where in the JSON of a long line we are.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(unix, test))]
 #[derive(Default)]
 struct Cut {
     in_text: bool,
@@ -447,7 +456,7 @@ struct Cut {
     skips: bool,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(unix, test))]
 impl Cut {
     fn add(&mut self, byte: u8, line: &mut Vec<u8>) {
         if self.in_text {
@@ -556,7 +565,6 @@ fn field_text(value: &serde_json::Value) -> Option<String> {
 }
 
 /// Without colours and other commands to a terminal. Anybody can write to the log.
-#[cfg(any(target_os = "linux", windows, test))]
 fn plain(message: &str) -> String {
     let mut text = String::with_capacity(message.len());
     let mut letters = message.trim_end().chars().peekable();
@@ -622,17 +630,22 @@ fn read(reader: &Reader, query: &LogQuery, limit: usize) -> Result<Vec<LogLine>,
     if lines.is_empty() && from > i64::MIN {
         return Err(NOT_FOUND_YET.into());
     }
+    // Each channel can have as much as both may have.
+    keep_newest(&mut lines, limit, reader.most_bytes);
+    Ok(lines)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn keep_newest(lines: &mut Vec<LogLine>, limit: usize, most_bytes: usize) {
     lines.sort_by_key(|line| line.time);
     lines.drain(..lines.len().saturating_sub(limit));
-    // Each channel can have as much as both may have.
     let mut bytes = 0;
     let fits = lines.iter().rev().take_while(|line| {
         bytes += serde_json::to_string(line).map_or(0, |text| text.len() + 1);
-        bytes <= reader.most_bytes
+        bytes <= most_bytes
     });
     let fits = fits.count();
     lines.drain(..lines.len() - fits);
-    Ok(lines)
 }
 
 #[cfg(windows)]
@@ -954,18 +967,131 @@ pub(crate) mod event_log {
     }
 }
 
+/// `log` only reads forwards, and a Mac writes thousands of lines a minute. So this looks at the last
+/// seconds, and then at longer and longer times before them, until there are enough lines.
 #[cfg(target_os = "macos")]
-fn read(_: &Reader, _: &LogQuery, _: usize) -> Result<Vec<LogLine>, String> {
-    Err("Reading the log does not work on macOS yet.".into())
+fn read(reader: &Reader, query: &LogQuery, limit: usize) -> Result<Vec<LogLine>, String> {
+    use std::time::Instant;
+
+    /// What the first look is at.
+    const FIRST: i64 = 10_000;
+    /// The system keeps less than this.
+    const OLDEST: i64 = 60 * 24 * 60 * MINUTE;
+
+    let Some(filter) = log_filter(query) else {
+        return Ok(Vec::new());
+    };
+    let deadline = Instant::now() + reader.patience;
+    let now = crate::now();
+    // Without the moments themselves, as everywhere.
+    let mut to = query.before.unwrap_or(i64::MAX).min(now + 1000);
+    let oldest = query.after.unwrap_or(i64::MIN).max(now - OLDEST);
+    let (mut lines, mut span) = (Vec::new(), FIRST);
+    while lines.len() < limit && to > oldest {
+        let from = (to - span).max(oldest);
+        // All that match are needed here, because the newest come last.
+        let all = Reader {
+            patience: deadline.saturating_duration_since(Instant::now()),
+            most_bytes: usize::MAX,
+            ..*reader
+        };
+        let part = LogQuery {
+            after: Some(from),
+            before: Some(to),
+            ..query.clone()
+        };
+        let mut found = Collected::new(&all, &part, usize::MAX);
+        let end = lines_of(log_show(from, to, &filter), &all, |line| {
+            if let Some(line) = parse_log_line(line) {
+                found.add(line);
+            }
+            if found.lines.len() >= 2 * limit {
+                found.lines.drain(..limit);
+            }
+            true
+        })?;
+        if !end.in_time || !(reader.is_wanted)() {
+            // The newest of this part were not read yet, so there would be a hole.
+            if lines.is_empty() {
+                return Err(NOT_FOUND_YET.into());
+            }
+            break;
+        }
+        lines.append(&mut found.lines);
+        // What is at this moment itself belongs to the next part.
+        to = from + 1;
+        if from == oldest {
+            break;
+        }
+        span *= 6;
+    }
+    keep_newest(&mut lines, limit, reader.most_bytes);
+    Ok(lines)
 }
 
+/// Counting takes as long as reading, which for an hour would be minutes.
 #[cfg(target_os = "macos")]
 fn count_lines(
     _: &Reader,
     _: &LogQuery,
     _: &mut (dyn FnMut(i64, Severity) + Send),
 ) -> Result<bool, String> {
-    Err("Reading the log does not work on macOS yet.".into())
+    Err("A Mac writes too many lines to count them.".into())
+}
+
+/// What `log` itself leaves out. The search is not part of it, because it must only see what may be
+/// shown. Nothing when there is no such service.
+#[cfg(target_os = "macos")]
+fn log_filter(query: &LogQuery) -> Option<String> {
+    let mut filter = "eventType == logEvent".to_owned();
+    match query.severity {
+        Some(Severity::Critical) => filter.push_str(" AND messageType == fault"),
+        Some(Severity::Warning) => filter.push_str(" AND messageType >= error"),
+        Some(Severity::Info) | None => {}
+    }
+    if let Some(service) = &query.service {
+        let program = crate::services_macos::program(service)?;
+        filter.push_str(&format!(" AND process == \"{program}\""));
+    }
+    Some(filter)
+}
+
+#[cfg(target_os = "macos")]
+fn log_show(from: i64, to: i64, filter: &str) -> std::process::Command {
+    // One argument each, and every value behind the name of its option.
+    let mut command = std::process::Command::new("/usr/bin/log");
+    command
+        .args(["show", "--style", "ndjson"])
+        .args(["--start", &format!("@{}", from.div_euclid(1000))])
+        .args(["--end", &format!("@{}", to.div_euclid(1000) + 1)])
+        .args(["--predicate", filter]);
+    command
+}
+
+/// Every line is one JSON object. The last one only says how many there were.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn parse_log_line(line: &[u8]) -> Option<LogLine> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Fields {
+        timestamp: String,
+        message_type: Option<String>,
+        event_message: Option<String>,
+        process_image_path: Option<String>,
+    }
+    let fields: Fields = serde_json::from_slice(line).ok()?;
+    let program = fields.process_image_path.unwrap_or_default();
+    let program = program.rsplit('/').next().filter(|name| !name.is_empty());
+    Some(LogLine {
+        time: crate::crashes_macos::time(&fields.timestamp)?,
+        severity: match fields.message_type.as_deref() {
+            Some("Fault") => Severity::Critical,
+            Some("Error") => Severity::Warning,
+            _ => Severity::Info,
+        },
+        source: program.unwrap_or("unknown").to_owned(),
+        message: plain(&fields.event_message.unwrap_or_default()),
+    })
 }
 
 #[cfg(test)]
@@ -981,6 +1107,60 @@ mod tests {
         assert_eq!(plain("\x1b]0;title\x07x"), "]0;titlex");
         assert_eq!(plain("\x1b[31"), "");
         assert_eq!(plain("é\u{9b}"), "é");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_a_line_of_the_log_of_a_mac() {
+        let line = br#"{"timezoneName":"","messageType":"Error","eventType":"logEvent",
+            "source":null,"userID":0,"timestamp":"2027-01-01 13:04:31.936912+0000",
+            "eventMessage":"no answer","processImagePath":"\/usr\/sbin\/mDNSResponder"}"#;
+        let line = parse_log_line(line).unwrap();
+        assert_eq!(line.time, 1_798_808_671_936);
+        assert_eq!(
+            (line.severity, &*line.source),
+            (Severity::Warning, "mDNSResponder")
+        );
+        assert_eq!(line.message, "no answer");
+        assert_eq!(parse_log_line(br#"{"count":219464,"finished":1}"#), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs an administrator, and a log that somebody writes to"]
+    fn reads_the_newest_lines_of_a_mac() {
+        let started = std::time::Instant::now();
+        let query = LogQuery {
+            limit: 200,
+            ..LogQuery::default()
+        };
+        let lines = logs(&query).unwrap();
+        println!("{} lines in {:?}", lines.len(), started.elapsed());
+        assert_eq!(lines.len(), 200);
+        assert!(lines.is_sorted_by_key(|line| line.time));
+        assert!(crate::now() - lines[199].time < 60_000);
+        let worse = logs(&LogQuery {
+            severity: Some(Severity::Critical),
+            ..query.clone()
+        });
+        let worse = worse.unwrap();
+        println!("{} faults, {:?}", worse.len(), started.elapsed());
+        assert!(worse.iter().all(|line| line.severity == Severity::Critical));
+        // Only those before, without the moment itself.
+        let middle = lines[100].time;
+        let before = logs(&LogQuery {
+            before: Some(middle),
+            ..query.clone()
+        });
+        assert!(before.unwrap().iter().all(|line| line.time < middle));
+        let service = logs(&LogQuery {
+            service: Some("com.openssh.sshd".into()),
+            limit: 5,
+            after: Some(crate::now() - 600_000),
+            ..query
+        });
+        println!("{service:?}, {:?}", started.elapsed());
+        service.unwrap();
     }
 
     #[test]

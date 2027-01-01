@@ -158,6 +158,28 @@ pub(crate) fn restart(name: &str) -> Result<(), String> {
     Err(format!("There is no service {name}."))
 }
 
+/// The name of the program that a job runs, as the log calls it. Nothing when there is no such job.
+#[cfg(target_os = "macos")]
+pub(crate) fn program(name: &str) -> Option<String> {
+    let jobs = domains()
+        .into_iter()
+        .map(|domain| format!("{domain}/{name}"));
+    jobs.filter_map(|job| launchctl(&["print", &job]).ok())
+        .find_map(|text| program_of(&text).map(str::to_owned))
+}
+
+/// From a line such as `program = /usr/libexec/sshd-keygen-wrapper`. Nothing for a name that could
+/// end the text it is put into.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn program_of(text: &str) -> Option<&str> {
+    let path = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("program = "))?;
+    path.rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty() && !name.contains(['"', '\\']))
+}
+
 fn explain(target: &str, name: &str, error: &str) -> String {
     if error.contains("not permitted") || error.contains("not privileged") {
         format!(
@@ -200,6 +222,10 @@ mod tests {
             ]
         );
         assert!(jobs("").is_empty());
+
+        let job = "a = {\n\tstate = running\n\n\tprogram = /opt/some app/bin/server\n}";
+        assert_eq!(program_of(job), Some("server"));
+        assert_eq!(program_of("\tprogram = /a\" OR \"b"), None);
     }
 
     #[cfg(target_os = "macos")]

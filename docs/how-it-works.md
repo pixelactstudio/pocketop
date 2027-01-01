@@ -175,6 +175,11 @@ them run for a moment when something needs them. One that is not running and who
 counts as failed. Network use per process is from `nettop`, which comes with the system. The agent starts it for a
 moment at each reading.
 
+The log of a Mac is from `log show`, which only administrators may use. It reads forwards only, and a Mac writes
+thousands of lines a minute, so the agent looks at the last ten seconds first and then further and further back. With
+a service, that can take long, and then there are only the lines that were found in time. What Apple calls an error is
+a warning here, because there are many of them every minute, and a fault is critical. Lines are not counted by minute.
+
 Some work is left out on purpose:
 
 - On Linux, the files that are read again and again stay open, because the way to a file costs more than
