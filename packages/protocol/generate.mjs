@@ -1,32 +1,36 @@
 // Writes src/ from the Rust types, and all of them together for `pocketop face new` and
-// docs/api.md. With --check, fails when that changes something.
+// docs/api.md. With --check, changes nothing and fails when that would change something.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const src = new URL("src/", import.meta.url);
-const read = () =>
+const src = fileURLToPath(new URL("src/", import.meta.url));
+const read = (folder) =>
   new Map(
-    readdirSync(src)
+    readdirSync(folder)
       .sort()
-      .map((name) => [name, readFileSync(new URL(name, src), "utf8")]),
+      .map((name) => [name, readFileSync(join(folder, name), "utf8")]),
   );
 
-const before = read();
-for (const name of before.keys()) rmSync(new URL(name, src));
+const before = read(src);
+// Not in src/, which `pnpm lint` reads at the same time.
+const made = mkdtempSync(join(tmpdir(), "pocketop-types-"));
+let after;
 try {
   execFileSync("cargo", ["test", "-q", "-p", "pocketop-core", "--lib", "--features", "ts", "export_bindings"], {
     cwd: new URL("../../apps/agent/", import.meta.url),
+    env: { ...process.env, TS_RS_EXPORT_DIR: made },
     stdio: ["ignore", "ignore", "inherit"],
   });
-} catch (error) {
-  // The Rust code does not compile. That is no reason to lose the types.
-  for (const [name, text] of before) writeFileSync(new URL(name, src), text);
-  throw error;
+  after = read(made);
+} finally {
+  rmSync(made, { recursive: true });
 }
-const index = [...read().keys()]
+const index = [...after.keys()]
   .map((name) => `export type * from "./${name.replace(/\.ts$/, "")}";\n`)
   .join("");
-writeFileSync(new URL("index.ts", src), index);
 
 // One member per line, because people read this one. ts-rs only writes objects, lists, unions, texts
 // and comments, so this is enough.
@@ -72,8 +76,7 @@ function format(type) {
   return `${about}${lines};`;
 }
 
-const types = [...read()]
-  .filter(([name]) => name !== "index.ts")
+const types = [...after]
   .map(([, text]) => format(text.replace(/^(\/\/|import ).*\n/gm, "").trim()))
   .join("\n\n");
 const starter = new URL("../../apps/agent/crates/cli/starter/protocol.d.ts", import.meta.url);
@@ -91,19 +94,21 @@ ${types}
   [docs, (text) => `${text.split(heading)[0]}${heading}\n\`\`\`ts\n${types}\n\`\`\`\n`],
 ].map(([file, make]) => {
   const old = readFileSync(file, "utf8");
-  const text = make(old);
-  writeFileSync(file, text);
-  return [file.pathname.split("/").at(-1), old === text];
+  return [file, old, make(old)];
 });
+after.set("index.ts", index);
 
 if (process.argv.includes("--check")) {
-  const after = read();
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
     (name) => before.get(name) !== after.get(name),
   );
-  changed.push(...copies.filter(([, isSame]) => !isSame).map(([name]) => name));
+  changed.push(...copies.filter(([, old, text]) => old !== text).map(([file]) => file.pathname.split("/").at(-1)));
   if (changed.length > 0) {
     console.error(`out of date: ${changed.join(", ")}`);
     process.exit(1);
   }
+} else {
+  for (const name of before.keys()) if (!after.has(name)) rmSync(join(src, name));
+  for (const [name, text] of after) writeFileSync(join(src, name), text);
+  for (const [file, , text] of copies) writeFileSync(file, text);
 }
