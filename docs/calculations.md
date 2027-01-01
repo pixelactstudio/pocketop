@@ -32,9 +32,10 @@ them from 1%.
 
 On Windows, Task Manager can show another total, because it weighs each core by its clock speed.
 
-**Clock speed**, only on Linux, is the mean of the cores that are switched on, from
+**Clock speed**, not on macOS, is the mean of the cores that are switched on. On Linux it is from
 `cpufreq/scaling_cur_freq` of each core, or from `/proc/cpuinfo` where there is no such file, as in
-most virtual machines. A processor changes it many times a second, so it is what it was at that
+most virtual machines. On Windows it is the base speed times the counter `% Processor Performance`, as
+in Task Manager. A processor changes it many times a second, so it is what it was at that
 moment. It is only read while somebody watches, and is not kept in the history.
 
 **A process**, in percent of one core. One that keeps three cores busy has 300%:
@@ -121,8 +122,9 @@ programs cannot have it. `df` leaves it out of the percentage, so it can show a 
   programs read and write in each dataset, also when it comes from memory.
 - Network drives, images such as snaps, and file systems in memory are left out.
 - A disk that was just attached starts at zero, although its counter has everything since the start.
-- **Busy**, only on Linux, is the time in which the disk had at least one thing to do, from
-  `/proc/diskstats`, as `iostat` shows it in `%util`. For Btrfs on several disks it is that of the
+- **Busy**, not on macOS, is the time in which the disk had at least one thing to do. On Linux it is from
+  `/proc/diskstats`, as `iostat` shows it in `%util`. On Windows it is the time in which the volume was
+  not idle. For Btrfs on several disks it is that of the
   busiest one. A fast disk can do much more than one thing at once, so 100% does not have to mean that
   it cannot do more.
 - **Inodes**, only on Linux: a file system such as ext4 can name a fixed number of files, and is full
@@ -150,7 +152,7 @@ errors and bad sectors the sum.
 | | What it takes |
 |---|---|
 | Linux | [UDisks2](https://storaged.org/doc/udisks2-api/latest/) must be running, and for NVMe drives it must be 2.10 or newer, which Debian 12 does not have. Most desktops have it, many servers do not: `sudo apt install udisks2` or `sudo dnf install udisks2` |
-| Windows | Only NVMe drives. For others, Windows wants an administrator |
+| Windows | Nothing for NVMe drives. SATA drives tell it if their driver passes the question on. Most USB cases and RAID cards do not |
 | macOS | Not there |
 
 UDisks2 reads the drives every ten minutes, and leaves those alone that sleep. Pocketop asks it for what it

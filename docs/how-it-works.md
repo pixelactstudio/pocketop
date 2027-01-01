@@ -150,10 +150,10 @@ message is sent.
 | CPU, memory | `/proc/stat`, `/proc/meminfo` | System counters |
 | Processes | A list that a small program writes in the kernel, and `/proc/<pid>` | Process list |
 | Disks | `/proc/mounts`, `/proc/diskstats`, `statvfs` | Volumes and their counters |
-| Health of disks | What UDisks2 has, over the system bus. Without UDisks2 it is not known | The health log of NVMe drives |
+| Health of disks | What UDisks2 has, over the system bus. Without UDisks2 it is not known | The health log of NVMe drives, and the SMART data of SATA drives |
 | Network | Counters of all interfaces, over netlink | Counters of each interface |
 | Network per process | eBPF programs in the kernel | Events of `Microsoft-Windows-Kernel-Network` |
-| How programs end | An eBPF program in the kernel | |
+| How programs end | An eBPF program in the kernel | Only crashes, from the event log |
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
 | Services | systemd, over the system bus. Without a bus, `systemctl` | Service control manager |
@@ -229,6 +229,11 @@ Good to know:
   Linux 6.16 for all but scripts.
 - The service and the container are only known with cgroup v2, which all current distributions use.
 - Without the rights for eBPF, all else works as before, only without these events and exact times.
+
+On Windows, the agent reads its event log instead: the events `1000` of `Application Error` and `1002` of
+`Application Hang`, which Windows writes for each program that crashed, or that was closed because it did not answer.
+The event says what the program did, and nothing about its service. The exact end of other programs is not known there.
+Windows ends no program because memory ran out. It refuses to give more, and the program can crash from that.
 
 ## Network use per process
 

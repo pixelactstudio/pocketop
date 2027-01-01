@@ -137,7 +137,7 @@ wire! {
         /// Bytes per second.
         pub read_rate: f64,
         pub write_rate: f64,
-        /// Percent of the time in which the disk had something to do. Only on Linux.
+        /// Percent of the time in which the disk had something to do. Not on macOS.
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         pub busy: Option<f32>,
         /// Percent used of the files that the file system can hold. Only on Linux, and not

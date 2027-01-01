@@ -86,7 +86,7 @@ themes and views. These are the ones to know:
 | `t` | Processes as a tree or as a list, or on the overview by program |
 | `p` `l` | Processes of a service, logs of the service of a process |
 | `x` | End a process. A dialog asks first: `y` asks it to end, `f` forces it |
-| `n` | Change the priority of a process, on Linux and macOS |
+| `n` | Change the priority of a process |
 | `z` | Pause the display, and continue it |
 | `+` `-` | Change the lists of processes less often, or more often |
 | `R` | Restart a service. A dialog asks first |
@@ -106,10 +106,11 @@ phone or the [page in the browser](web.md).
 
 On Linux and macOS, `n` changes the priority of a process: its nice value, from -20 to 19. The higher
 it is, the more the process lets others go first. `←` and `→` choose, and `Enter` sets it. On Linux
-all threads of the process get it. This also only works in the terminal.
+all threads of the process get it. On Windows there are five steps instead, as in Task Manager: low,
+below normal, normal, above normal and high. This also only works in the terminal.
 
 Ending processes, sending signals, changing priorities and restarting services uses your own rights,
-never those of the agent. Without more rights you can only raise the nice value of your own processes,
+never those of the agent. Without more rights, on Linux and macOS you can only raise the nice value of your own processes,
 and not lower it again. If your rights are
 not enough, start `sudo pocketop`, or open the terminal as administrator on Windows.
 

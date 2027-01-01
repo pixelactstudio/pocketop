@@ -288,7 +288,7 @@ Values of one or more metrics over a time, ready for a graph:
 | `swap.used_percent` | 0 to 100 | |
 | `disk.used_percent`, `disk.free_bytes` | 0 to 100, bytes | Where it is mounted |
 | `disk.read_rate`, `disk.write_rate` | Bytes per second | Where it is mounted |
-| `disk.busy_percent` | 0 to 100: the time in which the disk had something to do. Only on Linux | Where it is mounted |
+| `disk.busy_percent` | 0 to 100: the time in which the disk had something to do. Not on macOS | Where it is mounted |
 | `disk.inodes_used_percent` | 0 to 100. Only on Linux, and not where the number of files has no limit | Where it is mounted |
 | `disk.failing` | 1 when a drive says that it is failing, otherwise 0. Only where the [health is known](calculations.md#disk-health) | Where it is mounted |
 | `disk.wear_percent` | How much of the life of an SSD is used. Can pass 100 | Where it is mounted |
@@ -430,8 +430,9 @@ What happened, newest first:
 For an alert, `subject` is the name of the rule, and `about` which disk, sensor, process or service it was.
 
 A `crash` is a program that ended by its own error, and `outOfMemory` one that the kernel ended because memory ran
-out. Both come only from Linux 5.11 or newer, with the severity `warning`. `subject` is the program, and `about` its
-container, or else its service, or `null`. `time` is the exact end. When a program does this again and again, one event
+out. Both have the severity `warning` and come from Linux 5.11 or newer. Windows has only `crash`, also for a program
+that was closed because it did not answer. `subject` is the program, and `about` its container, or else its service, or
+`null`, as always on Windows. `time` is the exact end. When a program does this again and again, one event
 stands for many: the `message` has the number, and `time` is the last one.
 
 ```json
@@ -964,7 +965,7 @@ export type Cpu = {
   load: [number, number, number] | null;
   /** What the processor draws, where it says so. */
   watts: number | null;
-  /** Mean of the cores that are switched on. Only on Linux, and only read for a screen. */
+  /** Mean of the cores that are switched on. Not on macOS, and only read for a screen. */
   clockMhz?: number | null;
   /**
    * Percent of the time in which the cores had nothing to do but wait for a disk. Only
@@ -1029,7 +1030,7 @@ export type Disk = {
   /** Bytes per second. */
   readRate: number;
   writeRate: number;
-  /** Percent of the time in which the disk had something to do. Only on Linux. */
+  /** Percent of the time in which the disk had something to do. Not on macOS. */
   busy?: number | null;
   /**
    * Percent used of the files that the file system can hold. Only on Linux, and not

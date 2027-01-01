@@ -212,7 +212,7 @@ pocketop telemetry off
 | Temperatures | yes | NVMe drives, and around the processor on most laptops | yes |
 | Battery | yes | yes | no |
 | Network use per process | yes, Linux 5.11 or newer, on ARM 6.4 | yes | no |
-| Programs that crash or run out of memory | yes, Linux 5.11 or newer | no | no |
+| Programs that crash | yes, Linux 5.11 or newer | yes | no |
 
 [docs/platforms.md](docs/platforms.md) has the whole list, with where everything is on each system.
 

@@ -18,7 +18,7 @@ load: [number, number, number] | null,
  */
 watts: number | null, 
 /**
- * Mean of the cores that are switched on. Only on Linux, and only read for a screen.
+ * Mean of the cores that are switched on. Not on macOS, and only read for a screen.
  */
 clockMhz?: number | null, 
 /**
