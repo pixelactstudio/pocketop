@@ -25,18 +25,11 @@ pub use system::PROVIDER;
 #[cfg(any(windows, test))]
 mod windows_events;
 
-#[cfg(not(any(target_os = "linux", windows)))]
-mod system {
-    pub struct Meter;
-
-    impl Meter {
-        pub fn start() -> Result<Self, String> {
-            Err("Network use per process is not available on this system.".into())
-        }
-
-        pub fn read(&mut self, _: &mut super::Totals) {}
-    }
-}
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 /// How many addresses are kept apart between two readings.
 const ADDRESSES: usize = 4096;
@@ -68,7 +61,7 @@ pub struct Meter(system::Meter);
 
 impl Meter {
     /// Takes up to a few seconds. On Linux it needs CAP_BPF and CAP_PERFMON, on Windows the rights
-    /// of an administrator, or what the installer gives to the service.
+    /// of an administrator, or what the installer gives to the service, on macOS none.
     pub fn start() -> Result<Self, Unavailable> {
         system::Meter::start().map(Self).map_err(Unavailable)
     }
@@ -88,7 +81,6 @@ struct Totals(HashMap<(u32, Option<IpAddr>), (u64, u64)>);
 
 impl Totals {
     /// The unspecified address stands for an unknown one.
-    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     fn add(&mut self, pid: u32, address: IpAddr, down: u64, up: u64) {
         let address = address.to_canonical();
         if address.is_loopback() || (down == 0 && up == 0) {

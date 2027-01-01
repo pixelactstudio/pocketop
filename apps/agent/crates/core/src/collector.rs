@@ -50,6 +50,8 @@ pub struct Collector {
     libre_hardware: crate::libre_hardware::LibreHardware,
     #[cfg(windows)]
     crashes: crate::crashes::Crashes,
+    #[cfg(target_os = "macos")]
+    crashes: crate::crashes_macos::Crashes,
     gpus: gpu::Gpus,
     #[cfg(any(target_os = "linux", windows))]
     cpu_usage: crate::cpu::Usage,
@@ -93,7 +95,7 @@ impl Collector {
             sensors: crate::sensors::Sensors::default(),
             #[cfg(windows)]
             libre_hardware: Default::default(),
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             crashes: Default::default(),
             gpus: gpu::Gpus::default(),
             #[cfg(any(target_os = "linux", windows))]
@@ -130,7 +132,7 @@ impl Collector {
             self.ended = self.processes.take_ended();
             self.containers.name_crashes(&mut self.ended.crashes);
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if needs.processes {
             self.ended.crashes = self.crashes.take();
         }
@@ -231,7 +233,7 @@ impl Collector {
     }
 
     /// How processes ended between the last two readings of them. On Linux only with the rights for it, on
-    /// Windows only the crashes.
+    /// Windows and macOS only the crashes.
     pub fn take_ended(&mut self) -> Ended {
         std::mem::take(&mut self.ended)
     }

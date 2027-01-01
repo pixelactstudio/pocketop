@@ -180,6 +180,8 @@ percent more. Not counted for a process:
   programs that use it
 - Other protocols, such as ping
 - What the kernel sends itself, such as the outside of a VPN tunnel
+- On macOS, connections that began and ended between two readings, and what was sent between the last reading
+  and the end of a connection
 
 A process can also have much more than the interfaces show. What a program exchanges with a container on
 the same machine never leaves the machine, so no physical interface sees it. When Docker passes a

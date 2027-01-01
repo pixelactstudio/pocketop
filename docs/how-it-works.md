@@ -172,7 +172,13 @@ connections are the lists `net.inet.tcp.pcblist_n` and `net.inet.udp.pcblist_n` 
 Services are what `launchctl print` lists for the system, and for your user while you are logged in at the desktop.
 The jobs of Apple, whose names begin with `com.apple.`, are left out: there are more than four hundred, and most of
 them run for a moment when something needs them. One that is not running and whose last run ended with an error
-counts as failed.
+counts as failed. Network use per process is from `nettop`, which comes with the system. The agent starts it for a
+moment at each reading.
+
+The log of a Mac is from `log show`, which only administrators may use. It reads forwards only, and a Mac writes
+thousands of lines a minute, so the agent looks at the last ten seconds first and then further and further back. With
+a service, that can take long, and then there are only the lines that were found in time. What Apple calls an error is
+a warning here, because there are many of them every minute, and a fault is critical. Lines are not counted by minute.
 
 Some work is left out on purpose:
 
@@ -241,6 +247,10 @@ On Windows, the agent reads its event log instead: the events `1000` of `Applica
 `Application Hang`, which Windows writes for each program that crashed, or that was closed because it did not answer.
 The event says what the program did, and nothing about its service. The exact end of other programs is not known there.
 Windows ends no program because memory ran out. It refuses to give more, and the program can crash from that.
+
+On macOS, the agent looks for new crash reports in `Library/Logs/DiagnosticReports`, in your home folder and in `/`.
+The system writes them some seconds after the crash. Those in `/` are about programs of the system, and only
+administrators may read them. Programs that hang, or that the system ends because memory ran out, are not listed.
 
 ## Network use per process
 

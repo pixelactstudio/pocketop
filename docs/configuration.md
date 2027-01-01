@@ -176,7 +176,7 @@ it needs, whatever is set here. Only `traffic` also turns it off on the screens.
 |---|---|---|
 | `temperatures` | `true` | All temperature sensors and fans |
 | `gpus` | `true` | Use, memory, temperature and power of graphics cards |
-| `processes` | `true` | Every process and what it used. On Linux and Windows also programs that crash |
+| `processes` | `true` | Every process and what it used. Also programs that crash |
 | `traffic` | `true` | Network use per process and remote address. Needs `processes` too |
 | `services` | `true` | Services that start, stop or fail |
 | `ports` | `true` | Ports that open or close |
