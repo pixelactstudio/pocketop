@@ -453,7 +453,7 @@ impl Nvme {
 /// Asks the drives themselves. Windows lets every account do so for NVMe, with a handle that can
 /// neither read nor write. For SATA it wants an administrator, so their health is not known.
 #[cfg(windows)]
-mod windows {
+pub(crate) mod windows {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
     use ::windows::Win32::Foundation::HANDLE;
@@ -474,7 +474,9 @@ mod windows {
         Some(known.collect())
     }
 
-    fn open(path: &str) -> Option<OwnedHandle> {
+    pub(crate) const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x2d_1400;
+
+    pub(crate) fn open(path: &str) -> Option<OwnedHandle> {
         // SAFETY: the path outlives the call, and nobody else has the new handle.
         unsafe {
             let handle = CreateFileW(
@@ -491,7 +493,7 @@ mod windows {
     }
 
     /// Sends a question, and returns how many bytes of the answer there are.
-    fn control(
+    pub(crate) fn control(
         device: &OwnedHandle,
         code: u32,
         question: &[u32],
@@ -541,7 +543,6 @@ mod windows {
 
     /// Nothing for what is no NVMe drive.
     fn health_of(drive: u32) -> Option<DiskHealth> {
-        const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x2d_1400;
         const STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY: u32 = 50;
         const PROTOCOL_TYPE_NVME: u32 = 3;
         const NVME_DATA_TYPE_LOG_PAGE: u32 = 2;

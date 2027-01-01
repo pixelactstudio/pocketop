@@ -38,6 +38,9 @@ mod procfs;
 pub mod protocol;
 #[cfg(target_os = "linux")]
 mod sensors;
+#[cfg(windows)]
+#[path = "sensors_windows.rs"]
+mod sensors;
 mod services;
 #[cfg(windows)]
 mod swap;

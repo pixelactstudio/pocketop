@@ -136,8 +136,17 @@ pub fn utc_offset(seconds: i64) -> i64 {
     (shifted as i64 - ticks as i64) / 10_000_000
 }
 
-/// The part of the computer that a sensor of Linux belongs to. The names are those of its drivers.
+/// The part of the computer that a sensor belongs to. The names are those of the drivers of Linux, and
+/// `thermal zone` on Windows.
 pub fn part(label: &str) -> Option<&'static str> {
+    // Most laptops only have one, around the processor. Some name other places, such as `GFXZ`.
+    if let Some(zone) = label.strip_prefix("thermal zone ") {
+        return Some(match zone.get(..3) {
+            Some("GFX" | "GPU") => "GPU",
+            Some("BAT" | "CHG" | "EXT" | "LOC" | "PCH") => "Mainboard",
+            _ => "CPU",
+        });
+    }
     // A second card of the same kind has a number behind it, such as `iwlwifi_1`.
     let driver = label.split([' ', '_']).next()?;
     Some(match driver {
@@ -154,6 +163,14 @@ pub fn part(label: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zone_of_windows_is_the_processor_unless_it_says_otherwise() {
+        let parts = ["TZ00", "CPUZ", "GFXZ", "BATZ", "É"];
+        let parts = parts.map(|zone| part(&format!("thermal zone {zone}")).unwrap());
+        assert_eq!(parts, ["CPU", "CPU", "GPU", "Mainboard", "CPU"]);
+        assert_eq!(part("acpitz temp1"), Some("Mainboard"));
+    }
 
     #[test]
     fn sizes_stay_within_five_characters() {

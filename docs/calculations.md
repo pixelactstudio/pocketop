@@ -200,6 +200,18 @@ name, such as those of two equal disks, the second temperature is called `name #
 `name 2`. A sensor that gives no value, or belongs to a graphics card that sleeps, is left out
 until it does.
 
+Windows gives the sensors inside a processor only to drivers that run in its kernel, and Pocketop has
+none. It reads two other sources, which need no administrator:
+
+- **Thermal zones**, which the firmware of most laptops has around the processor. They are called
+  `thermal zone` and the name from the firmware, such as `thermal zone TZ00`. The app and the page show
+  the hottest one as the temperature of the processor, unless its name says that it is somewhere else. Many
+  mainboards have a zone that always says the same because nothing measures there. So a zone is left out
+  until its value has changed once, and `pocketop metrics`, which looks only for a second, rarely has one.
+- **NVMe drives**, with their limit, under the same names as on Linux.
+
+A PC whose firmware has no thermal zone shows no temperature of the processor.
+
 The Android app and the page in the browser show plain names instead, such as `SSD` for
 `nvme Composite HFM512GD3JX013N`, and add the model when there are several. Alert rules and the
 terminal keep the names of the drivers.

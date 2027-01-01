@@ -8,6 +8,8 @@ const at = (label: string, celsius: number) => ({ label, celsius, critical: null
 test('the processor is as hot as its hottest sensor', () => {
   assert.equal(processorHeat([at('coretemp Package id 0', 50), at('coretemp Core 3', 61), at('nvme Composite', 70)]), 61);
   assert.equal(processorHeat([at('k10temp Tctl', 44)]), 44);
+  // Windows only knows zones of the firmware.
+  assert.equal(processorHeat([at('thermal zone GFXZ', 80), at('thermal zone TZ00', 58), at('nvme Composite', 70)]), 58);
 });
 
 test('no sensor of the processor is no temperature, not zero', () => {
@@ -45,6 +47,8 @@ test('sensors have plain names, and unknown ones their label', () => {
     'acpitz temp1': 'Mainboard',
     'nct6799 SYSTIN #2': 'Mainboard 2',
     'nct6799 AUXTIN0': 'Mainboard, AUXTIN0',
+    'thermal zone TZ00': 'Around the processor',
+    'thermal zone GFXZ': 'Graphics card',
     'PMU tdie1': 'PMU tdie1',
   };
   assert.deepEqual(Object.keys(names).map(sensorName), Object.values(names));
