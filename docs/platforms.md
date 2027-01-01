@@ -11,7 +11,7 @@ macOS builds, but gets best-effort support only.
 
 - **Linux** has everything.
 - **Windows** has nearly everything. Missing are crashes, fans, the power of the processor, and containers in
-  the history. The temperature is mostly missing too, because Windows rarely shares it.
+  the history. It tells fewer [temperatures](calculations.md#temperatures-and-fans).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
   containers, with history and alerts. It has no services, ports, logs, battery or network use per process.
 
@@ -37,7 +37,7 @@ macOS builds, but gets best-effort support only.
 | [Health of disks](calculations.md#disk-health) | with UDisks2 | NVMe drives | no |
 | Network of the machine | yes | yes | yes |
 | Network use per process | Linux 5.11 or newer, on ARM 6.4 | yes | no |
-| Temperatures | yes | rarely shared by the system | yes |
+| Temperatures | yes | NVMe drives, and around the processor on most laptops | yes |
 | Fans | yes | no | no |
 | GPU use and memory | NVIDIA, AMD | all vendors | yes, no total memory |
 | GPU temperature and power | NVIDIA, AMD | NVIDIA | no |
