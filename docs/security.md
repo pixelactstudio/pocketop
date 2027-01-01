@@ -304,7 +304,7 @@ itself. Besides your machines, it talks only to two others, and each has its swi
 - `pocketop.damnlabs.com`, for [usage data and crash reports](telemetry.md): once a day it asks in which
   country the phone is, which carries nothing about the phone, and it sends what you allowed. With both
   switches off, it asks and sends nothing.
-- `github.com`, for the look for a new version, once a day while the app is open. An update is only
+- `github.com`, for the look for a new version, each time you open the app. An update is only
   downloaded when you tap on it, and Android asks before it installs it.
 
 - What the app keeps of your machines, such as the last values and alerts, is in its private folder
@@ -352,8 +352,8 @@ Two things go to the makers of Pocketop, or come from them, and both can be turn
 
 - [Usage data and crash reports](telemetry.md). They never hold names of processes or machines, command
   lines or IP addresses. Where the law wants it, nothing is sent before you agree.
-- The look for a new version. Once a day, the agent asks GitHub for the version of the newest release, and
-  so does the [Android app](android.md#update). It sends nothing about the machine or about you, not even its own version. As with every website, GitHub
+- The look for a new version. Once a day, the agent asks GitHub for the version of the newest release. The
+  [Android app](android.md#update) does so each time you open it. It sends nothing about the machine or about you, not even its own version. As with every website, GitHub
   sees your internet address. `check = false` under [`[updates]`](configuration.md#updates) turns it off
   for the agent, and **Settings**, **Updates** for the app.
 

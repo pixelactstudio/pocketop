@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Icon, Spinner, type IconName } from './icon.tsx';
-import { MS } from './motion.ts';
+import { MS, useReducedMotion } from './motion.ts';
 import { PaneWidth } from './panes.ts';
 import { Text } from './text.tsx';
 import { useTheme, type Color } from './theme.ts';
@@ -21,11 +21,15 @@ const KINDS = {
   small: ['raised', 'text'],
 } satisfies Record<string, [Color, Color]>;
 
+/** A download says every half second how far it is. */
+const FILL_MS = 500;
+
 export function Button({
   label,
   kind = 'main',
   icon,
   working = false,
+  share,
   off = false,
   onPress,
 }: {
@@ -34,18 +38,24 @@ export function Button({
   kind?: keyof typeof KINDS;
   icon?: IconName;
   working?: boolean;
+  /** How far the work is, from 0 to 1. Fills the button, which cannot be tapped meanwhile. */
+  share?: number;
   off?: boolean;
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const [fill, words] = KINDS[kind] as [Color, Color];
+  const still = useReducedMotion();
+  const filling = share !== undefined;
+  // The words lie over both the full and the empty part, so they need a ground that suits them in both.
+  const [fill, words] = KINDS[filling ? 'quiet' : kind] as [Color, Color];
   const small = kind === 'small';
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={filling ? 'progressbar' : 'button'}
       accessibilityLabel={label}
-      accessibilityState={{ busy: working, disabled: working || off }}
-      disabled={working || off}
+      accessibilityState={{ busy: working || filling, disabled: working || filling || off }}
+      accessibilityValue={filling ? { min: 0, max: 100, now: Math.round(share * 100) } : undefined}
+      disabled={working || filling || off}
       onPress={onPress}
       hitSlop={small ? 4 : 0}
       style={({ pressed }) => [
@@ -54,6 +64,20 @@ export function Button({
         { backgroundColor: theme[fill], opacity: off ? 0.4 : working ? 0.82 : pressed ? 0.85 : 1 },
       ]}
     >
+      {filling ? (
+        <Animated.View
+          style={[
+            styles.filled,
+            {
+              width: `${share * 100}%`,
+              backgroundColor: theme.fadeFrom,
+              transitionProperty: 'width',
+              transitionDuration: still ? 0 : FILL_MS,
+              transitionTimingFunction: 'linear',
+            },
+          ]}
+        />
+      ) : null}
       {working ? (
         <Spinner size={small ? 16 : 20} color={words} />
       ) : icon ? (
@@ -297,7 +321,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    overflow: 'hidden',
   },
+  filled: { position: 'absolute', left: 0, top: 0, bottom: 0 },
   small: { minHeight: 40 },
   label: { flexShrink: 1, textAlign: 'center' },
   hit: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },

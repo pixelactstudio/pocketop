@@ -1,10 +1,7 @@
-// Which version is the newest, when to ask for it, and what to say about an update.
+// Which version is the newest, and what to say about an update.
 import type { Updating } from '../../modules/pocketop-phone/index.ts';
 
 export const RELEASES = 'https://github.com/pixelactstudio/pocketop/releases';
-
-const DAY = 24 * 3_600_000;
-const HOUR = 3_600_000;
 
 // Strict, because the version becomes a part of the address of the download.
 const VERSION = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(?:-nightly\.(\d{8})(?:\.([1-9]\d{0,4}))?)?$/;
@@ -52,7 +49,7 @@ export const offered = (found: string | null, installed: string): string | null 
   found && isNightly(found) === isNightly(installed) && isNewer(found, installed) ? found : null;
 
 export type Update = {
-  /** When to ask again. */
+  /** Only from versions that asked once a day, which did not all keep `installed`. */
   next: number;
   /** The newest version, as far as it is known. */
   found: string | null;
@@ -75,26 +72,6 @@ export function checkUpdate(value: unknown): Update {
   };
 }
 
-/** A time further away than a day is from before the clock of the phone was put back. */
-export const isDue = ({ next }: Update, now: number): boolean => now >= next || next - now > DAY;
-
-/**
- * Asks for the newest version and says what to keep. `ask` throws when there is no answer. Then what
- * was known stays.
- */
-export async function lookUp(
-  kept: Update,
-  ask: () => Promise<string | null>,
-  now: number,
-): Promise<{ kept: Update; failed: boolean }> {
-  try {
-    const found = await ask();
-    return { kept: { ...kept, next: now + DAY, found }, failed: false };
-  } catch {
-    return { kept: { ...kept, next: now + HOUR }, failed: true };
-  }
-}
-
 /** A version of the app that did not keep `installed` has asked for the newest one at least. */
 export const isUpdated = ({ installed, next }: Update, now: string): boolean =>
   installed === null ? next > 0 : installed !== now;
@@ -104,7 +81,8 @@ export const percentOf = ({ done, total }: Pick<Updating, 'done' | 'total'>): nu
   total > 0 ? Math.min(100, Math.floor((done * 100) / total)) : null;
 
 /**
- * What the first screen says about updates, or null for nothing. `newer` is what is offered. `closes`
+ * What the first screen says about updates, or null for nothing. Without the version, which is long for
+ * a nightly build and stands on the page of the updates. `action` is what that page is opened for. `newer` is what is offered. `closes`
  * is false while an update is under way.
  */
 export function lineOf(
@@ -112,26 +90,28 @@ export function lineOf(
   newer: string | null,
   kept: Update,
   installed: string,
-): { text: string; closes: boolean; isUpdated: boolean } | null {
+): { text: string; action?: string; closes: boolean; isUpdated: boolean } | null {
   const { step, version, problem } = updating;
   if (step !== 'idle') {
     const percent = percentOf(updating);
     const text = {
-      downloading: `Downloading ${version}${percent === null ? '' : `, ${percent}%`}`,
-      installing: `Preparing ${version}`,
-      confirm: `Version ${version} is ready to install`,
+      downloading: `Downloading the update${percent === null ? '' : `, ${percent}%`}`,
+      installing: 'Preparing the update',
+      confirm: 'The update is ready',
+      confirmed: 'Installing the update',
     }[step];
-    return { text, closes: false, isUpdated: false };
+    return { text, action: step === 'confirm' ? 'Install' : undefined, closes: false, isUpdated: false };
   }
-  if (isUpdated(kept, installed)) return { text: `Updated to ${installed}`, closes: true, isUpdated: true };
+  if (isUpdated(kept, installed)) return { text: 'Pocketop was updated', action: 'What is new', closes: true, isUpdated: true };
   if (!newer || newer === kept.dismissed) return null;
   const ended = version === newer && problem;
   return {
     text: !ended
-      ? `Version ${newer} is out`
+      ? 'A new version is out'
       : problem === 'cancelled'
-        ? `The update to ${newer} was cancelled`
-        : `The update to ${newer} did not work`,
+        ? 'The update was cancelled'
+        : 'The update did not work',
+    action: ended ? 'Try again' : 'Update',
     closes: true,
     isUpdated: false,
   };

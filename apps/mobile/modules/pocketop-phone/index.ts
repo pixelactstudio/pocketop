@@ -45,8 +45,11 @@ export type WidgetSetup = {
 };
 
 export type Updating = {
-  /** `confirm`: the download is there, and the dialog of Android has to be opened or answered. */
-  step: 'idle' | 'downloading' | 'installing' | 'confirm';
+  /**
+   * `confirm`: the download is there, and the dialog of Android has to be opened or answered.
+   * `confirmed`: the person agreed, and Android ends the app in a moment to install it.
+   */
+  step: 'idle' | 'downloading' | 'installing' | 'confirm' | 'confirmed';
   /** The one on its way, or the last one that did not happen. Null when there is neither. */
   version: string | null;
   /** Bytes of the download. Both are zero until it has begun. */

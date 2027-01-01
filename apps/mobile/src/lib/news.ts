@@ -29,6 +29,7 @@ export const NEWS: readonly News[] = [
       { icon: 'disk', title: 'Sensors with plain names', second: 'SSD, Wi-Fi or mainboard instead of a model number' },
       { icon: 'machine', title: 'Fans and processor power on Windows', second: 'With the free program LibreHardwareMonitor' },
       { icon: 'warning', title: 'Programs that crashed on Windows', second: 'Which one it was, when, and why' },
+      { icon: 'updates', title: 'Hear of each update sooner', second: 'The app looks for one each time you open it' },
       { icon: 'program', title: 'See much more of a Mac', second: 'Services, ports, logs, and the network of each program' },
     ],
   },

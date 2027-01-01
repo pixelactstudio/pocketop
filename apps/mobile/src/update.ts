@@ -9,11 +9,9 @@ import phone, { type Updating } from '../modules/pocketop-phone/index.ts';
 import { Kept } from './lib/storage.ts';
 import {
   checkUpdate,
-  isDue,
   isNightly,
   isUpdated,
   lineOf,
-  lookUp,
   NIGHTLY_VERSION,
   offered,
   RELEASES,
@@ -52,7 +50,7 @@ export function useUpdating(): Updating {
 }
 
 /** What the first screen says about updates. */
-export function useUpdateLine(): { text: string; isUpdated: boolean; close: (() => void) | null } | null {
+export function useUpdateLine(): { text: string; action?: string; isUpdated: boolean; close: (() => void) | null } | null {
   const update = useKept(kept);
   const newer = useNewer();
   const line = lineOf(useUpdating(), newer, update, INSTALLED);
@@ -60,7 +58,7 @@ export function useUpdateLine(): { text: string; isUpdated: boolean; close: (() 
   const close = () =>
     // A version that came after this one is another line.
     kept.set(line.isUpdated ? { ...kept.get(), installed: INSTALLED } : { ...kept.get(), dismissed: newer });
-  return { text: line.text, isUpdated: line.isUpdated, close: line.closes ? close : null };
+  return { text: line.text, action: line.action, isUpdated: line.isUpdated, close: line.closes ? close : null };
 }
 
 /** An update waits until Android lets this app install apps. */
@@ -100,15 +98,17 @@ async function latest(): Promise<string | null> {
   }
 }
 
-/** True when GitHub did not answer. `byHand` does not wait for the next day. */
-export function check(byHand = false): Promise<boolean> {
-  if (!getSettings().updates || (!byHand && !isDue(kept.get(), Date.now()))) return Promise.resolve(false);
-  asking ??= lookUp(kept.get(), latest, Date.now())
-    .then(({ kept: { next, found }, failed }) => {
-      // The line may have been closed meanwhile.
-      kept.set({ ...kept.get(), next, found });
-      return failed;
-    })
+/** True when GitHub did not answer. Then what was known stays. */
+export function check(): Promise<boolean> {
+  if (!getSettings().updates) return Promise.resolve(false);
+  asking ??= latest()
+    .then(
+      (found) => {
+        kept.set({ ...kept.get(), found });
+        return false;
+      },
+      () => true,
+    )
     .finally(() => {
       asking = null;
     });
@@ -116,7 +116,7 @@ export function check(byHand = false): Promise<boolean> {
 }
 
 /**
- * Checks when the app is open or comes to the front. It also opens the dialog of Android once a
+ * Checks each time the app is opened or comes to the front. It also opens the dialog of Android once a
  * download is ready, never over the lock.
  */
 export function updateWhileOpen(): () => void {

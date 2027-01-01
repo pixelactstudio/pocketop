@@ -45,7 +45,7 @@ Lines that end in two arrows carry data in both directions, after somebody has c
 
 | To | Who | When | Turn it off |
 |---|---|---|---|
-| `github.com` | Agent, app | Once a day, for the number of the newest version | [`check = false`](configuration.md#updates), and **Settings**, **Updates** in the app |
+| `github.com` | Agent, app | For the number of the newest version: the agent once a day, the app each time you open it | [`check = false`](configuration.md#updates), and **Settings**, **Updates** in the app |
 | `github.com` | `pocketop update`, `pocketop face install`, the install script | When you run them | |
 | `pocketop.damnlabs.com` | Agent, app | For [usage data and crash reports](telemetry.md) | `pocketop telemetry off`, and the switches of the app |
 | Your [receivers](alerts.md#receivers) | Agent | When an alert fires or ends | Remove them |

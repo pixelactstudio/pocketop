@@ -128,8 +128,8 @@ function Privacy() {
 
         <Part title="Looking for new versions">
           <p>
-            Once a day, Pocketop and its Android app ask GitHub for the newest version. That request says nothing about you or your
-            machine, but GitHub sees your IP address, as with any website. To turn it off, set{" "}
+            Pocketop asks GitHub for the newest version once a day, and its Android app each time you open it. That request
+            says nothing about you or your machine, but GitHub sees your IP address, as with any website. To turn it off, set{" "}
             <Code>check = false</Code> under <Code>[updates]</Code> in the config file, and in the app open Settings,
             then Updates.
           </p>
