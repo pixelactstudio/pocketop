@@ -16,7 +16,7 @@ use std::{env, fs, io};
 use pocketop_config::Config;
 use pocketop_core::protocol::{Access, Crash, Permissions, Recording, Request, RuleSource};
 use pocketop_core::{Needs, Snapshot, log, now};
-use pocketop_telemetry::{Unclean, address, crash_of, exception, is_known};
+use pocketop_telemetry::{address, crash_of, exception, is_known, killed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::Notify;
@@ -24,6 +24,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::agent::Agent;
 use crate::history::Turn;
+use crate::last_run::Since;
 use crate::outside::aside;
 use crate::recording;
 
@@ -53,8 +54,6 @@ pub struct Telemetry {
     host_name: String,
     /// Where the agent leaves what it cannot send any more.
     crash: PathBuf,
-    /// There while the agent runs.
-    running: PathBuf,
 }
 
 struct Shared {
@@ -215,14 +214,13 @@ impl Shared {
 }
 
 impl Telemetry {
-    /// Also finds out how the agent ended the last time. `uptime` is that of the machine in
-    /// seconds, and `has_mistake` is about the config file.
+    /// `since` says how the agent ended the last time, and `has_mistake` is about the config file.
     pub fn open(
         state_dir: &Path,
         config: &Config,
         has_mistake: bool,
         host_name: &str,
-        uptime: u64,
+        since: Since,
     ) -> Self {
         let path = state_dir.join("telemetry.json");
         let saved = match fs::read_to_string(&path) {
@@ -259,9 +257,8 @@ impl Telemetry {
             changed: Notify::new(),
             host_name: host_name.to_owned(),
             crash: state_dir.join("crash.json"),
-            running: state_dir.join("running"),
         };
-        let left = telemetry.what_was_left(uptime);
+        let left = telemetry.what_was_left(since);
         let mut shared = telemetry.lock();
         shared.tidy();
         if let Some(left) = left {
@@ -272,24 +269,15 @@ impl Telemetry {
         telemetry
     }
 
-    /// The report of a panic, or that the agent ended without a word.
-    fn what_was_left(&self, uptime: u64) -> Option<Value> {
+    /// The report of a panic, or that the agent ended without a word. Not when the whole machine did, as
+    /// with a power cut, because that is no mistake of the agent.
+    fn what_was_left(&self, since: Since) -> Option<Value> {
         let crash = fs::read(&self.crash).ok();
         let _ = fs::remove_file(&self.crash);
-        let ran = fs::metadata(&self.running).and_then(|file| file.modified());
-        if let Err(error) = fs::write(&self.running, "") {
-            log(&format!("Cannot write {}: {error}", self.running.display()));
-        }
         if let Some(crash) = crash.and_then(|crash| serde_json::from_slice::<Crash>(&crash).ok()) {
             return Some(self.report_of(&crash, "service"));
         }
-        let ago = ran.ok()?.elapsed().unwrap_or_default();
-        let how = if ago.as_secs() > uptime {
-            Unclean::Machine
-        } else {
-            Unclean::Service
-        };
-        Some(with_facts(how.exception(), "service"))
+        (since == Since::Killed).then(|| with_facts(killed(), "service"))
     }
 
     fn report_of(&self, crash: &Crash, program: &str) -> Value {
@@ -455,7 +443,6 @@ impl Telemetry {
     /// The agent ends as it should.
     pub fn stopped(&self) {
         self.lock().save();
-        let _ = fs::remove_file(&self.running);
     }
 
     /// Leaves a report for the next start, because after a panic there is no time to send one. Call

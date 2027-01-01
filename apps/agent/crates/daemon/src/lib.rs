@@ -93,7 +93,7 @@ pub async fn run(stop: impl Future<Output = ()>) -> io::Result<()> {
         since,
         problems.clone(),
     );
-    let telemetry = Telemetry::open(&state, &with_edits, has_mistake, &host_name, own::uptime());
+    let telemetry = Telemetry::open(&state, &with_edits, has_mistake, &host_name, since);
     let telemetry = Arc::new(telemetry);
     save_on_panic(history.clone(), state.clone());
     let notifier = Arc::new(Notifier::start(&with_edits, &host_name, &state));

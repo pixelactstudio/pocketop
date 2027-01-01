@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-pub use crash::{Unclean, crash_of, exception};
+pub use crash::{crash_of, exception, killed};
 pub use scrub::scrub;
 
 /// The one list that the question in the interface, the app and the website show too.

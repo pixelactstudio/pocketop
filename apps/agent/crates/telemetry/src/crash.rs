@@ -23,15 +23,6 @@ pub fn crash_of(info: &PanicHookInfo<'_>) -> Crash {
     }
 }
 
-/// The service was gone without a word, so all that is known is known at its next start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unclean {
-    /// Such as by the system, because there was no memory left.
-    Service,
-    /// Together with the machine, such as by a power cut.
-    Machine,
-}
-
 /// The properties of the event `$exception` that say what went wrong.
 pub fn exception(crash: &Crash, host_name: &str) -> Value {
     let file = place(&crash.file);
@@ -86,22 +77,18 @@ pub fn exception(crash: &Crash, host_name: &str) -> Value {
     properties
 }
 
-impl Unclean {
-    pub fn exception(self) -> Value {
-        let (name, text) = match self {
-            Self::Service => ("ServiceKilled", "The service did not stop cleanly"),
-            Self::Machine => ("MachineStopped", "The machine did not stop cleanly"),
-        };
-        json!({
-            "$exception_level": "error",
-            "$exception_fingerprint": name,
-            "$exception_list": [{
-                "type": name,
-                "value": text,
-                "mechanism": { "type": "generic", "handled": true, "synthetic": true },
-            }],
-        })
-    }
+/// The service was gone without a word, such as when the system had no memory left. So all that is known
+/// is known at its next start.
+pub fn killed() -> Value {
+    json!({
+        "$exception_level": "error",
+        "$exception_fingerprint": "ServiceKilled",
+        "$exception_list": [{
+            "type": "ServiceKilled",
+            "value": "The service did not stop cleanly",
+            "mechanism": { "type": "generic", "handled": true, "synthetic": true },
+        }],
+    })
 }
 
 fn is_address(text: &str) -> bool {

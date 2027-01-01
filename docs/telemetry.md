@@ -53,7 +53,8 @@ the machine. After a decision, it is not made any more.
 
 The agent sends its usage data once a day, as one message. A crash report goes out at its next start, because
 after a crash there is no time for it, and there are at most five a day. When the service was stopped by
-force, it says so at its next start.
+force while the machine kept running, it says so at its next start. A power cut or a reset of the machine is not
+sent.
 
 The Android app asks our server for the country once a day. It sends what is used within about half a minute
 while it is open, and a crash at the latest at its next start.
