@@ -7,7 +7,7 @@ export type Disk = { mount: string, total: number, used: number,
  */
 readRate: number, writeRate: number, 
 /**
- * Percent of the time in which the disk had something to do. Only on Linux.
+ * Percent of the time in which the disk had something to do. Not on macOS.
  */
 busy?: number | null, 
 /**

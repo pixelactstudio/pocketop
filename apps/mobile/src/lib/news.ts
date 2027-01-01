@@ -28,6 +28,7 @@ export const NEWS: readonly News[] = [
       { icon: 'laptop', title: 'Temperatures on Windows', second: 'Around the processor, and of NVMe drives' },
       { icon: 'disk', title: 'Sensors with plain names', second: 'SSD, Wi-Fi or mainboard instead of a model number' },
       { icon: 'machine', title: 'Fans and processor power on Windows', second: 'With the free program LibreHardwareMonitor' },
+      { icon: 'warning', title: 'Programs that crashed on Windows', second: 'Which one it was, when, and why' },
     ],
   },
   {

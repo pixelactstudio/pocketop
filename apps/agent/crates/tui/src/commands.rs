@@ -95,9 +95,7 @@ pub const COMMANDS: &[Command] = &[
     command(&[char('x'), key(KeyCode::Delete)], "End", "End the process", Action::End, &[Processes, Details]),
     // Without a hint, so that there is room for how long the computer has been running.
     command(&[char('x'), key(KeyCode::Delete)], "", "End the process", Action::End, &[Overview]),
-    // Windows has no nice values.
-    #[cfg(unix)]
-    command(&[char('n')], "", "Change the priority (nice value) of the process", Action::Priority, &[Overview, Processes, Details]),
+    command(&[char('n')], "", "Change the priority of the process", Action::Priority, &[Overview, Processes, Details]),
     command(&[char('R')], "Restart", "Restart the service", Action::Restart, &[Services]),
     command(&[char('t')], "Tree", "Show processes below their parents", Action::ToggleTree, &[Processes]),
     command(&[char('t')], "", "Show processes below their parents", Action::ToggleTree, &[Overview, History]),

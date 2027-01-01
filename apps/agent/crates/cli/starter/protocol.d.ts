@@ -81,7 +81,7 @@ export type Cpu = {
   load: [number, number, number] | null;
   /** What the processor draws, where it says so. */
   watts: number | null;
-  /** Mean of the cores that are switched on. Only on Linux, and only read for a screen. */
+  /** Mean of the cores that are switched on. Not on macOS, and only read for a screen. */
   clockMhz?: number | null;
   /**
    * Percent of the time in which the cores had nothing to do but wait for a disk. Only
@@ -146,7 +146,7 @@ export type Disk = {
   /** Bytes per second. */
   readRate: number;
   writeRate: number;
-  /** Percent of the time in which the disk had something to do. Only on Linux. */
+  /** Percent of the time in which the disk had something to do. Not on macOS. */
   busy?: number | null;
   /**
    * Percent used of the files that the file system can hold. Only on Linux, and not

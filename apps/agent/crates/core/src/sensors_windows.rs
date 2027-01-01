@@ -4,18 +4,13 @@
 
 use std::collections::HashMap;
 
-use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Performance::{
-    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
-    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
-    PdhOpenQueryW,
-};
 use windows::core::w;
 
 use crate::Temperature;
 use crate::aside::Aside;
 use crate::collector::distinct;
-use crate::health::windows::{IOCTL_STORAGE_QUERY_PROPERTY, control, open};
+use crate::counter::Counters;
+use crate::health::windows::{IOCTL_STORAGE_QUERY_PROPERTY, about, control, open};
 
 /// Another thread asks, because a drive that fails can make it wait for long.
 pub(crate) struct Sensors(Aside<(), Vec<Temperature>>);
@@ -27,9 +22,12 @@ impl Default for Sensors {
             let mut zones = Zones::default();
             Box::new(move |()| {
                 if counter.is_none() {
-                    counter = Counter::open();
+                    counter = Counters::open([w!(
+                        r"\Thermal Zone Information(*)\High Precision Temperature"
+                    )]);
                 }
-                let found = counter.as_ref().map(Counter::read).unwrap_or_default();
+                let found = counter.as_ref().map(Counters::read);
+                let [found] = found.unwrap_or_default();
                 let mut temperatures = zones.alive(found);
                 temperatures.extend(drives());
                 temperatures
@@ -52,7 +50,8 @@ impl Zones {
     /// Many mainboards have a zone that always says the same, such as 27.9 °C, because nothing measures
     /// there. So a zone only counts once its value has changed.
     fn alive(&mut self, found: Vec<(String, f64)>) -> Vec<Temperature> {
-        let alive = found.into_iter().filter_map(|(zone, kelvin)| {
+        let alive = found.into_iter().filter_map(|(zone, tenths)| {
+            let kelvin = tenths / 10.0;
             let (first, has_changed) = self.0.entry(zone.clone()).or_insert((kelvin, false));
             *has_changed |= *first != kelvin;
             let celsius = (kelvin - 273.15) as f32;
@@ -68,79 +67,6 @@ impl Zones {
             })
         });
         alive.collect()
-    }
-}
-
-/// The performance counter of all thermal zones.
-struct Counter {
-    query: PDH_HQUERY,
-    counter: PDH_HCOUNTER,
-}
-
-impl Counter {
-    fn open() -> Option<Self> {
-        let mut query = PDH_HQUERY::default();
-        // SAFETY: the query outlives the call.
-        if unsafe { PdhOpenQueryW(None, 0, &mut query) } != ERROR_SUCCESS.0 {
-            return None;
-        }
-        // From here on, dropping it closes the query.
-        let mut this = Self {
-            query,
-            counter: PDH_HCOUNTER::default(),
-        };
-        let path = w!(r"\Thermal Zone Information(*)\High Precision Temperature");
-        // SAFETY: the query is open, and the path is constant.
-        let added = unsafe { PdhAddEnglishCounterW(query, path, 0, &mut this.counter) };
-        (added == ERROR_SUCCESS.0).then_some(this)
-    }
-
-    /// The name of each zone and its temperature in kelvin. Nothing on machines without zones.
-    fn read(&self) -> Vec<(String, f64)> {
-        const ITEM: usize = size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
-        let (mut bytes, mut count) = (0, 0);
-        // SAFETY: the query is open. Without a buffer, the second call only asks for the size.
-        let asked = unsafe {
-            if PdhCollectQueryData(self.query) != ERROR_SUCCESS.0 {
-                return Vec::new();
-            }
-            PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut bytes, &mut count, None)
-        };
-        if asked != PDH_MORE_DATA {
-            return Vec::new();
-        }
-        // The names stand behind the items, in the same buffer.
-        let room = (bytes as usize).div_ceil(ITEM);
-        let mut items = vec![PDH_FMT_COUNTERVALUE_ITEM_W::default(); room];
-        // SAFETY: the buffer has at least as many bytes as `bytes` says.
-        let read = unsafe {
-            PdhGetFormattedCounterArrayW(
-                self.counter,
-                PDH_FMT_DOUBLE,
-                &mut bytes,
-                &mut count,
-                Some(items.as_mut_ptr()),
-            )
-        };
-        if read != ERROR_SUCCESS.0 {
-            return Vec::new();
-        }
-        let items = items.iter().take(count as usize);
-        let items = items.filter(|item| item.FmtValue.CStatus == ERROR_SUCCESS.0);
-        // SAFETY: Windows filled in the names, which end with a zero in the buffer that is still there,
-        // and the values as the kind that was asked for. It counts in tenths.
-        let zones = items.filter_map(|item| unsafe {
-            let tenths = item.FmtValue.Anonymous.doubleValue;
-            Some((item.szName.to_string().ok()?, tenths / 10.0))
-        });
-        zones.collect()
-    }
-}
-
-impl Drop for Counter {
-    fn drop(&mut self) {
-        // SAFETY: nothing uses the query afterwards.
-        unsafe { PdhCloseQuery(self.query) };
     }
 }
 
@@ -163,7 +89,6 @@ fn drives() -> Vec<Temperature> {
 type Found = (String, f32, Option<f32>);
 
 fn drive(number: u32) -> Option<Vec<Found>> {
-    const STORAGE_DEVICE_PROPERTY: u32 = 0;
     const STORAGE_DEVICE_TEMPERATURE_PROPERTY: u32 = 52;
 
     let device = open(&format!(r"\\.\PhysicalDrive{number}"))?;
@@ -171,24 +96,23 @@ fn drive(number: u32) -> Option<Vec<Found>> {
         let question = [property, 0, 0];
         control(&device, IOCTL_STORAGE_QUERY_PROPERTY, &question, answer)
     };
-    let mut about = [0; 256];
-    ask(STORAGE_DEVICE_PROPERTY, &mut about)?;
-    let model = nvme_model(&about)?;
+    let model = nvme_model(&about(&device)?)?;
     let mut answer = [0; 64];
     let length = ask(STORAGE_DEVICE_TEMPERATURE_PROPERTY, &mut answer)?;
     Some(parse_drive(&answer[..length / 4], &model))
 }
 
-/// From a `STORAGE_DEVICE_DESCRIPTOR`. Nothing for other drives: a question could keep a hard disk from
-/// going to sleep.
+/// Nothing for other drives: a question could keep a hard disk from going to sleep.
 fn nvme_model(about: &[u32]) -> Option<String> {
     const NVME: u32 = 17;
     /// What Intel's driver for storage says of NVMe drives.
     const RAID: u32 = 8;
 
-    if ![NVME, RAID].contains(about.get(7)?) {
-        return None;
-    }
+    [NVME, RAID].contains(about.get(7)?).then(|| model(about))?
+}
+
+/// From a `STORAGE_DEVICE_DESCRIPTOR`.
+pub(crate) fn model(about: &[u32]) -> Option<String> {
     let bytes: Vec<u8> = about.iter().flat_map(|part| part.to_le_bytes()).collect();
     let model = match about[4] as usize {
         0 => &[],
@@ -236,7 +160,7 @@ mod tests {
         let mut zones = Zones::default();
         let mut read = |kelvin| {
             let found = [(r"\_TZ.TZ00", kelvin), (r"\_SB.PC00.THRM", 301.0)];
-            let found = found.map(|(zone, kelvin)| (zone.to_owned(), kelvin));
+            let found = found.map(|(zone, kelvin)| (zone.to_owned(), kelvin * 10.0));
             let found = zones.alive(found.to_vec()).into_iter();
             found
                 .map(|zone| (zone.label, zone.celsius.round()))

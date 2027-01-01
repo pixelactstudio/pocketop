@@ -238,7 +238,9 @@ fn work(job: Job) -> Done {
                 "Could not set"
             };
             let (name, pid) = (target.name, target.pid);
-            Done::Acted(format!("{what} nice {nice} for {name}, PID {pid}"), result)
+            let priority = actions::priority_name(nice).to_lowercase();
+            let text = format!("{what} {priority} for {name}, PID {pid}");
+            Done::Acted(text, result)
         }
         Job::Restart(name) => {
             let result = actions::restart_service(&name);

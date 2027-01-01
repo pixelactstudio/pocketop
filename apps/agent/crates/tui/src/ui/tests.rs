@@ -520,8 +520,6 @@ fn a_signal_can_be_chosen_in_the_dialog() {
     assert!(!screen.contains("f Force"), "{screen}");
 }
 
-// Windows has no nice values.
-#[cfg(unix)]
 #[test]
 fn a_priority_can_be_chosen_in_a_dialog() {
     let mut app = look_at_postgres(80, 24);
@@ -529,10 +527,18 @@ fn a_priority_can_be_chosen_in_a_dialog() {
     press(&mut app, KeyCode::Right);
     let texts = [
         "Change the priority?",
-        "Nice ",
+        if cfg!(windows) { "ormal" } else { "Nice " },
         "Enter Set",
-        "← Lower",
-        "→ Higher",
+        if cfg!(windows) {
+            "← Higher"
+        } else {
+            "← Lower"
+        },
+        if cfg!(windows) {
+            "→ Lower"
+        } else {
+            "→ Higher"
+        },
         "Esc Cancel",
     ];
     assert_shows(&render(&mut app, 80, 24), &texts);

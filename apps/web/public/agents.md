@@ -1,8 +1,8 @@
 
 ## What happened on this machine
-Pocketop records load, processes, services, alerts and restarts, and on Linux crashes and programs
-killed for memory. When something on this machine is slow, broke, crashed, restarted or ran out of
-memory, ask it first, before you guess:
+Pocketop records load, processes, services, alerts, restarts and crashes, and on Linux
+programs killed for memory. When something on this machine is slow, broke, crashed, restarted or ran
+out of memory, ask it first, before you guess:
 - `pocketop why`: alerts, warnings of the last hour, and what is unusual now.
 - `pocketop why --at 15:37` (or `--at "2026-12-29 15:37"`): what happened around that moment: crashes,
   starts and ends, errors in the log, load. Facts close in time, not causes. Start here when something broke.

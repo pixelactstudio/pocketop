@@ -8,8 +8,10 @@ use windows::Wdk::System::SystemInformation::{
     NtQuerySystemInformation, SystemProcessorPerformanceInformation,
 };
 use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION as Core;
+use windows::core::w;
 
 use crate::Cpu;
+use crate::counter::Counters;
 
 /// Windows counts in steps of 16 ms, so less time says nothing.
 const SHORTEST: Duration = Duration::from_millis(200);
@@ -30,6 +32,8 @@ pub(crate) struct Usage {
     cores: Vec<Times>,
     /// The last result, and when it was worked out.
     last: Option<(Instant, Cpu)>,
+    /// The base clock, and how fast the processor was compared to it.
+    clock: Option<Counters<2>>,
 }
 
 impl Usage {
@@ -45,6 +49,19 @@ impl Usage {
         self.cores = now;
         self.last = Some((Instant::now(), cpu.clone()));
         cpu
+    }
+
+    /// Mean of all cores in megahertz since the last call, as in Task Manager. Nothing at the first one.
+    pub(crate) fn clock(&mut self) -> Option<u32> {
+        if self.clock.is_none() {
+            self.clock = Counters::open([
+                w!(r"\Processor Information(_Total)\Processor Frequency"),
+                w!(r"\Processor Information(_Total)\% Processor Performance"),
+            ]);
+        }
+        let [base, percent] = self.clock.as_ref()?.read();
+        let clock = base.first()?.1 * percent.first()?.1 / 100.0;
+        (clock >= 1.0).then_some(clock as u32)
     }
 }
 

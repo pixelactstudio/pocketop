@@ -10,8 +10,9 @@ macOS builds, but gets best-effort support only.
 ## In short
 
 - **Linux** has everything.
-- **Windows** has nearly everything. Missing are crashes, and containers in the history. Fans, the power of
-  the processor and the sensors inside it need [another program](install.md#sensors-on-windows).
+- **Windows** has nearly everything. Missing are containers in the history, and the CPU and memory of
+  containers. Fans, the power of the processor and the sensors inside it need
+  [another program](install.md#sensors-on-windows).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
   containers, with history and alerts. It has no services, ports, logs, battery or network use per process.
 
@@ -30,11 +31,13 @@ macOS builds, but gets best-effort support only.
 |---|---|---|---|
 | Processor, each core, memory, swap | yes | yes | yes |
 | Load average | yes | no | yes |
-| Clock speed, disk wait, steal | yes | no | no |
+| Clock speed | yes | yes | no |
+| Disk wait, steal | yes | no | no |
 | Power of the processor | yes, if it counts it | with [LibreHardwareMonitor](install.md#sensors-on-windows) | no |
 | Disks: space, reads and writes | yes | yes | yes |
-| Disks: how busy, and inodes | yes | no | no |
-| [Health of disks](calculations.md#disk-health) | with UDisks2 | NVMe drives | no |
+| Disks: how busy | yes | yes | no |
+| Disks: inodes | yes | no | no |
+| [Health of disks](calculations.md#disk-health) | with UDisks2 | NVMe drives, and SATA drives that Windows lets it ask | no |
 | Network of the machine | yes | yes | yes |
 | Network use per process | Linux 5.11 or newer, on ARM 6.4 | yes | no |
 | Temperatures | yes | NVMe drives, and around the processor on most laptops. More with [LibreHardwareMonitor](install.md#sensors-on-windows) | yes |
@@ -44,7 +47,8 @@ macOS builds, but gets best-effort support only.
 | Battery | yes | yes, without watts | no |
 | Wear of the battery | yes, with charge cycles | yes, without cycles | no |
 | Processes | yes | yes | with details only for those of your user |
-| Programs that [crash or run out of memory](how-it-works.md#how-programs-end) | Linux 5.11 or newer | no | no |
+| [Programs that crash](how-it-works.md#how-programs-end) | Linux 5.11 or newer | yes, also those that hang | no |
+| Programs that the system ends because memory ran out | Linux 5.11 or newer | Windows ends none | no |
 | Services | systemd | service control manager | no |
 | Containers | Docker, Podman | Docker, without CPU and memory | Docker, without CPU and memory |
 | Containers in the history | after [you allow it](install.md#linux) | no | yes |
@@ -107,7 +111,7 @@ as administrator.
 | `setup --docker` | yes | no | Not needed |
 | `update --automatic on` | A systemd timer, not with a package | A scheduled task | no |
 | End a process | Asks it to end, or forces it, or [another signal](tui.md#keys) | A program with a window is asked to close. Others can only be forced | As on Linux |
-| Change the priority of a process | yes | no | yes |
+| Change the priority of a process | A number from -20 to 19 | One of five steps | As on Linux |
 | Restart a service | yes | yes | no |
 
 ## The page in the browser

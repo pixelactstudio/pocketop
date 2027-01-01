@@ -1,6 +1,6 @@
 //! What drives say about their own health (SMART). On Linux, UDisks2 reads it from the drives and
 //! keeps it, so this only asks UDisks2 for what it has: that wakes no drive, and the agent needs no
-//! right to use the disks. On Windows, any account may ask an NVMe drive for it.
+//! right to use the disks. On Windows, any account may ask the drives for it.
 //!
 //! What cannot be found out is missing, and never counts as healthy.
 
@@ -450,8 +450,8 @@ impl Nvme {
     }
 }
 
-/// Asks the drives themselves. Windows lets every account do so for NVMe, with a handle that can
-/// neither read nor write. For SATA it wants an administrator, so their health is not known.
+/// Asks the drives themselves. Windows lets every account do so, with a handle that can neither read nor
+/// write.
 #[cfg(windows)]
 pub(crate) mod windows {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -461,6 +461,7 @@ pub(crate) mod windows {
         CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     use ::windows::Win32::System::IO::DeviceIoControl;
+    use ::windows::Win32::System::Power::GetDevicePowerState;
     use ::windows::core::HSTRING;
 
     use super::{Answer, Devices, DiskHealth, together};
@@ -541,8 +542,56 @@ pub(crate) mod windows {
         (!drives.is_empty()).then_some(drives)
     }
 
-    /// Nothing for what is no NVMe drive.
+    /// The `STORAGE_DEVICE_DESCRIPTOR` of a drive.
+    pub(crate) fn about(drive: &OwnedHandle) -> Option<[u32; 256]> {
+        const STORAGE_DEVICE_PROPERTY: u32 = 0;
+
+        let mut about = [0; 256];
+        let question = [STORAGE_DEVICE_PROPERTY, 0, 0];
+        control(drive, IOCTL_STORAGE_QUERY_PROPERTY, &question, &mut about)?;
+        Some(about)
+    }
+
     fn health_of(drive: u32) -> Option<DiskHealth> {
+        const ATA: u32 = 3;
+        const SATA: u32 = 11;
+
+        let device = open(&format!(r"\\.\PhysicalDrive{drive}"))?;
+        let name = format!("Disk {drive}");
+        let about = about(&device)?;
+        if [ATA, SATA].contains(&about[7]) {
+            let model = crate::sensors::model(&about).unwrap_or_default();
+            return health_of_sata(&device, &name, &model);
+        }
+        health_of_nvme(&device, &name)
+    }
+
+    /// Windows has its own question for SATA drives: whether one will fail soon. What the drive said comes
+    /// with the answer.
+    fn health_of_sata(device: &OwnedHandle, name: &str, model: &str) -> Option<DiskHealth> {
+        const IOCTL_STORAGE_PREDICT_FAILURE: u32 = 0x2d_1100;
+
+        // The question would wake a hard disk that sleeps.
+        let mut is_awake = ::windows::core::BOOL(1);
+        // SAFETY: the handle is open, and the pointer is valid for the whole call.
+        let _ = unsafe { GetDevicePowerState(HANDLE(device.as_raw_handle()), &mut is_awake) };
+        if !is_awake.as_bool() {
+            return None;
+        }
+        let mut answer = [0; 1 + super::SMART / 4];
+        let length = control(device, IOCTL_STORAGE_PREDICT_FAILURE, &[], &mut answer)?;
+        if length < size_of_val(&answer) {
+            return None;
+        }
+        let data: Vec<u8> = answer[1..]
+            .iter()
+            .flat_map(|part| part.to_le_bytes())
+            .collect();
+        super::parse_smart(&data, answer[0] != 0, name, model)
+    }
+
+    /// Nothing for what is no NVMe drive.
+    fn health_of_nvme(device: &OwnedHandle, name: &str) -> Option<DiskHealth> {
         const STORAGE_DEVICE_PROTOCOL_SPECIFIC_PROPERTY: u32 = 50;
         const PROTOCOL_TYPE_NVME: u32 = 3;
         const NVME_DATA_TYPE_LOG_PAGE: u32 = 2;
@@ -550,7 +599,6 @@ pub(crate) mod windows {
         /// Bytes of the part that says what is asked for, and where the answer is.
         const PROTOCOL: u32 = 40;
 
-        let device = open(&format!(r"\\.\PhysicalDrive{drive}"))?;
         // Two numbers, that part, and room for the log.
         let mut buffer = [0_u32; 2 + 10 + super::LOG / 4];
         buffer[..8].copy_from_slice(&[
@@ -564,12 +612,7 @@ pub(crate) mod windows {
             super::LOG as u32,
         ]);
         let question = buffer;
-        let length = control(
-            &device,
-            IOCTL_STORAGE_QUERY_PROPERTY,
-            &question,
-            &mut buffer,
-        )?;
+        let length = control(device, IOCTL_STORAGE_QUERY_PROPERTY, &question, &mut buffer)?;
         let is_whole =
             length == size_of_val(&buffer) && buffer[6..8] == [PROTOCOL, super::LOG as u32];
         let log: Vec<u8> = buffer[12..]
@@ -577,8 +620,52 @@ pub(crate) mod windows {
             .flat_map(|part| part.to_le_bytes())
             .collect();
         let log = is_whole.then(|| super::parse_log(&log)).flatten()?;
-        log.health(&format!("Disk {drive}"))
+        log.health(name)
     }
+}
+
+/// Bytes of what a SATA drive says.
+#[cfg(any(windows, test))]
+const SMART: usize = 512;
+
+/// The attributes of a SATA drive. There is no standard for their meaning, so this only takes those that
+/// UDisks2 takes too.
+#[cfg(any(windows, test))]
+fn parse_smart(data: &[u8], failing: bool, name: &str, model: &str) -> Option<DiskHealth> {
+    const REALLOCATED: u8 = 5;
+    const HOURS: u8 = 9;
+    const WEAR_OF_SAMSUNG: u8 = 177;
+    const PENDING: u8 = 197;
+    const WEAR: u8 = 233;
+
+    let is_whole = data.len() == SMART
+        && data.iter().any(|byte| *byte != 0)
+        && data.iter().fold(0_u8, |sum, byte| sum.wrapping_add(*byte)) == 0;
+    if !is_whole {
+        return None;
+    }
+    // Each has its number, two bytes of flags, the value from 100 down, the worst one, and the count.
+    let all = data[2..].as_chunks::<12>().0.iter().take(30);
+    let find = |id| all.clone().find(|attribute| attribute[0] == id);
+    // Some drives keep something else in the upper bytes.
+    let count = |id, bytes: usize| {
+        let count = find(id)?[5..5 + bytes].iter().rev();
+        Some(count.fold(0, |count, byte| count << 8 | u64::from(*byte)))
+    };
+    let (moved, pending) = (count(REALLOCATED, 2), count(PENDING, 4));
+    let is_samsung = model.to_ascii_lowercase().starts_with("samsung");
+    let wear = find(WEAR).or_else(|| find(WEAR_OF_SAMSUNG).filter(|_| is_samsung));
+    Some(DiskHealth {
+        drives: vec![name.to_owned()],
+        failing,
+        wear_percent: wear.and_then(|attribute| 100_u8.checked_sub(attribute[3])),
+        hours: count(HOURS, 3).filter(|hours| *hours > 0),
+        media_errors: None,
+        bad_sectors: match (moved, pending) {
+            (None, None) => None,
+            (moved, pending) => Some(moved.unwrap_or(0) + pending.unwrap_or(0)),
+        },
+    })
 }
 
 /// Bytes of the health log.
@@ -684,6 +771,45 @@ mod tests {
         read(&mut health, std::slice::from_ref(&nobody));
         assert!(health.nobody_answers);
         assert_eq!((health.of(&a), health.of(&nobody)), (None, None));
+    }
+
+    #[test]
+    fn reads_the_attributes_of_a_sata_drive() {
+        let smart = |attributes: &[(u8, u8, u32)]| {
+            let mut data = vec![0; SMART];
+            data[0] = 16;
+            for (index, (id, value, count)) in attributes.iter().enumerate() {
+                let at = 2 + index * 12;
+                data[at] = *id;
+                data[at + 3] = *value;
+                data[at + 5..at + 9].copy_from_slice(&count.to_le_bytes());
+            }
+            let sum = data.iter().fold(0_u8, |sum, byte| sum.wrapping_add(*byte));
+            data[SMART - 1] = sum.wrapping_neg();
+            data
+        };
+        let data = smart(&[
+            (5, 100, 0x0007_0003),
+            (9, 90, 0x0100_0000 + 41_000),
+            (177, 88, 120),
+            (197, 100, 2),
+        ]);
+        let found = parse_smart(&data, false, "Disk 1", "Samsung SSD 860").unwrap();
+        let expected = DiskHealth {
+            wear_percent: Some(12),
+            hours: Some(41_000),
+            bad_sectors: Some(5),
+            ..drive("Disk 1")
+        };
+        assert_eq!(found, expected);
+        // The same number means something else for others.
+        let other = parse_smart(&data, true, "Disk 1", "KINGSTON").unwrap();
+        assert_eq!((other.failing, other.wear_percent), (true, None));
+
+        let mut broken = data;
+        broken[7] ^= 1;
+        assert_eq!(parse_smart(&broken, false, "Disk 1", ""), None);
+        assert_eq!(parse_smart(&[0; SMART], false, "Disk 1", ""), None);
     }
 
     #[test]
