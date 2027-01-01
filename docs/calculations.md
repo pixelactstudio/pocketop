@@ -212,6 +212,11 @@ none. It reads two other sources, which need no administrator:
 
 A PC whose firmware has no thermal zone shows no temperature of the processor.
 
+For the sensors inside the processor, fans and the power of the processor, Pocketop can ask another program
+that has such a driver: [LibreHardwareMonitor](install.md#sensors-on-windows). Its sensors get the names
+that Linux has for them, such as `coretemp Package id 0`. Left out are its NVMe drives, because Windows already
+tells them, and what is no measurement, such as limits and averages.
+
 The Android app and the page in the browser show plain names instead, such as `SSD` for
 `nvme Composite HFM512GD3JX013N`, and add the model when there are several. Alert rules and the
 terminal keep the names of the drivers.

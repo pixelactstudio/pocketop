@@ -327,6 +327,7 @@ impl Worker {
             true => self.schedule.watched(),
             false => Needs::default(),
         };
+        collector.libre_hardware_monitor = self.config.sensors.libre_hardware_monitor;
         let mut snapshot = collector.collect(needs);
         let ended = collector.take_ended();
         if !self.config.collectors.processes {
@@ -362,6 +363,16 @@ impl Worker {
                 self.recorder.complete_rates(&mut snapshot.processes);
             }
             self.outputs.telemetry.see(needs, &snapshot);
+            match collector.libre_hardware_missing() {
+                Some(why) => self.outputs.problems.set(
+                    "sensors",
+                    format!(
+                        "Cannot read LibreHardwareMonitor ({why}). Is it running, with its web \
+                         server on?"
+                    ),
+                ),
+                None => self.outputs.problems.clear("sensors"),
+            }
             let missing = collector.containers_missing();
             self.record(due, needs, &snapshot, missing, at);
             self.outputs.notifier.alive();

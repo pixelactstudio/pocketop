@@ -27,6 +27,8 @@ pub fn print() -> Result {
         ..Needs::default()
     };
     let mut collector = Collector::new()?;
+    let config = pocketop_config::Config::load(&pocketop_config::path()).unwrap_or_default();
+    collector.libre_hardware_monitor = config.sensors.libre_hardware_monitor;
     collector.collect(needs);
     sleep(OVER);
     let readings = collector.collect(needs).readings();

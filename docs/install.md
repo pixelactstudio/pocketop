@@ -232,6 +232,33 @@ password of another account to become administrator, that account counts as the 
 the agent is in neither. So containers are in the interface and on the page while you look, but not in the history
 or on a paired phone.
 
+### Sensors on Windows
+
+Windows gives the sensors inside the processor, fans and the power of the processor only to drivers, and
+Pocketop has none. [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) has
+one. It is a free program of others, and Pocketop can read what it finds:
+
+1. Download it, start it as administrator, and let it install its driver, PawnIO.
+2. Under **Options**, turn on **Run On Windows Startup** and **Remote Web Server**, **Run**. Leave its port at
+   8085, and **Authentication** off.
+3. Write this into `C:\ProgramData\pocketop\config.toml`:
+
+   ```toml
+   [sensors]
+   libre_hardware_monitor = true
+   ```
+
+They appear within a minute, with their history, and alert rules can use them. `pocketop status` says so when
+Pocketop cannot reach it. It has to keep running.
+
+Which sensors there are depends on LibreHardwareMonitor and on your machine. When it does not show the fans of
+a laptop itself, Pocketop cannot either.
+
+**Before you do this:** a driver for hardware has deep access to Windows, so this is a program to trust. Its web
+server asks for no password, listens in all networks of the machine, and can also change the speed of fans. The
+firewall of Windows keeps others out as long as you do not open port 8085 there. Pocketop only reads, and only
+on the same machine.
+
 ## macOS
 
 Best effort. Unpack the archive and run `sudo ./pocketop install` from your own account. The

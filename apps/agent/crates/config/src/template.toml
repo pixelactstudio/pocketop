@@ -21,6 +21,11 @@ ports = true
 # Only works with access to the Docker or Podman socket, which amounts to full control of the machine.
 containers = true
 
+[sensors]
+# On Windows, also read the sensors of the processor, fans and the power of the processor from
+# LibreHardwareMonitor. It has to run with its web server on. See "Sensors on Windows" in the docs.
+libre_hardware_monitor = false
+
 [history]
 enabled = true
 raw = "2d"            # every sample

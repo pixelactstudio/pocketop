@@ -46,6 +46,8 @@ pub struct Collector {
     components: Option<Components>,
     #[cfg(any(target_os = "linux", windows))]
     sensors: crate::sensors::Sensors,
+    #[cfg(windows)]
+    libre_hardware: crate::libre_hardware::LibreHardware,
     gpus: gpu::Gpus,
     #[cfg(any(target_os = "linux", windows))]
     cpu_usage: crate::cpu::Usage,
@@ -62,6 +64,8 @@ pub struct Collector {
     /// service, what each worker of the kernel does, and who has a port that is only open to send
     /// something.
     pub screen: Needs,
+    /// Also read what LibreHardwareMonitor says. Only on Windows.
+    pub libre_hardware_monitor: bool,
 }
 
 impl Collector {
@@ -85,6 +89,8 @@ impl Collector {
             components: Components::new().ok(),
             #[cfg(any(target_os = "linux", windows))]
             sensors: crate::sensors::Sensors::default(),
+            #[cfg(windows)]
+            libre_hardware: Default::default(),
             gpus: gpu::Gpus::default(),
             #[cfg(any(target_os = "linux", windows))]
             cpu_usage: crate::cpu::Usage::default(),
@@ -100,6 +106,7 @@ impl Collector {
             ports: Ports::default(),
             networks_read_at: None,
             screen: Needs::default(),
+            libre_hardware_monitor: false,
         })
     }
 
@@ -138,10 +145,13 @@ impl Collector {
             processes.clear();
         }
         let (temperatures, fans) = self.sensors(needs.temperatures, needs.fans);
+        let cpu = needs.cpu.then(|| self.cpu());
+        #[cfg(windows)]
+        let (cpu, temperatures, fans) = self.libre_hardware(needs, cpu, temperatures, fans);
         Snapshot {
             time,
             uptime_secs: self.uptime(),
-            cpu: needs.cpu.then(|| self.cpu()),
+            cpu,
             memory: needs.memory.then(|| self.memory()).flatten(),
             disks: when(needs.disks, || {
                 self.disks.read(self.screen.disks, &mut self.buffer)
@@ -177,6 +187,38 @@ impl Collector {
     /// Why the last reading does not have all containers.
     pub fn containers_missing(&self) -> Option<&str> {
         self.containers.missing()
+    }
+
+    /// Adds what LibreHardwareMonitor knows better.
+    #[cfg(windows)]
+    fn libre_hardware(
+        &mut self,
+        needs: Needs,
+        mut cpu: Option<Cpu>,
+        mut temperatures: Vec<Temperature>,
+        fans: Vec<Fan>,
+    ) -> (Option<Cpu>, Vec<Temperature>, Vec<Fan>) {
+        if !self.libre_hardware_monitor || !(needs.cpu || needs.temperatures || needs.fans) {
+            return (cpu, temperatures, fans);
+        }
+        let found = self.libre_hardware.read();
+        if let Some(cpu) = &mut cpu {
+            cpu.watts = found.watts;
+        }
+        if needs.temperatures {
+            temperatures.extend(found.temperatures);
+            temperatures.sort_by(|a, b| b.celsius.total_cmp(&a.celsius));
+        }
+        (cpu, temperatures, when(needs.fans, || found.fans))
+    }
+
+    /// Why the last reading has nothing from LibreHardwareMonitor, which the config asks for.
+    pub fn libre_hardware_missing(&self) -> Option<&str> {
+        #[cfg(windows)]
+        if self.libre_hardware_monitor {
+            return self.libre_hardware.problem();
+        }
+        None
     }
 
     /// How processes ended between the last two readings of them. Only on Linux, and only with the
@@ -373,7 +415,7 @@ pub(crate) fn when<T>(needed: bool, read: impl FnOnce() -> Vec<T>) -> Vec<T> {
 
 /// Tells sensors with the same name apart, because each one has a history of its own. Leaves out
 /// those without a value, but only after they were counted: the others must keep their names.
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, test))]
 pub(crate) fn distinct<T>(found: Vec<(String, Option<T>)>, mark: &str) -> Vec<(String, T)> {
     let mut seen = HashMap::new();
     let found = found.into_iter().filter_map(|(label, value)| {
