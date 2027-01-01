@@ -46,6 +46,7 @@ import { Question, Sheet, SheetOverPage } from '@/ui/sheet';
 import { Figure, Headline, Legend, NamesAndValues, SmallFigure, Threads } from '@/ui/stage';
 import { Text } from '@/ui/text';
 import { space, ThemeSetting, useTheme } from '@/ui/theme';
+import { StatusLine } from '@/ui/status-line';
 import { BarRow, ShareRow, TitleOfTwoColumns, TwoValuesRow } from '@/ui/values';
 
 const MINUTE = 60_000;
@@ -156,6 +157,8 @@ function Machines() {
         />
       }
     >
+      <StatusLine color="accent" text="A new version is out" action="Update" onPress={nothing} onClose={nothing} near />
+      <StatusLine color="warningFill" text="Tailscale is off" action="Turn on" onPress={nothing} />
       <LineAboveList text="5 machines" note="CPU, last 24 hours" />
       <Sheet>
         <View>
@@ -471,6 +474,7 @@ function Buttons() {
       <View style={styles.pad}>
         <Button label="Add a machine" onPress={nothing} />
         <Button label="Ending ffmpeg" working onPress={nothing} />
+        <Button label="Downloading 42%" share={0.42} onPress={nothing} />
         <Button label="Save" off onPress={nothing} />
         <Button label="Copy the command" kind="quiet" onPress={nothing} />
         <Button label="Restart" kind="quiet" icon="restart" onPress={nothing} />

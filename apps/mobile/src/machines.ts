@@ -10,6 +10,7 @@ import { Connection, pair, type Action, type State } from '@pocketop/client/conn
 import type { PairingLink } from '@pocketop/client/link.ts';
 
 import PocketopLink from '../modules/pocketop-link/index.ts';
+import phone from '../modules/pocketop-phone/index.ts';
 import { followShown, shownOf } from './held.ts';
 import { createTransport } from './lib/transport.ts';
 
@@ -197,8 +198,16 @@ export function connectWhileOpen(): () => void {
   };
   follow(AppState.currentState ?? 'active');
   const subscription = AppState.addEventListener('change', follow);
+  let hadTailscale = phone.hasTailscale();
+  const network = phone.addListener('onNetwork', () => {
+    const has = phone.hasTailscale();
+    // Just turned on, so the next attempt need not wait. Does nothing where a connection is there.
+    if (has && !hadTailscale && open) for (const { connection } of entries) connection.start();
+    hadTailscale = has;
+  });
   return () => {
     subscription.remove();
+    network.remove();
     follow('background');
   };
 }

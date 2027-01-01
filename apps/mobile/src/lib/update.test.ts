@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Updating } from '../../modules/pocketop-phone/index.ts';
-import { checkUpdate, isDue, isNewer, isUpdated, lineOf, lookUp, offered, pageOf, RELEASES, versionFrom, versionIn } from './update.ts';
-
-const HOUR = 3_600_000;
+import { checkUpdate, isNewer, isUpdated, lineOf, offered, pageOf, RELEASES, versionFrom, versionIn } from './update.ts';
 
 test('the version in the address of the latest release', () => {
   assert.equal(versionFrom(`${RELEASES}/tag/v0.1.0`), '0.1.0');
@@ -59,27 +57,6 @@ test('a release gets releases, and a nightly build nightly builds', () => {
   assert.equal(pageOf(nightly), `${RELEASES}/tag/nightly`);
 });
 
-test('asks once a day, and an hour after a failure at the earliest', async () => {
-  const now = 1_798_000_000_000;
-  const first = checkUpdate(null);
-  assert.ok(isDue(first, now));
-
-  const { kept } = await lookUp(first, async () => '0.2.0', now);
-  assert.equal(kept.found, '0.2.0');
-  assert.ok(!isDue(kept, now + 23 * HOUR));
-  assert.ok(isDue(kept, now + 24 * HOUR));
-  assert.ok(isDue(kept, now - 48 * HOUR), 'the clock was put back');
-
-  const offline = await lookUp(kept, () => Promise.reject(new Error('offline')), now + 24 * HOUR);
-  assert.ok(offline.failed);
-  assert.equal(offline.kept.found, '0.2.0', 'what was known stays');
-  assert.ok(!isDue(offline.kept, now + 24.5 * HOUR));
-  assert.ok(isDue(offline.kept, now + 25 * HOUR));
-
-  const odd = await lookUp(kept, async () => null, now);
-  assert.equal(odd.kept.found, null);
-});
-
 test('what was kept in another form counts for nothing', () => {
   assert.deepEqual(checkUpdate({ next: 'soon', found: '../x', dismissed: 3 }), {
     next: 0,
@@ -104,16 +81,17 @@ test('the first screen says what becomes of an update', () => {
   const says = (updating: Partial<Updating>, change = {}, newer: string | null = '0.3.0') =>
     lineOf({ ...idle, version: '0.3.0', ...updating }, newer, { ...kept, ...change }, '0.2.0')?.text;
 
-  assert.equal(says({}), 'Version 0.3.0 is out');
+  assert.equal(says({}), 'A new version is out');
   assert.equal(says({}, { dismissed: '0.3.0' }), undefined);
   assert.equal(says({}, {}, null), undefined);
-  assert.equal(says({ step: 'downloading' }), 'Downloading 0.3.0');
-  assert.equal(says({ step: 'downloading', done: 199, total: 400 }), 'Downloading 0.3.0, 49%');
-  assert.equal(says({ step: 'downloading', done: 5, total: 5 }, { dismissed: '0.3.0' }, null), 'Downloading 0.3.0, 100%');
-  assert.equal(says({ step: 'installing' }), 'Preparing 0.3.0');
-  assert.equal(says({ step: 'confirm' }), 'Version 0.3.0 is ready to install');
-  assert.equal(says({ problem: 'cancelled' }), 'The update to 0.3.0 was cancelled');
-  assert.equal(says({ problem: 'network' }), 'The update to 0.3.0 did not work');
-  assert.equal(says({ problem: 'network' }, {}, '0.4.0'), 'Version 0.4.0 is out');
-  assert.equal(says({}, { installed: '0.1.0' }, null), 'Updated to 0.2.0');
+  assert.equal(says({ step: 'downloading' }), 'Downloading the update');
+  assert.equal(says({ step: 'downloading', done: 199, total: 400 }), 'Downloading the update, 49%');
+  assert.equal(says({ step: 'downloading', done: 5, total: 5 }, { dismissed: '0.3.0' }, null), 'Downloading the update, 100%');
+  assert.equal(says({ step: 'installing' }), 'Preparing the update');
+  assert.equal(says({ step: 'confirm' }), 'The update is ready');
+  assert.equal(says({ step: 'confirmed' }), 'Installing the update');
+  assert.equal(says({ problem: 'cancelled' }), 'The update was cancelled');
+  assert.equal(says({ problem: 'network' }), 'The update did not work');
+  assert.equal(says({ problem: 'network' }, {}, '0.4.0'), 'A new version is out');
+  assert.equal(says({}, { installed: '0.1.0' }, null), 'Pocketop was updated');
 });

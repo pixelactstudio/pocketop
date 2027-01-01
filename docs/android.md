@@ -21,7 +21,7 @@ The app is not in the Play Store.
 
 ## Update
 
-The app checks once a day, while it is open, whether there is a newer version. Then a line on the first
+The app checks each time you open it whether there is a newer version. Then a line on the first
 screen says so. A release looks for newer releases, and a nightly build for newer nightly builds. It
 never updates by itself:
 
@@ -29,12 +29,13 @@ never updates by itself:
 2. Tap **Update to** with the new version. The first time, Android asks you to allow Pocketop to install
    apps. Allow it, and go back. Before Android 8, this is **Unknown sources** in the security settings.
    On Android 7.0, the page of the release opens instead, and you install the file yourself.
-3. The page and the first screen show how far the download is. You can leave the app meanwhile. If
+3. The button and the first screen show how far the download is. You can leave the app meanwhile. If
    notifications are allowed, one shows the progress and says when the update is ready.
 4. Android asks whether to install the update. Confirm it. Your machines stay. The app closes while it
    is installed. Open it again after that: the first screen says that it was updated.
 
 If an update does not work, the page says why, also after the app was closed, and you can try again.
+After you cancelled, it does not download the same file again.
 
 The app downloads the file from the [releases on GitHub](https://github.com/pixelactstudio/pocketop/releases)
 and compares it with the checksum of the release. Android only installs it when it is signed with the
@@ -225,8 +226,11 @@ revoke it on each machine, as below.
 
 ## When it does not connect
 
-Open the machine. The app shows which addresses it has tried and what came back, when it tries again,
-and what to check. **Try now** does not wait for that.
+When Tailscale is off on the phone and a machine waits for it, the line above the list says so. Tap it
+to open the Tailscale app. The machines connect as soon as Tailscale is on.
+
+Otherwise open the machine. The app shows which addresses it has tried and what came back, when it tries
+again, and what to check. **Try now** does not wait for that.
 
 | The app says | Do this |
 |---|---|

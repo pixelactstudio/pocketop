@@ -53,4 +53,15 @@ class ReleaseTest {
     assertEquals("space", Release.problemOf(PackageInstaller.STATUS_FAILURE_STORAGE))
     assertEquals("failed", Release.problemOf(PackageInstaller.STATUS_FAILURE_INVALID))
   }
+
+  @Test
+  fun `the sum of a file is written like in a SHA256SUMS`() {
+    val file = java.io.File.createTempFile("pocketop", null)
+    try {
+      file.writeText("abc")
+      assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Release.sha256(file))
+    } finally {
+      file.delete()
+    }
+  }
 }

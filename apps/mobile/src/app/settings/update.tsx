@@ -1,4 +1,3 @@
-import { partOf } from '@pocketop/client/format.ts';
 import { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
@@ -12,7 +11,6 @@ import { FactRow, ListRow } from '@/ui/rows';
 import { Sheet } from '@/ui/sheet';
 import { Text } from '@/ui/text';
 import { space } from '@/ui/theme';
-import { BarRow } from '@/ui/values';
 import { check, INSTALLED, startUpdate, useNewer, useRefused, useUpdating } from '@/update';
 
 import phone, { type Updating } from '../../../modules/pocketop-phone';
@@ -33,7 +31,7 @@ export default function Updates() {
         <ListRow
           icon="updates"
           title="Check for updates"
-          second="Once a day, when the app is open"
+          second="Each time you open the app"
           toggle={{
             on: updates,
             onChange: (on) => {
@@ -59,7 +57,7 @@ function CheckNow() {
   const [said, setSaid] = useState<'checking' | 'latest' | 'failed' | null>(null);
   const now = async () => {
     setSaid('checking');
-    setSaid((await check(true).catch(() => true)) ? 'failed' : 'latest');
+    setSaid((await check().catch(() => true)) ? 'failed' : 'latest');
   };
   return (
     <View style={styles.action}>
@@ -75,7 +73,7 @@ function CheckNow() {
 
 function Newer({ version, updating }: { version: string; updating: Updating }) {
   const refused = useRefused();
-  const { step, version: tried, done, total } = updating;
+  const { step, version: tried } = updating;
   const problem = tried === version ? updating.problem : null;
   const percent = percentOf(updating);
   const says =
@@ -85,13 +83,15 @@ function Newer({ version, updating }: { version: string; updating: Updating }) {
         ? 'Android will ask in a moment.'
         : step === 'confirm'
           ? 'Android asks before it installs the update. The app closes for that. Open it again after a moment.'
-          : refused
-            ? API < 26
-              ? 'To update, allow unknown sources in the security settings.'
-              : 'To update, allow Pocketop to install apps.'
-            : problem
-              ? PROBLEMS[problem]
-              : null;
+          : step === 'confirmed'
+            ? 'The app closes in a moment. Open it again after that.'
+            : refused
+              ? API < 26
+                ? 'To update, allow unknown sources in the security settings.'
+                : 'To update, allow Pocketop to install apps.'
+              : problem
+                ? PROBLEMS[problem]
+                : null;
   const start = () => {
     // Android 7.0 does not know who signed the certificate of the server with the files. A browser does.
     if (API < 25) Linking.openURL(pageOf(version)).catch(console.warn);
@@ -101,18 +101,16 @@ function Newer({ version, updating }: { version: string; updating: Updating }) {
     <View>
       <FactRow name="New version" value={version} />
       <FactRow name="What is new" value="GitHub" onPress={() => Linking.openURL(pageOf(version))} />
-      {step === 'downloading' ? (
-        <BarRow
-          title={percent === null ? 'Connecting to GitHub' : 'Downloading'}
-          value={percent === null ? '' : `${percent}%`}
-          share={(percent ?? 0) / 100}
-          note={percent === null ? undefined : partOf(done, total)}
-        />
-      ) : null}
       <View style={styles.action}>
-        {step === 'installing' ? <Button label="Preparing the installation" working onPress={start} /> : null}
-        {step === 'confirm' ? <Button label="Install" onPress={() => void phone.confirmUpdate().catch(console.warn)} /> : null}
-        {step === 'idle' ? <Button label={problem ? 'Try again' : `Update to ${version}`} onPress={start} /> : null}
+        {step === 'idle' ? (
+          <Button label={problem ? 'Try again' : `Update to ${version}`} onPress={start} />
+        ) : step === 'confirm' ? (
+          <Button label="Install" onPress={() => void phone.confirmUpdate().catch(console.warn)} />
+        ) : step === 'downloading' && percent !== null ? (
+          <Button label={`Downloading ${percent}%`} share={percent / 100} onPress={start} />
+        ) : (
+          <Button label={WORKING[step]} working onPress={start} />
+        )}
         {says ? (
           <Text
             kind="secondLine"
@@ -126,6 +124,8 @@ function Newer({ version, updating }: { version: string; updating: Updating }) {
     </View>
   );
 }
+
+const WORKING = { downloading: 'Connecting to GitHub', installing: 'Preparing the installation', confirmed: 'Installing' };
 
 const styles = StyleSheet.create({
   note: { paddingHorizontal: space.margin },

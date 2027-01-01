@@ -42,13 +42,13 @@ cd android && ./gradlew :pocketop-link:testDebugUnitTest :pocketop-phone:testDeb
 | | |
 |---|---|
 | `modules/pocketop-link` | TLS with the pinned certificate, the key in the Keystore, the handshake |
-| `modules/pocketop-phone` | What needs Android itself: reading in the background, messages, the lock, widgets, clipboard, installing an update, where the fold of a foldable phone is |
+| `modules/pocketop-phone` | What needs Android itself: reading in the background, messages, the lock, widgets, clipboard, installing an update, whether Tailscale is on, where the fold of a foldable phone is |
 | `src/lib` | What needs no React, so Node tests it directly. Here: notifications, widgets, settings and the rest of what is about the phone |
 | [`packages/client`](../../packages/client/src) | The connection, live data and formatting, which other clients can share |
 | `src/machines.ts` | The paired machines: saved, and connected while the app is open |
 | `src/phone.ts` | Tells Android what to show in messages and widgets, and reads for them in the background |
 | `src/telemetry.ts`, `src/machine-telemetry.ts` | Usage data and crash reports of this app, and the switches of the machines |
-| `src/update.ts` | Asks GitHub for the latest release while the app is open. `Updater.kt` downloads and installs it, and keeps what came of it until the next start |
+| `src/update.ts` | Asks GitHub for the latest release each time the app is opened. `Updater.kt` downloads and installs it, and keeps what came of it until the next start |
 | `src/lock.tsx`, `src/open.ts` | The lock with the fingerprint. What opens by itself, such as the page of a link, goes through `open.ts` and waits there while the app is locked |
 | `src/lib/news.ts`, `src/ui/news` | What is new, and its pictures, which are deleted after the next release: see [AGENTS.md](../../AGENTS.md) |
 | `src/app`, `src/ui` | Screens and what they share |
