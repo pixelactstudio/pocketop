@@ -139,6 +139,8 @@ fn parse(answer: &[u8]) -> Result<Found, String> {
             }
             "Fan" => fans.push((fan(id, &node.text, part), value)),
             "Power" if is_processor(id) && node.text.ends_with("Package") => {
+                // It says 0 for a processor that it cannot ask, such as that of a virtual machine.
+                let value = value.filter(|watts| *watts > 0.0);
                 watts = value.map(|value| watts.unwrap_or(0.0) + value).or(watts);
             }
             _ => {}
@@ -379,6 +381,13 @@ mod tests {
         assert_eq!(name("Core (Tctl/Tdie)").unwrap(), "k10temp Tctl");
         assert_eq!(name("CCD1 (Tdie)").unwrap(), "k10temp Tccd1");
         assert_eq!(name("CCDs Max (Tdie)"), None);
+    }
+
+    #[test]
+    fn a_processor_that_it_cannot_ask_has_no_power() {
+        let answer = br#"{"Text": "AMD EPYC 7763", "HardwareId": "/amdcpu/0", "Children": [{
+            "Text": "Package", "SensorId": "/amdcpu/0/power/0", "Type": "Power", "RawValue": "0.0 W"}]}"#;
+        assert_eq!(parse(answer).unwrap().watts, None);
     }
 
     #[test]
