@@ -167,6 +167,13 @@ message is sent.
 | Graphics memory per program | NVML, only for cards from NVIDIA | NVML, if the driver tells it |
 | Logs | The journal | The event log |
 
+On macOS, most numbers come from the same functions of the system that its Activity Monitor uses. Open ports and
+connections are the lists `net.inet.tcp.pcblist_n` and `net.inet.udp.pcblist_n` of the kernel, as in `netstat`.
+Services are what `launchctl print` lists for the system, and for your user while you are logged in at the desktop.
+The jobs of Apple, whose names begin with `com.apple.`, are left out: there are more than four hundred, and most of
+them run for a moment when something needs them. One that is not running and whose last run ended with an error
+counts as failed.
+
 Some work is left out on purpose:
 
 - On Linux, the files that are read again and again stay open, because the way to a file costs more than

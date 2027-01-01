@@ -14,7 +14,7 @@ it cannot measure everything. A click there tells more.
 |---|---|---|
 | `1` | Overview | What is wrong, CPU, memory, disks, network, temperatures, GPU, battery, fans and the busiest programs |
 | `2` | Processes | All processes, as a list or a tree |
-| `3` | Services | systemd units or Windows services |
+| `3` | Services | systemd units, Windows services or launchd jobs |
 | `4` | Containers | Docker and Podman |
 | `5` | Ports | What listens where |
 | `6` | History | The past of all of it, with what ran at any moment. Needs the agent |
