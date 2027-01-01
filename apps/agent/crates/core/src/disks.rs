@@ -112,7 +112,11 @@ fn busiest(before: &[u64], now: &[u64], seconds: Option<f64>) -> Option<f32> {
         // A driver that does not count stays at zero.
         .filter(|(_, now)| **now > 0)
         // The kernel starts the count again after 49 days of work.
-        .filter_map(|(before, now)| now.checked_sub(*before))
+        .filter_map(|(before, now)| {
+            let busy = now.checked_sub(*before);
+            // Windows counts the idle time, and adds some of it a moment too late.
+            busy.or(cfg!(windows).then_some(0))
+        })
         .max()?;
     // Milliseconds in each second, divided by ten, are percent.
     Some((most as f64 / seconds / 10.0).min(100.0) as f32)

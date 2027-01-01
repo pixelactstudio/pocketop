@@ -139,6 +139,8 @@ fn reason(code: u32) -> &'static str {
         0xC000_0409 => "it gave up after an error (0xC0000409)",
         0xC000_0135 | 0xC06D_007E => "a part of it is missing",
         0x8000_0003 => "it stopped at a trap, often after an error (0x80000003)",
+        // What .NET ends itself with when something is so wrong that it cannot go on.
+        0x8013_1623 => "it gave up after an error (.NET, 0x80131623)",
         0xE043_4352 => "it did not handle an error (.NET, 0xE0434352)",
         0xE06D_7363 => "it did not handle an error (C++, 0xE06D7363)",
         _ => "it did not handle an error",
