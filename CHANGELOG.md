@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0](https://github.com/pixelactstudio/pocketop/compare/v0.3.0...v0.4.0) (2027-01-01)
+
+
+### Features
+
+* CPU and memory of containers, and batteries, on Windows and macOS ([#139](https://github.com/pixelactstudio/pocketop/issues/139)) ([1594982](https://github.com/pixelactstudio/pocketop/commit/15949827b389ac80e08ca26d65125079dc1dafc6))
+* crashes, busy disks, SATA health, clock speed and priorities on Windows ([#136](https://github.com/pixelactstudio/pocketop/issues/136)) ([048086f](https://github.com/pixelactstudio/pocketop/commit/048086f625c62af63902b5f5c30f23bca1ba0659))
+* **mobile:** graphs for fans, and names that say what a sensor is ([#130](https://github.com/pixelactstudio/pocketop/issues/130)) ([61c34ef](https://github.com/pixelactstudio/pocketop/commit/61c34ef9a664b00f70160548265e5587a25202bf))
+* **mobile:** look for updates at each start, and show in the button how far they are ([#141](https://github.com/pixelactstudio/pocketop/issues/141)) ([8097cdf](https://github.com/pixelactstudio/pocketop/commit/8097cdf54b3ef56294a56da436246fd6cca6d79d))
+* **mobile:** say once that Tailscale is off, and open it ([#142](https://github.com/pixelactstudio/pocketop/issues/142)) ([8097cdf](https://github.com/pixelactstudio/pocketop/commit/8097cdf54b3ef56294a56da436246fd6cca6d79d))
+* network use per process, crashes and logs on macOS ([#138](https://github.com/pixelactstudio/pocketop/issues/138)) ([dc185f7](https://github.com/pixelactstudio/pocketop/commit/dc185f7f6ab896eee999cc9ee5d9348c27022c9e))
+* read fans, processor power and more sensors from LibreHardwareMonitor on Windows ([#135](https://github.com/pixelactstudio/pocketop/issues/135)) ([98d39a6](https://github.com/pixelactstudio/pocketop/commit/98d39a6e596b0636199a5491797d1d74a06f1068))
+* services, open ports and connections on macOS ([#137](https://github.com/pixelactstudio/pocketop/issues/137)) ([9bac797](https://github.com/pixelactstudio/pocketop/commit/9bac797dddde6a80d380b67e16c98b17c810cacb))
+* show temperatures on Windows ([#131](https://github.com/pixelactstudio/pocketop/issues/131)) ([90db960](https://github.com/pixelactstudio/pocketop/commit/90db9606f1ca4a925a259ef0e3400654d54e94bb))
+
+
+### Fixes
+
+* send crash reports only for crashes of Pocketop itself ([#143](https://github.com/pixelactstudio/pocketop/issues/143)) ([ef19772](https://github.com/pixelactstudio/pocketop/commit/ef197727da7c8551cc744ffda328257640861014))
+* **web:** add a sitemap and what else search engines look for ([#128](https://github.com/pixelactstudio/pocketop/issues/128)) ([43d2f76](https://github.com/pixelactstudio/pocketop/commit/43d2f7686953ca12ad942a0d55be3d0bbcb10a29))
+
 ## [0.3.0](https://github.com/pixelactstudio/pocketop/compare/v0.2.0...v0.3.0) (2026-12-31)
 
 
