@@ -88,7 +88,7 @@ export function useGlance({ machine, connection }: Entry, needs: Partial<Needs>)
     disk: disk ? { name: diskName(clean(disk.mount)), value: share(disk.percent) } : undefined,
     heat: online && celsius !== null ? heat(celsius, scale) : undefined,
     words: status === 'offline' ? `Offline${seen}` : status === 'refused' ? `Refused${seen}` : undefined,
-    problem: state === 'offline' || state === 'refused' ? (problem ?? undefined) : undefined,
+    problem: state === 'refused' ? (problem ?? undefined) : undefined,
     alert: mark ? { severity: mark.severity, seen: !mark.isNew } : undefined,
     front: online ? front : undefined,
     points,

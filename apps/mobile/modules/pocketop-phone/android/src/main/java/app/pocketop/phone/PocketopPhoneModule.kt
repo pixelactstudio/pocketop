@@ -23,18 +23,22 @@ class PocketopPhoneModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext).applicationContext
 
+  private var unfollow: (() -> Unit)? = null
+
   @SuppressLint("InlinedApi") // Asks for the permission only where it exists.
   override fun definition() = ModuleDefinition {
     Name("PocketopPhone")
 
-    Events("onFold", "onIgnored", "onLock", "onUpdate")
+    Events("onFold", "onIgnored", "onLock", "onNetwork", "onUpdate")
 
     OnCreate {
       current = this@PocketopPhoneModule
       Messages.createChannels(context)
+      unfollow = Tailnet.follow(context) { say("onNetwork") }
     }
 
     OnDestroy {
+      unfollow?.invoke()
       if (current === this@PocketopPhoneModule) current = null
     }
 
@@ -146,6 +150,10 @@ class PocketopPhoneModule : Module() {
     AsyncFunction("unlock") { title: String, promise: Promise ->
       Lock.ask(appContext.currentActivity, title) { promise.resolve(it) }
     }.runOnQueue(Queues.MAIN)
+
+    Function("hasTailscale") { Tailnet.isOn(context) }
+
+    Function("openTailscale") { Tailnet.open(context) }
 
     Function("canInstall") { Updater.canInstall(context) }
 

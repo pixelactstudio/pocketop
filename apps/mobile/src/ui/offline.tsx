@@ -8,6 +8,7 @@ import { share, when } from '@pocketop/client/format.ts';
 import { samplesOf } from '@pocketop/client/measures.ts';
 
 import { addressOf, answerOf, checksFor, nextTry } from '../lib/offline.ts';
+import { openTailscale, useTailscale } from '../tailscale.ts';
 import { Button } from './button.tsx';
 import { LastMinute } from './last-minute.tsx';
 import { useEntry } from './machine.tsx';
@@ -23,6 +24,7 @@ export function Offline({ state, tabs }: { state: State; /** Leaves room for the
   const router = useRouter();
   const { machine, connection } = useEntry();
   const now = useNow();
+  const hasTailscale = useTailscale();
   const { status, problem, tried, live, recent } = state;
   const refused = status === 'refused';
   const samples = samplesOf(recent, 'cpu', (live) => (live.cpu ? [live.cpu.usage] : null));
@@ -67,8 +69,8 @@ export function Offline({ state, tabs }: { state: State; /** Leaves room for the
         {refused || tried.length === 0 ? null : (
           <View>
             <SectionTitle title="What to check" />
-            {checksFor(name, tried).map((check) => (
-              <ListRow key={check.title} {...check} lines={2} />
+            {checksFor(name, tried, !hasTailscale).map(({ opensTailscale, ...check }) => (
+              <ListRow key={check.title} {...check} lines={2} onPress={opensTailscale ? openTailscale : undefined} />
             ))}
           </View>
         )}
