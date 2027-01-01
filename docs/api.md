@@ -144,7 +144,7 @@ Starts the live numbers. Name what is on the screen now, and nothing else:
 | `batteries` | List of `Battery` | Charge, state, watts, seconds left, and how worn it is |
 | `gpus` | List of `Gpu` | A card that is `asleep` has no values. `programs` has the memory of the card that each program uses, when the driver tells it |
 | `processes` | `ProcessChanges` | The expensive one. Only changes arrive, see below |
-| `services` | List of `Service` | systemd units or Windows services |
+| `services` | List of `Service` | systemd units, Windows services or launchd jobs |
 | `containers` | List of `Container` | Docker or Podman |
 | `ports` | List of `Port` | What listens on a port, and for whom |
 | `fans` | List of `Fan` | On Linux, and on Windows with [LibreHardwareMonitor](install.md#sensors-on-windows) |
@@ -342,7 +342,7 @@ What was used in a time, added up:
 |---|---|
 | `app` | Program, such as `firefox` |
 | `user` | Account |
-| `service` | systemd unit or Windows service |
+| `service` | systemd unit, Windows service or launchd job |
 | `container` | Container |
 | `remote` | Address that programs talked to. Only `downBytes` and `upBytes` count |
 

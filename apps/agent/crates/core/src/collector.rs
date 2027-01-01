@@ -117,7 +117,8 @@ impl Collector {
     pub fn collect(&mut self, needs: Needs) -> Snapshot {
         let time = crate::now();
         // These take names, memory and groups from the processes.
-        let need_processes = needs.containers || needs.ports || (cfg!(windows) && needs.services);
+        let need_processes =
+            needs.containers || needs.ports || (cfg!(not(target_os = "linux")) && needs.services);
         let mut processes = when(needs.processes || need_processes, || {
             #[cfg(target_os = "linux")]
             return self.processes.read(self.screen.processes);

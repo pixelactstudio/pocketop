@@ -432,9 +432,7 @@ fn explain_systemctl(name: &str, error: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn restart(_: &str) -> Result<(), String> {
-    Err("Restarting services does not work on macOS yet.".into())
-}
+use crate::services_macos::restart;
 
 /// The process that started at `started`, unless its PID belongs to another one by now.
 #[cfg(windows)]

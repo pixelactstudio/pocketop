@@ -14,8 +14,8 @@ macOS builds, but gets best-effort support only.
   containers. Fans, the power of the processor and the sensors inside it need
   [another program](install.md#sensors-on-windows).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
-  containers, with history and alerts. Ports are there too. It has no services, logs, battery or network use
-  per process.
+  containers, with history and alerts. Services and ports are there too. It has no logs, battery or network
+  use per process.
 
 ## What it needs
 
@@ -50,7 +50,7 @@ macOS builds, but gets best-effort support only.
 | Processes | yes | yes | with details only for those of your user |
 | [Programs that crash](how-it-works.md#how-programs-end) | Linux 5.11 or newer | yes, also those that hang | no |
 | Programs that the system ends because memory ran out | Linux 5.11 or newer | Windows ends none | no |
-| Services | systemd | service control manager | no |
+| Services | systemd | service control manager | launchd, without the [jobs of Apple](how-it-works.md#where-the-numbers-come-from) |
 | Containers | Docker, Podman | Docker, without CPU and memory | Docker, without CPU and memory |
 | Containers in the history | after [you allow it](install.md#linux) | no | yes |
 | Open ports, and the connections of a process | yes | yes | yes |
@@ -113,7 +113,7 @@ as administrator.
 | `update --automatic on` | A systemd timer, not with a package | A scheduled task | no |
 | End a process | Asks it to end, or forces it, or [another signal](tui.md#keys) | A program with a window is asked to close. Others can only be forced | As on Linux |
 | Change the priority of a process | A number from -20 to 19 | One of five steps | As on Linux |
-| Restart a service | yes | yes | no |
+| Restart a service | yes | yes | yes, those of the system may need `sudo` |
 
 ## The page in the browser
 

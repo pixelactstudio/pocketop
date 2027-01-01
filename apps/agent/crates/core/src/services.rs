@@ -1,4 +1,5 @@
-//! Services: systemd units on Linux, the service control manager on Windows.
+//! Services: systemd units on Linux, the service control manager on Windows, launchd on
+//! macOS.
 
 /// What systemd, DrKonqi and Apport start for one crash of another program.
 const CRASH_HANDLERS: [&str; 4] = [
@@ -21,9 +22,11 @@ impl Service {
 #[cfg(any(target_os = "linux", windows))]
 use std::{collections::HashMap, time::Instant};
 
+#[cfg(not(target_os = "macos"))]
+use crate::Process;
+use crate::Service;
 #[cfg(target_os = "linux")]
 use crate::ServiceState;
-use crate::{Process, Service};
 
 #[cfg(windows)]
 pub(crate) use control_manager::{Handle, by_process, shown_name};
@@ -33,17 +36,8 @@ pub(crate) use control_manager::{Handle, by_process, shown_name};
 #[cfg(any(target_os = "linux", windows))]
 const REMEMBERED_SECS: u64 = 600;
 
-// shortcut: no services on macOS, read `launchctl list` when macOS moves past best effort.
-#[cfg(not(any(target_os = "linux", windows)))]
-#[derive(Default)]
-pub(crate) struct Services {}
-
-#[cfg(not(any(target_os = "linux", windows)))]
-impl Services {
-    pub(crate) fn read(&mut self, _: &[Process], _: bool) -> Vec<Service> {
-        Vec::new()
-    }
-}
+#[cfg(target_os = "macos")]
+pub(crate) use crate::services_macos::Services;
 
 /// The list is only read again when systemd says that something has changed, and details only for the
 /// units that have. All of it now and then, in case something was not said. `systemctl` costs systemd about a millisecond of CPU time per unit for them, so it

@@ -322,7 +322,8 @@ impl Worker {
         needs.processes |= needs.busiest && !self.busiest.as_ref().is_some_and(is_fresh);
         // The collector takes names from the processes. What they used since the last reading is
         // only told once, so it has to be added up here.
-        needs.processes |= needs.ports || needs.containers || (cfg!(windows) && needs.services);
+        needs.processes |=
+            needs.ports || needs.containers || (cfg!(not(target_os = "linux")) && needs.services);
         collector.screen = match due.live {
             true => self.schedule.watched(),
             false => Needs::default(),
