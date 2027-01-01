@@ -10,8 +10,7 @@ macOS builds, but gets best-effort support only.
 ## In short
 
 - **Linux** has everything.
-- **Windows** has nearly everything. Missing are containers in the history, and the CPU and memory of
-  containers. Fans, the power of the processor and the sensors inside it need
+- **Windows** has nearly everything. Missing are containers in the history. Fans, the power of the processor and the sensors inside it need
   [another program](install.md#sensors-on-windows).
 - **macOS** shows the processor, memory, disks, network, temperatures, the graphics card, processes and
   containers, with history and alerts. Services, ports, logs, crashes and network use per process are
@@ -51,7 +50,7 @@ macOS builds, but gets best-effort support only.
 | [Programs that crash](how-it-works.md#how-programs-end) | Linux 5.11 or newer | yes, also those that hang | yes, [as far as you may read the reports](how-it-works.md#how-programs-end) |
 | Programs that the system ends because memory ran out | Linux 5.11 or newer | Windows ends none | no |
 | Services | systemd | service control manager | launchd, without the [jobs of Apple](how-it-works.md#where-the-numbers-come-from) |
-| Containers | Docker, Podman | Docker, without CPU and memory | Docker, without CPU and memory |
+| Containers | Docker, Podman | Docker | Docker |
 | Containers in the history | after [you allow it](install.md#linux) | no | yes |
 | Open ports, and the connections of a process | yes | yes | yes |
 | Logs | journal | event log | [the newest lines](how-it-works.md#where-the-numbers-come-from), for administrators |
@@ -68,7 +67,7 @@ Three numbers mean something else on Windows:
   proof.
 
 On Windows and macOS, Docker runs in a virtual machine. So the processes in a container cannot be seen from
-outside, and it has no CPU and memory.
+outside. The CPU and memory of the container are what Docker itself says, as in `docker stats`.
 
 ## The agent
 

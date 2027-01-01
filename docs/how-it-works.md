@@ -157,7 +157,7 @@ message is sent.
 | NVIDIA | NVML | System counters, and NVML for temperature and power |
 | AMD | `/sys/bus/pci/drivers/amdgpu` | System counters |
 | Services | systemd, over the system bus. Without a bus, `systemctl` | Service control manager |
-| Containers | Docker or Podman socket, and control groups | Docker |
+| Containers | Docker or Podman socket, and control groups | Docker, also for their CPU and memory |
 | Open ports | The kernel's list of sockets, over netlink, and the open files of each process | System tables |
 | Battery | `/sys/class/power_supply` | `GetSystemPowerStatus` |
 | Wear of the battery, every 10 minutes | `/sys/class/power_supply` | `IOCTL_BATTERY_QUERY_INFORMATION` |

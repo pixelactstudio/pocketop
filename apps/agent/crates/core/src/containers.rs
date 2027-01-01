@@ -41,11 +41,40 @@ struct Listed {
     state: String,
     #[serde(default)]
     status: String,
+    /// What the engine says it has used. Only asked for where its processes cannot be seen.
+    #[serde(skip)]
+    used: Option<Used>,
+    /// Percent of one core since the answer before.
+    #[serde(skip)]
+    cpu: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Used {
+    /// Nanoseconds since it started.
+    cpu_time: u64,
+    memory: Option<u64>,
+    at: Instant,
 }
 
 impl Listed {
     fn name(&self) -> Option<&str> {
         Some(self.names.as_ref()?.first()?.trim_start_matches('/'))
+    }
+
+    fn is_running(&self) -> bool {
+        matches!(self.state.as_str(), "running" | "paused")
+    }
+
+    fn compare(&mut self, before: &[Self]) {
+        let before = before.iter().find(|before| before.id == self.id);
+        if let (Some(now), Some(before)) = (self.used, before.and_then(|before| before.used)) {
+            let elapsed = now.at.checked_duration_since(before.at);
+            let elapsed = elapsed.map(|time| time.as_secs_f64());
+            // Less than before means that it was started again.
+            let used = now.cpu_time.checked_sub(before.cpu_time);
+            self.cpu = used.map(|used| (rate(used, elapsed) / 1e7) as f32);
+        }
     }
 }
 
@@ -66,6 +95,7 @@ impl Containers {
                 let (cpu_time, memory) = groups
                     .get(listed.id.as_str())
                     .map_or((None, None), |group| usage(group));
+                let memory = memory.or(listed.used.and_then(|used| used.memory));
                 let cpu = cpu_time.map(|now| {
                     // One that started since the last reading did everything after it.
                     let before = self.cpu_times.get(&listed.id).copied().unwrap_or(0);
@@ -76,9 +106,9 @@ impl Containers {
                     id: short(&listed.id).to_owned(),
                     name: listed.name().unwrap_or(short(&listed.id)).to_owned(),
                     image: listed.image.clone(),
-                    running: matches!(listed.state.as_str(), "running" | "paused"),
+                    running: listed.is_running(),
                     status: listed.status.clone(),
-                    cpu,
+                    cpu: cpu.or(listed.cpu),
                     memory,
                 }
             })
@@ -160,7 +190,14 @@ impl Containers {
                     let mut answers = (Vec::new(), None);
                     for socket in sockets {
                         match list(&socket) {
-                            Ok(listed) => answers.0.extend(listed),
+                            Ok(mut listed) => {
+                                if !cfg!(target_os = "linux") {
+                                    for one in listed.iter_mut().filter(|one| one.is_running()) {
+                                        one.used = used(&socket, &one.id);
+                                    }
+                                }
+                                answers.0.extend(listed);
+                            }
                             Err(error) => answers.1 = Some(format!("{socket}: {error}")),
                         }
                     }
@@ -175,7 +212,10 @@ impl Containers {
             }
         };
         match answer.recv_timeout(patience) {
-            Ok((listed, missing)) => {
+            Ok((mut listed, missing)) => {
+                for one in &mut listed {
+                    one.compare(&self.listed);
+                }
                 self.has_answered |= missing.is_none();
                 (self.listed, self.missing) = (listed, missing);
             }
@@ -201,7 +241,8 @@ fn usage(group: &str) -> (Option<u64>, Option<u64>) {
     (crate::cgroup::cpu_time(group), crate::cgroup::memory(group))
 }
 
-/// Containers run inside a virtual machine here, so their processes cannot be seen.
+/// Containers run inside a virtual machine here, so their processes cannot be seen. The engine says
+/// what they use.
 #[cfg(not(target_os = "linux"))]
 fn usage(_: &str) -> (Option<u64>, Option<u64>) {
     (None, None)
@@ -284,20 +325,82 @@ fn connect(pipe: &str) -> std::io::Result<impl Read + Write> {
 }
 
 fn list(socket: &str) -> std::io::Result<Vec<Listed>> {
+    let answer = ask_engine(socket, "/containers/json?all=1")?;
+    parse_answer(&answer).ok_or_else(|| std::io::ErrorKind::InvalidData.into())
+}
+
+/// `one-shot` is for an answer at once. Without it, the engine waits a second to compare.
+fn used(socket: &str, id: &str) -> Option<Used> {
+    // It becomes a part of the path.
+    if !id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let path = format!("/containers/{id}/stats?stream=false&one-shot=true");
+    parse_used(&ask_engine(socket, &path).ok()?)
+}
+
+fn ask_engine(socket: &str, path: &str) -> std::io::Result<Vec<u8>> {
     const LARGEST_ANSWER: u64 = 16 << 20;
 
     let mut stream = connect(socket)?;
     // With version 1.0 the answer comes in one piece and ends with the connection.
-    stream.write_all(b"GET /containers/json?all=1 HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+    stream.write_all(format!("GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n").as_bytes())?;
     let mut answer = Vec::new();
     stream.take(LARGEST_ANSWER).read_to_end(&mut answer)?;
-    parse_answer(&answer).ok_or_else(|| std::io::ErrorKind::InvalidData.into())
+    Ok(answer)
 }
 
-fn parse_answer(answer: &[u8]) -> Option<Vec<Listed>> {
+fn parse_answer<T: serde::de::DeserializeOwned>(answer: &[u8]) -> Option<T> {
     let body = answer.windows(4).position(|end| end == b"\r\n\r\n")? + 4;
     let status = answer.split(|byte| *byte == b' ').nth(1)?;
     (status == b"200").then(|| serde_json::from_slice(&answer[body..]).ok())?
+}
+
+/// The answer to `GET /containers/<id>/stats`.
+fn parse_used(answer: &[u8]) -> Option<Used> {
+    #[derive(serde::Deserialize)]
+    struct Stats {
+        cpu_stats: Cpu,
+        #[serde(default)]
+        memory_stats: Memory,
+    }
+    #[derive(serde::Deserialize)]
+    struct Cpu {
+        cpu_usage: CpuUsage,
+    }
+    #[derive(serde::Deserialize)]
+    struct CpuUsage {
+        total_usage: u64,
+    }
+    #[derive(Default, serde::Deserialize)]
+    struct Memory {
+        usage: Option<u64>,
+        #[serde(default)]
+        stats: Files,
+        /// Only for containers of Windows.
+        privateworkingset: Option<u64>,
+    }
+    #[derive(Default, serde::Deserialize)]
+    struct Files {
+        /// Files that are kept in memory until something else needs it.
+        #[serde(alias = "total_inactive_file")]
+        inactive_file: Option<u64>,
+    }
+    let stats: Stats = parse_answer(answer)?;
+    let (time, memory) = (stats.cpu_stats.cpu_usage.total_usage, stats.memory_stats);
+    let files = memory.stats.inactive_file.unwrap_or(0);
+    Some(Used {
+        // Those of Windows count in steps of 100 nanoseconds.
+        cpu_time: time.saturating_mul(if memory.privateworkingset.is_some() {
+            100
+        } else {
+            1
+        }),
+        memory: memory
+            .privateworkingset
+            .or(memory.usage.map(|usage| usage.saturating_sub(files))),
+        at: Instant::now(),
+    })
 }
 
 /// Looks where Kubernetes and Podman note names, because Kubernetes has no such socket, and that
@@ -366,17 +469,83 @@ mod tests {
 
     #[test]
     fn reads_the_answer_of_an_engine() {
-        let listed = parse_answer(&answer()).unwrap();
+        let listed: Vec<Listed> = parse_answer(&answer()).unwrap();
         assert_eq!(listed.len(), 2);
         assert_eq!(listed[1].name(), Some("web"));
         assert_eq!(listed[1].status, "Up 3 hours (healthy)");
 
         // Podman leaves names empty for a container that is just being made.
         let nameless = format!("HTTP/1.1 200 OK\r\n\r\n[{{\"Id\":\"{WEB}\",\"Names\":null}}]");
-        assert_eq!(parse_answer(nameless.as_bytes()).unwrap()[0].name(), None);
-        assert_eq!(parse_answer(b"HTTP/1.0 500 Oops\r\n\r\n[]"), None);
-        assert_eq!(parse_answer(b"HTTP/1.0 200 OK\r\n\r\n[{"), None);
-        assert_eq!(parse_answer(b""), None);
+        let listed: Vec<Listed> = parse_answer(nameless.as_bytes()).unwrap();
+        assert_eq!(listed[0].name(), None);
+        assert_eq!(
+            parse_answer::<Vec<Listed>>(b"HTTP/1.0 500 Oops\r\n\r\n[]"),
+            None
+        );
+        assert_eq!(
+            parse_answer::<Vec<Listed>>(b"HTTP/1.0 200 OK\r\n\r\n[{"),
+            None
+        );
+        assert_eq!(parse_answer::<Vec<Listed>>(b""), None);
+    }
+
+    #[test]
+    fn knows_what_a_container_uses_from_the_engine() {
+        let used = |stats: &str| parse_used(format!("HTTP/1.0 200 OK\r\n\r\n{stats}").as_bytes());
+        let linux = used(
+            r#"{"cpu_stats": {"cpu_usage": {"total_usage": 5000000000}, "online_cpus": 8},
+            "memory_stats": {"usage": 900, "stats": {"inactive_file": 300, "anon": 500}}}"#,
+        );
+        let linux = linux.unwrap();
+        assert_eq!((linux.cpu_time, linux.memory), (5_000_000_000, Some(600)));
+        let windows = used(
+            r#"{"num_procs": 4, "cpu_stats": {"cpu_usage": {"total_usage": 7}},
+            "memory_stats": {"commitbytes": 1, "privateworkingset": 4096}}"#,
+        );
+        let windows = windows.unwrap();
+        assert_eq!((windows.cpu_time, windows.memory), (700, Some(4096)));
+        // One that has just ended.
+        assert_eq!(used(r#"{"cpu_stats": {}, "memory_stats": {}}"#), None);
+
+        let mut listed: Vec<Listed> = parse_answer(&answer()).unwrap();
+        let before = vec![Listed {
+            used: Some(linux),
+            ..listed[1].clone()
+        }];
+        let later = |cpu_time| Used {
+            cpu_time,
+            at: linux.at + Duration::from_secs(2),
+            ..linux
+        };
+        listed[1].used = Some(later(6_000_000_000));
+        listed[1].compare(&before);
+        assert_eq!(listed[1].cpu, Some(50.0));
+        listed[1].used = Some(later(1));
+        listed[1].compare(&before);
+        assert_eq!(listed[1].cpu, None);
+    }
+
+    #[test]
+    #[ignore = "needs Docker with a container that runs"]
+    fn an_engine_says_what_its_containers_use() {
+        let sockets = if cfg!(windows) {
+            vec![r"\\.\pipe\docker_engine".to_owned()]
+        } else {
+            vec!["/run/docker.sock".into(), "/var/run/docker.sock".into()]
+        };
+        let found = sockets
+            .iter()
+            .find_map(|socket| Some((socket, list(socket).ok()?)));
+        let (socket, listed) = found.expect("Docker answers");
+        // GitHub's machines have Docker, but nothing runs in it.
+        let Some(running) = listed.iter().find(|one| one.is_running()) else {
+            println!("no container runs, so there is nothing to check");
+            return;
+        };
+        let started = Instant::now();
+        let used = used(socket, &running.id).unwrap();
+        println!("{used:?} in {:?}", started.elapsed());
+        assert!(used.cpu_time > 0 && used.memory.is_some_and(|memory| memory > 100_000));
     }
 
     #[test]
