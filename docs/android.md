@@ -81,7 +81,8 @@ Tap one to open it:
 | **Alerts** | What is firing, the last 7 days, rules, receivers and quiet hours |
 
 - **Temperatures** stand beside the numbers that they belong to, such as that of the processor. They turn amber
-  within 10 degrees of the limit.
+  within 10 degrees of the limit. Their page also has a graph for each fan, where the machine tells its
+  speed.
 - **Network** has a page for each interface, with its graph, history and addresses.
 - **About this machine**, behind the three dots, has the hardware, the system and the version of Pocketop.
 
